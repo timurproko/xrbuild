@@ -291,7 +291,7 @@ test('shared SDK changes refresh working generations and settings saves rebase o
 });
 
 async function refreshWorkingCopies(f: Awaited<ReturnType<typeof fixture>>) {
-  const job = f.server.panel.refreshEmbeddedWorkingCopies('test');
+  const job = await f.server.panel.refreshEmbeddedWorkingCopies('test');
   assert.ok(job, 'the refresh runs as a visible job');
   return f.server.panel.jobs.wait(job);
 }
@@ -315,12 +315,13 @@ test('start and Rebuild refresh stale existing working copies so the listing sho
   const rebuild = await f.request('POST', '/api/host/rebuild');
   assert.equal(rebuild.status, 202, rebuild.text);
   assert.equal((await f.server.panel.jobs.wait(f.server.panel.jobs.get(rebuild.json.id)!)).state, 'done');
-  const followUp = f.server.panel.jobs.list().find(job => job.kind === 'project-refresh' && job.id > rebuild.json.id);
+  const followUpJob = () => f.server.panel.jobs.list().find(job => job.kind === 'project-refresh' && job.id > rebuild.json.id);
+  for (let i = 0; i < 200 && !followUpJob(); i++) await sleep(10);
+  const followUp = followUpJob();
   assert.ok(followUp, 'Rebuild finishes with the working-copy refresh');
   assert.equal((await f.server.panel.jobs.wait(f.server.panel.jobs.get(followUp.id)!)).state, 'done');
   assert.match(await fs.readFile(path.join((await f.bundled()).dir, 'dist/index.html'), 'utf8'), /after rebuild/);
-  const again = await refreshWorkingCopies(f);
-  assert.deepEqual((again.result as any).updated, [], 'a current working copy is left alone');
+  assert.equal(await f.server.panel.refreshEmbeddedWorkingCopies('test'), null, 'a current working copy starts no job');
 });
 
 test('discovery and the refresh job never materialize a project that has no working copy', async t => {
@@ -328,8 +329,7 @@ test('discovery and the refresh job never materialize a project that has no work
   await f.write(path.join(f.source, 'dist/index.html'), '<html><head></head><body>changed</body></html>');
   await f.catalog(); await f.request('GET', '/api/projects/bundled%3Asample');
   await assert.rejects(fs.access(path.join(f.projects, '.xrb')), 'discovery alone never writes');
-  const done = await refreshWorkingCopies(f);
-  assert.equal(done.state, 'done', done.error ?? ''); assert.deepEqual((done.result as any).updated, []);
+  assert.equal(await f.server.panel.refreshEmbeddedWorkingCopies('test'), null, 'nothing materialized, no job');
   await assert.rejects(fs.access(path.join(f.projects, '.xrb')), 'unmaterialized projects stay unmaterialized');
 });
 

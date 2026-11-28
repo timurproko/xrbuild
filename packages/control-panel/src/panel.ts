@@ -370,7 +370,7 @@ export class Panel {
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
       // Rebuild and Update finish by bringing existing embedded working copies up to the installed sources.
-      if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
+      if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
       else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
@@ -666,8 +666,11 @@ export class Panel {
    * After start, Rebuild and Update: one visible job that refreshes every existing embedded working copy whose
    * installed source changed, through the same locked merge as Run/Build. Never-materialized projects stay so.
    */
-  refreshEmbeddedWorkingCopies(reason: string): Job | null {
+  /** Starts the visible refresh job only when an existing working copy is behind its installed sources (or needs its problem shown). */
+  async refreshEmbeddedWorkingCopies(reason: string): Promise<Job | null> {
     this.workingCopyRefreshDeferred = false;
+    try { if (!await this.workingCopiesNeedRefresh()) return null; }
+    catch (error) { log(`[panel] embedded project check failed; the update job reports it: ${(error as Error).message}`); }
     try { return this.startJob('project-refresh', null, `update embedded projects (${reason})`, ctx => this.refreshWorkingCopies(ctx)); }
     catch (error) {
       // Another job or an app owns the panel now; the refresh follows when it becomes idle.
@@ -679,7 +682,21 @@ export class Panel {
 
   private retryDeferredWorkingCopyRefresh(): void {
     if (!this.workingCopyRefreshDeferred || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.restartPending || this.jobs.active().length) return;
-    this.refreshEmbeddedWorkingCopies('after the busy project became idle');
+    void this.refreshEmbeddedWorkingCopies('after the busy project became idle');
+  }
+
+  /** Read-only: whether any materialized embedded working copy is behind its installed sources or has a state problem. */
+  private async workingCopiesNeedRefresh(): Promise<boolean> {
+    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
+    let needed = false;
+    for (const { project } of catalog.projects) {
+      if (project.origin !== 'bundled') continue;
+      if (project.stateProblem) { needed = true; continue; }
+      if (!project.workingRoot) continue;
+      if (await embeddedSourcesChanged(this.repo, this.workspace, this.projects, project)) needed = true;
+      else this.workingCopyRefresh.delete(project.key ?? project.id);
+    }
+    return needed;
   }
 
   private async refreshWorkingCopies(ctx: JobContext): Promise<{ updated: string[]; deferred: string[]; refused: string[] }> {

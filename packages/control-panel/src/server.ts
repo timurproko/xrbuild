@@ -949,7 +949,7 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
   });
   log(`[panel] listening on ${url} (core ${s.panel.repo}, workspace ${s.panel.workspace}, projects ${s.panel.projects})`);
   // Existing embedded working copies follow installed source changes (git pull, Update) without waiting for a Run.
-  s.panel.refreshEmbeddedWorkingCopies('after start');
+  void s.panel.refreshEmbeddedWorkingCopies('after start');
   if (opts.open) browser(url);
   return { result: 'started', server: s };
 }
