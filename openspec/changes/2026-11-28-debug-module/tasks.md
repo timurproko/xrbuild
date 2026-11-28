@@ -14,9 +14,9 @@
 
 ## 3. Shared chart library, embedded debug plugin and cards
 
-- [ ] 3.0 Add `packages/charts` with dependency-free `graph`, `bars` and `meter` primitives (create, update, dispose), design-token colours with fallbacks, served by the panel at `/charts/`; test rendering, theme change, disposal and use without the panel stylesheet.
-- [ ] 3.1 Add `embedded/plugins/debug` with its manifest and the `debug-module` export, and resolve it in the panel like the calibration export; test absent, disabled and enabled plugin states.
-- [ ] 3.2 Build the card library on the shared chart primitives with one card contract (mount, update, dispose, read-only): generic `metrics`, `record` and `images` cards, the specialised frame card, unavailable and empty states, design-system styling in light and dark; test rendering from recorded topic messages.
+- [x] 3.0 Add `packages/charts` with dependency-free `graph`, `bars` and `meter` primitives (create, update, dispose), design-token colours with fallbacks, served by the panel at `/charts/`; test rendering, theme change, disposal and use without the panel stylesheet.
+- [x] 3.1 Add `embedded/plugins/debug` with its manifest and the `debug-module` export, and resolve it in the panel like the calibration export; test absent, disabled and enabled plugin states.
+- [x] 3.2 Build the card library on the shared chart primitives with one card contract (mount, update, dispose, read-only): generic `metrics`, `record` and `images` cards, the specialised frame card, unavailable and empty states, design-system styling in light and dark; test rendering from recorded topic messages.
 
 ## 4. Debug page
 
