@@ -2,10 +2,10 @@
 
 ## 1. Restart dialog shows Restart and Close only
 
-- [ ] 1.1 Hide the copy action whenever the log box is hidden (finished Update summary); keep it for running and failed output.
-- [ ] 1.2 Remove View job from the maintenance progress dialog and reword the failed-Update hint that refers to it.
-- [ ] 1.3 When Restart is shown, render Close as secondary; otherwise Close stays primary.
-- [ ] 1.4 Update rebuild-dialog and view-job tests for the new action set.
+- [x] 1.1 Hide the copy action whenever the log box is hidden (finished Update summary); keep it for running and failed output.
+- [x] 1.2 Remove View job from the maintenance progress dialog and reword the failed-Update hint that refers to it.
+- [x] 1.3 When Restart is shown, render Close as secondary; otherwise Close stays primary.
+- [x] 1.4 Update rebuild-dialog and view-job tests for the new action set.
 
 ## 2. Hands grid opacity defaults to 0.1
 

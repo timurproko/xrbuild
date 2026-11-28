@@ -1831,7 +1831,6 @@ async function startManagedRun(p, mode, flat, request) {
       const done = await followStartedJobInPlace(location.origin, started, {
         onRetry: () => startManagedRun(p, mode, flat, request),
         onJob(job) { state.jobs.set(job.id, job); renderJobsSoon(); },
-        onViewJob: job => void openJobInActivity(job.id),
       });
       if (done?.state !== 'done') {
         state.run = previousRun; renderRun(); renderDetail(); return;
@@ -3805,7 +3804,6 @@ async function rebuildHost() {
       state.jobs.set(job.id, { ...job, lines: job.lines ?? previous?.lines ?? [] });
       renderJobsSoon();
     },
-    onViewJob: (job) => void openJobInActivity(job.id),
     onComplete: () => loadHost().then(() => renderDetail()).catch(report),
   });
 }
@@ -3817,7 +3815,6 @@ async function updateBoth() {
       state.jobs.set(job.id, { ...job, lines: job.lines ?? previous?.lines ?? [] });
       renderJobsSoon();
     },
-    onViewJob: (job) => void openJobInActivity(job.id),
     onComplete: () => loadHost().then(() => renderDetail()).catch(report),
   });
 }
