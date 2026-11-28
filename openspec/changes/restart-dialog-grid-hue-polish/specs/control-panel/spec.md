@@ -31,3 +31,12 @@ The maintenance progress dialog SHALL NOT offer View job. When a finished job ne
 
 - **WHEN** an Update finishes and reports that a restart is needed
 - **THEN** the dialog shows exactly Restart (primary) and Close (secondary), plus the Autoclose toggle
+
+### Requirement: Analytics empty note
+
+The Analytics card SHALL show "No data yet." when it has nothing to display, matching the Jobs empty note.
+
+#### Scenario: Project without analytics
+
+- **WHEN** a selected project has no analytics data
+- **THEN** the Analytics card shows "No data yet."

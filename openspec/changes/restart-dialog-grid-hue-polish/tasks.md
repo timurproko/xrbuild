@@ -16,3 +16,8 @@
 
 - [ ] 3.1 Offset the WebKit hue thumb for the 8 px track so it centres like the normal slider; Firefox already centres.
 - [ ] 3.2 Check the colour popover in the browser against the normal slider.
+
+## 4. Empty Analytics reads No data yet.
+
+- [ ] 4.1 Change both Analytics empty notes in app.js from "No data." to "No data yet.".
+- [ ] 4.2 Update any test that matches the old text.
