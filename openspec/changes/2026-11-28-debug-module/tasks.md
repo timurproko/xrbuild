@@ -25,8 +25,8 @@
 
 ## 5. Workspace presets
 
-- [ ] 5.1 Add the preset store with atomic writes, validation, built-in defaults and reset, served through the plugin's tools API; test corrupt files, interrupted writes and reset.
-- [ ] 5.2 Add the presets menu with select, add, rename, duplicate and delete, saving board edits into the active preset.
+- [x] 5.1 Add the preset store with atomic writes, validation, built-in defaults and reset, served through the plugin's tools API; test corrupt files, interrupted writes and reset.
+- [x] 5.2 Add the presets menu with select, add, rename, duplicate and delete, saving board edits into the active preset.
 
 ## 6. Per-app preset and app page card
 
