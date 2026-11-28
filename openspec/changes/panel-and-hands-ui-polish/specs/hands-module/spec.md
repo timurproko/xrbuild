@@ -38,6 +38,14 @@ The presets menu SHALL list saved presets with a check on the one the current va
 
 Hands SHALL provide the Transform and Display tabs in the side panel. Presets and Reset to defaults SHALL live in the shared presets menu in the tab bar rather than in each tab. Finished edits, slider drags, presets and resets SHALL save automatically, without Apply.
 
+#### Scenario: Reset one group
+- **WHEN** the user chooses Reset to defaults in the presets menu
+- **THEN** geometry returns to defaults (offset zero, size one) and saves immediately; selected source and provider calibration remain unchanged
+
+#### Scenario: Appearance reset
+- **WHEN** the user chooses Reset to defaults in the presets menu
+- **THEN** default standard drawing saves immediately together with geometry, while the source remains unchanged
+
 #### Scenario: Drag without Apply
 - **WHEN** the user drags a slider or previews a color
 - **THEN** values apply while dragging, with at most one save in flight that always ends on the latest value, without Apply
