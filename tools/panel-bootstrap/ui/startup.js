@@ -10,23 +10,41 @@ async function api(route, method = 'GET') {
   const body = await response.json(); if (!response.ok) throw Error(body.error || `Startup request failed (${response.status})`); return body;
 }
 function render(state) {
-  snapshot = state; working = !['failed','ready'].includes(state.state);
-  const failed = state.state === 'failed';
+  snapshot = state; working = !['failed','ready','confirm','cancelled'].includes(state.state);
+  const failed = state.state === 'failed', confirm = state.state === 'confirm';
   $('.xrb-progress-status-icon').dataset.state = failed ? 'failed' : state.state === 'ready' ? 'done' : 'running';
-  $('#startup-title').textContent = failed ? 'XR Build could not start' : state.state === 'installing' ? 'Installing app dependencies' : state.state === 'starting' ? 'Starting XR Build' : state.state === 'ready' ? 'Opening XR Build' : 'Checking XR Build';
+  $('#startup-title').textContent = state.title || (failed ? 'XR Build could not start' : state.state === 'installing' ? 'Installing app dependencies' : state.state === 'starting' ? 'Starting XR Build' : state.state === 'ready' ? 'Opening XR Build' : 'Checking XR Build');
   $('#startup-message').textContent = state.message;
   $('#startup-core').textContent = state.core ? `Core: ${state.core}` : '';
   $('#startup-log').textContent = state.logFile ? `Startup log: ${state.logFile}` : '';
   const output = $('#startup-output'), following = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
   output.textContent = state.output || 'Waiting for output…'; if (following) output.scrollTop = output.scrollHeight;
-  $('#startup-retry').hidden = !failed; $('#startup-close').disabled = working;
-  $('#startup-hint').textContent = failed ? 'Fix the reported problem, then choose Retry.' : 'You can close this tab; setup keeps running. Reopen the shortcut to return.';
+  $('#startup-retry').hidden = !failed; $('#startup-close').disabled = working; $('#startup-close').hidden = confirm;
+  $('#startup-keep').hidden = !confirm; $('#startup-switch').hidden = !confirm;
+  $('.xrb-progress-status-icon').hidden = confirm;
+  $('#startup-hint').textContent = confirm ? 'Nothing will stop unless you choose Stop and switch.' : failed ? 'Fix the reported problem, then choose Retry.' : 'You can close this tab; setup keeps running. Reopen the shortcut to return.';
 }
 function disconnected(error) {
   render({...snapshot, state:'failed', message:`Cannot reach setup: ${error.message}. Reopen the shortcut to reconnect.`, output:snapshot?.output || ''});
   $('#startup-retry').hidden = true;
 }
-dialog.addEventListener('cancel', event => { if (working) event.preventDefault(); });
+dialog.addEventListener('cancel', event => {
+  if (working || snapshot?.state === 'confirm') event.preventDefault();
+  if (snapshot?.state === 'confirm') $('#startup-keep').click();
+});
+function finish(message) {
+  stopped = true; dialog.close(); $('main .xrb-spinner').hidden = true; $('main p').textContent = message;
+}
+$('#startup-keep').addEventListener('click', async () => {
+  try { await api('/api/keep','POST'); finish('Nothing was stopped. You can close this tab.'); }
+  catch (error) { disconnected(error); }
+});
+$('#startup-switch').addEventListener('click', async () => {
+  $('#startup-switch').disabled = true; $('#startup-keep').disabled = true;
+  try { await api('/api/switch','POST'); }
+  catch (error) { disconnected(error); }
+  finally { $('#startup-switch').disabled = false; $('#startup-keep').disabled = false; }
+});
 $('#startup-retry').addEventListener('click', async () => {
   $('#startup-retry').disabled = true;
   try { await api('/api/retry','POST'); } catch (error) { disconnected(error); }
@@ -38,12 +56,13 @@ $('#startup-copy').addEventListener('click', async () => {
   catch { $('#startup-output').focus(); const range = document.createRange(); range.selectNodeContents($('#startup-output')); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); $('#startup-hint').textContent = 'Output selected. Copy it with your keyboard.'; }
 });
 $('#startup-close').addEventListener('click', async () => {
-  try { await api('/api/close','POST'); stopped = true; dialog.close(); $('main .xrb-spinner').hidden = true; $('main p').textContent = 'Setup closed. You can close this tab or reopen the shortcut to try again.'; }
+  try { await api('/api/close','POST'); finish('Setup closed. You can close this tab or reopen the shortcut to try again.'); }
   catch (error) { disconnected(error); }
 });
 async function follow() {
   try {
     const state = await api('/api/state'); render(state);
+    if (state.state === 'cancelled') { finish(state.message); return; }
     if (state.state === 'ready') {
       const destination = new URL(state.url);
       if (destination.protocol !== 'http:' || destination.hostname !== '127.0.0.1' || !destination.port || destination.pathname !== '/' || destination.search || destination.hash || destination.username || destination.password) throw Error('Invalid panel destination');

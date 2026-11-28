@@ -139,24 +139,85 @@ export function createLog(file, env = process.env) {
     } catch { /* UI retains its own error; diagnostics must not crash the panel. */ }
   }, tail() { try { return fs.readFileSync(file, 'utf8').split('\n').slice(-120).join('\n').slice(-32768); } catch { return ''; } }};
 }
-export async function probePanel(target, root, timeout = 1500) {
-  return new Promise(resolve => {
-    const req = http.get({host:'127.0.0.1', port:target.port, path:'/api/ping', timeout}, res => {
+// Use the OS listener, never a pid supplied by an HTTP peer. Creation time guards pid reuse.
+export async function portHolder(port) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid panel port');
+  if (process.platform !== 'win32') return null;
+  const script = `$ErrorActionPreference='Stop'; $ids=@(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::','::ffff:127.0.0.1') } | Select-Object -ExpandProperty OwningProcess -Unique); if ($ids.Count -eq 1) { $p=Get-CimInstance Win32_Process -Filter (\"ProcessId = \" + $ids[0]); if ($p) { @{pid=[int]$p.ProcessId; name=$p.Name; started=$p.CreationDate.ToUniversalTime().ToString('o')} | ConvertTo-Json -Compress } }`;
+  return new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {windowsHide:true, timeout:10000}, (error, stdout) => {
+    if (error) return reject(Error('Cannot identify the program holding the panel port. No process was stopped.'));
+    try {
+      const p = JSON.parse(stdout);
+      resolve(Number.isSafeInteger(p.pid) && p.pid > 0 && typeof p.name === 'string' && typeof p.started === 'string' ? p : null);
+    } catch { resolve(null); }
+  }));
+}
+export async function probePanel(target, root, timeout = 1500, holder = portHolder) {
+  const identity = await new Promise(resolve => {
+    let settled = false, deadline;
+    const finish = result => {
+      if (settled) return;
+      settled = true; clearTimeout(deadline); resolve(result);
+    };
+    const req = http.get({host:'127.0.0.1', port:target.port, path:'/api/ping', agent:false, timeout}, res => {
       let bytes = '';
-      res.on('data', c => { bytes += c; if (bytes.length > 16384) req.destroy(Error('Oversized panel identity')); });
+      const incomplete = () => { finish({state:'foreign'}); req.destroy(); };
+      res.on('error', incomplete);
+      res.on('aborted', incomplete);
+      res.on('close', () => { if (!res.complete) incomplete(); });
+      res.on('data', c => { bytes += c; if (bytes.length > 16384) incomplete(); });
       res.on('end', () => {
+        if (!res.complete) return incomplete();
         try {
           const p = JSON.parse(bytes);
-          const match = res.statusCode === 200 && p.app === 'xrb-control-panel' && typeof p.repo === 'string' && canonical(p.repo) === canonical(root)
-            && typeof p.workspace === 'string' && canonical(p.workspace) === canonical(target.workspace)
-            && typeof p.projects === 'string' && canonical(p.projects) === canonical(target.projects);
-          resolve(match ? 'matching' : 'other');
-        } catch { resolve('other'); }
+          const panel = res.statusCode === 200 && p.app === 'xrb-control-panel'
+            && [p.repo, p.workspace, p.projects].every(v => typeof v === 'string' && path.isAbsolute(v));
+          const match = panel && canonical(p.repo) === canonical(root) && canonical(p.workspace) === canonical(target.workspace)
+            && canonical(p.projects) === canonical(target.projects);
+          finish(panel ? {state:match ? 'matching' : 'xrb-other', repo:p.repo, workspace:p.workspace, projects:p.projects} : {state:'foreign'});
+        } catch { finish({state:'foreign'}); }
       });
     });
     req.on('timeout', () => req.destroy(Error('Panel did not answer')));
-    req.on('error', e => resolve(e.code === 'ECONNREFUSED' ? 'free' : 'other'));
+    req.on('error', e => finish({state:e.code === 'ECONNREFUSED' ? 'free' : 'foreign'}));
+    // Socket inactivity alone does not bound a peer that keeps streaming bytes.
+    // Bound the complete HTTP exchange; the separate OS holder lookup has its own deadline.
+    deadline = setTimeout(() => { finish({state:'foreign'}); req.destroy(); }, timeout);
   });
+  if (identity.state === 'foreign' || identity.state === 'xrb-other') identity.holder = await holder(target.port);
+  return identity;
+}
+export async function quitPanel(target, confirm = false) {
+  const body = JSON.stringify({confirm});
+  return new Promise((resolve, reject) => {
+    const req = http.request({host:'127.0.0.1', port:target.port, path:'/api/quit', method:'POST', agent:false, timeout:5000,
+      headers:{origin:`http://127.0.0.1:${target.port}`, 'content-type':'application/json', 'content-length':Buffer.byteLength(body)}}, res => {
+      let bytes = '';
+      res.on('error', reject);
+      res.on('data', c => { bytes += c; if (bytes.length > 16384) req.destroy(Error('Oversized quit reply')); });
+      res.on('end', () => {
+        try {
+          const result = JSON.parse(bytes);
+          if (res.statusCode === 409 && result.details?.needsConfirm === 'quit') return resolve({needsConfirm:true, reason:String(result.error || 'Work is running in the other XR Build.')});
+          if (res.statusCode !== 200 || result.quitting !== true) throw Error(result.error || `The other XR Build refused to quit (${res.statusCode}).`);
+          resolve({needsConfirm:false});
+        } catch (error) { reject(error); }
+      });
+    });
+    req.on('timeout', () => req.destroy(Error('The other XR Build did not accept the quit request. No process was stopped.')));
+    req.on('error', reject); req.end(body);
+  });
+}
+export async function stopPortHolder(port, expected) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isSafeInteger(expected?.pid) || expected.pid <= 0
+      || typeof expected.started !== 'string' || !/^[\dT:.+Z-]+$/.test(expected.started)) throw Error('Cannot verify the port holder. No process was stopped.');
+  if (process.platform !== 'win32') throw Error('Stopping a port holder is only supported on Windows.');
+  // Recheck ownership AND process creation time in the same OS invocation that stops it.
+  const script = `$ErrorActionPreference='Stop'; $ids=@(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::','::ffff:127.0.0.1') } | Select-Object -ExpandProperty OwningProcess -Unique); if ($ids.Count -ne 1 -or $ids[0] -ne ${expected.pid}) { exit 3 }; $p=Get-CimInstance Win32_Process -Filter 'ProcessId = ${expected.pid}'; if (!$p -or $p.CreationDate.ToUniversalTime().ToString('o') -ne '${expected.started}') { exit 3 }; Stop-Process -Id ${expected.pid} -Force`;
+  await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {windowsHide:true, timeout:10000}, error => {
+    if (error) reject(Error('The port holder changed or could not be stopped. No replacement panel was started; Retry to check again.'));
+    else resolve();
+  }));
 }
 export async function coreInUse(root) {
   const server = path.join(root, 'packages/control-panel/src/server.ts'), child = path.join(root, 'tools/panel-bootstrap/child.mjs');

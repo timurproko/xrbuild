@@ -206,8 +206,10 @@ Those user-mode entry points resolve `XRB_HOME`, else `%USERPROFILE%\.xrbuild`. 
 development, `start-repo.vbs` or `pnpm panel:repo` explicitly selects the current checkout's `.xrbuild/`,
 even when `XRB_HOME` points elsewhere. No separate project checkout is needed for the repository's local apps. An optional `--projects=<path>` (or `XRB_PROJECTS_HOME`) selects another project root; without it, projects remain in the selected workspace. User mode defaults to `http://127.0.0.1:5180`; explicit workspace
 launches, including repository mode, default to `http://127.0.0.1:5181`. The two panels can run together.
-`XRB_PANEL_PORT` overrides either default for that invocation. If another checkout already owns 5181, the
-launcher refuses to open its different workspace; set a different `XRB_PANEL_PORT` for the new launch.
+`XRB_PANEL_PORT` overrides either default for that invocation. If another checkout already owns that port,
+the shortcut cleanly closes its idle panel before switching. A busy panel or another program requires **Stop and switch**;
+**Keep it running** leaves it untouched. A panel that accepted quit but remains open after 30 seconds is closed after
+rechecking its process. Terminal launches refuse a different core/workspace; use a different `XRB_PANEL_PORT` to keep both.
 
 The header's **update** label and Update menu dot notice new commits on either repository's remote default branch. A lightweight read-only check runs at panel start and every five minutes while idle; it never fetches or pulls, skips active jobs, and stays silent offline. Local settings/project edits do not affect the notice. Click the label or **Update** to start the existing explicit update and safety checks.
 
@@ -243,7 +245,8 @@ tools/add-dev-to-start.vbs
 ```
 
 It invokes `start-repo.vbs`, explicitly selects `<checkout>/.xrbuild/` and normally uses port 5181, so the ordinary
-and development panels can run together. A port serving another workspace is refused, not opened.
+and development panels can run together. A port serving another core/workspace is switched using the
+[clean-quit and confirmation rules](docs/shortcut-startup.md), never silently opened as the requested panel.
 `XRB_PANEL_PORT` can override either port for that invocation.
 
 Both shortcut installers store absolute checkout paths: install them from the stable primary checkout after
