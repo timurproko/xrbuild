@@ -2,9 +2,9 @@
 
 ## 1. Workspace preset store with a permanent Default
 
-- [ ] 1.1 `hands-presets-state.ts`: read, validate, revision, atomic write, invalid file stays reported; `readHandPreset` resolves Default and unknown ids.
-- [ ] 1.2 Preset routes: list, add (copy), rename, delete, select, import; `default` cannot be renamed or deleted; 409 on a stale revision.
-- [ ] 1.3 Tests for the store and routes.
+- [x] 1.1 `hands-presets-state.ts`: read, validate, revision, atomic write, invalid file stays reported; `readHandPreset` resolves Default and unknown ids.
+- [x] 1.2 Preset routes: list, add (copy), rename, delete, select, import; `default` cannot be renamed or deleted; 409 on a stale revision.
+- [x] 1.3 Tests for the store and routes.
 
 ## 2. Hands page edits the selected preset
 

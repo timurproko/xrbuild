@@ -1,0 +1,135 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { assertWritablePath } from './project-access.ts';
+import { HttpError } from './http.ts';
+import { handProfile, type HandProfile } from '../../sdk/src/hand-profile.ts';
+import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
+import { readHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
+import type { HandProviderKey } from './hand-providers.ts';
+
+export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice }
+export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; revision: string }
+export const validHandPresetId = (id: unknown): id is string => typeof id === 'string' && /^(default|p-[a-zA-Z0-9-]{1,64})$/.test(id);
+const FILE = 'config/hands/presets.json', MAX_BYTES = 512 * 1024, MAX_PRESETS = 100;
+const hash = (bytes: Buffer | null) => createHash('sha256').update(bytes ?? 'missing').digest('hex');
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+function nameOf(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 40 || /[\x00-\x1f\x7f]/.test(value)) throw new HttpError(400, 'Preset name must contain 1 to 40 printable characters');
+  return value.trim();
+}
+function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
+  if (!object(raw) || raw.version !== 1 || !validHandPresetId(raw.selected) || !Array.isArray(raw.presets) || raw.presets.length > MAX_PRESETS) throw new Error('Invalid preset store');
+  const ids = new Set(['default']), names = new Set(['Default']);
+  const presets = raw.presets.map(value => {
+    if (!object(value) || !validHandPresetId(value.id) || ids.has(value.id) || value.provider !== null && !validHandProviderKey(value.provider) || !object(value.profile)) throw new Error('Invalid preset');
+    const name = nameOf(value.name);
+    if (names.has(name)) throw new Error('Duplicate preset name');
+    ids.add(value.id); names.add(name);
+    return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing) };
+  });
+  if (!ids.has(raw.selected)) throw new Error('Selected preset is missing');
+  const { revision: _revision, ...rest } = raw;
+  return { ...rest, version: 1, selected: raw.selected, presets };
+}
+export async function readHandPresetsState(core: string, workspace: string): Promise<HandPresetsState> {
+  const file = path.join(workspace, FILE); assertWritablePath(core, workspace, file);
+  const stat = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  if (!stat) return { version: 1, selected: 'default', presets: [], revision: hash(null) };
+  if (!stat.isFile() || stat.size > MAX_BYTES) throw new HttpError(409, 'Hands preset store is unsafe or oversized');
+  const handle = await fs.open(file, 'r'); let bytes: Buffer;
+  try {
+    const opened = await handle.stat();
+    if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1) throw new HttpError(409, 'Hands preset store changed while opening');
+    const buffer = Buffer.alloc(MAX_BYTES + 1); let size = 0;
+    while (size < buffer.length) { const r = await handle.read(buffer, size, buffer.length - size, null); if (!r.bytesRead) break; size += r.bytesRead; }
+    if (size > MAX_BYTES) throw new HttpError(409, 'Hands preset store is oversized');
+    bytes = buffer.subarray(0, size);
+  } finally { await handle.close(); }
+  try { return { ...validate(JSON.parse(bytes.toString('utf8'))), revision: hash(bytes) }; }
+  catch { throw new HttpError(409, 'Hands preset store is invalid; review config/hands/presets.json'); }
+}
+export async function writeHandPresetsState(core: string, workspace: string, revision: unknown, update: (state: HandPresetsState) => void): Promise<HandPresetsState> {
+  if (typeof revision !== 'string') throw new HttpError(400, 'Hands preset revision required');
+  const file = path.join(workspace, FILE), lock = `${file}.lock`, temp = `${file}.${randomUUID()}.tmp`;
+  assertWritablePath(core, workspace, file); await fs.mkdir(path.dirname(file), { recursive: true });
+  const lease = await fs.open(lock, 'wx', 0o600).catch((e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') throw new HttpError(409, 'Hands preset lock exists; verify its writer stopped before recovery'); throw e; });
+  try {
+    const state = await readHandPresetsState(core, workspace);
+    if (state.revision !== revision) throw new HttpError(409, 'Hands presets changed; reload before saving');
+    update(state);
+    let validated; try { validated = validate(state); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    const { revision: _revision, ...raw } = state;
+    const content = JSON.stringify({ ...raw, ...validated }, null, 2);
+    if (Buffer.byteLength(content) > MAX_BYTES) throw new HttpError(400, 'Hands preset store is oversized');
+    assertWritablePath(core, workspace, temp); await fs.writeFile(temp, content, { flag: 'wx', mode: 0o600 });
+    if ((await readHandPresetsState(core, workspace)).revision !== revision) throw new HttpError(409, 'Hands presets changed before saving');
+    assertWritablePath(core, workspace, file); await fs.rename(temp, file);
+    return await readHandPresetsState(core, workspace);
+  } finally { await fs.rm(temp, { force: true }); await lease.close(); await fs.unlink(lock); }
+}
+export async function readHandPreset(core: string, workspace: string, id: unknown = 'default'): Promise<HandPreset & { missing: boolean; state: HandsState }> {
+  if (id !== undefined && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
+  if (id && id !== 'default') {
+    const store = await readHandPresetsState(core, workspace), preset = store.presets.find(p => p.id === id);
+    if (preset) return { ...structuredClone(preset), missing: false, state: { exists: preset.provider !== null, provider: preset.provider, revision: store.revision, profile: preset.profile, raw: { ...preset.profile, postprocessing: preset.postprocessing } } };
+  }
+  const state = await readHandsState(core, workspace);
+  return { id: 'default', name: 'Default', provider: state.provider, profile: state.profile, postprocessing: meshChoice(state.raw.postprocessing), missing: !!id && id !== 'default', state };
+}
+export async function readSelectedHandPreset(core: string, workspace: string) {
+  // A damaged named store must not make Default unusable. The list API still reports the damage.
+  let selected = 'default';
+  try { selected = (await readHandPresetsState(core, workspace)).selected; } catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
+  return readHandPreset(core, workspace, selected);
+}
+export const handPresetsList = (state: HandPresetsState) => ({ presets: [{ id: 'default', name: 'Default' }, ...state.presets.map(({ id, name }) => ({ id, name }))], selected: state.selected, revision: state.revision });
+function uniqueName(state: HandPresetsState, base: string) {
+  let name = base, n = 2;
+  while (name === 'Default' || state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, 40 - suffix.length) + suffix; }
+  return name;
+}
+export async function mutateHandPresets(core: string, workspace: string, action: 'add' | 'rename' | 'delete' | 'select' | 'import', id: string | undefined, body: Record<string, unknown>) {
+  if (id && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
+  if (id === 'default' && (action === 'rename' || action === 'delete')) throw new HttpError(400, 'Default cannot be renamed or deleted');
+  const source = action === 'add' ? await readHandPreset(core, workspace, body.from ?? 'default') : null;
+  if (source?.missing) throw new HttpError(404, 'Preset to copy is missing');
+  return writeHandPresetsState(core, workspace, body.revision, state => {
+    if (action === 'add') {
+      if (source!.id !== 'default' && source!.state.revision !== state.revision) throw new HttpError(409, 'Preset changed before copying');
+      const name = nameOf(body.name);
+      if (name === 'Default' || state.presets.some(p => p.name === name)) throw new HttpError(400, 'Preset name is already used');
+      const next = { id: `p-${randomUUID()}`, name, provider: source!.provider, profile: source!.profile, postprocessing: source!.postprocessing };
+      state.presets.push(next); state.selected = next.id;
+    } else if (action === 'select') {
+      if (!validHandPresetId(body.id) || body.id !== 'default' && !state.presets.some(p => p.id === body.id)) throw new HttpError(404, 'Preset is missing');
+      state.selected = body.id;
+    } else if (action === 'import') {
+      if (!Array.isArray(body.presets) || body.presets.length > MAX_PRESETS) throw new HttpError(400, 'Invalid browser presets');
+      for (const entry of body.presets) {
+        if (!object(entry) || !object(entry.values)) throw new HttpError(400, 'Invalid browser preset');
+        const profile: Record<string, unknown> = { offsetMm: {}, appearance: {} };
+        if (object(entry.values.adjust)) for (const [key, value] of Object.entries(entry.values.adjust)) {
+          const [group, field] = key.split('.');
+          if ((group === 'offsetMm' || group === 'appearance') && field) (profile[group] as Record<string, unknown>)[field] = value;
+          else if (key === 'sizeFactor') profile.sizeFactor = value;
+        }
+        const mesh = entry.values.mesh, postprocessing = meshChoice(undefined);
+        if (object(mesh) && typeof mesh.layer === 'string' && mesh.layer) {
+          const slash = mesh.layer.lastIndexOf('/'), selected = { owner: mesh.layer.slice(0, slash), id: mesh.layer.slice(slash + 1) };
+          postprocessing.selected = selected;
+          postprocessing.settings[mesh.layer] = { version: 1, values: object(mesh.settings) ? mesh.settings : {} };
+        }
+        state.presets.push({ id: `p-${randomUUID()}`, name: uniqueName(state, nameOf(entry.name)), provider: null, profile: handProfile(profile), postprocessing: meshChoice(postprocessing) });
+      }
+    } else {
+      const preset = state.presets.find(p => p.id === id);
+      if (!preset) throw new HttpError(404, 'Preset is missing');
+      if (action === 'rename') {
+        const name = nameOf(body.name);
+        if (name === 'Default' || state.presets.some(p => p.id !== id && p.name === name)) throw new HttpError(400, 'Preset name is already used');
+        preset.name = name;
+      } else { state.presets = state.presets.filter(p => p.id !== id); if (state.selected === id) state.selected = 'default'; }
+    }
+  });
+}

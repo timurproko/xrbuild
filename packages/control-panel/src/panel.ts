@@ -49,6 +49,7 @@ import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plug
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
+import { readHandPresetsState, handPresetsList, mutateHandPresets } from './hands-presets-state.ts';
 import { readHandsState, saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, prepareHandInput, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
@@ -2208,6 +2209,19 @@ export class Panel {
       const file = api.at(-1)!;
       if (!(await this.packages.delete(channel, file))) throw new HttpError(404, `no package ${file}`);
       sendJson(res, 200, { deleted: file });
+      return true;
+    }
+    if (api[0] === 'hands' && api[1] === 'presets') {
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, handPresetsList(await readHandPresetsState(this.repo, this.workspace))); return true; }
+      const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'selected' && method === 'PUT' ? 'select'
+        : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
+      if (!action) return false;
+      if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview) throw new HttpError(409, 'Wait for Hands preparation before saving presets');
+      this.savingHands = true;
+      try {
+        const saved = await mutateHandPresets(this.repo, this.workspace, action, action === 'rename' || action === 'delete' ? api[2] : undefined, await readJson<Record<string, unknown>>(req));
+        this.hub.send('hands-changed', {}); sendJson(res, 200, handPresetsList(saved));
+      } finally { this.savingHands = false; }
       return true;
     }
     switch (key) {

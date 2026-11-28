@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { once } from 'node:events';
+import test from 'node:test';
+import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets } from '../src/hands-presets-state.ts';
+import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+
+async function fixture(t: test.TestContext) {
+  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, 'presets-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  return { core, workspace };
+}
+test('passive Default, stable ids, copies, missing fallback and revision conflicts', async t => {
+  const { core, workspace } = await fixture(t);
+  assert.equal((await readHandPresetsState(core, workspace)).selected, 'default');
+  assert.equal((await readHandPreset(core, workspace)).profile.sizeFactor, 1);
+  await assert.rejects(fs.stat(workspace), /ENOENT/);
+  await saveHandAdjustments(core, workspace, { sizeFactor: 1.2 }, (await readHandsState(core, workspace)).revision);
+  const original = await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8');
+  let store = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Showcase', revision: (await readHandPresetsState(core, workspace)).revision });
+  const id = store.selected;
+  assert.equal((await readHandPreset(core, workspace, id)).profile.sizeFactor, 1.2);
+  await assert.rejects(mutateHandPresets(core, workspace, 'rename', id, { name: 'Stale', revision: 'stale' }), /changed/);
+  store = await mutateHandPresets(core, workspace, 'rename', id, { name: 'Renamed', revision: store.revision });
+  assert.equal(store.selected, id);
+  for (const action of ['rename', 'delete'] as const) await assert.rejects(mutateHandPresets(core, workspace, action, 'default', { name: 'Oops', revision: store.revision }), /Default/);
+  store = await mutateHandPresets(core, workspace, 'delete', id, { revision: store.revision });
+  assert.equal(store.selected, 'default');
+  const missing = await readHandPreset(core, workspace, id);
+  assert.equal(missing.missing, true); assert.equal(missing.id, 'default'); assert.equal(missing.profile.sizeFactor, 1.2);
+  assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), original);
+});
+test('import handles names and flattened browser values; invalid store is never replaced and Default stays usable', async t => {
+  const { core, workspace } = await fixture(t);
+  let store = await readHandPresetsState(core, workspace);
+  store = await mutateHandPresets(core, workspace, 'import', undefined, { revision: store.revision, presets: [
+    { name: 'Default', values: { adjust: { 'offsetMm.x': 12, sizeFactor: 1.1, 'appearance.opacity': .4 } } },
+    { name: 'Default', values: { mesh: { layer: 'workspace:example/surface', settings: { quality: 2 } } } },
+  ] });
+  assert.deepEqual(store.presets.map(p => p.name), ['Default 2', 'Default 3']);
+  assert.equal(store.presets[0].profile.offsetMm.x, 12); assert.equal(store.presets[0].profile.appearance.opacity, .4);
+  assert.deepEqual(store.presets[1].postprocessing.selected, { owner: 'workspace:example', id: 'surface' });
+  const file = path.join(workspace, 'config/hands/presets.json');
+  for (const bytes of ['{broken', 'x'.repeat(512 * 1024 + 1), JSON.stringify({ version: 1, selected: 'p-missing', presets: [] })]) {
+    await fs.writeFile(file, bytes);
+    await assert.rejects(readHandPresetsState(core, workspace));
+    await assert.rejects(mutateHandPresets(core, workspace, 'add', undefined, { revision: store.revision, name: 'New' }));
+    assert.equal((await readSelectedHandPreset(core, workspace)).id, 'default');
+    assert.equal(await fs.readFile(file, 'utf8'), bytes);
+  }
+});
+test('preset routes list, copy, rename, select, import and delete with stale-save protection', async t => {
+  const { core, workspace } = await fixture(t), port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening'); t.after(() => app.close());
+  const origin = `http://127.0.0.1:${port}`;
+  const request = async (method = 'GET', suffix = '', body?: unknown) => fetch(`${origin}/api/hands/presets${suffix}`, { method, headers: { origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  let list = await (await request()).json(); assert.deepEqual(list.presets, [{ id: 'default', name: 'Default' }]);
+  let response = await request('POST', '', { name: 'Named', from: 'default', revision: list.revision }); assert.equal(response.status, 200);
+  const old = list.revision; list = await response.json(); const id = list.selected;
+  assert.equal((await request('PATCH', `/${id}`, { name: 'Stale', revision: old })).status, 409);
+  list = await (await request('PATCH', `/${id}`, { name: 'Renamed', revision: list.revision })).json();
+  assert.equal(list.presets[1].name, 'Renamed');
+  list = await (await request('PUT', '/selected', { id: 'default', revision: list.revision })).json(); assert.equal(list.selected, 'default');
+  list = await (await request('POST', '/import', { presets: [{ name: 'Imported', values: {} }], revision: list.revision })).json(); assert.equal(list.presets.length, 3);
+  for (const method of ['PATCH', 'DELETE']) assert.equal((await request(method, '/default', { name: 'No', revision: list.revision })).status, 400);
+  list = await (await request('DELETE', `/${id}`, { revision: list.revision })).json(); assert.equal(list.presets.length, 2);
+});
