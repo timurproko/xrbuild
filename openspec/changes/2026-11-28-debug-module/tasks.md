@@ -8,9 +8,9 @@
 
 ## 2. Core topics from existing data
 
-- [ ] 2.1 Publish `core.frame` from the SDK with fps, frame time, average, 1% and 0.1% lows over 1024 frames, render time and hand latency; test the lows on fixed frame sequences.
-- [ ] 2.2 Publish `core.session` from the host's status values; test the mapping.
-- [ ] 2.3 Expose the input provider's image streams as `core.cameras` and switch streams with watch state; test on and off without restart.
+- [x] 2.1 Publish `core.frame` from the SDK with fps, frame time, average, 1% and 0.1% lows over 1024 frames, render time and hand latency; test the lows on fixed frame sequences.
+- [x] 2.2 Publish `core.session` from the host's status values; test the mapping.
+- [x] 2.3 Expose the input provider's image streams as `core.cameras` and switch streams with watch state; test on and off without restart.
 
 ## 3. Shared chart library, embedded debug plugin and cards
 

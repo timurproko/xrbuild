@@ -29,6 +29,7 @@
 #include "app_icon.h"
 #include "app_scheme.h"
 #include "args.h"
+#include "debug_topics.h"
 #include "hand_recording.h"
 #include "../../provider-session/acquisition.h"
 #include "host_channel.h"
@@ -185,7 +186,16 @@ int main() {
     LOGI("[hands] %s", text.c_str());
     publishStatus(s, hz, text);
   };
-  std::atomic<bool> cameraStream{args.cameraView && args.cameraStream};
+  // Image streams run with --camera-view=on while a kSetCameras asked for them or a channel client
+  // watches the core.cameras debug topic; switched without restart.
+  std::atomic<bool> cameraStream{debugtopics::cameraStreamWanted(args.cameraView, args.cameraStream, false)};
+  std::mutex cameraMutex;
+  bool setCamerasWant = args.cameraStream;  // under cameraMutex
+  auto updateCameraStream = [&] {
+    std::lock_guard<std::mutex> g(cameraMutex);
+    const bool on = debugtopics::cameraStreamWanted(args.cameraView, setCamerasWant, chan.debugWatched("core.cameras"));
+    if (cameraStream.exchange(on) != on) LOGI("[host] camera images %s", on ? "on" : "off");
+  };
   sink.image = [&](const XrbImage& image) {
     if (!cameraStream.load()) return;
     std::vector<uint8_t> p;
@@ -421,7 +431,11 @@ int main() {
         return;
       }
       if (bool want = false; decodeSetCameras(d, n, &want)) {
-        cameraStream = args.cameraView && want;
+        {
+          std::lock_guard<std::mutex> g(cameraMutex);
+          setCamerasWant = want;
+        }
+        updateCameraStream();
         return;
       }
       if (bool want = false; decodeSetProjection(d, n, &want)) {
@@ -434,7 +448,12 @@ int main() {
       pageReport = r;
       lastPageFrameMs = channel::hostTimeMs();
     };
+    chan.onDebugWatch = [&](const std::vector<std::string>&) { updateCameraStream(); };
     if (!chan.start()) throw std::runtime_error("host channel: cannot open a loopback socket");
+    // The host's own debug topics: core.session (published below while watched) and core.cameras (the
+    // image streams themselves travel as kDebugImage; watching the topic switches them on).
+    chan.publishDebug(debugtopics::sessionDeclaration());
+    if (args.cameraView) chan.publishDebug(debugtopics::camerasDeclaration());
     // Tools (the control panel) read the channel address and the status lines from stdout.
     const bool statusOut = args.status == "stdout";
     if (statusOut) {
@@ -587,6 +606,7 @@ int main() {
     bool firstFrameLogged = false;
     const ULONGLONG startMs = GetTickCount64();
     ULONGLONG nextStatusMs = startMs + 1000;
+    ULONGLONG nextSessionMs = startMs;  // core.session: once a second while a client watches it
     // View switch in progress: black is presented until the page painted at its new size and the
     // display had this long to change its mode (3D<->2D), as the clean exit gives it time too.
     constexpr ULONGLONG kViewSwitchBlackMs = 600;
@@ -657,8 +677,10 @@ int main() {
         }
         LOGI("[host] page %.1f fps, hands %.0f Hz, %d channel client(s)", fps, handsHz.load(), chan.clientCount());
       }
-      if (statusOut && GetTickCount64() >= nextStatusMs) {
-        nextStatusMs += 1000;
+      const ULONGLONG nowMs = GetTickCount64();
+      const bool statusDue = statusOut && nowMs >= nextStatusMs;
+      const bool sessionDue = nowMs >= nextSessionMs && chan.debugWatched("core.session");
+      if (statusDue || sessionDue) {
         static const char* kStates[] = {"starting", "running", "needs-setup", "device-missing", "failed"};
         HostStatus st;
         st.uptimeS = (GetTickCount64() - startMs) / 1000.0;
@@ -676,8 +698,15 @@ int main() {
         st.handsHz = handsOn ? handsHz.load() : 0;
         st.handCount = handCount;
         st.clients = chan.clientCount();
-        printf("@status %s\n", statusJson(st).c_str());
-        fflush(stdout);
+        if (statusDue) {
+          nextStatusMs += 1000;
+          printf("@status %s\n", statusJson(st).c_str());
+          fflush(stdout);
+        }
+        if (sessionDue) {
+          nextSessionMs = nowMs + 1000;
+          chan.publishDebug(debugtopics::sessionData(st, channel::hostTimeMs()));
+        }
       }
       if (presenter.hasFrame() && !firstFrameLogged) {
         firstFrameLogged = true;
