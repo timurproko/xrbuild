@@ -14,23 +14,23 @@ test('Settings uses normal dropdowns, comes last, autosaves and never changes pl
     const develop = await evaluate(`document.querySelector('#settings').innerHTML`);
     await evaluate(`document.querySelector('[data-surface="components"]').click()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]')`);
-    assert.equal(await evaluate(`document.querySelector('#settings h2').textContent`), 'UI Kit');
-    assert.equal(await evaluate(`document.querySelectorAll('#settings .dropdown').length`), 1);
+    assert.equal(await evaluate(`document.querySelector('#settings h2').textContent`), 'Hands');
+    assert.equal(await evaluate(`document.querySelectorAll('#settings .dropdown').length`), 2);
     assert.equal(await evaluate(`!!document.querySelector('#act-run,#act-package,#act-publish,#settings .xrb-help')`), false);
-    await evaluate(`document.querySelector('#settings .dropdown-btn').click()`);
+    await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!document.querySelector('[role="option"]')`);
     await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(x=>x.textContent.trim()==='Accent').click()`);
-    await until(`document.querySelector('#settings input')?.value==='accent'`);
+    await until(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]')?.value==='accent'`);
     for (let i = 0; i < 100 && (await f.get()).manifest.componentSettings?.['bundled:ui-kit']?.theme !== 'accent'; i++) await sleep(50);
     assert.equal((await f.get()).manifest.componentSettings['bundled:ui-kit'].theme, 'accent');
     // A second quick edit uses the existing serialized settings writer.
-    await evaluate(`document.querySelector('#settings .dropdown-btn').click()`);
+    await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!document.querySelector('[role="option"]')`);
     await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(x=>x.textContent.trim()==='Default').click()`);
     for (let i = 0; i < 100 && (await f.get()).manifest.componentSettings?.['bundled:ui-kit']?.theme !== 'default'; i++) await sleep(50);
     assert.equal((await f.get()).manifest.componentSettings['bundled:ui-kit'].theme, 'default');
     await navigate(f.server.url, `!!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]')`);
-    assert.equal(await evaluate(`document.querySelector('#settings input').value`), 'default');
+    assert.equal(await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').value`), 'default');
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     await until(`!!document.querySelector('[data-surface="display"][aria-selected="true"]') && !document.querySelector('#settings [aria-busy="true"]')`);
     assert.equal(await evaluate(`document.querySelector('#settings').innerHTML`), develop);
@@ -44,6 +44,8 @@ test('Settings uses normal dropdowns, comes last, autosaves and never changes pl
     // Select by rendered name rather than relying on persisted preference keys.
     await evaluate(`Array.from(document.querySelectorAll('#projects .proj')).find(x=>x.textContent.trim()==='plain')?.click()`);
     await until(`document.querySelector('#projects .proj.selected')?.textContent.trim()==='plain'`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-surface="components"]')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('[data-surface="components"]')`), true);
+    await evaluate(`document.querySelector('[data-surface="components"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('[name="handPreset"]').value`), 'default');
   });
 });

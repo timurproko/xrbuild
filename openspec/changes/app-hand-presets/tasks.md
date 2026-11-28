@@ -15,9 +15,9 @@
 
 ## 3. Per-app Hand preset choice
 
-- [ ] 3.1 `handPreset` accepted in the manifest and in embedded run settings, shape-validated.
-- [ ] 3.2 Settings tab shown for every app with a Hands group holding the Hand preset select, disabled while the app runs; unknown id shows Default.
-- [ ] 3.3 Tests for saving and validation in both storage paths and for the select.
+- [x] 3.1 `handPreset` accepted in the manifest and in embedded run settings, shape-validated.
+- [x] 3.2 Settings tab shown for every app with a Hands group holding the Hand preset select, disabled while the app runs; unknown id shows Default.
+- [x] 3.3 Tests for saving and validation in both storage paths and for the select.
 
 ## 4. Preset used at start by run, publish and package; Launcher inheritance
 

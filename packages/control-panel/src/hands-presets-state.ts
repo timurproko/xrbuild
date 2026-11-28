@@ -10,7 +10,8 @@ import type { HandProviderKey } from './hand-providers.ts';
 
 export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice }
 export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; revision: string }
-export const validHandPresetId = (id: unknown): id is string => typeof id === 'string' && /^(default|p-[a-zA-Z0-9-]{1,64})$/.test(id);
+import { validHandPresetId } from './hand-preset-id.ts';
+export { validHandPresetId } from './hand-preset-id.ts';
 const FILE = 'config/hands/presets.json', MAX_BYTES = 512 * 1024, MAX_PRESETS = 100;
 const hash = (bytes: Buffer | null) => createHash('sha256').update(bytes ?? 'missing').digest('hex');
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
