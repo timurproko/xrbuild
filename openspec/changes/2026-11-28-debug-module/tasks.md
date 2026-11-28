@@ -30,6 +30,6 @@
 
 ## 6. Per-app preset and app page card
 
-- [ ] 6.1 Add `debugPreset` to personal run settings with default, preset and None, and the global default preset; test resolution and the deleted-preset fallback.
-- [ ] 6.2 Replace the Analytics card and Cameras toggle on the app page with the Debug card for the resolved preset; keep the header rate chips.
-- [ ] 6.3 Write the Debug guide and update the embedded extension contract with the `debug-module` export and topic contract.
+- [x] 6.1 Add `debugPreset` to personal run settings with default, preset and None, and the global default preset; test resolution and the deleted-preset fallback.
+- [x] 6.2 Replace the Analytics card and Cameras toggle on the app page with the Debug card for the resolved preset; keep the header rate chips.
+- [x] 6.3 Write the Debug guide and update the embedded extension contract with the `debug-module` export and topic contract.

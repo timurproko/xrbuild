@@ -172,7 +172,7 @@ button.publication-hero-menu.disabled .publication-status-dot { background: var(
 .log-head { margin-top: 2px; }
 .log-head .label { margin: 0; }
 /* Compact toggle placement is feature layout; its visuals come from xrb-toggle-pill. */
-.actions .xrb-toggle-pill, .xrb-toggle-pill.dev-server-toggle, #camera-toggle { margin-left: auto; }
+.actions .xrb-toggle-pill, .xrb-toggle-pill.dev-server-toggle { margin-left: auto; }
 .actions .xrb-toggle-pill + .xrb-toggle-pill, .xrb-toggle-pill.dev-server-toggle + .xrb-toggle-pill, .display-options .xrb-toggle-pill { margin-left: 0; }
 /* ---- icon studio */
 .studio { display: flex; flex-direction: column; gap: 10px; }
@@ -311,7 +311,6 @@ input.rename:focus-visible, .sec-input:focus-visible { outline: none; }
 .actions .act .row > .state { margin-left: auto; }
 /* Log filters: icon + count per kind; off = dimmed */
 #activity-log, #activity-jobs { min-width: 0; }
-#camera-toggle { margin: 0; }
 .log-debug { display: inline-flex; gap: 4px; max-width: 150px; overflow-x: auto; }
 .log-debug .log-filter { flex: none; }
 .log-clear { margin-left: auto; }
@@ -355,8 +354,8 @@ input.rename:focus-visible, .sec-input:focus-visible { outline: none; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 
 /* Camera view in the Running card: the input provider's debug images, e.g. per camera infrared (with 2D boxes) and colour. */
-.cameras { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.cameras .cam { position: relative; min-width: 0; }
-.cameras canvas { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--line); border-radius: 6px; }
-.cameras .cam-label { position: absolute; left: 6px; top: 6px; font-size: .66rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: rgba(0, 0, 0, .55); color: #fff; pointer-events: none; }
-.cameras .cam-note { grid-column: 1 / -1; font-size: .74rem; color: var(--muted); }
+.run-debug { display: grid; gap: 10px; }
+.run-debug .xrb-debug-card { padding: 10px 12px; }
+.run-debug-preset { font-size: .78rem; }
+.run-debug-choice { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
+.run-debug-choice select { min-height: 28px; padding: 2px 8px; font-size: .8rem; }

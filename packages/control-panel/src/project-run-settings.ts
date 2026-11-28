@@ -16,6 +16,8 @@ export interface ProjectRunValues {
   fullscreen: boolean;
   flat: boolean;
   cameraView: boolean;
+  /** Debug preset: absent uses the global default, a preset id selects it, `none` shows no Debug card. */
+  debugPreset?: string;
   providerSettings?: Record<string, ProviderRunOverride>;
 }
 export type ProjectRunOverrides = Partial<ProjectRunValues>;
@@ -28,6 +30,7 @@ export interface ProjectRunSettings {
 }
 const MAX_BYTES = 8192;
 const PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const DEBUG_PRESET = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 export const projectStorageKey = (p: Project) => p.origin === 'bundled' && !p.workingRoot
@@ -52,6 +55,7 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
     if (key === 'display') valid = typeof field === 'string' && PROVIDER.test(field);
     if (key === 'monitor') valid = Number.isInteger(field) && Number(field) >= 0 && Number(field) <= 255;
     if (['fullscreen', 'flat', 'cameraView'].includes(key)) valid = typeof field === 'boolean';
+    if (key === 'debugPreset') valid = typeof field === 'string' && DEBUG_PRESET.test(field);
     if (key === 'providerSettings') valid = object(field) && Object.keys(field).length <= 16 && Object.entries(field).every(([provider, record]) =>
       PROVIDER.test(provider) && object(record) && Object.keys(record).every(key => ['owner', 'schema', 'values'].includes(key))
       && typeof record.owner === 'string' && /^(bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(record.owner)

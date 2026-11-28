@@ -53,10 +53,11 @@ test('a multi-select without a summary names one choice, counts several and name
   assert.ok(js.includes("label=owner.dataset.summary||(chosen.length>1?`${chosen.length} selected${off.length?` · ${off.map(o=>o.label).join(', ')}`:''}`:chosen[0]?.label)||'None';"));
 });
 
-test('empty Analytics matches the Jobs not-yet wording in both run states',()=>{
-  const analytics=app.slice(app.indexOf("$('#run-metrics').innerHTML ="),app.indexOf('// Not started / Starting'));
-  assert.equal((analytics.match(/<div class="empty-note">No data yet\.<\/div>/g)??[]).length,2,'idle and running-without-metrics use the same note');
-  assert.doesNotMatch(analytics,/No data\./);
+test('the Debug card replaces Analytics and its empty cards keep the not-yet wording',async()=>{
+  const cards=await (await import('node:fs/promises')).readFile(new URL('../../../embedded/plugins/debug/browser/cards.mjs',import.meta.url),'utf8');
+  assert.match(cards,/'No data yet\.'/);
+  assert.doesNotMatch(cards,/No data\.'/);
+  assert.doesNotMatch(app,/run-metrics|act-cams|renderCameras/);
   assert.match(app,/No jobs yet\./);
 });
 
