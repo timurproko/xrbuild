@@ -109,7 +109,9 @@
 
 ## Not in this change
 
-- Mesh processing in publishes, packages or on a station device.
+- Shipping the Mesh layer with a package. Presets already store the Mesh layer and its settings so that a later,
+  separate change can embed the preset's mesh plugin as a package dependency on build or export. This change only
+  saves it in the preset and uses it for runs started from the panel.
 - Inheritance between packages: by decision every package uses the preset embedded when it was built, also when
   opened from a packaged Launcher.
 

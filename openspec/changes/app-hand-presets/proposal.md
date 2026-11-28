@@ -26,7 +26,8 @@ each start with their own, also when published or packaged for a device where th
 - Publishes and packages (including station packages) embed the preset's provider, Transform and Display values
   at build time and always run with them; later preset edits never change a built package. An app opened from a
   packaged Launcher uses the preset embedded in its own package. The Mesh layer (the optional drawn hand surface
-  from a mesh plugin) stays desktop-only, as it is today for portable output.
+  from a mesh plugin) is saved in the preset and used for runs from the panel; shipping it inside packages as a
+  dependency is a separate later change.
 
 ## Impact
 
