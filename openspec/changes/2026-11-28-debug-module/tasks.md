@@ -2,9 +2,9 @@
 
 ## 1. Debug topics on the host channel
 
-- [ ] 1.1 Add the `debug` and `debug-control` message types to the host channel and the SDK protocol with declare, data, watch and page-publish operations; cover encoding, size caps and namespace rejection in protocol tests.
-- [ ] 1.2 Retain the newest declaration and value per topic, replay declarations to late clients and forward data only to watching clients; cover with host channel tests.
-- [ ] 1.3 Tell publishers whether a topic is watched and stop sampling when it is not; cover the no-watcher case in host and SDK tests.
+- [x] 1.1 Add the `debug` and `debug-control` message types to the host channel and the SDK protocol with declare, data, watch and page-publish operations; cover encoding, size caps and namespace rejection in protocol tests.
+- [x] 1.2 Retain the newest declaration and value per topic, replay declarations to late clients and forward data only to watching clients; cover with host channel tests.
+- [x] 1.3 Tell publishers whether a topic is watched and stop sampling when it is not; cover the no-watcher case in host and SDK tests.
 
 ## 2. Core topics from existing data
 

@@ -1,16 +1,29 @@
 // Client side of the host channel: one loopback WebSocket carrying eye poses,
 // hand frames, input status, the view and the station's parameters. Freshness over completeness: only the newest
 // message of each type is kept, older ones are simply replaced.
+// Debug topics: the page publishes declarations and data and learns which topics some client watches.
 import {
+  DEBUG_MAX_PAYLOAD_BYTES,
+  DEBUG_MAX_TOPICS,
+  decodeDebug,
   decodeMessage,
+  encodeDebugControl,
   encodePageFrame,
   encodeSetView,
+  HEADER_BYTES,
+  MSG_DEBUG,
   MSG_EYES,
   MSG_HANDS,
   MSG_PLATFORM,
   MSG_PROJECTION,
   MSG_STATUS,
   MSG_VIEW,
+  validDebugData,
+  validDeclaration,
+  validTopic,
+  type DebugData,
+  type DebugDeclaration,
+  type DebugMessage,
   type EyesMessage,
   type HandsMessage,
   type PagePerformance,
@@ -60,7 +73,9 @@ export class HostChannel {
   projection: ProjectionMessage | null = null;
   connected = false;
   /** messages received per type since start, for diagnostics */
-  readonly counts = { eyes: 0, hands: 0, status: 0, view: 0, platform: 0, projection: 0 };
+  readonly counts = { eyes: 0, hands: 0, status: 0, view: 0, platform: 0, projection: 0, debug: 0 };
+  /** debug topics some client watches (the host's `watched` state); empty while disconnected */
+  debugWatched: ReadonlySet<string> = new Set<string>();
 
   private profileListeners = new Set<Listener<unknown>>();
   onHandProfile(fn: Listener<unknown>): () => void { this.profileListeners.add(fn); return () => this.profileListeners.delete(fn); }
@@ -74,6 +89,11 @@ export class HostChannel {
     eyes: new Set<Listener<EyesMessage>>(), hands: new Set<Listener<HandsMessage>>(), status: new Set<Listener<StatusMessage>>(), view: new Set<Listener<ViewMessage>>(),
     platform: new Set<Listener<PlatformMessage>>(), projection: new Set<Listener<ProjectionMessage>>(),
   };
+  private readonly debugListeners = new Set<Listener<DebugMessage>>();
+  private readonly debugWatchedListeners = new Set<Listener<ReadonlySet<string>>>();
+  /** this page's declarations, re-sent on every (re)connect: a restarted host has lost them */
+  private readonly debugDeclarations = new Map<string, DebugDeclaration>();
+  private debugWatchList: string[] = [];
   private readonly createSocket: (url: string) => SocketLike;
   private readonly pageNow: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
@@ -96,6 +116,46 @@ export class HostChannel {
   onStatus(fn: Listener<StatusMessage>): () => void { this.listeners.status.add(fn); return () => this.listeners.status.delete(fn); }
   onView(fn: Listener<ViewMessage>): () => void { this.listeners.view.add(fn); return () => this.listeners.view.delete(fn); }
   onProjection(fn: Listener<ProjectionMessage>): () => void { this.listeners.projection.add(fn); return () => this.listeners.projection.delete(fn); }
+
+  /** Every debug message from the host: declarations, data of watched topics and the watched state. */
+  onDebug(fn: Listener<DebugMessage>): () => void { this.debugListeners.add(fn); return () => this.debugListeners.delete(fn); }
+  /** Called with the watched topics whenever they change (also with an empty set on disconnect). */
+  onDebugWatched(fn: Listener<ReadonlySet<string>>): () => void { this.debugWatchedListeners.add(fn); return () => this.debugWatchedListeners.delete(fn); }
+
+  /**
+   * Publishes a debug declaration or data. A declaration is kept and re-sent on every (re)connect, so declaring while
+   * disconnected is fine. Returns false (nothing sent) when not connected, the op is invalid or its payload exceeds
+   * the cap.
+   */
+  sendDebug(op: DebugDeclaration | DebugData): boolean {
+    if (op.op === 'declare') {
+      if (!validDeclaration(op)) return false;
+      this.debugDeclarations.set(op.topic, op);
+    } else if (!validDebugData(op)) return false;
+    return this.sendDebugControl(op);
+  }
+
+  /** Replaces this client's watch list (invalid names are dropped, at most 64); kept and re-sent on reconnect. */
+  watchDebug(topics: Iterable<string>): boolean {
+    this.debugWatchList = [...new Set([...topics].filter(validTopic))].slice(0, DEBUG_MAX_TOPICS);
+    return this.sendDebugControl({ op: 'watch', topics: this.debugWatchList });
+  }
+
+  private sendDebugControl(op: Parameters<typeof encodeDebugControl>[1]): boolean {
+    if (!this.socket || this.socket.readyState !== OPEN) return false;
+    const b = encodeDebugControl(this.host.hostNow(), op);
+    if (b.byteLength - HEADER_BYTES > DEBUG_MAX_PAYLOAD_BYTES) return false;
+    this.socket.send(b);
+    return true;
+  }
+
+  private setDebugWatched(topics: string[]): void {
+    const next = new Set(topics);
+    const prev = this.debugWatched;
+    if (next.size === prev.size && [...next].every((t) => prev.has(t))) return;
+    this.debugWatched = next;
+    for (const fn of this.debugWatchedListeners) fn(next);
+  }
 
   /** Converts a host timestamp (channel clock) to the page clock (performance.now). */
   hostToPage(hostTimeMs: number): number {
@@ -121,6 +181,7 @@ export class HostChannel {
     this.socket?.close();
     this.socket = null;
     this.connected = false;
+    this.setDebugWatched([]);
   }
 
   private connect(): void {
@@ -131,6 +192,8 @@ export class HostChannel {
     s.onopen = () => {
       this.connected = true;
       this.retryMs = RECONNECT_MIN_MS;
+      for (const d of this.debugDeclarations.values()) this.sendDebugControl(d);
+      if (this.debugWatchList.length) this.sendDebugControl({ op: 'watch', topics: this.debugWatchList });
     };
     s.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) this.handle(ev.data);
@@ -139,6 +202,7 @@ export class HostChannel {
     s.onclose = () => {
       this.connected = false;
       if (this.socket !== s || this.closed) return;
+      this.setDebugWatched([]);
       this.socket = null;
       this.retryHandle = this.setTimer(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, RECONNECT_MAX_MS);
@@ -148,6 +212,14 @@ export class HostChannel {
   private handle(data: ArrayBuffer): void {
     const profile = decodeProfileControl(data, MSG_HAND_PROFILE);
     if (profile) { for (const fn of this.profileListeners) fn(profile); return; }
+    if (data.byteLength >= HEADER_BYTES && new DataView(data).getUint8(0) === MSG_DEBUG) {
+      const debug = decodeDebug(data);
+      if (!debug) return;
+      this.counts.debug++;
+      if (debug.op === 'watched') this.setDebugWatched(debug.topics);
+      for (const fn of this.debugListeners) fn(debug);
+      return;
+    }
     const msg = decodeMessage(data);
     if (!msg) return;
     if (msg.type === MSG_EYES) {

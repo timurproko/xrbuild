@@ -29,6 +29,7 @@ set(HOST_SOURCES
   src/presenter.cpp
   src/app_scheme.cpp
   src/host_channel.cpp
+  src/debug_topics.cpp
   src/host_info.cpp
   src/app_icon.cpp
   src/status_report.cpp
@@ -67,7 +68,7 @@ add_custom_command(TARGET xrb-host POST_BUILD
   VERBATIM)
 
 # Unit tests for the host's pure functions (path mapping, coordinate frames).
-add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/status_report.cpp src/plugins.cpp
+add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/status_report.cpp src/plugins.cpp
   src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp
   "${XRB_PLUGIN_SDK}/tests/abi_check.c")
 # The ABI check is plain C11: it proves xrb_plugin.h compiles as C.
