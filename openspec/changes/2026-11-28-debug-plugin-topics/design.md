@@ -8,7 +8,7 @@ The native plugin interface gives a plugin a host structure whose first field is
 
 **Goals:** a plugin publishes with one call and no UI knowledge; older plugins keep working; a plugin cannot disturb core or another plugin's topics; cards are listed before a run.
 
-**Non-Goals:** plugin-supplied cards or modules; new card kinds; publishing from packager or publisher plugins; changing any private plugin.
+**Non-Goals:** plugin-supplied cards or modules (a panel module that needs a view no chart primitive can express may contribute a card in a later change, through the card contract the debug module already uses; native plugins stay data-only); new card kinds; publishing from packager or publisher plugins; changing any private plugin.
 
 ## Decisions
 
