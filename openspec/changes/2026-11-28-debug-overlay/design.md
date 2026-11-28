@@ -38,7 +38,7 @@ The debug plugin declares the shortcut as a panel setting of a new `shortcut` ty
 
 ### 6. Runs and packages use the same configuration
 
-For a run, the panel resolves the app's preset and passes `debug` with the module served from the panel. For a package, the packager snapshot adds the card library files under the app's package folder and writes the resolved preset, shortcut and relative module path into `xrb-app.json`. When the app resolves to None, `debug` is omitted and no library files are copied, so the package contains no debug code.
+For a run, the panel resolves the app's preset and passes `debug` with the module served from the panel. For a package, the packager snapshot adds the card library and the shared chart library files under the app's package folder and writes the resolved preset, shortcut and relative module path into `xrb-app.json`. When the app resolves to None, `debug` is omitted and no library files are copied, so the package contains no debug code.
 
 ## Risks / Trade-offs
 
