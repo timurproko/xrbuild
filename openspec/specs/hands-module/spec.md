@@ -138,15 +138,15 @@ Hands SHALL provide separate joint/bone visibility, diameters, colours and share
 
 ### Requirement: Grouped adjustment controls and explicit Apply
 
-Hands SHALL provide the Transform and Display tabs in the side panel. Each SHALL start with a Preset dropdown offering Default, saved presets and Custom when the values match none, with save and delete actions. Per-tab Reset to defaults SHALL remain. Finished edits, slider drags, presets and resets SHALL save automatically, without Apply.
+Hands SHALL provide the Transform and Display tabs in the side panel. Presets and Reset to defaults SHALL live in the shared presets menu in the tab bar rather than in each tab. Finished edits, slider drags, presets and resets SHALL save automatically, without Apply.
 
 #### Scenario: Reset one group
-- **WHEN** the user resets Transform
-- **THEN** only geometry returns to defaults (offset zero, size one) and saves immediately; appearance, selected source and provider calibration remain unchanged
+- **WHEN** the user chooses Reset to defaults in the presets menu
+- **THEN** geometry returns to defaults (offset zero, size one) and saves immediately; selected source and provider calibration remain unchanged
 
 #### Scenario: Appearance reset
-- **WHEN** the user resets Display
-- **THEN** default standard drawing saves immediately while geometry and source remain unchanged
+- **WHEN** the user chooses Reset to defaults in the presets menu
+- **THEN** default standard drawing saves immediately together with geometry, while the source remains unchanged
 
 #### Scenario: Drag without Apply
 - **WHEN** the user drags a slider or previews a color
@@ -157,8 +157,8 @@ Hands SHALL provide the Transform and Display tabs in the side panel. Each SHALL
 - **THEN** that finished change saves and delivers once, retaining validation and exact untouched linear colors
 
 #### Scenario: Choosing a preset
-- **WHEN** the person chooses a preset
-- **THEN** only that tab's values change and save, and the dropdown shows Custom after any later edit that matches no preset
+- **WHEN** the person chooses a preset in the presets menu
+- **THEN** all its values change and save, and the menu shows no check after any later edit that matches no preset
 
 ### Requirement: Honest Apply delivery status
 
@@ -378,29 +378,6 @@ Each numeric adjustment SHALL have its label above one row with a number input o
 - **WHEN** adjustments are displayed in light or dark at the normal panel width or in a 320-pixel-wide panel
 - **THEN** each number and slider remain beside one another, color swatches stay at their row end, and the content requires no horizontal scrolling
 
-### Requirement: Accessible section reset gear menus
-
-The Transform and Display tabs SHALL each show a plain gear in the tab bar that opens a small menu containing only Reset to defaults, right-aligned under the gear. Buttons and menus SHALL support keyboard and screen-reader use, Escape and outside-click dismissal. The viewport Reset SHALL remain separate.
-
-#### Scenario: Opening and operating a section menu
-- **WHEN** the person activates a tab's gear by pointer, Enter or Space
-- **THEN** its single Reset to defaults menu item is shown and keyboard reachable with focus in the menu
-- **AND** the trigger has an accessible tab-specific name and exposes its popup and expanded state
-
-#### Scenario: Dismissing a reset menu
-- **WHEN** the person presses Escape in an open menu or clicks outside it
-- **THEN** the menu closes without changing adjustments
-- **AND** Escape restores focus to that tab's gear button
-
-#### Scenario: Resetting exactly one section
-- **WHEN** the person activates Reset to defaults from a tab's menu
-- **THEN** the menu closes and that tab resets through the existing immediate commit path
-- **AND** the other tab's saved values and unfinished edits, selected source and provider calibration remain unchanged
-
-#### Scenario: Viewport reset is separate
-- **WHEN** the person uses Reset in the viewer toolbar
-- **THEN** it frames the monitor and resets the object without changing saved adjustments
-
 ### Requirement: Actionable Hands ownership recovery
 
 Hands SHALL distinguish its own draining acquisition from a different live owning page. Explicit Start SHALL automatically reconcile stale same-page or failed/dead same-panel ownership. Genuine live-page contention SHALL expose an explicit take-over action that requires authenticated authorization and completed old-worker teardown before capture starts. Reload SHALL NOT leave permanent stale Busy or silently start capture.
@@ -450,23 +427,6 @@ The selected plugin's declared settings SHALL render generically as labelled num
 - **WHEN** at least one plugin is installed and None or a missing/unavailable saved plugin is selected
 - **THEN** the section remains visible with None and installed choices and retains a missing saved identity without selecting a replacement
 - **AND** the entire section is hidden only when no plugin is installed, without altering saved selection or starting any runtime
-
-### Requirement: Post-processing section reset menu
-
-Post-processing SHALL have a plain borderless accessible gear opening a menu containing only Reset to defaults. Reset SHALL commit the selected plugin's declared defaults through the normal finished-edit path without changing the plugin selection, source, adjustments, calibration or other plugins' stored settings. None SHALL not create plugin settings.
-
-#### Scenario: Keyboard and pointer menu operation
-- **WHEN** the person activates the gear by pointer or keyboard
-- **THEN** its single Reset to defaults item receives usable menu focus and the gear exposes its section-specific name and expanded state
-- **AND** Escape restores gear focus and outside activation dismisses without resetting
-
-#### Scenario: Reset current plugin
-- **WHEN** Reset to defaults is activated for a selected available plugin
-- **THEN** all its declared defaults are saved together immediately, independently of unrelated unfinished edits, with delivery status governed by acknowledgement
-
-#### Scenario: None or unavailable declaration
-- **WHEN** None or a missing plugin with no usable declaration is selected
-- **THEN** Reset cannot fabricate settings or change the stored selection
 
 ### Requirement: Finished post-processing edits persist safely
 
@@ -564,7 +524,7 @@ The Log tab SHALL list provider start and stop events, diagnostics and failure r
 
 ### Requirement: Post-processing layers
 
-The Post-process tab SHALL follow Display and offer an Add layer multi-select of installed post-processing plugins. A chosen plugin SHALL show as a layer card with its settings, a live status badge, an on/off switch and a remove action; one hand-mesh layer runs at a time. A plugin whose runtime is missing SHALL stay selectable and show Install when it exports a setup. With none installed, the tab shows a short empty note.
+The Mesh tab SHALL follow Display and offer an Add layer single-choice picker of installed post-processing plugins; choosing one replaces the running layer because one hand-mesh layer runs at a time. A chosen plugin SHALL show as a layer card with its settings, a live status badge, an on/off switch and a remove action. A plugin whose runtime is missing SHALL stay selectable and show Install when it exports a setup. With none installed, the tab shows a short empty note.
 
 #### Scenario: Adding a layer that needs prerequisites
 - **WHEN** the person adds a post-processing plugin whose runtime is not installed
@@ -606,3 +566,35 @@ Start SHALL stay clickable when the only obstacle is the provider choice: no ava
 #### Scenario: No provider chosen
 - **WHEN** the person clicks Start without an available skeleton provider selected
 - **THEN** no session starts, a toast says to choose an available skeleton provider and offers Open Setup, and it closes once a usable provider is chosen
+
+### Requirement: Unified hands presets menu
+
+Hands SHALL offer one presets menu from a sliders icon at the end of the side panel's tab bar, on the Transform, Display and Mesh tabs only. A preset SHALL store every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in this browser, and older per-tab presets SHALL be carried over once.
+
+#### Scenario: Where the presets menu shows
+- **WHEN** the person switches between the Hands side-panel tabs
+- **THEN** the presets icon shows on Transform, Display and Mesh and is hidden on Setup and Log
+
+#### Scenario: Older presets
+- **WHEN** the browser holds presets saved per tab before this change
+- **THEN** they appear once in the presets menu, merged by name
+
+### Requirement: Presets menu contents
+
+The presets menu SHALL list saved presets with a check on the one the current values match, then Add preset below a line, enabled only when the values match no preset, then Reset to defaults below another line. A saved preset SHALL offer Rename, Duplicate and Delete on right-click.
+
+#### Scenario: Saving custom values as a preset
+- **WHEN** the current values match no preset and the person chooses Add preset and confirms a name
+- **THEN** a preset holding all Transform, Display and Mesh values is saved and shown checked, and Add preset becomes unavailable
+
+#### Scenario: Applying a preset
+- **WHEN** the person chooses a saved preset
+- **THEN** Transform, Display and the Mesh layer with its settings change together through the normal save path, and the preset shows checked
+
+#### Scenario: Reset to defaults
+- **WHEN** the person chooses Reset to defaults
+- **THEN** Transform, Display and the selected Mesh layer's settings return to their defaults while the chosen Mesh layer stays
+
+#### Scenario: Managing a preset
+- **WHEN** the person right-clicks a saved preset and chooses Rename, Duplicate or Delete
+- **THEN** that preset is renamed, copied under a new unique name or removed, without changing the current values

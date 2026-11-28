@@ -99,7 +99,7 @@ function harness(api: (method: string, url: string, body?: any) => Promise<any>,
   const calls = { render: 0, projects: 0, plugins: 0 }, errors = new Map<string, { textContent: string; hidden: boolean }>();
   const document = { getElementById: (id: string) => { if (!errors.has(id)) errors.set(id, { textContent: '', hidden: true }); return errors.get(id); } };
   const local = new Map<string, unknown>([['p', { productionOrigin: 'typed' }]]);
-  const save = new Function('state', 'api', 'ApiError', 'document', 'renderGlobalSettings', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts',
+  const save = new Function('state', 'api', 'ApiError', 'document', 'renderSettingsViews', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts',
     `${[fn('function shownConfigFields'), constant('configDisabled'), fn('function configControlValue'), fn('async function savePluginConfig')].join('\n')}\nreturn savePluginConfig;`)(
     { managedPlugins: [p] }, api, ApiError, document, () => { calls.render++; }, async () => { calls.projects++; }, async () => { calls.plugins++; }, local) as (form: unknown) => Promise<void>;
   return { plugin: p, calls, save, drafts: local, error: (id: string) => errors.get(`${id}-error`) };
@@ -147,7 +147,7 @@ test('switches save instantly, configuration fields only remember drafts, and a 
   assert.match(render, /if \(event\.target\.form !== form\) return; \/\/ a configuration field inside a destination row/);
   assert.match(render, /addEventListener\('input', rememberConfigDraft\)/);
   const save = fn('async function savePluginSettings');
-  assert.match(save, /if \(plugin\.config\?\.some\(\(setting\) => setting\.shownWhen\)\) \{\n\s+\/\/[^\n]*\n\s+await loadManagedPlugins\(\)\.catch\(\(\) => \{\}\);\n\s+renderGlobalSettings\(\);/);
+  assert.match(save, /if \(plugin\.config\?\.some\(\(setting\) => setting\.shownWhen\)\) \{\n\s+\/\/[^\n]*\n\s+await loadManagedPlugins\(\)\.catch\(\(\) => \{\}\);\n\s+renderSettingsViews\(\);/);
   assert.match(save, /if \(!control\.form \|\| control\.form === form\) control\.disabled = true/, 'configuration controls are left alone');
 });
 
