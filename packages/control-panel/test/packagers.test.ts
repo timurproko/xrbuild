@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { peFixture } from './pe.fixture.ts';
 import { EventHub } from '../src/http.ts';
 import { Panel } from '../src/panel.ts';
 import { discoverPackagers, platformsFor, targetOf, validSetupStatus } from '../src/packagers.ts';
@@ -55,9 +56,9 @@ export const packager = {
 
 /** `repo`: the workspace (projects, plugins with their bin/); `core`: the host build. */
 async function fixture(withPackager: boolean, withPluginBuild = true) {
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-packager-'));
-  const core = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-packager-core-'));
-  const w = async (rel: string, data: string, base = repo) => {
+  const repo = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'panel-packager-'));
+  const core = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'panel-packager-core-'));
+  const w = async (rel: string, data: string | Buffer, base = repo) => {
     await fs.mkdir(path.dirname(path.join(base, rel)), { recursive: true });
     await fs.writeFile(path.join(base, rel), data);
   };
@@ -84,7 +85,7 @@ async function fixture(withPackager: boolean, withPluginBuild = true) {
   await w('projects/Apps/nocode/dist/index.html', 'demo');
   await w('projects/Apps/solo/xrb-project.json', JSON.stringify({ name: 'Solo', kind: 'app', platform: '' }));
   await w('native/host/build/Release/xrb-host.exe', 'exe', core);
-  if (withPluginBuild) await w('plugins/platform-fake/bin/xrb_platform_fake.dll', 'dll');
+  if (withPluginBuild) await w('plugins/platform-fake/bin/xrb_platform_fake.dll', peFixture());
   const panel = new Panel(core, repo, new EventHub());
   // The host would report the plugin's name and DLL (`--list-plugins`); the fixture has no real host.
   panel.pluginDirs = async () => (withPluginBuild ? { fake: path.join(repo, 'plugins', 'platform-fake', 'bin') } : {});
@@ -160,7 +161,7 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.equal(done.state, 'done', done.error ?? '');
   const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', 'D1.pkg'), 'utf8'));
   assert.deepEqual(out, {
-    identity: { code: 'D1', version: '1.0.0' }, plugins: ['fake'], from: 'plugins', shipped: ['xrb-runtime.json', 'xrb_platform_fake.dll'],
+    identity: { code: 'D1', version: '1.0.0' }, plugins: ['fake'], from: 'plugins', shipped: ['xrb_platform_fake.dll'],
     selection: { input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake' }, projectName: 'Demo',
     config: { handProfile: { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake', plugins: { fake: { code: 'D1', version: '1.0.0' } } }, app: 'app',
   });
@@ -174,7 +175,7 @@ test('a package resolves old multiple input names to only the global Hand source
   for (const name of ['tracker-a', 'tracker-b']) {
     const dir = path.join(repo, 'plugins', name, 'bin');
     await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, `${name}.dll`), 'dll');
+    await fs.writeFile(path.join(dir, `${name}.dll`), peFixture());
     await fs.writeFile(path.join(dir, '../xrb-plugin.json'), JSON.stringify({ title: name, type: 'input', version: '1.0.0' }));
   }
   projects.demo.manifest!.plugins = { ...projects.demo.manifest!.plugins, 'tracker-a': { gain: 1 }, 'tracker-b': { gain: 7 } };

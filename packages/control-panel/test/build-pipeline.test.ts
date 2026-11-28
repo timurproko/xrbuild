@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { readFileSync, createReadStream, openSync, readSync, closeSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
+import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -30,6 +34,41 @@ test('resolve, stage, verify precede the target and provide the neutral selected
     assert.deepEqual(Object.keys(o.pluginDirs!), ['tracker']);
     return { file: 'fixture.zip', sizeBytes: 0 };
   } }, f.options, path.join(f.root, 'stage'));
+});
+
+test('staging neutralizes only generated deployment metadata and leaves authored sources untouched', async t => {
+  const f = await fixture(t);
+  const document = '<html><head><link rel="icon" href="./xrb-app-icon.png?v=123" data-xrb-app-icon><meta name="xrb-app-card" content="custom"><meta name="description" content="App" data-xrb-description></head></html>';
+  await f.write('app/index.html', document); await f.write('app/xrb-app-icon.png', 'icon');
+  await buildDelivery({ name: 'fixture', async build(o) {
+    const html = await fs.readFile(path.join(o.app, 'index.html'), 'utf8');
+    assert.match(html, /app-icon\.png\?v=123/); assert.match(html, /name="app-card"/);
+    assert.match(html, /__APP_HAND_POLICY__="native"/); assert.doesNotMatch(html, /xrb[-_]/i);
+    assert.equal(await fs.readFile(path.join(o.app, 'app-icon.png'), 'utf8'), 'icon');
+    return { file: '', sizeBytes: 0 };
+  } }, { ...f.options, handPolicy: 'native' }, path.join(f.root, 'stage'));
+  assert.equal(await fs.readFile(path.join(f.options.app, 'index.html'), 'utf8'), document);
+  assert.equal(await fs.readFile(path.join(f.options.app, 'xrb-app-icon.png'), 'utf8'), 'icon');
+});
+
+test('targets cannot read workspace paths through promises, sync APIs, URLs, streams or descriptors', async t => {
+  const f = await fixture(t), outside = path.join(f.options.app, 'index.html');
+  await f.write('outside.mjs', 'throw new Error("outside module executed")');
+  const fd = openSync(outside, 'r');
+  try {
+    const attempts = [() => fs.readFile(outside), () => readFileSync(outside), () => fs.readFile(new URL(`file:///${outside.replaceAll('\\\\', '/')}`)), () => createReadStream(outside), () => readSync(fd, Buffer.alloc(1), 0, 1, 0), () => import(pathToFileURL(path.join(f.root, 'outside.mjs')).href)];
+    for (const [index, attempt] of attempts.entries()) {
+      await assert.rejects(buildDelivery({ name: 'blocked-target', async build() { await attempt(); return { file: '', sizeBytes: 0 }; } }, f.options, path.join(f.root, `stage-${index}`)), /Target blocked-target:.*(?:read refused|unknown descriptor)/);
+    }
+  } finally { closeSync(fd); }
+});
+
+test('verified inputs are read-only and caught violations still fail the target', async t => {
+  const f = await fixture(t);
+  for (const [index, attempt] of [async (o: PackagerBuildOptions) => fs.writeFile(path.join(o.app, 'index.html'), 'changed'), async (o: PackagerBuildOptions) => { const handle = await fs.open(path.join(o.app, 'index.html'), 'r'); try { await handle.truncate(0); } finally { await handle.close(); } }, async () => { execFile(process.execPath, ['-e', 'process.exit(0)']); }, async () => { new Worker('process.exit(0)', { eval: true }); }].entries()) {
+    await assert.rejects(buildDelivery({ name: 'blocked-target', async build(o) { try { await attempt(o); } catch { /* cannot swallow boundary failures */ } return { file: '', sizeBytes: 0 }; } }, f.options, path.join(f.root, `readonly-${index}`)), /Target blocked-target:/);
+  }
+  assert.equal(await fs.readFile(path.join(f.options.app, 'index.html'), 'utf8'), '<html>App</html>');
 });
 
 test('leak failures leave existing output unchanged and never invoke the target', async t => {

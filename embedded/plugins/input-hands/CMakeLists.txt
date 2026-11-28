@@ -19,10 +19,15 @@ add_library(xrb_input_hand_tracking SHARED src/plugin.cpp)
 target_compile_definitions(xrb_input_hand_tracking PRIVATE XRB_PLUGIN_BUILD NOMINMAX)
 target_link_libraries(xrb_input_hand_tracking PRIVATE hand_tracking_core)
 set_property(TARGET xrb_input_hand_tracking PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# Runs even when only payload metadata changed and the DLL does not need relinking.
+add_custom_target(xrb_input_payload ALL
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${XRB_PLUGIN_BIN_DIR}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/xrb-runtime.json" "${XRB_PLUGIN_BIN_DIR}/xrb-runtime.json"
+  VERBATIM)
+add_dependencies(xrb_input_hand_tracking xrb_input_payload)
 add_custom_command(TARGET xrb_input_hand_tracking POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "${XRB_PLUGIN_BIN_DIR}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:xrb_input_hand_tracking>" "${XRB_PLUGIN_BIN_DIR}/"
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/xrb-runtime.json" "${XRB_PLUGIN_BIN_DIR}/xrb-runtime.json"
   VERBATIM)
 include(CTest)
 if(BUILD_TESTING)

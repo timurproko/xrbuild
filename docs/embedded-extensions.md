@@ -411,7 +411,9 @@ All panel packagers first receive isolated checked app/runtime/selected-plugin s
 portable selected-provider configuration and bounded identity. Static app-root packaging explicitly omits only root
 project/package manifests; other prohibited content fails. WebXR adapters receive app/icon/identity only. The neutral
 pipeline resolves the closure, stages fresh `app/`, `runtime/`, `plugins/<name>/` and `config.json`, verifies it, then
-invokes the target. Generated plugin inventories use neutral `payload.json`; they contain no source/dependency paths.
+invokes the target. The frozen in-memory inventory contains staged names/hashes, never source/dependency paths;
+plugin build manifests are consumed during resolve, not copied into the neutral tree. The older publication adapter
+preparation remains separate and retains its existing browser metadata; publisher migration is not a package target.
 
 The built-in desktop packager no longer recursively copies the whole host build directory. Its fixed Windows host/CEF
 runtime allowlist includes runtime files, locale packs and license/notice text; tests, debug symbols/maps, old plugins,
@@ -457,8 +459,21 @@ build-tool markers and absolute author paths, plus exact declared membership and
 staged path and reason; no target/output write occurs on gate failure. The temporary reviewed branding exception is
 `runtime/xrb-host.exe`; provider `xrb_*.dll` filenames and the four C ABI exports are narrowly retained for current host
 compatibility. No exception permits author paths, branded app code, maps, model data or unrelated dependency libraries.
-Existing branded app bundles (including the legacy hand-policy bootstrap) intentionally fail until migrated to the
-neutral app runtime in roadmap step 2; this change does not silently scrub or exempt app code.
+Existing branded app bundles intentionally fail until migrated to the neutral app runtime in roadmap step 2; this
+change does not silently scrub or exempt app code. Package deployment stamping uses neutral `__APP_HAND_*` globals,
+read by the SDK alongside its legacy in-panel aliases. Only known generated favicon/card/description tags are
+translated to `app-icon.png`, `app-card` and `data-app-*` on the copy; authored bundles still pass the same leak gate.
+Source/browser preview and existing publication metadata are unchanged.
+
+Targets retain `name`, `target`, `validate`, `build` and optional setup hooks. `build` receives only staged input paths,
+portable metadata and a frozen `stagedTree` inventory/fingerprint, never plugin source/dependency roots. Async-local
+filesystem guards refuse reads outside the verified tree and owned output/work folders, input writes, linked escapes,
+unbounded globs, unknown descriptors and arbitrary subprocesses, naming the target/path even if the target catches
+the error. Only the reviewed desktop archive capability can spawn its fixed system archiver command. Fingerprints
+also detect changed staged bytes/membership after formatting. This is an operational contract for trusted JavaScript
+adapters, not a hostile-code/native-addon sandbox; future targets must use reviewed capabilities for external tools.
+Desktop formats the supplied inventory without rediscovering app or plugin content. Its direct compatibility API also
+enters the pipeline; packaging never depends on provider compiled-in development dependency paths.
 
 The generated host configuration includes only selected providers; unselected plugin configuration is omitted. Raw host
 arguments, recording state, sensitive configuration keys and machine-local paths are refused. Legitimate settings that

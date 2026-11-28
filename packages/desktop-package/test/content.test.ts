@@ -6,19 +6,21 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { packager, stageDesktopPackage } from '../src/packager.ts';
+import { peFixture } from '../../control-panel/test/pe.fixture.ts';
 import { portableHostConfig, RUNTIME_MANIFEST } from '../../control-panel/src/package-content.ts';
 
 const REPO = path.resolve(import.meta.dirname, '../../..');
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/package-content-'));
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'package-content-'));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-  const write = async (relative: string, data: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' ? data : JSON.stringify(data)); return file; };
+  const write = async (relative: string, data: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data)); return file; };
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'app'), plugin = path.join(root, 'tracker'), stage = path.join(root, 'stage');
   for (const file of ['xrb-host.exe', 'libcef.dll', 'libEGL.dll', 'resources.pak', 'locales/en-US.pak', 'LICENSE.txt']) await write(`runtime/${file}`, file);
   for (const file of ['host-tests.exe', 'xrb-host.pdb', 'xrb-host.map', 'testpages/index.html', 'test-plugins/test.dll', '.git/config', '.env', 'xrb-app.json', 'plugin-secret.key', 'plugins/unused/unused.dll', 'build/CMakeCache.txt']) await write(`runtime/${file}`, 'DO NOT SHIP');
   await write('app/index.html', '<html>Public app</html>'); await write('app/assets/app.js', 'console.log("public app")');
-  await write('tracker/tracker.dll', 'selected'); await write('tracker/dependency.dll', 'dependency'); await write('tracker/LICENSE.txt', 'license');
+  await write('tracker/tracker.dll', peFixture(['dependency.dll'])); await write('tracker/dependency.dll', peFixture()); await write('tracker/LICENSE.txt', 'license');
   await write('tracker/model/data.bin', 'model'); await write('tracker/source.cpp', 'private source'); await write('tracker/credentials.json', 'private settings');
   const selection = { input: 'tracker', inputs: ['tracker'], display: 'desktop', platform: '' };
   const options = { app, runtimeDir: runtime, pluginDirs: { tracker: plugin }, plugins: ['tracker'], selection,
@@ -110,6 +112,26 @@ test('input changes during staging fail instead of completing a mixed snapshot',
   };
   try { await assert.rejects(stageDesktopPackage(f.options, f.stage), /changed/); }
   finally { fs.copyFile = copy; }
+});
+
+test('desktop target ships a concrete hand provider with its pinned runtime, model and configuration', async t => {
+  const f = await fixture(t);
+  await f.write('tracker/tracker.dll', peFixture(['runtime.dll']));
+  const payload: Record<string, string | Buffer> = { 'runtime.dll': peFixture(['kernel32.dll']), 'models/hand.bin': 'model weights', 'tracker.json': '{"quality":"high"}' };
+  const pins: Record<string, string> = {};
+  for (const [file, bytes] of Object.entries(payload)) {
+    await f.write(`third_party/tracker/${file}`, bytes);
+    pins[`tracker/${file}`] = createHash('sha256').update(bytes).digest('hex');
+  }
+  await f.write('tracker/deps.json', { sources: [{ id: 'tracker-runtime', kind: 'dir', dest: 'tracker' }] });
+  await f.write('tracker/deps.lock.json', pins);
+  await f.write('tracker/xrb-runtime.json', { version: 2, files: [{ from: 'bin', include: ['tracker.dll'] }, { from: 'dependency:tracker-runtime', include: ['**/*'] }] });
+  const options = { ...f.options, pluginPayloads: { tracker: { sourceRoot: f.plugin, dependencyRoot: path.join(f.root, 'third_party') } }, handPolicy: 'native' as const };
+  await stageDesktopPackage(options, f.stage);
+  for (const [file, bytes] of Object.entries(payload)) assert.deepEqual(await fs.readFile(path.join(f.stage, 'plugins/tracker', file)), Buffer.from(bytes));
+  assert.ok((await fs.readFile(path.join(f.stage, 'app/index.html'), 'utf8')).includes('__APP_HAND_POLICY__="native"'));
+  assert.deepEqual((await files(f.stage)).filter(file => file.startsWith('plugins/')), ['plugins/tracker/models/hand.bin', 'plugins/tracker/runtime.dll', 'plugins/tracker/tracker.dll', 'plugins/tracker/tracker.json']);
+  assert.ok(!(await files(f.stage)).some(file => /deps|payload\.json|xrb-runtime/.test(file)));
 });
 
 test('actual desktop ZIP has only distributable entries and existing versions are never overwritten', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {

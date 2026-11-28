@@ -19,5 +19,5 @@
 
 ## 4. The desktop packager runs as the first target
 
-- [ ] 4.1 Hand the verified read-only tree to the desktop packager through the existing contract and refuse workspace reads from targets.
-- [ ] 4.2 Cover a hand provider fixture whose package contains its dependency runtime, models and configuration.
+- [x] 4.1 Hand the verified read-only tree to the desktop packager through the existing contract and refuse workspace reads from targets.
+- [x] 4.2 Cover a hand provider fixture whose package contains its dependency runtime, models and configuration.

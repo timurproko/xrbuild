@@ -253,10 +253,14 @@ test('native run, package and icon jobs use the same published host runtime', as
   panel.jobs.start = (kind, id, title, body, ...rest) => start(kind, id, title, ctx => body({ ...ctx, async run(_cmd, args) { iconArgs = args; } }), ...rest);
   const icon = panel.renderIcon(p); await panel.jobs.wait(icon);
   assert.equal(icon.state, 'done', icon.error ?? ''); assert.equal(iconArgs[iconArgs.indexOf('--runtime') + 1], fresh.runtimeDir);
+  // Register the independent builder outside the target's async-local access boundary.
+  let startBuild!: () => void;
+  const buildSignal = new Promise<void>(resolve => { startBuild = resolve; });
+  const concurrentBuild = buildSignal.then(() => rebuildHost(f.core, f.workspace, f.ctx, options));
   panel.packagers = { problems: [], found: [{ dir: f.core, packager: { name: 'fixture-package', standalone: true, identityFields: [], validate: () => [], async build(input) {
     packaged = input.runtimeDir;
     // A separate CLI builder cannot mutate the runtime already handed to this consumer.
-    await rebuildHost(f.core, f.workspace, f.ctx, options);
+    startBuild(); await concurrentBuild;
     assert.equal(await fs.readFile(path.join(input.runtimeDir, 'xrb-host.exe'), 'utf8'), 'complete');
     return { file: 'fixture.zip', sizeBytes: 0 };
   } } }] };
@@ -292,6 +296,7 @@ test('native plan keeps workspace layout and builds embedded sources into a core
   assert.ok(bundled.outputDir.startsWith(path.join(f.workspace, 'build/native')));
   assert.equal(user.buildDir, path.join(external, 'runtime/build'));
   assert.equal(user.outputDir, path.join(external, 'bin'));
+  for (const project of [bundled, user]) for (const name of ['xrb-runtime.json', 'xrb-runtime.cmake', 'deps.json', 'deps.lock.json']) assert.ok(project.sources.includes(path.join(project.plugin.sourceRoot, name)), `payload input ${name} must invalidate native freshness`);
   const slash = (value: string) => value.split(path.sep).join('/');
   assert.ok(resolvedPluginCmakeVars(f.core, bundled).includes(`-DXRB_THIRD_PARTY=${slash(path.join(f.core, 'third_party'))}`));
   assert.ok(resolvedPluginCmakeVars(f.core, user).includes(`-DXRB_THIRD_PARTY=${slash(path.join(f.workspace, 'third_party'))}`));
