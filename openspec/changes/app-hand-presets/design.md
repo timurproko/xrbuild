@@ -80,7 +80,7 @@
 
 - `resolveAppHandPreset(core, workspace, manifest)` returns `{ presetId, provider, profile, postprocessing, missing }`.
   `Panel.effectiveSelection()` uses it in place of the plain global profile and adds `handPresetId` to the
-  selection. A missing preset logs one line to the job and runs with Default.
+  selection. A missing preset runs with Default silently: no message, toast or log line.
 - The hand source for the operation comes from the resolved preset's provider: `prepareHandInput()`,
   `resolveHandInput()` and `browserHandPolicy()` receive it in place of the global state's provider. A package
   freezes that provider in `xrb-app.json` as today.

@@ -21,7 +21,7 @@
 
 ## 4. Preset used at start by run, publish and package; Launcher inheritance
 
-- [ ] 4.1 `resolveAppHandPreset` used by `effectiveSelection` for the hand source and profile; a missing preset logs and uses Default.
+- [ ] 4.1 `resolveAppHandPreset` used by `effectiveSelection` for the hand source and profile; a missing preset uses Default without any message.
 - [ ] 4.2 Managed desktop runs take the Mesh layer from the resolved preset; publishes and packages stay skeleton-only.
 - [ ] 4.3 Tests: run, publish and staged package inputs carry the preset's provider and profile; a Launcher child with its own preset gets Launcher's profile, and its own when started directly.
 

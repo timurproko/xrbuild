@@ -26,7 +26,7 @@ Every app SHALL show a Settings tab with a Hands group holding a Hand preset cho
 
 ### Requirement: App preset applies at start to run, publish and package
 
-Starting, publishing or packaging an app SHALL resolve its Hand preset once to a concrete skeleton provider and Transform and Display values and use them for that operation. A managed desktop run SHALL also use that preset's Mesh layer and settings. A missing preset SHALL resolve to Default with one line in the job log. Published and packaged output SHALL embed the resolved values at build time, SHALL keep using them whatever happens to the preset afterwards, and SHALL remain without mesh processing.
+Starting, publishing or packaging an app SHALL resolve its Hand preset once to a concrete skeleton provider and Transform and Display values and use them for that operation. A managed desktop run SHALL also use that preset's Mesh layer and settings. A missing preset SHALL resolve to Default without a message. Published and packaged output SHALL embed the resolved values at build time, SHALL keep using them whatever happens to the preset afterwards, and SHALL remain without mesh processing.
 
 #### Scenario: Direct run
 - **WHEN** an app with a chosen preset is started from the Apps page
@@ -50,7 +50,7 @@ Starting, publishing or packaging an app SHALL resolve its Hand preset once to a
 
 #### Scenario: Missing preset at start
 - **WHEN** the chosen preset does not exist when the operation starts
-- **THEN** Default's values are used and the job log says so
+- **THEN** Default's values are used and no message, toast or log line is shown
 
 ### Requirement: Apps opened from Launcher follow Launcher's preset
 
