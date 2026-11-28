@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Describes the shared chart primitives (graph, bars and meter) that panel modules and app pages use to draw live values without depending on each other.
+TBD - created by archiving change debug-module. Update Purpose after archive.
 
 ## Requirements
 
