@@ -105,6 +105,27 @@ test('probe separates exact panels, other cores/workspaces/projects, foreign pro
   } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
   assert.deepEqual(await until(()=>probePanel(f.target,f.root),v=>v.state==='free',5000),{state:'free'});
 });
+test('identity probes settle truncated responses and bound continuously streaming responses',async t=>{
+  const f=fixture(t);let streaming=false;
+  const server=http.createServer((req,res)=>{
+    res.writeHead(200,{'content-length':10000});res.write('{');
+    if(!streaming) {setTimeout(()=>res.destroy(),10);return;}
+    const timer=setInterval(()=>res.write(' '),10);res.once('close',()=>clearInterval(timer));
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));f.target.port=server.address().port;
+  try {
+    for(streaming of [false,true]) {
+      let timer;
+      try {
+        const result=await Promise.race([
+          probePanel(f.target,f.root,100,async()=>null),
+          new Promise((resolve,reject)=>{timer=setTimeout(()=>reject(Error('Identity probe did not settle within its deadline')),700);}),
+        ]);
+        assert.deepEqual(result,{state:'foreign',holder:null});
+      } finally {clearTimeout(timer);}
+    }
+  } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
 test('clean quit sends the panel origin and explicit consent, and rejects unsafe responses',async t=>{
   const f=fixture(t);let status=409,result={error:'Demo is running',details:{needsConfirm:'quit'}},flags=[];
   const server=http.createServer(async(req,res)=>{

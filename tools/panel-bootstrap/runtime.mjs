@@ -154,22 +154,35 @@ export async function portHolder(port) {
 }
 export async function probePanel(target, root, timeout = 1500, holder = portHolder) {
   const identity = await new Promise(resolve => {
+    let settled = false, deadline;
+    const finish = result => {
+      if (settled) return;
+      settled = true; clearTimeout(deadline); resolve(result);
+    };
     const req = http.get({host:'127.0.0.1', port:target.port, path:'/api/ping', agent:false, timeout}, res => {
       let bytes = '';
-      res.on('data', c => { bytes += c; if (bytes.length > 16384) req.destroy(Error('Oversized panel identity')); });
+      const incomplete = () => { finish({state:'foreign'}); req.destroy(); };
+      res.on('error', incomplete);
+      res.on('aborted', incomplete);
+      res.on('close', () => { if (!res.complete) incomplete(); });
+      res.on('data', c => { bytes += c; if (bytes.length > 16384) incomplete(); });
       res.on('end', () => {
+        if (!res.complete) return incomplete();
         try {
           const p = JSON.parse(bytes);
           const panel = res.statusCode === 200 && p.app === 'xrb-control-panel'
             && [p.repo, p.workspace, p.projects].every(v => typeof v === 'string' && path.isAbsolute(v));
           const match = panel && canonical(p.repo) === canonical(root) && canonical(p.workspace) === canonical(target.workspace)
             && canonical(p.projects) === canonical(target.projects);
-          resolve(panel ? {state:match ? 'matching' : 'xrb-other', repo:p.repo, workspace:p.workspace, projects:p.projects} : {state:'foreign'});
-        } catch { resolve({state:'foreign'}); }
+          finish(panel ? {state:match ? 'matching' : 'xrb-other', repo:p.repo, workspace:p.workspace, projects:p.projects} : {state:'foreign'});
+        } catch { finish({state:'foreign'}); }
       });
     });
     req.on('timeout', () => req.destroy(Error('Panel did not answer')));
-    req.on('error', e => resolve({state:e.code === 'ECONNREFUSED' ? 'free' : 'foreign'}));
+    req.on('error', e => finish({state:e.code === 'ECONNREFUSED' ? 'free' : 'foreign'}));
+    // Socket inactivity alone does not bound a peer that keeps streaming bytes.
+    // Bound the complete HTTP exchange; the separate OS holder lookup has its own deadline.
+    deadline = setTimeout(() => { finish({state:'foreign'}); req.destroy(); }, timeout);
   });
   if (identity.state === 'foreign' || identity.state === 'xrb-other') identity.holder = await holder(target.port);
   return identity;

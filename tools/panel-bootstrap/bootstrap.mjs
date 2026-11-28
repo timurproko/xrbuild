@@ -144,12 +144,16 @@ export async function createCoordinator(options = {}) {
   }
   async function start(s, allowInstall, confirmed = null) {
     if (s.promise) return s.promise;
+    const wasReady = s.state === 'ready';
     s.promise = (async () => {
       try {
         update(s, 'checking', 'Checking XR Build…');
         deps.runtime();
         let found = await deps.probe(s.target, root);
         if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
+        // A once-ready child no longer owns this destination. Do not let its old handle
+        // suppress switching back or restarting after it exits; never stop it by that handle.
+        if (wasReady) { s.child = null; s.url = null; s.conflict = null; }
         // Retry of our own slow child only observes it; it must never stop or duplicate it.
         if (!s.child || s.child.exitCode != null || s.child.signalCode != null) {
           if (!await freePort(s, found, confirmed)) return;
@@ -231,9 +235,12 @@ export async function createCoordinator(options = {}) {
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(0,'127.0.0.1',resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
   async function register(target) {
-    const s = session(target);
-    if (s.state === 'waiting' && !s.promise) await Promise.race([start(s, false), sleep(options.fastPathDelay ?? 500)]);
-    return envelope(s.state === 'ready' ? {kind:'panel',url:panelUrl(s)} : {kind:'setup',url:`${origin}/#${s.token}`});
+    try {
+      const s = session(target);
+      // Ready is cached progress, not proof that this port still serves this selection.
+      if (['waiting','ready'].includes(s.state) && !s.promise) await Promise.race([start(s, false), sleep(options.fastPathDelay ?? 500)]);
+      return envelope(s.state === 'ready' ? {kind:'panel',url:panelUrl(s)} : {kind:'setup',url:`${origin}/#${s.token}`});
+    } finally { releaseIfDone(); }
   }
   const ipc = net.createServer(socket => {
     let data = '', handled = false; socket.setTimeout(8000, () => socket.destroy());

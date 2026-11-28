@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fixture,state,action,until} from './fixture.mjs';
 import {requestOwner,main,waitForSetupPage} from '../bootstrap.mjs';
+import {probePanel} from '../runtime.mjs';
 
 test('missing packages show a session before work; success verifies destination and replays without reinstall',async t=>{
   const f=fixture(t);let installs=0,starts=0,ready=false;
@@ -20,6 +21,43 @@ test('ready core and responsive exact panel skip installer and unnecessary setup
   const c=await f.coordinator({probe:async()=>({state:ready?'matching':'free'}),install:()=>{throw Error('unexpected install');},start:()=>{calls++;ready=true;return {};}});
   assert.equal((await c.register(f.target)).kind,'panel');assert.equal(calls,1);
   assert.equal((await c.register(f.target)).kind,'panel');assert.equal(calls,1);
+});
+test('A to B to A revalidates ready sessions through IPC and still releases the idle coordinator',async t=>{
+  const f=fixture(t);f.install();let occupant=null,starts=0,quits=0;
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace:occupant?.workspace,projects:occupant?.projects})));
+  await new Promise(r=>listener.listen(0,'127.0.0.1',r));f.target.port=listener.address().port;
+  f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
+  const c=await f.coordinator({
+    probe:async target=>occupant?probePanel(target,f.root,1500,async()=>holder):{state:'free'},
+    quit:async()=>{quits++;occupant=null;return {needsConfirm:false};},
+    start:(root,target)=>{starts++;occupant=target;return {};},
+  },{releaseDelay:100});
+  const targetB={...f.target,workspace:f.target.workspace+'-B',projects:f.target.projects+'-B'};
+  for(const target of [f.target,targetB,f.target,f.target]) {
+    const message=await requestOwner(c.pipe,target,f.root,async()=>true);
+    assert.equal(message.kind,'panel');assert.equal(occupant.workspace,target.workspace);
+  }
+  assert.equal(starts,3);assert.equal(quits,2);
+  await until(()=>new Promise(resolve=>{
+    const socket=net.createConnection(c.pipe);socket.on('connect',()=>{socket.end();resolve(false);});socket.on('error',()=>resolve(true));
+  }),closed=>closed,2000);
+});
+test('a cached ready session restarts after the panel leaves its port',async t=>{
+  const f=fixture(t);f.install();let ready=false,starts=0;
+  const c=await f.coordinator({probe:async()=>({state:ready?'matching':'free'}),start:()=>{starts++;ready=true;return {};}});
+  assert.equal((await c.register(f.target)).kind,'panel');ready=false;
+  assert.equal((await c.register(f.target)).kind,'panel');assert.equal(starts,2);
+});
+test('a truncated identity response reaches foreign confirmation instead of staying checking',async t=>{
+  const f=fixture(t),listener=http.createServer((req,res)=>{
+    res.writeHead(200,{'content-length':100});res.write('{');setTimeout(()=>res.destroy(),10);
+  });
+  await new Promise(r=>listener.listen(0,'127.0.0.1',r));f.target.port=listener.address().port;
+  f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
+  const c=await f.coordinator({probe:target=>probePanel(target,f.root,100,async()=>holder),start:()=>{throw Error('must wait for consent');}},{fastPathDelay:1});
+  const message=await c.register(f.target);
+  const asked=await until(()=>state(message),s=>s.state==='confirm',1000);
+  assert.match(asked.message,/fixture.exe/);assert.equal((await action(message,'/api/keep')).status,200);
 });
 test('matching existing panel can open without missing-dependency repair underneath it',async t=>{
   const f=fixture(t);const c=await f.coordinator({probe:async()=>({state:'matching'}),snapshot:()=>{throw Error('must not inspect/install in-use deps');}});
