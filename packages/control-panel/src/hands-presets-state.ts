@@ -6,6 +6,7 @@ import { HttpError } from './http.ts';
 import { handProfile, type HandProfile } from '../../sdk/src/hand-profile.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
 import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
+import type { Manifest } from './projects.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 
 export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice }
@@ -77,6 +78,11 @@ export async function readHandPreset(core: string, workspace: string, id: unknow
   }
   const state = await readHandsState(core, workspace);
   return { id: 'default', name: 'Default', provider: state.provider, profile: state.profile, postprocessing: meshChoice(state.raw.postprocessing), missing: !!id && id !== 'default', state };
+}
+export async function resolveAppHandPreset(core: string, workspace: string, manifest: Pick<Manifest, 'handPreset'>) {
+  const preset = await readHandPreset(core, workspace, manifest.handPreset ?? 'default');
+  return { presetId: preset.id, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), missing: preset.missing,
+    state: { ...preset.state, exists: preset.provider !== null } };
 }
 export async function readSelectedHandPreset(core: string, workspace: string) {
   // A damaged named store must not make Default unusable. The list API still reports the damage.
