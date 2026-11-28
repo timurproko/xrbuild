@@ -14,8 +14,8 @@
 
 ## 3. Hue slider thumb is centred on its track
 
-- [ ] 3.1 Offset the WebKit hue thumb for the 8 px track so it centres like the normal slider; Firefox already centres.
-- [ ] 3.2 Check the colour popover in the browser against the normal slider.
+- [x] 3.1 Offset the WebKit hue thumb for the 8 px track so it centres like the normal slider; Firefox already centres.
+- [x] 3.2 Check the colour popover in the browser against the normal slider.
 
 ## 4. Empty Analytics reads No data yet.
 
