@@ -65,8 +65,7 @@ window.fetch=async(input,options={})=>{
   }
   throw new TypeError('Design system safety: no simulated route. No network request was sent.');
 };
-const onViewJob=job=>progress.show(job);
-const progress=rebuildProgressDialog({storage:null,onViewJob});
+const progress=rebuildProgressDialog({storage:null});
 enhanceHelpText(document);
 function showProgress(){
   let job=jobs.at(-1)??makeJob('toolchain','running');
@@ -76,7 +75,7 @@ function showProgress(){
 }
 async function open(){
   if(view==='progress'){showProgress();document.documentElement.dataset.fixtureReady='true';return;}
-  const opening=rebuildHostInPlace(location.origin,{onViewJob});
+  const opening=rebuildHostInPlace(location.origin);
   for(let i=0;i<100&&!document.querySelector('[data-desktop-setup]')?.open;i++)await new Promise(resolve=>setTimeout(resolve,20));
   if(status().canBuild&&document.querySelector('[data-desktop-refresh]')){
     document.querySelector('[data-desktop-refresh]').click();

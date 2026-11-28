@@ -48,7 +48,7 @@ export function mountComponentCatalog(root) {
   });
   for (const button of dialog.querySelectorAll('[data-close-dialog]')) on(button, 'click', () => dialog.close());
   // Mock progress has its own shared component instance and IDs, never shell job callbacks or backend requests.
-  const progress = rebuildProgressDialog({document:doc, container:root, idPrefix:'xrb-example', storage:null, onViewJob:()=>{}}), timers = new Set();
+  const progress = rebuildProgressDialog({document:doc, container:root, idPrefix:'xrb-example', storage:null}), timers = new Set();
   for (const button of all('[data-demo-progress]')) on(button, 'click', () => {
     const job = {id:1,state:button.dataset.demoProgress,kind:'desktop-setup',title:'install example components',lines:['Local component example. No process is running.'],error:button.dataset.demoProgress === 'failed' ? 'Example operation could not complete.' : null};
     progress.show(job);
