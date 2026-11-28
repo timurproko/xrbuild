@@ -9,8 +9,8 @@
 
 ## 2. Hands grid opacity defaults to 0.1
 
-- [ ] 2.1 Use 0.1 as the grid opacity when no stored value exists; keep stored values.
-- [ ] 2.2 Cover the default in the Hands page test.
+- [x] 2.1 Use 0.1 as the grid opacity when no stored value exists; keep stored values.
+- [x] 2.2 Cover the default in the Hands page test.
 
 ## 3. Hue slider thumb is centred on its track
 

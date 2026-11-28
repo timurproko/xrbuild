@@ -4,6 +4,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { validateToolLinks } from '../src/navigation.ts';
 import { navigationItems } from '../ui/navigation.js';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { withBrowser } from './browser-fixture.ts';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 test('Hands has minimal persistent panels, stable live mounts and scene-only controls', async () => {
@@ -63,12 +66,40 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(shell, /resetView\(\)/); assert.match(shell, /requestFullscreen\(\)/); assert.match(shell, /ArrowLeft/);
   assert.doesNotMatch(shell, /fetch\(|innerHTML\s*=.*tabpanel|replaceChildren/);
   const page = await fs.readFile(path.join(ui, 'hands.js'), 'utf8');
+  assert.match(page, /let gridOpacity = Number\.isFinite\(savedOpacity\) \? Math\.min\(1, Math\.max\(0, savedOpacity\)\) : \.1;/, 'only an absent or invalid saved opacity uses the 0.1 default');
+  assert.match(page, /view\?\.setGrid\(\{ color: gridColor, opacity: gridOpacity \}\)/, 'the viewer and both controls use the same opacity');
   assert.match(page, /import \{ mountHandsPostprocessing \} from '\.\/hands-postprocessing\.js'/);
   assert.equal((page.match(/mountHandsPostprocessing\(\$\('hands-postprocessing-root'\)/g) ?? []).length, 1);
   assert.match(page, /postprocessing\.dispose\(\)/);
   assert.doesNotMatch(page, /mountRecordingTools|mountHandsTools|import\(status\.module\)/);
   assert.match(page, /export const handsPage = \{ get view\(\)/);
   assert.match(page, /view\.active \|\| view\.replaying/);
+});
+
+test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+  const parent = process.env.XRB_TEST_ROOT ?? path.resolve(ui, '../../../.artifacts');
+  await fs.mkdir(parent, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(parent, 'hands-grid-'));
+  const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const ready = `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-field="sizeFactor"]')`;
+      const values = `[document.querySelector('#hands-grid-opacity').value, document.querySelector('#hands-grid-opacity-range').value]`;
+      await navigate(`${panel.url}hands/`, ready);
+      assert.deepEqual(await evaluate(values), ['0.1', '0.1']);
+      assert.equal(await evaluate(`localStorage.getItem('xrb.hands.gridOpacity')`), null, 'opening Hands does not persist the fallback');
+      for (const saved of ['0.65', '0']) {
+        await evaluate(`localStorage.setItem('xrb.hands.gridOpacity', '${saved}')`);
+        await navigate(`${panel.url}hands/`, ready);
+        assert.deepEqual(await evaluate(values), [saved, saved], 'stored opacity survives reload, including zero');
+      }
+    });
+  } finally {
+    await panel.close();
+    await fs.rm(workspace, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
 });
 
 test('adjustment groups are direct standard sections, retain controls without hint text', async () => {
