@@ -683,6 +683,18 @@ test('a panel with no workspace identity is not reused', async () => {
   }
 });
 
+test('a panel with no projects identity is not reused as the selected workspace', async () => {
+  const otherPort = await freePort();
+  const stub = http.createServer((_req, res) => res.end(JSON.stringify({ app: APP_NAME, repo: panel.panel.repo, workspace: repo })));
+  await new Promise<void>(resolve => stub.listen(otherPort, '127.0.0.1', resolve));
+  try {
+    const result = await launch({ port: otherPort, open: false, workspace: repo });
+    assert.equal(result.result, 'workspace-mismatch');
+  } finally {
+    await new Promise<void>(resolve => stub.close(() => resolve()));
+  }
+});
+
 test('different workspace panels on separate ports stay independent', async () => {
   const other = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-parallel-workspace-'));
   const otherPort = await freePort();

@@ -8,6 +8,6 @@
 
 ## 2. Startup frees the port and asks only when something would stop
 
-- [ ] 2.1 An idle XR Build closes through its clean quit with "Closing the other XR Build", then this panel starts.
-- [ ] 2.2 A busy panel or another program shows Keep it running and Stop and switch; a panel still holding the port after 30 s is closed.
-- [ ] 2.3 Tests in `tools/panel-bootstrap/test/coordinator.test.mjs` and `tools/panel-bootstrap/test/browser.test.mjs`.
+- [x] 2.1 An idle XR Build closes through its clean quit with "Closing the other XR Build", then this panel starts.
+- [x] 2.2 A busy panel or another program shows Keep it running and Stop and switch; a panel still holding the port after 30 s is closed.
+- [x] 2.3 Tests in `tools/panel-bootstrap/test/coordinator.test.mjs` and `tools/panel-bootstrap/test/browser.test.mjs`.

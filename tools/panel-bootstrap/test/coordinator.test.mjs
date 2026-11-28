@@ -43,12 +43,71 @@ test('failure is persistent with explicit retry only; reconnect does not loop or
   assert.equal((await c.register(f.target)).url,m.url);assert.equal(attempts,1);await action(m);assert.equal(attempts,1);
   assert.equal((await action(m,'/api/retry')).status,202);await until(()=>state(m),s=>s.state==='ready');assert.equal(attempts,2);
 });
-test('unknown listener, running core and unsupported runtime remain explicit safe failures',async t=>{
+test('running core and unsupported runtime remain explicit safe failures',async t=>{
   const f=fixture(t);let installs=0;
-  for(const overrides of [{probe:async()=>({state:'foreign'})},{inUse:()=>true},{runtime:()=>{throw Error('unsupported Node');}}]){
+  for(const overrides of [{inUse:()=>true},{runtime:()=>{throw Error('unsupported Node');}}]){
     const c=await f.coordinator({probe:async()=>({state:'free'}),install:()=>installs++,...overrides});const m=await c.register(f.target);
     if((await state(m)).state==='waiting')await action(m);
     assert.equal((await until(()=>state(m),s=>s.state==='failed')).state,'failed');assert.equal(installs,0);await c.close();
+  }
+});
+const holder={pid:4242,name:'fixture.exe',started:'2026-01-01T00:00:00.0000000Z'};
+const otherPanel=f=>({state:'xrb-other',repo:path.join(f.root,'other-core'),workspace:f.target.workspace,projects:f.target.projects,holder});
+test('idle other panel accepts clean quit, exposes closing progress and frees the port before launch',async t=>{
+  const f=fixture(t);f.install();let found=otherPanel(f),quits=0,starts=0;
+  const c=await f.coordinator({probe:async()=>found,quit:async(target,confirm)=>{quits++;assert.equal(confirm,false);return {needsConfirm:false};},stop:()=>{throw Error('must quit cleanly');},start:()=>{starts++;assert.equal(found.state,'free');found={state:'matching'};return {};}},{fastPathDelay:10});
+  const m=await c.register(f.target),closing=await state(m);
+  assert.equal(closing.state,'closing');assert.equal(closing.title,'Closing the other XR Build');assert.match(closing.message,/Waiting for port/);
+  assert.equal((await action(m,'/api/close')).status,409);assert.equal(starts,0);found={state:'free'};
+  await until(()=>state(m),s=>s.state==='ready');assert.equal(quits,1);assert.equal(starts,1);
+});
+test('busy panel explains the reason, shares confirmation and Keep it running ends startup untouched',async t=>{
+  const f=fixture(t);let quits=0,starts=0,stops=0;
+  const c=await f.coordinator({probe:async()=>otherPanel(f),quit:async()=>{quits++;return {needsConfirm:true,reason:'Demo is running; build is queued.'};},stop:()=>stops++,start:()=>starts++});
+  const m=await c.register(f.target),asked=await state(m);
+  assert.equal(asked.state,'confirm');assert.equal(asked.title,'The other XR Build is busy');assert.match(asked.message,/Demo is running/);
+  assert.equal((await c.register(f.target)).url,m.url);assert.equal(quits,1);
+  assert.equal((await action(m,'/api/keep')).status,200);assert.equal((await state(m)).state,'cancelled');
+  assert.equal((await action(m,'/api/switch')).status,409);assert.equal(starts,0);assert.equal(stops,0);
+});
+test('Stop and switch repeats a busy panel quit with confirmation before starting',async t=>{
+  const f=fixture(t);f.install();let found=otherPanel(f),flags=[],starts=0;
+  const c=await f.coordinator({probe:async()=>found,quit:async(target,confirm)=>{flags.push(confirm);if(confirm)found={state:'free'};return {needsConfirm:!confirm,reason:'Demo is running'};},start:()=>{starts++;found={state:'matching'};return {};}});
+  const m=await c.register(f.target);assert.equal((await action(m,'/api/switch')).status,202);
+  await until(()=>state(m),s=>s.state==='ready');assert.deepEqual(flags,[false,true]);assert.equal(starts,1);
+});
+test('foreign program names its OS process and stops only after explicit confirmation',async t=>{
+  for(const keep of [true,false]) {
+    const f=fixture(t);f.install();let found={state:'foreign',holder},starts=0,stops=0;
+    const c=await f.coordinator({probe:async()=>found,quit:()=>{throw Error('must not send quit to another program');},stop:async(port,expected)=>{assert.equal(port,f.target.port);assert.deepEqual(expected,holder);stops++;found={state:'free'};},start:()=>{starts++;found={state:'matching'};return {};}});
+    const m=await c.register(f.target),s=await state(m);assert.equal(s.state,'confirm');assert.match(s.message,/fixture.exe \(process 4242\)/);assert.equal(stops,0);assert.equal(starts,0);
+    const u=new URL(m.url);
+    assert.equal((await action(m,'/api/switch',{headers:{origin:u.origin}})).status,403);
+    assert.equal((await action(m,'/api/switch',{headers:{origin:'https://foreign.invalid',authorization:'Bearer '+u.hash.slice(1)}})).status,403);
+    assert.equal((await action(m,'/api/switch',{body:'4242'})).status,400);assert.equal(stops,0);
+    await action(m,keep?'/api/keep':'/api/switch');await until(()=>state(m),s=>s.state===(keep?'cancelled':'ready'));
+    assert.equal(stops,keep?0:1);assert.equal(starts,keep?0:1);
+  }
+});
+test('a changed listener cannot inherit consent to stop a foreign program or busy panel',async t=>{
+  for(const panel of [false,true]) {
+    const f=fixture(t);let found=panel?otherPanel(f):{state:'foreign',holder},stops=0,quits=0,starts=0;
+    const c=await f.coordinator({probe:async()=>found,quit:async()=>{quits++;return {needsConfirm:true,reason:'busy'};},stop:()=>stops++,start:()=>starts++});
+    const m=await c.register(f.target);found={...found,holder:{...holder,started:'2026-02-01T00:00:00Z'}};
+    await action(m,'/api/switch');assert.match((await until(()=>state(m),s=>s.state==='failed')).message,/holder changed/);
+    assert.equal(stops,0);assert.equal(starts,0);assert.equal(quits,panel?1:0);
+  }
+});
+test('accepted panel quit gets a grace period before verified forced stop and startup',async t=>{
+  const f=fixture(t);f.install();let found=otherPanel(f),accepted=0,stops=0;
+  const c=await f.coordinator({probe:async()=>found,quit:async()=>{accepted=Date.now();return {needsConfirm:false};},stop:async(port,expected)=>{assert.ok(Date.now()-accepted>=30);assert.deepEqual(expected,holder);stops++;found={state:'free'};},start:()=>{found={state:'matching'};return {};}},{quitTimeout:30,fastPathDelay:1});
+  const m=await c.register(f.target);assert.equal(stops,0);await until(()=>state(m),s=>s.state==='ready');assert.equal(stops,1);
+});
+test('rejected quit and replacement listener during grace period never trigger forced stop',async t=>{
+  for(const replace of [false,true]) {
+    const f=fixture(t);f.install();let found=otherPanel(f),stops=0,starts=0;
+    const c=await f.coordinator({probe:async()=>found,quit:async()=>{if(!replace)throw Error('Wait for desktop setup to finish');found={state:'foreign',holder:{...holder,pid:5252}};return {needsConfirm:false};},stop:()=>stops++,start:()=>starts++},{quitTimeout:10});
+    const m=await c.register(f.target);assert.equal((await until(()=>state(m),s=>s.state==='failed')).state,'failed');assert.equal(stops,0);assert.equal(starts,0);
   }
 });
 test('active close cannot orphan setup, and a failed-live server retry never duplicates it',async t=>{

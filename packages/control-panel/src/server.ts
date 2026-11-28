@@ -926,7 +926,7 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
     const expectedWorkspace = canonicalPath(opts.workspace ?? WORKSPACE);
     const expectedProjects = canonicalPath(selectedProjects);
     const runningWorkspace = found.workspace ? canonicalPath(found.workspace) : null;
-    const runningProjects = found.projects ?? found.workspace;
+    const runningProjects = found.projects;
     if (!found.repo || canonicalPath(found.repo) !== canonicalPath(opts.repo ?? REPO)
         || runningWorkspace !== expectedWorkspace || !runningProjects || canonicalPath(runningProjects) !== expectedProjects) {
       log(`[panel] ${url} is already running with core ${found.repo}, workspace ${found.workspace} and projects ${runningProjects}; quit it or use another XRB_PANEL_PORT before opening core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE} and projects ${selectedProjects}`);

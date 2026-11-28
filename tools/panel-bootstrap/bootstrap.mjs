@@ -8,7 +8,7 @@ import {randomBytes} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {
   canonical, checkoutKey, runtimeDirectory, selectedTarget, validateTarget, targetKey, supportedRuntime,
-  coreSnapshot, dependencyProblems, installCore, createLog, probePanel, coreInUse, openBrowser, nativeError, redact, sleep,
+  coreSnapshot, dependencyProblems, installCore, createLog, probePanel, quitPanel, stopPortHolder, coreInUse, openBrowser, nativeError, redact, sleep,
 } from './runtime.mjs';
 
 const entry = fileURLToPath(import.meta.url);
@@ -69,21 +69,66 @@ export async function createCoordinator(options = {}) {
   fs.mkdirSync(directory, {recursive:true, mode:0o700});
   const pipe = options.pipe || rendezvous(root, directory), log = options.log || createLog(path.join(directory, `startup-${checkoutKey(root)}.log`));
   const deps = {snapshot:coreSnapshot, problems:dependencyProblems, install:installCore, probe:probePanel,
-    start:startPanel, runtime:supportedRuntime, inUse:coreInUse, ...options.deps};
+    start:startPanel, quit:quitPanel, stop:stopPortHolder, runtime:supportedRuntime, inUse:coreInUse, ...options.deps};
   const assets = options.assetRoot || path.join(productRoot, 'tools/panel-bootstrap/ui');
   const system = path.join(productRoot, 'packages/control-panel/ui');
   const sessions = new Map(), tokens = new Map(); let installation = null, closeTimer, closing = false;
   const timeout = options.startTimeout ?? 120000;
   const envelope = value => ({app:'xrb-startup',core:root,pid:process.pid,...value});
   const panelUrl = s => `http://127.0.0.1:${s.target.port}/`;
-  const active = s => ['checking','installing','starting'].includes(s.state);
-  const update = (s, state, message) => { s.state = state; s.message = redact(message); log.write(message); };
+  const active = s => ['checking','installing','starting','closing'].includes(s.state);
+  const update = (s, state, message, title = null) => { s.state = state; s.message = redact(message); s.title = title; log.write(message); };
   const pendingChildren = () => [...sessions.values()].some(s => s.child && s.state !== 'ready' && s.child.exitCode == null && s.child.signalCode == null);
   const releaseIfDone = () => {
     if (closing) return;
-    if (installation || pendingChildren() || [...sessions.values()].some(s => active(s) || s.state === 'waiting' || s.state === 'failed' && !s.closed)) return;
+    if (installation || pendingChildren() || [...sessions.values()].some(s => active(s) || ['waiting','confirm'].includes(s.state) && !s.closed || s.state === 'failed' && !s.closed)) return;
     clearTimeout(closeTimer); closeTimer = setTimeout(() => { void close(); }, options.releaseDelay ?? 30000);
   };
+  const sameHolder = (a, b) => !!a && !!b && a.pid === b.pid && a.started === b.started;
+  function sameOccupant(a, b) {
+    if (a.state !== b.state) return false;
+    if (a.holder || b.holder) { if (!sameHolder(a.holder, b.holder)) return false; }
+    if (a.state === 'foreign') return !!a.holder;
+    return a.state === 'xrb-other' && ['repo','workspace','projects'].every(k => canonical(a[k]) === canonical(b[k]));
+  }
+  function ask(s, found, reason) {
+    s.conflict = found;
+    update(s, 'confirm', reason, found.state === 'foreign' ? 'Another program is using the port' : 'The other XR Build is busy');
+    return false;
+  }
+  async function freePort(s, found, confirmed) {
+    if (confirmed && !sameOccupant(confirmed, found)) throw Error('The port holder changed while you were deciding. Retry to check it again; no process was stopped.');
+    if (found.state === 'free' || found.state === 'matching') return true;
+    if (found.state === 'foreign') {
+      if (!confirmed) return ask(s, found, `Port ${s.target.port} is used by ${found.holder?.name || 'an unidentified program'} (process ${found.holder?.pid ?? 'unknown'}). Stopping it may interrupt its work.`);
+      await deps.stop(s.target.port, found.holder);
+    } else if (found.state === 'xrb-other') {
+      // A new listener must not inherit a quit request or a prior confirmation.
+      const current = await deps.probe(s.target, root);
+      if (!sameOccupant(found, current)) throw Error('The port holder changed before closing. Retry to check it again; no process was stopped.');
+      const result = await deps.quit(s.target, !!confirmed);
+      if (result.needsConfirm) return ask(s, found, result.reason);
+    } else throw Error('Cannot identify the panel port holder. No process was stopped.');
+    s.conflict = null;
+    update(s, 'closing', `Waiting for port ${s.target.port} to free up…`, found.state === 'xrb-other' ? 'Closing the other XR Build' : 'Stopping the other program');
+    const deadline = Date.now() + (found.state === 'xrb-other' ? options.quitTimeout ?? 30000 : options.stopTimeout ?? 5000);
+    while (Date.now() < deadline) {
+      const current = await deps.probe(s.target, root);
+      if (current.state === 'free' || current.state === 'matching') return true;
+      if (current.holder && !sameHolder(found.holder, current.holder)) throw Error('Another process took the port while closing. Retry to check it again.');
+      await sleep(options.pollInterval ?? 200);
+    }
+    if (found.state !== 'xrb-other') throw Error('The other program still holds the port. Retry to check it again.');
+    // Only the process that accepted quit may be forcibly closed after the grace period.
+    await deps.stop(s.target.port, found.holder);
+    const until = Date.now() + (options.stopTimeout ?? 5000);
+    while (Date.now() < until) {
+      const current = await deps.probe(s.target, root);
+      if (current.state === 'free' || current.state === 'matching') return true;
+      await sleep(options.pollInterval ?? 200);
+    }
+    throw Error('The port did not become free after closing the other XR Build. Retry to check it again.');
+  }
   async function launch(s) {
     update(s, 'starting', 'Starting XR Build…');
     if (!s.child || s.child.exitCode != null || s.child.signalCode != null) {
@@ -97,14 +142,21 @@ export async function createCoordinator(options = {}) {
     }
     throw Error('XR Build is taking longer than expected. Retry checks the existing process; it does not start a duplicate or stop it.');
   }
-  async function start(s, allowInstall) {
+  async function start(s, allowInstall, confirmed = null) {
     if (s.promise) return s.promise;
     s.promise = (async () => {
       try {
         update(s, 'checking', 'Checking XR Build…');
         deps.runtime();
-        const found = await deps.probe(s.target, root);
+        let found = await deps.probe(s.target, root);
         if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
+        // Retry of our own slow child only observes it; it must never stop or duplicate it.
+        if (!s.child || s.child.exitCode != null || s.child.signalCode != null) {
+          if (!await freePort(s, found, confirmed)) return;
+          found = await deps.probe(s.target, root);
+          if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); return; }
+          if (found.state !== 'free') throw Error('The port was taken before startup. Retry to check it again.');
+        }
         if (installation) { update(s, 'installing', 'Waiting for this checkout’s app dependency setup…'); await installation; }
         const snapshot = deps.snapshot(root), problems = deps.problems(snapshot);
         if (problems.length) {
@@ -128,6 +180,7 @@ export async function createCoordinator(options = {}) {
       if (sessions.size >= 16) throw Error('Too many startup destinations; close the other setup windows first.');
       s = {target, token:randomBytes(32).toString('hex'), state:'waiting', message:'Checking XR Build…', closed:false}; sessions.set(key, s); tokens.set(s.token, s);
     }
+    if (s.state === 'cancelled') { s.state = 'waiting'; s.conflict = null; }
     s.closed = false; return s;
   }
   let origin;
@@ -154,11 +207,20 @@ export async function createCoordinator(options = {}) {
       const s = tokens.get((req.headers.authorization || '').replace(/^Bearer /,''));
       if (!s) return reply(403,{error:'Invalid startup session'});
       if (req.method === 'GET' && url.pathname === '/api/seen') return reply(200,{seen:!!s.seen});
-      if (req.method === 'GET' && url.pathname === '/api/state') { s.seen=true; return reply(200, {state:s.state,message:s.message,output:log.tail(),logFile:log.file,core:root,url:s.state === 'ready' ? s.url : null}); }
-      if (req.method !== 'POST' || req.headers.origin !== origin || !['/api/start','/api/retry','/api/close'].includes(url.pathname)) return reply(403,{error:'Invalid startup action'});
+      if (req.method === 'GET' && url.pathname === '/api/state') { s.seen=true; return reply(200, {state:s.state,title:s.title,message:s.message,output:log.tail(),logFile:log.file,core:root,url:s.state === 'ready' ? s.url : null}); }
+      if (req.method !== 'POST' || req.headers.origin !== origin || !['/api/start','/api/retry','/api/close','/api/keep','/api/switch'].includes(url.pathname)) return reply(403,{error:'Invalid startup action'});
       if (Number(req.headers['content-length'] || 0) > 0 || req.headers['transfer-encoding']) return reply(400,{error:'Startup actions take no input'});
+      if (url.pathname === '/api/keep' || url.pathname === '/api/switch') {
+        if (s.state !== 'confirm' || s.promise) return reply(409,{error:'There is no port switch to confirm'});
+        if (url.pathname === '/api/keep') {
+          s.conflict = null; s.closed = true; update(s, 'cancelled', 'Nothing was stopped. You can close this tab.'); releaseIfDone();
+          return reply(200,{closed:true});
+        }
+        void start(s, true, s.conflict); return reply(202,{state:s.state});
+      }
       if (url.pathname === '/api/close') {
         if (active(s)) return reply(409,{error:'Setup is still running. Closing this tab does not cancel it; reopen the shortcut to see progress.'});
+        if (s.state === 'confirm') { s.conflict = null; update(s, 'cancelled', 'Nothing was stopped. You can close this tab.'); }
         s.closed = true; releaseIfDone(); return reply(200,{closed:true});
       }
       if (url.pathname === '/api/start' && s.state !== 'waiting') return reply(200,{state:s.state});

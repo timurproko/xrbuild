@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {fixture,copyBootstrap,until} from './fixture.mjs';
-import {coreSnapshot,dependencyProblems,versionMatches,installCore,installerEnvironment,redact,lineSink,createLog,selectedTarget,supportedRuntime,probePanel,coreInUse} from '../runtime.mjs';
+import {coreSnapshot,dependencyProblems,versionMatches,installCore,installerEnvironment,redact,lineSink,createLog,selectedTarget,supportedRuntime,probePanel,quitPanel,portHolder,stopPortHolder,coreInUse} from '../runtime.mjs';
 import {startPanel} from '../bootstrap.mjs';
 
 test('preflight resolves real packages in this core, not directory/stamp presence or ambient modules',t=>{
@@ -103,6 +104,35 @@ test('probe separates exact panels, other cores/workspaces/projects, foreign pro
     }
   } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
   assert.deepEqual(await until(()=>probePanel(f.target,f.root),v=>v.state==='free',5000),{state:'free'});
+});
+test('clean quit sends the panel origin and explicit consent, and rejects unsafe responses',async t=>{
+  const f=fixture(t);let status=409,result={error:'Demo is running',details:{needsConfirm:'quit'}},flags=[];
+  const server=http.createServer(async(req,res)=>{
+    assert.equal(req.url,'/api/quit');assert.equal(req.method,'POST');assert.equal(req.headers.origin,`http://127.0.0.1:${f.target.port}`);
+    let body='';for await(const chunk of req)body+=chunk;flags.push(JSON.parse(body).confirm);
+    res.writeHead(status);res.end(JSON.stringify(result));
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));f.target.port=server.address().port;
+  try {
+    assert.deepEqual(await quitPanel(f.target),{needsConfirm:true,reason:'Demo is running'});
+    status=200;result={quitting:true};assert.deepEqual(await quitPanel(f.target,true),{needsConfirm:false});
+    assert.deepEqual(flags,[false,true]);
+    status=409;result={error:'Wait for desktop setup to finish'};await assert.rejects(quitPanel(f.target,true),/desktop setup/);
+    status=200;result={};await assert.rejects(quitPanel(f.target),/refused to quit/);
+  } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+test('Windows stop rechecks listener ownership and creation time before ending a disposable holder',{skip:process.platform!=='win32'},async t=>{
+  const child=spawn(process.execPath,['-e',"const http=require('node:http');const s=http.createServer((q,r)=>r.end('fixture'));s.listen(0,'127.0.0.1',()=>console.log(s.address().port));"],{stdio:['ignore','pipe','ignore'],windowsHide:true});
+  let output='';child.stdout.on('data',c=>output+=c);
+  const exit=new Promise(resolve=>child.once('exit',resolve));
+  t.after(async()=>{if(child.exitCode==null&&child.signalCode==null)child.kill();await exit;});
+  const port=await until(async()=>Number(output.trim()),v=>v>0),owner=await portHolder(port);
+  assert.equal(owner.pid,child.pid);
+  await assert.rejects(stopPortHolder(port,{...owner,pid:process.pid}),/changed or could not/);
+  await assert.rejects(stopPortHolder(port,{...owner,started:'2000-01-01T00:00:00Z'}),/changed or could not/);
+  assert.equal(child.exitCode,null);
+  await stopPortHolder(port,owner);await exit;
+  assert.equal((await probePanel({port},'unused')).state,'free');
 });
 test('detached panel imports/logs survive coordinator teardown without inherited stdout pipes',async t=>{
   const f=fixture(t);copyBootstrap(f);f.install();
