@@ -410,8 +410,8 @@ are not adopted for cleanup. Another writer/source change invalidates review and
 All panel packagers first receive isolated checked app/runtime/selected-plugin snapshots, not source/build trees, plus
 portable selected-provider configuration and bounded identity. Static app-root packaging explicitly omits only root
 project/package manifests; other prohibited content fails. WebXR adapters receive app/icon/identity only. The neutral
-stager preserves explicit extra-asset inventories when a desktop adapter stages again. This constrains supplied inputs,
-not what trusted adapter code can access independently.
+pipeline resolves the closure, stages fresh `app/`, `runtime/`, `plugins/<name>/` and `config.json`, verifies it, then
+invokes the target. Generated plugin inventories use neutral `payload.json`; they contain no source/dependency paths.
 
 The built-in desktop packager no longer recursively copies the whole host build directory. Its fixed Windows host/CEF
 runtime allowlist includes runtime files, locale packs and license/notice text; tests, debug symbols/maps, old plugins,
@@ -449,6 +449,16 @@ Inventory paths must be portable, relative, unique and regular/unlinked. Source,
 common credential state and escaped paths are refused even when declared. The built web tree is independently checked
 for prohibited source/state/credential names and supported asset extensions. This is an operational package inventory,
 **not** a confidentiality/license/export audit: reviewed content can still require separate redistribution approval.
+
+Before a target runs, completeness checks every declared file and parses normal and delay PE imports of every plugin
+DLL. Imports must resolve beside that DLL, in `runtime/`, or in the bounded Windows system-library list; compiler/device
+redistributables are not assumed installed. The leak gate checks names and streamed text/UTF-16/binary strings for
+build-tool markers and absolute author paths, plus exact declared membership and content hashes. Findings name the
+staged path and reason; no target/output write occurs on gate failure. The temporary reviewed branding exception is
+`runtime/xrb-host.exe`; provider `xrb_*.dll` filenames and the four C ABI exports are narrowly retained for current host
+compatibility. No exception permits author paths, branded app code, maps, model data or unrelated dependency libraries.
+Existing branded app bundles (including the legacy hand-policy bootstrap) intentionally fail until migrated to the
+neutral app runtime in roadmap step 2; this change does not silently scrub or exempt app code.
 
 The generated host configuration includes only selected providers; unselected plugin configuration is omitted. Raw host
 arguments, recording state, sensitive configuration keys and machine-local paths are refused. Legitimate settings that

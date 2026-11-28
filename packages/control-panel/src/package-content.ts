@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readPluginPayload } from './plugin-payload.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
+export const STAGED_MANIFEST = 'payload.json';
 const HOST_FILES = new Set(['xrb-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
 const BAD_SEGMENT = /^(?:\..*|node_modules|src|source|sources|third_party|recordings|logs|coverage|testpages|test-plugins|tests?|builds?|config|credentials?|secrets?|private|id_rsa|id_ed25519)$/i;
 const BAD_FILE = /(?:\.(?:pem|key|pfx|p12|jks|keystore|pdb|lib|exp|map|log|ts|tsx|cpp|c|h|hpp|ps1|bat|cmd)$|(?:^|[-_.])(?:secret|credentials?|password|signing)(?:[-_.]|$)|^(?:package(?:-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|xrb-(?:project|plugins|panel|app)\.json|run\.json|(?:vite|webpack|rollup|tsconfig|jsconfig)[.-].*|build\.(?:js|mjs|cjs))$)/i;
@@ -85,7 +86,10 @@ export async function hostContent(root: string): Promise<ContentPlan> {
 export interface PluginPayloadContext { sourceRoot: string; dependencyRoot: string }
 export async function pluginContent(root: string, context?: PluginPayloadContext, log: (message: string) => void = () => {}): Promise<ContentPlan> {
   await plainPath(root);
-  const file = path.join(root, RUNTIME_MANIFEST), stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  let file = path.join(root, RUNTIME_MANIFEST);
+  const manifestStat = (file: string) => fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  let stat = await manifestStat(file);
+  if (!stat) { file = path.join(root, STAGED_MANIFEST); stat = await manifestStat(file); }
   let files: string[];
   if (stat) {
     await plainPath(file);

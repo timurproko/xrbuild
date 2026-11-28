@@ -13,9 +13,9 @@
 
 ## 3. Completeness and leak gates refuse unsafe output
 
-- [ ] 3.1 Fail the build on a missing declared file or a plugin library import that resolves outside the staged tree.
-- [ ] 3.2 Fail the build on an undeclared file, an absolute author path or a build-tool marker in names, text, source maps or binary strings, with the reviewed host exception list.
-- [ ] 3.3 Report each finding with the staged path and the reason, and write no output.
+- [x] 3.1 Fail the build on a missing declared file or a plugin library import that resolves outside the staged tree.
+- [x] 3.2 Fail the build on an undeclared file, an absolute author path or a build-tool marker in names, text, source maps or binary strings, with the reviewed host exception list.
+- [x] 3.3 Report each finding with the staged path and the reason, and write no output.
 
 ## 4. The desktop packager runs as the first target
 

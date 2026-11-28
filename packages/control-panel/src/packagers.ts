@@ -55,7 +55,7 @@ export interface RoleSelection {
 
 export interface PackagerBuildOptions {
   /** Pipeline-owned neutral tree. Targets must treat it as read-only. */
-  stagedTree?: Readonly<{ root: string; fingerprint: string }>;
+  stagedTree?: Readonly<{ root: string; fingerprint: string; files: Readonly<Record<string, string>> }>;
   /** built web app (index.html at its root) */
   app: string;
   /** xrb-host build output: the exe and CEF ("" for a `webxr` packager: a headset package carries no host) */

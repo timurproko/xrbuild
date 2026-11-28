@@ -6,7 +6,7 @@ import { handProfile } from '../../sdk/src/hand-profile.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 export { prepareDelivery as stagePackagerInputs } from './build-pipeline.ts';
-import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, assertPackageDestination, copyContent, verifyContent, RUNTIME_MANIFEST } from './package-content.ts';
+import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, assertPackageDestination, copyContent, verifyContent, STAGED_MANIFEST, digest } from './package-content.ts';
 
 export async function resolvePackagerInputs(options: PackagerBuildOptions, staticProjectRoot = false) {
   const hosted = !!options.runtimeDir;
@@ -38,7 +38,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   for (const plugin of plugins) {
     const target = path.join(folder, 'plugins', plugin.name);
     await copyContent(plugin.content, target);
-    await fs.writeFile(path.join(target, RUNTIME_MANIFEST), JSON.stringify({ version: 1, files: plugin.content.files.map(file => file.relative) }), { flag: 'wx' });
+    await fs.writeFile(path.join(target, STAGED_MANIFEST), JSON.stringify({ version: 1, files: plugin.content.files.map(file => file.relative) }), { flag: 'wx' });
     pluginDirs[plugin.name] = target;
   }
   let icon: string | undefined;
@@ -47,7 +47,9 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     if (await iconContent(options.icon) !== iconHash || await iconContent(icon) !== iconHash) throw new Error('Package icon changed during input staging');
   }
   await Promise.all([verifyContent(app), ...(runtime ? [verifyContent(runtime)] : []), ...plugins.map(plugin => verifyContent(plugin.content))]);
-  return { app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
+  const declared = ['config.json', ...app.files.map(file => `app/${file.relative}`), ...(runtime?.files.map(file => `runtime/${file.relative}`) ?? []), ...plugins.flatMap(plugin => [...plugin.content.files.map(file => `plugins/${plugin.name}/${file.relative}`), `plugins/${plugin.name}/${STAGED_MANIFEST}`]), ...(icon ? ['app-icon.png'] : [])];
+  const files = Object.freeze(Object.fromEntries(await Promise.all(declared.map(async relative => [relative, await digest(path.join(folder, relative))]))));
+  return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
     handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config, launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
