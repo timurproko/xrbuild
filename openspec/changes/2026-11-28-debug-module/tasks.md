@@ -20,8 +20,8 @@
 
 ## 4. Debug page
 
-- [ ] 4.1 Serve `/debug/`, add the menu entry and reserved prefix, and connect the page to run events and the running host's channel.
-- [ ] 4.2 Build the board with add, remove and drag reordering, and the library grouped by source with reasons for unavailable cards; test the ordering and library state logic.
+- [x] 4.1 Serve `/debug/`, add the menu entry and reserved prefix, and connect the page to run events and the running host's channel.
+- [x] 4.2 Build the board with add, remove and drag reordering, and the library grouped by source with reasons for unavailable cards; test the ordering and library state logic.
 
 ## 5. Workspace presets
 
