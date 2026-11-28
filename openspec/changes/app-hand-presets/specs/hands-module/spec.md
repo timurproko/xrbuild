@@ -8,8 +8,8 @@ Hands SHALL offer one presets menu from a sliders icon at the end of the side pa
 - **WHEN** the person switches between the Hands side-panel tabs
 - **THEN** the presets icon shows on Setup, Transform, Display and Mesh and is hidden on Log
 
-#### Scenario: Browser presets
-- **WHEN** the browser holds presets saved before presets moved to the workspace
+#### Scenario: Older presets
+- **WHEN** the browser holds presets saved before presets moved to the workspace, including older per-tab presets
 - **THEN** they are added to the workspace presets once, with a numbered suffix for a name that already exists, and removed from browser storage
 
 #### Scenario: Another browser
@@ -20,11 +20,11 @@ Hands SHALL offer one presets menu from a sliders icon at the end of the side pa
 
 The presets menu SHALL list Default first and then the saved presets, with a check on the selected preset, then Add preset below a line, then Reset to defaults below another line. A saved preset SHALL offer Rename, Duplicate and Delete on right-click; Default SHALL offer only Duplicate.
 
-#### Scenario: Adding a preset
+#### Scenario: Saving custom values as a preset
 - **WHEN** the person chooses Add preset and confirms a name
 - **THEN** a copy of the selected preset is saved under that name and becomes the selected preset
 
-#### Scenario: Selecting a preset
+#### Scenario: Applying a preset
 - **WHEN** the person chooses another preset
 - **THEN** it becomes the selected preset, Setup shows its skeleton provider, Transform, Display and Mesh show its values, and the previously selected preset keeps its own values
 
@@ -60,7 +60,7 @@ Hands SHALL provide the Transform and Display tabs in the side panel. Presets an
 - **WHEN** the person commits a number field or toggles a switch
 - **THEN** that finished change saves and delivers once, retaining validation and exact untouched linear colors
 
-#### Scenario: Editing after choosing a preset
+#### Scenario: Choosing a preset
 - **WHEN** the person chooses a preset and then changes a value
 - **THEN** the change is saved into that preset, which stays checked, and no other preset changes
 
