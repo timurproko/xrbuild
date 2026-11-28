@@ -611,6 +611,14 @@ The presets menu SHALL list Default first and then the saved presets, with a che
 - **WHEN** the person deletes the preset that is selected
 - **THEN** Default becomes the selected preset
 
+### Requirement: Viewer grid opacity default
+
+The Setup Grid opacity SHALL default to 0.1 when the person has not stored one; a stored value SHALL be kept.
+
+#### Scenario: Grid opacity default
+- **WHEN** the Hands page opens with no stored grid opacity
+- **THEN** Setup shows Grid 0.1 and the viewer draws the grid at that opacity
+
 ### Requirement: Permanent Default preset
 
 Hands SHALL always have a preset named Default that holds the workspace's existing global skeleton provider, Transform, Display and Mesh values. Default SHALL be editable and SHALL NOT be renamed or deleted. Introducing presets SHALL NOT rewrite or move those existing values.

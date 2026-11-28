@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-11-28-app-hand-presets/",
   "acceptanceManifest": "openspec/changes/archive/2026-11-28-app-hand-presets/acceptance.md",
   "finalizedDate": "2026-11-28",
-  "specBaseSha": "dfff3874e6e7756162bcb3ab774548492890badf",
+  "specBaseSha": "529875ad5a1752ad3b01858e5406313fd52f3fb5",
   "acceptanceScenarios": [
     "Default retains existing workspace values; named presets use bounded, revision-checked storage and browser presets import once.",
     "Hands edits the selected preset without navigating away, and pending saves remain bound to their original preset.",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "Live profile and mesh edits target only matching preset runs, and rename or deletion leaves app envelopes unchanged."
   ],
   "archiveDigest": "b6ff8686f7d66634739ab2579ee49bd258a9a381c88fbc46ee381cc5500e361c",
-  "specDigest": "051826b7d70f7cfdd8759b3fcec2c285341b2b0fd4c3f22a1b026998a303e534",
+  "specDigest": "d918642d989410b9111e65cea3045090b22b4a2daf7ad6773234d3091720a41a",
   "tasksDigest": "37383d0cfdd83c15a921bcabfe37515dd82d137b0fa4bad3af1e1ae8b538f640",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

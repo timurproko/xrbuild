@@ -27,7 +27,7 @@ test('partial result identifies the successful source, blocking paths and only g
   assert.equal(result.summary.split('\n').length, 3);
   const shown = rebuildPresentation({ id: 1, kind: 'update', state: 'failed', result: { ...result, restartRequired: true, repositories }, lines: ['full detailed output'] });
   assert.equal(shown.title, result.title); assert.equal(shown.outputHidden, true); assert.equal(shown.output, '');
-  assert.equal(shown.succeeded, false); assert.equal(shown.viewJobDisabled, false);
+  assert.equal(shown.succeeded, false);
 });
 
 test('retained personal defaults are a success with one inspection/adoption line, not an attention result', () => {

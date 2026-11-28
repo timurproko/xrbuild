@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 test('Publish and Build separate publication from package actions without a standalone web build button', async () => {
   const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
@@ -130,7 +131,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /Package built/);
   assert.doesNotMatch(app, /built \$\{ago\(p\.webBuildMs\)\}/, 'project and Publish cards omit build-age labels');
 });
-test('eligible project context menus force rebuild and open the returned job in Activity', async () => {
+test('eligible project context menus force rebuild and record its job without opening Activity', async () => {
   const app = await fs.readFile(path.join(ui, 'app.js'), 'utf8');
   const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
   assert.match(index, /data-act="rebuild-app">Rebuild<\/button>/);
@@ -141,8 +142,40 @@ test('eligible project context menus force rebuild and open the returned job in 
   assert.doesNotMatch(app, /#open-studio'\)\.addEventListener\('contextmenu'/, 'the project icon no longer has its own right-click menu');
   assert.match(app, /querySelector\('\[data-act="rebuild-app"\]'\)\.hidden = p\?\.manifest\?\.kind !== 'app' \|\| !p\.manifest\.scripts\?\.build/,
     'invalid, non-app and scriptless rows omit the action while live and archived apps remain eligible');
-  assert.match(app, /async function rebuildApp\(id\)[\s\S]*api\('POST', `\$\{projectUrl\(id\)\}\/rebuild-app`\)[\s\S]*state\.jobs\.set\(job\.id,[\s\S]*openJobInActivity\(job\.id\)/,
-    'the force operation is recorded and selected in Activity');
+  // Exercise only rebuildApp: a whole-file regex used to match an unrelated maintenance
+  // callback much later in app.js, falsely implying that background rebuild opens Activity.
+  const rebuildSource = app.match(/^async function rebuildApp\(id\) \{[\s\S]*?^\}/m)?.[0];
+  assert.ok(rebuildSource, 'the context-menu rebuild handler exists');
+  for (const retainedLines of [[], ['output received before the POST response']]) {
+    const job = { id: 42, kind: 'web-build', state: 'running', title: 'Rebuild app' };
+    const jobs = new Map(retainedLines.length ? [[job.id, { ...job, lines: retainedLines }]] : []);
+    const state = { jobs, activityTab: 'log' };
+    const effects: string[] = [];
+    let requestFails = false;
+    const rebuild = runInNewContext(`(${rebuildSource})`, {
+      state,
+      projectUrl: (id: string) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`,
+      api: async (method: string, url: string) => {
+        assert.equal(method, 'POST');
+        assert.equal(url, '/api/projects/core/my%20app/rebuild-app');
+        if (requestFails) throw new Error('Rebuild refused');
+        return job;
+      },
+      renderJobsSoon: () => effects.push('render'),
+      openJobInActivity: () => effects.push('open'),
+      showProgressDialog: () => effects.push('dialog'),
+    });
+    await rebuild('core/my app');
+    assert.deepEqual(JSON.parse(JSON.stringify(jobs.get(job.id))), { ...job, lines: retainedLines },
+      'the returned job is recorded with any output already received through job events');
+    assert.deepEqual(effects, ['render'], 'background rebuild refreshes Jobs without opening Activity or a dialog');
+    assert.equal(state.activityTab, 'log', 'Rebuild leaves the selected Activity tab unchanged');
+    requestFails = true;
+    await assert.rejects(rebuild('core/my app'), /Rebuild refused/);
+    assert.deepEqual(effects, ['render'], 'a refused request propagates without repainting or navigating');
+    assert.deepEqual(JSON.parse(JSON.stringify(jobs.get(job.id))), { ...job, lines: retainedLines },
+      'a refused request preserves existing job output');
+  }
   assert.match(app, /function alignJobAtTop\(jobId\)[\s\S]*list\.scrollTop \+= item\.getBoundingClientRect\(\)\.top - listTop[\s\S]*state\.jobsScroll = list\.scrollTop/,
     'opening a job aligns its card header and status with the top of the Jobs viewport');
   assert.match(app, /requestAnimationFrame\(\(\) => \{[\s\S]*alignJobAtTop\(job\.id\)[\s\S]*#jobs[\s\S]*closest\('\.item'\)\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/,

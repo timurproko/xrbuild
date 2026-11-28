@@ -37,11 +37,21 @@ test('shared progress offers Retry or Restart in place, preserving failed output
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').hidden"), false);
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').hidden"), true);
       assert.match(await browser.evaluate("document.querySelector('[data-xrb-rebuild-output]').textContent"), /download failed/);
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-view]') === null"), true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').classList.contains('primary')"), true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), true);
+      await browser.evaluate(`(async()=>{
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedLog=text;}}});
+        document.querySelector('[data-xrb-rebuild-copy]').click();
+        await Promise.resolve();await Promise.resolve();
+      })()`);
+      assert.equal(await browser.evaluate('window.copiedLog'), 'Rebuild: preparing application components…\ndownload failed');
       await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').click()");
       assert.equal(await browser.evaluate('document.body.dataset.retried'), 'yes');
       await browser.evaluate("progress.render({id:1,kind:'run',state:'failed',error:'Restart the panel to load changed code.',result:{restart:true},lines:['changed loaded code']})");
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').hidden"), true);
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').hidden"), false);
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').classList.contains('primary')"), false);
       await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').click()");
       assert.equal(await browser.evaluate('document.body.dataset.restarted'), 'yes');
       await browser.evaluate(`(() => {
@@ -58,20 +68,22 @@ test('shared progress offers Retry or Restart in place, preserving failed output
       assert.equal(await browser.evaluate("document.querySelectorAll('[data-xrb-rebuild-restart]').length"), 1);
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').hidden"), false);
       assert.equal(await browser.evaluate('progress.element.open'), true, 'Autoclose must leave partial-success Restart available');
-      assert.equal(await browser.evaluate(`document.querySelector('[data-xrb-rebuild-copy]').getBoundingClientRect().bottom <= document.querySelector('[data-xrb-rebuild-actions]').getBoundingClientRect().top`), true, 'Copy must not overlap the compact result actions');
-      const copied = await browser.evaluate(`(async()=>{
-        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedLog=text;}}});
-        document.querySelector('[data-xrb-rebuild-copy]').click();
-        await Promise.resolve();await Promise.resolve();return window.copiedLog;
-      })()`);
-      assert.equal(copied, Array.from({length:60},(_,i)=>'Full revision / step '+i).join('\n'), 'the concise result still copies the complete log');
-      assert.equal(await browser.evaluate('progress.element.open'), true, 'Copy must not close the partial-success result');
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), false, 'summary-only results have no Copy action');
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Restart',primary:true},{text:'Close',primary:false}]);
       if (process.env.XRB_UPDATE_PROOF) {
         const picture = await browser.send('Page.captureScreenshot', { format: 'png' });
         await fs.writeFile(process.env.XRB_UPDATE_PROOF, Buffer.from(picture.data, 'base64'));
       }
       await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').click()");
       assert.equal(await browser.evaluate('progress.element.open'), false);
+      await browser.evaluate(`progress.show({id:3,kind:'update',state:'done',result:{restartRequired:true,repositories:[],repositoryLines:['Core: updated.']},lines:['full log']})`);
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Restart',primary:true},{text:'Close',primary:false}]);
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), false);
+      await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').click();progress.show({id:4,kind:'host-rebuild',state:'running',lines:['compiling']})");
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), true, 'returning to output restores Copy');
+      await browser.evaluate("document.querySelector('[data-xrb-rebuild-autoclose]').checked=false;progress.render({id:4,kind:'host-rebuild',state:'done',lines:['ready']})");
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').classList.contains('primary')"), true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), true, 'successful rebuild output keeps Copy');
     });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
