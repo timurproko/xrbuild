@@ -239,7 +239,13 @@ const showLayer = label => {
   renderDisplayChoices();
 };
 renderDisplayChoices();
-const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), { onLayer: showLayer });
+const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
+  onLayer: showLayer,
+  serialize: operation => enqueue(async () => {
+    beginWrite();
+    try { return await operation(); } finally { endWrite(); }
+  }),
+});
 async function reloadPreset(data = null) {
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);

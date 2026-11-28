@@ -1,6 +1,6 @@
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** One page's source/adjustment writes never race one another. A rejection does not poison the queue. */
+/** One page's source, adjustment and mesh writes never race. A rejection does not poison the queue. */
 export function handsWriteQueue() {
   let tail = Promise.resolve();
   return operation => { const result = tail.then(operation); tail = result.catch(() => {}); return result; };

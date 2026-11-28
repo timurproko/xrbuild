@@ -81,15 +81,24 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
     const edit = editing; editing = null;
     void mutate(edit.mode === 'add' ? 'POST' : 'PATCH', edit.mode === 'add' ? '' : `/${edit.id}`, { name, ...(edit.mode === 'add' ? { from: state.selected } : {}) });
   }
+  async function resetAll() {
+    if (busy) return;
+    busy = true; button.disabled = true; close();
+    try {
+      // Stage every section against its current preset before yielding. The page's shared write queue
+      // serializes their revision-refresh/save operations; keep the menu locked until both drains finish.
+      await Promise.all(providers.map(provider => {
+        const api = provider.get(); return api?.applyPreset(api.presetDefaults());
+      }));
+    } catch (error) { fail(error); }
+    finally { busy = false; button.disabled = false; }
+  }
   button.addEventListener('click', () => { if (menu.hidden) void open(); else close(); }, { signal });
   menu.addEventListener('click', event => {
     const item = event.target.closest('[data-preset-id]');
     if (item) { void mutate('PUT', '/selected', { id: item.dataset.presetId }, true); return; }
     if (event.target.closest('[data-preset-add]')) { editing = { mode: 'add', value: uniqueName('Preset') }; render(); }
-    if (event.target.closest('[data-preset-reset]')) {
-      for (const provider of providers) { const api = provider.get(); if (api) api.applyPreset(api.presetDefaults()); }
-      close();
-    }
+    if (event.target.closest('[data-preset-reset]')) void resetAll();
   }, { signal });
   menu.addEventListener('keydown', event => {
     if (!event.target.matches('[data-preset-input]')) return;

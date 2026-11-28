@@ -15,7 +15,7 @@ async function request(method, body, suffix = '') {
   return data;
 }
 /** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {} } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, serialize = operation => operation() } = {}) {
   root.hidden = true;
   root.innerHTML = `<form class="xrb-stack hands-postprocessing" aria-label="Hand post-processing">
     <select data-mesh-selector aria-label="Hand mesh" hidden></select>
@@ -36,13 +36,19 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   const layerSwitch = pendingSwitch(layerOn, {
     onPending: () => { if (!disposed) render(); },
     onError: error => { if (!disposed && !isPanelUnavailable(error)) { failure = `Couldn't switch the layer. ${error.message}`; buttons(); } },
-    commit: async next => {
-      epoch++; // Answers to reads that started before the click can no longer repaint the old state.
-      const current = await load(snapshot?.presetId), target = key(current.choice?.selected);
-      if (!target) throw new Error('No layer is selected');
-      const values = current.choice?.settings?.[target]?.values ?? {};
-      const result = await save({ presetId: current.presetId, selected: identity(target), enabled: next, values, revision: current.revision, registryRevision: current.registryRevision });
-      if (!disposed) { failure = null; epoch++; incorporate({ ...current, ...result }); }
+    commit: next => {
+      const presetId = snapshot?.presetId;
+      epoch++; // Capture the originating preset before waiting for another editor's write.
+      return serialize(async () => {
+        if (disposed) return;
+        const current = await load(presetId), target = key(current.choice?.selected);
+        if (disposed) return;
+        if (presetId !== current.presetId) throw new Error('Hand preset was deleted or changed; reload before saving');
+        if (!target) throw new Error('No layer is selected');
+        const values = current.choice?.settings?.[target]?.values ?? {};
+        const result = await save({ presetId, selected: identity(target), enabled: next, values, revision: current.revision, registryRevision: current.registryRevision });
+        if (!disposed) { failure = null; epoch++; incorporate({ ...current, ...result }); }
+      });
     },
   });
   const events = new AbortController(), document = root.ownerDocument, edits = new Map();
@@ -253,7 +259,16 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   const makeConflict = (current, sent, keys, reason = 'Changed elsewhere.') => {
     const error = new Error(reason); error.current = current; error.keys = keys; error.sent = sent; return error;
   };
-  async function flush() {
+  let flushing = null;
+  function flush() {
+    if (flushing) return flushing;
+    flushing = Promise.resolve().then(flushNow).then(success => {
+      flushing = null;
+      if (success && !disposed && [...edits.values()].some(edit => edit.committed)) return flush();
+    }, error => { flushing = null; throw error; });
+    return flushing;
+  }
+  async function flushNow() {
     if (disposed || busy || conflict || !snapshot || snapshot.problem) return;
     // A settings PUT also selects its plugin. Drain completed settings before the final queued selection,
     // keeping that selection intention separate so None/another plugin cannot strand an earlier commit.
@@ -263,9 +278,10 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     if (!sent.size) return;
     const presetId = snapshot.presetId;
     busy = true; epoch++; deliveryFailure = null; buttons(); let success = false;
-    try {
+    const commit = async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         const current = await load(presetId); if (disposed) return;
+        if (presetId !== current.presetId) throw new Error('Hand preset was deleted or changed; reload before saving');
         if (current.problem) throw new Error(current.problem);
         const selection = sent.get('$selection'), savedSelection = key(current.choice?.selected);
         const conflicts = [...sent].filter(([name, edit]) => name === '$selection'
@@ -306,7 +322,9 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
         }
         failure = conflict = null; incorporate(result); success = true; break;
       }
-    } catch (error) {
+    };
+    try { await serialize(commit); }
+    catch (error) {
       if (disposed || isPanelUnavailable(error)) return;
       conflict = error.current ? error : null;
       const saved = conflict?.keys.map(name => name === '$selection' ? `Hand mesh: ${key(error.current.choice?.selected) || 'None'}`
@@ -314,8 +332,9 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       failure = conflict ? `${error.message} Saved ${saved}. Retry your value or use saved.` : `Couldn't save post-processing. ${error.message}`;
     } finally {
       busy = false;
-      if (!disposed) { render(); if (success) void flush(); }
+      if (!disposed) render();
     }
+    return success;
   }
   function retrySave() {
     if (busy || disposed) return;
@@ -416,7 +435,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       if (!snapshot || snapshot.problem || disposed) return;
       if (Object.hasOwn(values, 'layer') && values.layer !== selected && !select.disabled) { select.value = values.layer ?? ''; choose(); }
       if (values.settings && selected && (plugin()?.available || plugin()?.needsSetup)) applyMeshSettings(values.settings);
-      render(); if (!conflict) { failure = null; void flush(); }
+      render(); if (!conflict) { failure = null; return flush(); }
     },
   };
   return { ...presetApi, get presetReady() { return !!snapshot && !snapshot.problem; }, refresh, reload: () => { void read(true); }, dispose() {
