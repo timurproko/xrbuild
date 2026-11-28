@@ -6,7 +6,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('View job links wait for the job list without holding up the destination shell', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async()=>{
+test('standalone View job links still open retained jobs without holding up the destination shell', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async()=>{
   const root=path.resolve(import.meta.dirname,'../../..'),scratch=process.env.XRB_TEST_ROOT??path.join(root,'.artifacts');
   await fs.mkdir(scratch,{recursive:true});
   const workspace=await fs.mkdtemp(path.join(scratch,'view-job-')),port=await freePort();
@@ -37,6 +37,7 @@ test('View job links wait for the job list without holding up the destination sh
       assert.equal(await evaluate('location.pathname'),'/','standalone View job returns to Apps');
       assert.equal(await evaluate(`new URLSearchParams(location.search).has('job')`),false);
       assert.match(await evaluate(`document.querySelector('details[data-job="${job.id}"]').textContent`),/Retained output/);
+      assert.equal(await evaluate(`document.querySelector('#job-progress-view-job')?.textContent`),'View job','ordinary job progress keeps its navigation action');
     }
     const image=await send('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(scratch,'view-job-after.png'),Buffer.from(image.data,'base64'));

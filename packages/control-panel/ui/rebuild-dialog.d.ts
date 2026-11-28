@@ -16,11 +16,9 @@ export interface RebuildPresentation {
   outputHidden?:boolean;
   running:boolean;
   succeeded:boolean;
-  viewJobDisabled:boolean;
 }
 export interface RebuildProgressController {
   element:HTMLDialogElement;
-  setViewJob(callback:((job:RebuildJob)=>void)|undefined):void;
   setLogReader(callback:(job:RebuildJob|null,fallback:string)=>string|Promise<string>):void;
   setRecovery(callbacks:{retry?:()=>unknown;restart?:()=>unknown}):void;
   render(job:RebuildJob|null,error?:string):RebuildPresentation;
@@ -30,8 +28,8 @@ export interface RebuildProgressController {
 }
 export const REBUILD_AUTOCLOSE_KEY:string;
 export function rebuildPresentation(job:RebuildJob|null,error?:string):RebuildPresentation;
-export function rebuildProgressDialog(options?:{document?:Document;storage?:Storage|null;container?:HTMLElement;idPrefix?:string;onViewJob?:(job:RebuildJob)=>void}):RebuildProgressController;
-export interface JobInPlaceOptions {onRetry?:()=>unknown;onJob?:(job:RebuildJob)=>void;onViewJob?:(job:RebuildJob)=>void;onComplete?:(job:RebuildJob)=>void}
+export function rebuildProgressDialog(options?:{document?:Document;storage?:Storage|null;container?:HTMLElement;idPrefix?:string}):RebuildProgressController;
+export interface JobInPlaceOptions {onRetry?:()=>unknown;onJob?:(job:RebuildJob)=>void;onComplete?:(job:RebuildJob)=>void}
 export const UPDATE_STEPS:readonly Readonly<{id:'check'|'fetch'|'lfs'|'pull'|'setup'|'rebuild';title:string;message:string}>[];
 export function rebuildHostInPlace(origin?:string,options?:JobInPlaceOptions):Promise<RebuildJob|null>;
 export function updateInPlace(origin?:string,options?:JobInPlaceOptions):Promise<RebuildJob|null>;

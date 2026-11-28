@@ -7,31 +7,33 @@ import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,rebuildPresentation} from '../ui/rebu
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
   assert.deepEqual(rebuildPresentation(null),{
-    state:'running',title:'Rebuilding',message:'Building xrb-host…',output:'Waiting for build output…',running:true,succeeded:false,viewJobDisabled:true,
+    state:'running',title:'Rebuilding',message:'Building xrb-host…',output:'Waiting for build output…',running:true,succeeded:false,
   });
   const lines=Array.from({length:25},(_,index)=>index===22?'plugin stereo-panel':`line ${index}`);
   const running=rebuildPresentation({id:4,state:'running',lines});
   assert.equal(running.message,'Building stereo-panel…');
   assert.equal(running.output,lines.slice(-20).join('\n'));
-  assert.equal(running.viewJobDisabled,false);
   const done=rebuildPresentation({id:4,state:'done',lines:['ready']});
   assert.equal(done.state,'done');assert.equal(done.title,'Rebuilt');assert.equal(done.succeeded,true);
   const failed=rebuildPresentation({id:4,state:'failed',error:'compile failed',lines:['error']});
   assert.equal(failed.state,'failed');assert.equal(failed.title,'Rebuild failed');assert.equal(failed.message,'compile failed');assert.equal(failed.succeeded,false);
   const startFailure=rebuildPresentation(null,'request failed');
-  assert.equal(startFailure.state,'failed');assert.equal(startFailure.output,'request failed');assert.equal(startFailure.viewJobDisabled,true);
+  assert.equal(startFailure.state,'failed');assert.equal(startFailure.output,'request failed');
 });
 
 test('update presentation follows its steps and reports Git refusals and the result',()=>{
   assert.deepEqual(UPDATE_STEPS.map(step=>step.title),['Check','Fetch','LFS','Pull','Dependencies','Rebuild']);
   const start=rebuildPresentation({kind:'update',state:'running',lines:[]});
-  assert.equal(start.title,'Updating');assert.equal(start.step,'check');assert.equal(start.message,'Step 1 of 6, Check: Checking the core and the workspace…');assert.equal(start.viewJobDisabled,true);
+  assert.equal(start.title,'Updating');assert.equal(start.step,'check');assert.equal(start.message,'Step 1 of 6, Check: Checking the core and the workspace…');
   const lfs=rebuildPresentation({id:7,kind:'update',state:'running',lines:['step check','step fetch','step lfs','Downloading LFS objects: 40% (2/5)']});
   assert.equal(lfs.step,'lfs');assert.equal(lfs.message,'Step 3 of 6, LFS: Downloading required LFS files…');assert.match(lfs.output,/40% \(2\/5\)/);
   const plugin=rebuildPresentation({id:7,kind:'update',state:'running',lines:['step rebuild','plugin tracker']});
   assert.equal(plugin.message,'Step 6 of 6, Rebuild: Rebuilding tracker…');
   const refused=rebuildPresentation({id:7,kind:'update',state:'failed',error:'Pull: Incoming source changes would overwrite local work in a.txt; preserve or reconcile that file and retry Update.',lines:['step check','step fetch','step lfs','step pull','error: Your local changes would be overwritten']});
   assert.equal(refused.title,'Update needs attention');assert.equal(refused.step,'pull');assert.match(refused.message,/a\.txt; preserve or reconcile/);assert.match(refused.output,/would be overwritten/);assert.equal(refused.succeeded,false);
+  const recovery=rebuildPresentation({kind:'update',state:'failed',result:{repositories:[{role:'core',state:'failed'}]},lines:['failed']});
+  assert.match(recovery.message,/See the output below for recovery details\./);
+  assert.doesNotMatch(recovery.message,/View job/);
   const summary='Core: 1111111 → 2222222. Workspace: 3333333 → 4444444. Restart required; Update did not restart the panel.';
   const done=rebuildPresentation({id:7,kind:'update',state:'done',lines:['step rebuild'],result:{state:'updated',summary}});
   assert.equal(done.title,'Updated');assert.equal(done.message,summary);assert.equal(done.succeeded,true);
@@ -78,11 +80,12 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [component,navigation,app,index,system,product]=await Promise.all(['rebuild-dialog.js','navigation.js','app.js','index.html','design-system.css','style.css'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
   assert.match(component,/data-xrb-rebuild-autoclose> Autoclose on finish/);
-  assert.match(component,/data-xrb-rebuild-view>View job/);
+  assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(component,/data-xrb-rebuild-close>Close/);
   assert.match(component,/iconSvg\('check-circle'\)/);assert.match(component,/iconSvg\('error-circle'\)/);
   assert.match(component,/presentation\.succeeded && autoclose\.checked && dialog\.open/);
-  assert.match(component,/destination\.searchParams\.set\('job', String\(job\.id\)\)/);
+  assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
+  assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
   assert.match(app,/import \{rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace\} from '\.\/rebuild-dialog\.js'/);
   assert.match(component,/data-xrb-rebuild-retry hidden>Retry/);

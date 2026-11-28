@@ -1831,7 +1831,6 @@ async function startManagedRun(p, mode, flat, request) {
       const done = await followStartedJobInPlace(location.origin, started, {
         onRetry: () => startManagedRun(p, mode, flat, request),
         onJob(job) { state.jobs.set(job.id, job); renderJobsSoon(); },
-        onViewJob: job => void openJobInActivity(job.id),
       });
       if (done?.state !== 'done') {
         state.run = previousRun; renderRun(); renderDetail(); return;
@@ -2521,14 +2520,14 @@ function renderRun() {
   warn.innerHTML = r?.warning ? esc(r.warning) + (r.foreign ?? []).map((f) => ` <button class="small" data-foreign="${f.pid}">Stop pid ${f.pid}</button>`).join('') : '';
   warn.querySelectorAll('[data-foreign]').forEach((b) => b.addEventListener('click', action(() => api('POST', '/api/run/stop-foreign', { pid: Number(b.dataset.foreign) }))));
   $('#run-metrics').innerHTML = !running
-    ? '<div class="empty-note">No data.</div>'
+    ? '<div class="empty-note">No data yet.</div>'
     : isHeadset(cameraProject?.manifest) && r.phase === 'running'
       ? '<div class="empty-note">Browser preview is running.</div>'
     : s?.pageFps != null
       ? runMetrics(s)
       : pageError
         ? `<div class="empty-note app-error" title="${esc(pageError)}">App error — see Log.</div>`
-        : '<div class="empty-note">No data.</div>';
+        : '<div class="empty-note">No data yet.</div>';
   // Not started / Starting / Running / Stopping / Stopped, worded like the Hands session chip (no ellipses).
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
@@ -3805,7 +3804,6 @@ async function rebuildHost() {
       state.jobs.set(job.id, { ...job, lines: job.lines ?? previous?.lines ?? [] });
       renderJobsSoon();
     },
-    onViewJob: (job) => void openJobInActivity(job.id),
     onComplete: () => loadHost().then(() => renderDetail()).catch(report),
   });
 }
@@ -3817,7 +3815,6 @@ async function updateBoth() {
       state.jobs.set(job.id, { ...job, lines: job.lines ?? previous?.lines ?? [] });
       renderJobsSoon();
     },
-    onViewJob: (job) => void openJobInActivity(job.id),
     onComplete: () => loadHost().then(() => renderDetail()).catch(report),
   });
 }
