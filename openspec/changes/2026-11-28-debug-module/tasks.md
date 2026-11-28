@@ -12,10 +12,11 @@
 - [ ] 2.2 Publish `core.session` from the host's status values; test the mapping.
 - [ ] 2.3 Expose the input provider's image streams as `core.cameras` and switch streams with watch state; test on and off without restart.
 
-## 3. Embedded debug plugin and card library
+## 3. Shared chart library, embedded debug plugin and cards
 
+- [ ] 3.0 Add `packages/charts` with dependency-free `graph`, `bars` and `meter` primitives (create, update, dispose), design-token colours with fallbacks, served by the panel at `/charts/`; test rendering, theme change, disposal and use without the panel stylesheet.
 - [ ] 3.1 Add `embedded/plugins/debug` with its manifest and the `debug-module` export, and resolve it in the panel like the calibration export; test absent, disabled and enabled plugin states.
-- [ ] 3.2 Build the dependency-free card library: generic `metrics`, `record` and `images` cards, the specialised frame card, unavailable and empty states, design-system styling in light and dark; test rendering from recorded topic messages.
+- [ ] 3.2 Build the card library on the shared chart primitives with one card contract (mount, update, dispose, read-only): generic `metrics`, `record` and `images` cards, the specialised frame card, unavailable and empty states, design-system styling in light and dark; test rendering from recorded topic messages.
 
 ## 4. Debug page
 

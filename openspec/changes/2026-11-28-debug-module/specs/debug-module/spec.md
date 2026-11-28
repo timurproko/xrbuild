@@ -4,7 +4,7 @@
 
 ### Requirement: Debug topics carry data only
 
-A publisher SHALL declare a debug topic with a title, group, kind and fields, and SHALL send values for it without naming a widget, layout or code. The supported kinds SHALL be `metrics`, `record` and `images`. The Debug module alone SHALL decide how a kind is drawn.
+A publisher SHALL declare a debug topic with a title, group, kind and fields, and SHALL send values for it without naming a widget, layout or code. The supported kinds SHALL be `metrics`, `record` and `images`. The Debug module alone SHALL decide which card shows a kind, and its cards SHALL draw charts only through the shared chart library.
 
 #### Scenario: Generic card for a declared topic
 - **WHEN** a publisher declares a `metrics` topic and sends values

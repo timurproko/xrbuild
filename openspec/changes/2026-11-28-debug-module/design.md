@@ -8,7 +8,7 @@ The approved UX is a board of cards that the person arranges once and that later
 
 ## Goals / Non-Goals
 
-**Goals:** one data contract for every publisher; rendering owned only by the Debug module; presets that an app can read at launch; no cost when nobody watches.
+**Goals:** one data contract for every publisher; cards owned only by the Debug module and charts by a shared core library; presets that an app can read at launch; no cost when nobody watches.
 
 **Non-Goals:** the overlay and shortcut; new measurements (machine, system, renderer); native plugin publishing; card types beyond the three kinds; history storage or export.
 
@@ -41,9 +41,19 @@ Two message types are added: host to client `debug` (declare and data, JSON payl
 
 ### 4. Module split
 
-The core panel serves `/debug/`, adds the menu entry between Hands and registered tools, and reserves the prefix. It resolves the enabled plugin that exports `debug-module`, as it resolves `camera-calibration`. The plugin's tools module serves the preset API and its browser modules: the card library (dependency-free ES modules using DOM and canvas, design-system classes only) and the board. With the plugin absent or disabled the menu entry and the app page card are hidden.
+The core panel serves `/debug/`, adds the menu entry between Hands and registered tools, and reserves the prefix. It resolves the enabled plugin that exports `debug-module`, as it resolves `camera-calibration`. The plugin's tools module serves the preset API and its browser modules: the card library (ES modules using DOM, design-system classes and the shared chart library, with no other dependency) and the board. With the plugin absent or disabled the menu entry and the app page card are hidden.
 
 The card library is a separate module from the board so the later overlay can load it without the page.
+
+### 4a. Charts are a shared core library, not part of Debug
+
+Chart drawing lives in a new core package, `packages/charts`: dependency-free ES modules (DOM and canvas) exporting `graph` (line history), `bars` (per-sample bars with threshold colours) and `meter` (value against a total). Each primitive is created on an element, takes data through `update(values)` and releases everything in `dispose()`. Colours and type come from the design-system custom properties with built-in fallbacks, so a primitive also renders inside an app page that does not load the panel's stylesheet. The panel serves the package at `/charts/`.
+
+The Debug module's responsibility is narrower: topics to cards, the board, presets, and showing them. A card arranges labels and values and delegates every chart to the shared library. Another module can use the same primitives on its own page and publish the same data as a topic; Debug then shows an identical chart with no code from that module. Further primitives (for example a timeline or a histogram) are added to the shared library with their first user.
+
+Every card, generic or specialised, follows one small contract: `mount(element, declaration)`, `update(values)`, `dispose()`, read-only. Keeping Debug's own specialised cards on this contract leaves room for a module to contribute a card later without changing topics or presets; that extension is not part of this change.
+
+Rejected: chart code inside the debug plugin. A module wanting the same chart would then either depend on the debug plugin or draw it a second time.
 
 ### 5. Presets in the workspace
 
