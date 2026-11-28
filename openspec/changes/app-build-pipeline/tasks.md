@@ -7,9 +7,9 @@
 
 ## 2. Plugins declare their runtime payload in one manifest
 
-- [ ] 2.1 Read and validate the version 2 payload manifest, resolving plugin-relative and pinned-dependency sources without absolute paths.
-- [ ] 2.2 Read version 1 runtime lists and include files as compatible inputs with a build warning.
-- [ ] 2.3 Add payload manifests to the embedded plugins and document the format and the migration for workspace plugins.
+- [x] 2.1 Read and validate the version 2 payload manifest, resolving plugin-relative and pinned-dependency sources without absolute paths.
+- [x] 2.2 Read version 1 runtime lists and include files as compatible inputs with a build warning.
+- [x] 2.3 Add payload manifests to the embedded plugins and document the format and the migration for workspace plugins.
 
 ## 3. Completeness and leak gates refuse unsafe output
 

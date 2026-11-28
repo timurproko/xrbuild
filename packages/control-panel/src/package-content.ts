@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { readPluginPayload } from './plugin-payload.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
 const HOST_FILES = new Set(['xrb-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
@@ -25,9 +26,9 @@ export async function plainPath(file: string, allowMissing = false): Promise<str
 export function portableFile(relative: unknown): asserts relative is string {
   if (typeof relative !== 'string' || relative.length > 240 || !relative || relative.includes('\\') || relative.split('/').some(part => !/^[a-zA-Z0-9_@][a-zA-Z0-9_@ .+-]*$/.test(part) || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part) || BAD_SEGMENT.test(part)) || BAD_FILE.test(path.posix.basename(relative))) throw new Error('Package inventory contains a forbidden or nonportable path');
 }
-export interface ContentFile { relative: string; hash: string }
+export interface ContentFile { relative: string; hash: string; source?: string }
 export interface ContentPlan { root: string; files: ContentFile[] }
-async function digest(file: string) {
+export async function digest(file: string) {
   await plainPath(file);
   const handle = await fs.open(file, 'r');
   try {
@@ -81,7 +82,8 @@ export async function hostContent(root: string): Promise<ContentPlan> {
   if (!files.includes('xrb-host.exe')) throw new Error('the host runtime has no xrb-host.exe');
   return plan(root, files);
 }
-export async function pluginContent(root: string): Promise<ContentPlan> {
+export interface PluginPayloadContext { sourceRoot: string; dependencyRoot: string }
+export async function pluginContent(root: string, context?: PluginPayloadContext, log: (message: string) => void = () => {}): Promise<ContentPlan> {
   await plainPath(root);
   const file = path.join(root, RUNTIME_MANIFEST), stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   let files: string[];
@@ -98,9 +100,23 @@ export async function pluginContent(root: string): Promise<ContentPlan> {
       if (size > 65536) throw new Error();
       value = JSON.parse(bytes.subarray(0, size).toString('utf8'));
     } catch { throw new Error('Invalid plugin runtime inventory'); } finally { await handle.close(); }
+    if (value?.version === 2) return readPluginPayload(root, value, context);
+    log(`${root}: legacy version 1 runtime inventory; migrate to version 2`);
     if (!value || value.version !== 1 || Object.keys(value).some(key => !['version', 'files'].includes(key)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('Invalid plugin runtime inventory');
     files = value.files;
-  } else files = (await fs.readdir(root)).filter(name => /\.dll$/i.test(name) || LICENSE.test(name));
+  } else {
+    const legacy = path.join(context?.sourceRoot ?? path.dirname(root), 'xrb-runtime.cmake');
+    const include = await fs.readFile(await plainPath(legacy, true), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+    if (include !== null) {
+      const match = /^\s*set\(XRB_RUNTIME_FILES\s+([\s\S]*?)\)\s*$/.exec(include);
+      if (!match || /[$;()]/.test(match[1])) throw new Error(`${legacy}: only a literal XRB_RUNTIME_FILES list is supported; migrate to version 2`);
+      files = match[1].match(/"[^"]+"|[^\s]+/g)?.map(file => file.replace(/^"|"$/g, '')) ?? [];
+      log(`${root}: legacy runtime include file; migrate to version 2`);
+    } else {
+      files = (await fs.readdir(root)).filter(name => /\.dll$/i.test(name) || LICENSE.test(name));
+      log(`${root}: legacy implicit DLL inventory; migrate to version 2`);
+    }
+  }
   if (!files.some(name => typeof name === 'string' && /\.dll$/i.test(name))) throw new Error('Selected plugin runtime has no declared DLL');
   return plan(root, files);
 }
@@ -122,7 +138,7 @@ export async function assertPackageDestination(folder: string, sources: string[]
 export async function copyContent(content: ContentPlan, destination: string) {
   await plainPath(destination, true); await fs.mkdir(destination, { recursive: true });
   for (const file of content.files) {
-    const source = path.join(content.root, file.relative), target = path.join(destination, file.relative);
+    const source = file.source ?? path.join(content.root, file.relative), target = path.join(destination, file.relative);
     if (await digest(source) !== file.hash) throw new Error('Package inputs changed before copying');
     await plainPath(target, true); await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.copyFile(source, target, constants.COPYFILE_EXCL);
@@ -130,7 +146,7 @@ export async function copyContent(content: ContentPlan, destination: string) {
   }
 }
 export async function verifyContent(content: ContentPlan) {
-  for (const file of content.files) if (await digest(path.join(content.root, file.relative)) !== file.hash) throw new Error('Package input changed during staging');
+  for (const file of content.files) if (await digest(file.source ?? path.join(content.root, file.relative)) !== file.hash) throw new Error('Package input changed during staging');
 }
 
 /** Fingerprint staged bytes/membership, including only the metadata generated by the packager. */

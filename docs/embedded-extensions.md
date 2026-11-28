@@ -418,11 +418,32 @@ runtime allowlist includes runtime files, locale packs and license/notice text; 
 packaged configuration and adjacent source/state do not enter the package. Only explicitly selected provider directories
 are staged. By default those contribute root DLLs and license/notice text, not arbitrary neighboring files.
 
-A plugin requiring additional distributable assets provides a bounded `xrb-runtime.json` beside its binaries:
+Native plugins provide one bounded `xrb-runtime.json` beside their binaries (install it with the DLL):
 
 ```json
-{ "version": 1, "files": ["example.dll", "dependency.dll", "models/runtime.bin", "LICENSE.txt"] }
+{
+  "version": 2,
+  "files": [
+    { "from": "bin", "include": ["example.dll", "LICENSE.txt"] },
+    { "from": "dependency:tracker-runtime", "include": ["**/*"], "to": "." }
+  ]
+}
 ```
+
+`from` is relative to the selected plugin source; `bin` always means its resolved binary directory, including cached
+embedded builds. `dependency:<id>` selects a directory/archive source in that plugin's `deps.json`, with its relative
+`dest` below the resolved third-party root and pins in its own `deps.lock.json`. Directory files must match their
+per-file SHA-256 pins; archives must have the matching prepared archive marker. Every include pattern must match
+at least one file; `*`, `?` and recursive `**` are supported. `to` defaults to `.` and preserves matched subpaths.
+Absolute paths, variables, traversal, links, duplicate destinations and unpinned/changed directory files fail closed.
+`redistributable: false` refuses delivery until the owner approves redistribution and updates the manifest; there is
+no implicit licensing consent. The bundled native provider installs this manifest; JS-only service plugins have no
+native payload and do not ship with host apps.
+
+Migration: version 1 string-file inventories still work with a build warning. A missing manifest reads the literal
+`set(XRB_RUNTIME_FILES "example.dll" "models/runtime.bin")` in `xrb-runtime.cmake` at the plugin root, also with a
+warning; CMake is never executed and variables/commands are refused. The old implicit root-DLL/license inventory
+is a final warned compatibility path. Replace these with version 2 entries and install the manifest beside the DLL.
 
 Inventory paths must be portable, relative, unique and regular/unlinked. Source, history, generated/debug artifacts,
 common credential state and escaped paths are refused even when declared. The built web tree is independently checked

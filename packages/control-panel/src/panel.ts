@@ -1548,6 +1548,7 @@ export class Panel {
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
     let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];
+    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string }> = {};
     const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
     if (!headset) {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
@@ -1560,6 +1561,11 @@ export class Panel {
       const missing = plugins.filter((n) => !built[n]);
       if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
       pluginDirs = Object.fromEntries(plugins.map((n) => [n, built[n]]));
+      const catalog = await resolvePluginCatalog(this.workspace, this.repo);
+      for (const name of plugins) {
+        const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
+        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
+      }
     }
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && packager.standalone) delete config.plugins[packaging.platform];
@@ -1583,7 +1589,7 @@ export class Panel {
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const r = await buildDelivery(packager, {
-        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs }), plugins, selection, handPolicy: selection.handPolicy, projectName: m.name, identity, config, launchUrl,
+        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, projectName: m.name, identity, config, launchUrl,
         icon: packageIcon, iconColor: m.iconColor,
         out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       }, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));

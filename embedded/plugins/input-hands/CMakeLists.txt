@@ -22,6 +22,7 @@ set_property(TARGET xrb_input_hand_tracking PROPERTY MSVC_RUNTIME_LIBRARY "Multi
 add_custom_command(TARGET xrb_input_hand_tracking POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "${XRB_PLUGIN_BIN_DIR}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:xrb_input_hand_tracking>" "${XRB_PLUGIN_BIN_DIR}/"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/xrb-runtime.json" "${XRB_PLUGIN_BIN_DIR}/xrb-runtime.json"
   VERBATIM)
 include(CTest)
 if(BUILD_TESTING)

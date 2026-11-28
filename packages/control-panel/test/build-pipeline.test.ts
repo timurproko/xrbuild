@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
 test('resolve, stage, verify precede the target and provide the neutral selected closure only', async t => {
   const f = await fixture(t);
   await buildDelivery({ name: 'fixture', async build(o) {
-    assert.deepEqual(f.log, ['pipeline: resolve', 'pipeline: stage', 'pipeline: verify', 'pipeline: target fixture']);
+    assert.deepEqual(f.log.filter(line => line.startsWith('pipeline:')), ['pipeline: resolve', 'pipeline: stage', 'pipeline: verify', 'pipeline: target fixture']);
     assert.deepEqual((await fs.readdir(o.stagedTree!.root)).sort(), ['app', 'config.json', 'plugins', 'runtime']);
     assert.notEqual(o.app, f.options.app);
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(o.stagedTree!.root, 'config.json'), 'utf8')), f.options.config);

@@ -15,9 +15,9 @@ export async function resolvePackagerInputs(options: PackagerBuildOptions, stati
   if (!hosted && (options.plugins.length || Object.keys(options.pluginDirs ?? {}).length || options.config)) throw new Error('WebXR package inputs must not contain host runtime state');
   const config = hosted ? portableHostConfig(options) : undefined;
   const app = await appContent(options.app, staticProjectRoot), runtime = hosted ? await hostContent(options.runtimeDir) : null;
-  const plugins = await Promise.all(options.plugins.map(async name => ({ name, content: await pluginContent(options.pluginDirs?.[name] ?? path.join(options.runtimeDir, 'plugins', name)) })));
+  const plugins = await Promise.all(options.plugins.map(async name => ({ name, content: await pluginContent(options.pluginDirs?.[name] ?? path.join(options.runtimeDir, 'plugins', name), options.pluginPayloads?.[name], options.log) })));
   const iconHash = options.icon ? await iconContent(options.icon) : null;
-  const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.map(plugin => plugin.content.root), ...(options.icon ? [options.icon] : [])];
+  const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.flatMap(plugin => [plugin.content.root, ...plugin.content.files.flatMap(file => file.source ? [file.source] : [])]), ...(options.icon ? [options.icon] : [])];
   for (const [key, value] of Object.entries(options.identity)) if (/secret|password|token|credential|signing|certificate|private.?key/i.test(key) || typeof value !== 'string' || value.length > 4096 || /^(?:[a-zA-Z]:[\\/]|[\\/]|file:)/i.test(value)) throw new Error('Package identity contains private or machine-local state');
   await assertPackageDestination(options.out, sources); await assertPackageDestination(options.workDir, sources);
   return { options, hosted, snapshot, config, app, runtime, plugins, iconHash, sources };
