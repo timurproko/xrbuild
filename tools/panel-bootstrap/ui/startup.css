@@ -6,4 +6,4 @@ body { min-height: 100vh; }
 .context { font-size: 12px; overflow-wrap: anywhere; margin-bottom: 0; }
 #startup-output { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; padding: 12px; background: var(--bg); border-radius: 6px; font: 12px/1.5 var(--font-mono); }
 .hint { font-size: 12px; max-width: 270px; } .ask-buttons { flex-wrap: wrap; }
-@media (max-width: 540px) { .hint { flex-basis: 100%; max-width: none; } dialog.xrb-progress-dialog { padding: 20px; } .ask-buttons .spacer { display: none; } .ask-buttons button.action-button { flex: 1; width: auto; min-width: 0; } }
+@media (max-width: 540px) { .hint { flex-basis: 100%; max-width: none; } dialog.xrb-progress-dialog { padding: 20px; } .ask-buttons .spacer { display: none; } .ask-buttons button.action-button { flex: 1; width: auto; min-width: 0; } .ask-buttons #startup-keep, .ask-buttons #startup-switch { flex-basis: 100%; } }
