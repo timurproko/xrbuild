@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {fixture,copyBootstrap,until} from './fixture.mjs';
-import {coreSnapshot,dependencyProblems,versionMatches,installCore,installerEnvironment,redact,lineSink,createLog,selectedTarget,supportedRuntime,probePanel,coreInUse} from '../runtime.mjs';
+import {coreSnapshot,dependencyProblems,versionMatches,installCore,installerEnvironment,redact,lineSink,createLog,selectedTarget,supportedRuntime,probePanel,quitPanel,portHolder,stopPortHolder,coreInUse} from '../runtime.mjs';
 import {startPanel} from '../bootstrap.mjs';
 
 test('preflight resolves real packages in this core, not directory/stamp presence or ambient modules',t=>{
@@ -81,6 +83,78 @@ test('wrapper entries remain stable and enter dependency-free bootstrap before p
   }
   for(const name of ['runtime.mjs','bootstrap.mjs','child.mjs'])for(const m of fs.readFileSync(path.join(root,'tools/panel-bootstrap',name),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:')||m[1].startsWith('./'));
 });
+test('probe separates exact panels, other cores/workspaces/projects, foreign programs and free ports',async t=>{
+  const f=fixture(t), holder={pid:1234,name:'fixture.exe',started:'fixture-start'};
+  let identity={app:'xrb-control-panel',repo:f.root,workspace:f.target.workspace,projects:f.target.projects};
+  const server=http.createServer((req,res)=>res.end(JSON.stringify(identity)));
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));f.target.port=server.address().port;
+  try {
+    assert.equal((await probePanel(f.target,f.root)).state,'matching');
+    for(const key of ['repo','workspace','projects']) {
+      const other={...identity,[key]:path.join(f.root,'other')};
+      const saved=identity;identity=other;
+      assert.deepEqual(await probePanel(f.target,f.root,1500,async()=>holder),{state:'xrb-other',repo:other.repo,workspace:other.workspace,projects:other.projects,holder});
+      identity=saved;
+    }
+    identity={app:'another-program'};
+    assert.deepEqual(await probePanel(f.target,f.root,1500,async()=>holder),{state:'foreign',holder});
+    if(process.platform==='win32') {
+      const actual=await probePanel(f.target,f.root);
+      assert.equal(actual.holder.pid,process.pid);assert.match(actual.holder.name,/node/i);assert.ok(actual.holder.started);
+    }
+  } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
+  assert.deepEqual(await until(()=>probePanel(f.target,f.root),v=>v.state==='free',5000),{state:'free'});
+});
+test('identity probes settle truncated responses and bound continuously streaming responses',async t=>{
+  const f=fixture(t);let streaming=false;
+  const server=http.createServer((req,res)=>{
+    res.writeHead(200,{'content-length':10000});res.write('{');
+    if(!streaming) {setTimeout(()=>res.destroy(),10);return;}
+    const timer=setInterval(()=>res.write(' '),10);res.once('close',()=>clearInterval(timer));
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));f.target.port=server.address().port;
+  try {
+    for(streaming of [false,true]) {
+      let timer;
+      try {
+        const result=await Promise.race([
+          probePanel(f.target,f.root,100,async()=>null),
+          new Promise((resolve,reject)=>{timer=setTimeout(()=>reject(Error('Identity probe did not settle within its deadline')),700);}),
+        ]);
+        assert.deepEqual(result,{state:'foreign',holder:null});
+      } finally {clearTimeout(timer);}
+    }
+  } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+test('clean quit sends the panel origin and explicit consent, and rejects unsafe responses',async t=>{
+  const f=fixture(t);let status=409,result={error:'Demo is running',details:{needsConfirm:'quit'}},flags=[];
+  const server=http.createServer(async(req,res)=>{
+    assert.equal(req.url,'/api/quit');assert.equal(req.method,'POST');assert.equal(req.headers.origin,`http://127.0.0.1:${f.target.port}`);
+    let body='';for await(const chunk of req)body+=chunk;flags.push(JSON.parse(body).confirm);
+    res.writeHead(status);res.end(JSON.stringify(result));
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));f.target.port=server.address().port;
+  try {
+    assert.deepEqual(await quitPanel(f.target),{needsConfirm:true,reason:'Demo is running'});
+    status=200;result={quitting:true};assert.deepEqual(await quitPanel(f.target,true),{needsConfirm:false});
+    assert.deepEqual(flags,[false,true]);
+    status=409;result={error:'Wait for desktop setup to finish'};await assert.rejects(quitPanel(f.target,true),/desktop setup/);
+    status=200;result={};await assert.rejects(quitPanel(f.target),/refused to quit/);
+  } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+test('Windows stop rechecks listener ownership and creation time before ending a disposable holder',{skip:process.platform!=='win32'},async t=>{
+  const child=spawn(process.execPath,['-e',"const http=require('node:http');const s=http.createServer((q,r)=>r.end('fixture'));s.listen(0,'127.0.0.1',()=>console.log(s.address().port));"],{stdio:['ignore','pipe','ignore'],windowsHide:true});
+  let output='';child.stdout.on('data',c=>output+=c);
+  const exit=new Promise(resolve=>child.once('exit',resolve));
+  t.after(async()=>{if(child.exitCode==null&&child.signalCode==null)child.kill();await exit;});
+  const port=await until(async()=>Number(output.trim()),v=>v>0),owner=await portHolder(port);
+  assert.equal(owner.pid,child.pid);
+  await assert.rejects(stopPortHolder(port,{...owner,pid:process.pid}),/changed or could not/);
+  await assert.rejects(stopPortHolder(port,{...owner,started:'2000-01-01T00:00:00Z'}),/changed or could not/);
+  assert.equal(child.exitCode,null);
+  await stopPortHolder(port,owner);await exit;
+  assert.equal((await probePanel({port},'unused')).state,'free');
+});
 test('detached panel imports/logs survive coordinator teardown without inherited stdout pipes',async t=>{
   const f=fixture(t);copyBootstrap(f);f.install();
   // Reserve a fresh port independently of any live panel.
@@ -88,7 +162,7 @@ test('detached panel imports/logs survive coordinator teardown without inherited
   f.target.port=port;
   f.put('packages/control-panel/src/server.ts',`import http from 'node:http';console.log('early server output');const server=http.createServer((q,s)=>s.end(JSON.stringify({app:'xrb-control-panel',repo:process.cwd(),workspace:process.env.XRB_HOME,projects:process.env.XRB_PROJECTS_HOME})));server.listen(Number(process.env.XRB_PANEL_PORT),'127.0.0.1');setTimeout(()=>console.log('late server output'),250);`);
   const c=await f.coordinator({}, {startTimeout:5000});const m=await c.register(f.target);
-  await until(()=>probePanel(f.target,f.root),v=>v==='matching',5000);
+  await until(()=>probePanel(f.target,f.root),v=>v.state==='matching',5000);
   const child=[...c.sessions.values()][0].child;f.cleanup(()=>new Promise(resolve=>{if(!child||child.exitCode!=null)return resolve();child.once('exit',resolve);child.kill();}));await c.close();
-  await new Promise(r=>setTimeout(r,400));assert.equal(await probePanel(f.target,f.root),'matching');assert.match(c.log.tail(),/late server output/);assert.equal(await coreInUse(f.root),true);
+  await new Promise(r=>setTimeout(r,400));assert.equal((await probePanel(f.target,f.root)).state,'matching');assert.match(c.log.tail(),/late server output/);assert.equal(await coreInUse(f.root),true);
 });

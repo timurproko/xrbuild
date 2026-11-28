@@ -5,6 +5,9 @@ The ordinary **XR Build** and **XR Build Dev** shortcuts keep their existing des
 ## What you see
 
 - A ready installation opens normally; an already responsive panel with the same core/workspace/projects is reused.
+- If another XR Build core or workspace holds the selected port, startup requests its clean quit. An idle panel closes automatically with **Closing the other XR Build** progress. A busy panel shows its reason and offers **Keep it running** or **Stop and switch**; only Stop and switch confirms that quit.
+- If another program holds the port, startup shows its process name and id with the same choices. Keep it running ends startup without stopping anything. Stop and switch ends only that verified listener, then starts the selected panel.
+- An XR Build panel that accepted quit but still holds the port after 30 seconds is forcibly closed. Ownership and process creation time are checked again before ending a process; a changed or unverifiable holder is left alone with an explicit error and Retry. A refused quit, such as active desktop setup, never enables this fallback.
 - If setup is required, a browser page shows a modal using the Rebuild dialog's visual style: **Checking XR Build**, **Installing app dependencies**, then **Starting XR Build**. The output is live, not an estimated percentage. The modal appears before installation begins.
 - On success, that same tab opens the verified requested panel. The temporary setup page is not a second application instance.
 - A failure stays visible with its reason, output, **Retry**, **Copy log** and **Close**. Fix the reported problem and choose Retry; setup never loops automatically or falls back to changing the lockfile.
@@ -20,7 +23,7 @@ A supported Node.js with built-in TypeScript support is required (22.18+ or a cu
 
 An unrecognized workspace graph, unsafe local package link or checkout-local `.npmrc` requires manual review; automatic setup will not inherit another install scope or arbitrary package hooks. Ambient package-manager routing/hook overrides and global/user npm configuration are not applied by the frozen install. Offline/network, write-permission, manager-version and lock mismatch errors remain explicit. If a pull changes inputs during setup, retry only once the checkout is stable.
 
-If this core is already in use but needs dependency repair, close its existing panel first. Setup will not change dependencies underneath it or force a new restart. Responsive foreign workspace/core panels are not adopted; normal explicit restart and verified shortcut recovery policies remain separate. Distinct user/development modes serialize core setup but retain their own workspace/project/port selection.
+If this core is already in use but needs dependency repair, close its existing panel first. Setup will not change dependencies underneath it or force a new restart. Panels from another workspace/core are never adopted: shortcut port switching follows the clean-quit and consent rules above. Terminal launches still refuse a mismatched panel instead of switching it. Distinct user/development modes serialize core setup but retain their own workspace/project/port selection.
 
 The panel's explicit **Update** action is a separate maintenance operation: after safely advancing core, it reuses
 this frozen installer in a fresh process when public dependency inputs changed. Update excludes other jobs in that

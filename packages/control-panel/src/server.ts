@@ -798,6 +798,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
 
 interface ProbeResult {
   state: 'panel' | 'other' | 'free';
+  repo?: string;
   workspace?: string;
   projects?: string;
 }
@@ -810,8 +811,8 @@ async function probePanel(port: number): Promise<ProbeResult> {
       res.on('data', (d) => (body += d));
       res.on('end', () => {
         try {
-          const ping = JSON.parse(body) as { app?: string; workspace?: string; projects?: string };
-          resolve(ping.app === APP_NAME ? { state: 'panel', workspace: ping.workspace, projects: ping.projects } : { state: 'other' });
+          const ping = JSON.parse(body) as { app?: string; repo?: string; workspace?: string; projects?: string };
+          resolve(res.statusCode === 200 && ping.app === APP_NAME ? { state: 'panel', repo: ping.repo, workspace: ping.workspace, projects: ping.projects } : { state: 'other' });
         } catch {
           resolve({ state: 'other' });
         }
@@ -927,9 +928,10 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
     const expectedWorkspace = canonicalPath(opts.workspace ?? WORKSPACE);
     const expectedProjects = canonicalPath(selectedProjects);
     const runningWorkspace = found.workspace ? canonicalPath(found.workspace) : null;
-    const runningProjects = found.projects ?? found.workspace;
-    if (runningWorkspace !== expectedWorkspace || !runningProjects || canonicalPath(runningProjects) !== expectedProjects) {
-      log(`[panel] ${url} is already running with workspace ${found.workspace} and projects ${runningProjects}; quit it or use another XRB_PANEL_PORT before opening workspace ${opts.workspace ?? WORKSPACE} and projects ${selectedProjects}`);
+    const runningProjects = found.projects;
+    if (!found.repo || canonicalPath(found.repo) !== canonicalPath(opts.repo ?? REPO)
+        || runningWorkspace !== expectedWorkspace || !runningProjects || canonicalPath(runningProjects) !== expectedProjects) {
+      log(`[panel] ${url} is already running with core ${found.repo}, workspace ${found.workspace} and projects ${runningProjects}; quit it or use another XRB_PANEL_PORT before opening core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE} and projects ${selectedProjects}`);
       return { result: 'workspace-mismatch', server: null };
     }
     log(`[panel] already running at ${url}`);
