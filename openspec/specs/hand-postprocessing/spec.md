@@ -233,3 +233,19 @@ The SDK mesh client SHALL keep each hand's latest valid surface with the pose it
 #### Scenario: Processor skips repeated samples
 - **WHEN** a processor answers renders that repeat the same provider sample with no mesh for a hand
 - **THEN** the hand keeps its mesh following the current wrist without flicker, and it expires on its source age rather than on render activity
+
+### Requirement: Mesh selection per hand preset
+
+Each hand preset SHALL carry its own mesh selection, on/off state and schema-versioned per-plugin settings, validated like the global selection; Default's SHALL be the global Hands profile's. A managed desktop run SHALL use the mesh selection of the preset it started with. Existing exclusions SHALL remain: browser previews, published web builds and offline packages stay skeleton-only whatever the preset selects.
+
+#### Scenario: Two presets with different layers
+- **WHEN** one preset selects a mesh plugin and another selects None
+- **THEN** editing either on the Hands page leaves the other's selection and settings unchanged
+
+#### Scenario: Run with a preset's layer
+- **WHEN** a managed desktop app starts with a preset that selects an available mesh plugin
+- **THEN** that plugin and that preset's settings are used for the run
+
+#### Scenario: Package with a mesh preset
+- **WHEN** an app whose preset selects a mesh plugin is packaged or published
+- **THEN** the operation proceeds without mesh processing or mesh runtime files
