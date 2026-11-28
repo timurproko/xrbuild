@@ -19,5 +19,5 @@
 
 ## 4. Empty Analytics reads No data yet.
 
-- [ ] 4.1 Change both Analytics empty notes in app.js from "No data." to "No data yet.".
-- [ ] 4.2 Update any test that matches the old text.
+- [x] 4.1 Change both Analytics empty notes in app.js from "No data." to "No data yet.".
+- [x] 4.2 Update any test that matches the old text.
