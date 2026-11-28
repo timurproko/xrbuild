@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
-import { writeHandPresetState, readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets } from '../src/hands-presets-state.ts';
-import { readHandsState, saveHandAdjustments, saveHandsState } from '../src/hands-state.ts';
+import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets } from '../src/hands-presets-state.ts';
+import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 
@@ -53,6 +53,24 @@ test('import handles names and flattened browser values; invalid store is never 
     assert.equal(await fs.readFile(file, 'utf8'), bytes);
   }
 });
+test('exclusive writers, locks and unsafe records preserve the winning bytes', async t => {
+  const { core, workspace } = await fixture(t);
+  const state = await readHandPresetsState(core, workspace);
+  const results = await Promise.allSettled(['A', 'B'].map(name => mutateHandPresets(core, workspace, 'add', undefined, { name, revision: state.revision })));
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  const saved = await readHandPresetsState(core, workspace), file = path.join(workspace, 'config/hands/presets.json'), bytes = await fs.readFile(file);
+  await fs.writeFile(`${file}.lock`, 'foreign writer');
+  await assert.rejects(mutateHandPresets(core, workspace, 'rename', saved.selected, { name: 'No', revision: saved.revision }), /lock exists/);
+  assert.deepEqual(await fs.readFile(file), bytes); await fs.unlink(`${file}.lock`);
+  const raw = JSON.parse(bytes.toString()); raw.presets[0].profile.sizeFactor = 2;
+  await fs.writeFile(file, JSON.stringify(raw));
+  await assert.rejects(readHandPresetsState(core, workspace), /invalid/);
+  await fs.writeFile(file, bytes); await fs.link(file, `${file}.copy`);
+  await assert.rejects(readHandPresetsState(core, workspace), /link|opening/);
+  assert.equal((await readSelectedHandPreset(core, workspace)).id, 'default');
+  assert.deepEqual(await fs.readFile(file), bytes);
+});
+
 test('preset routes list, copy, rename, select, import and delete with stale-save protection', async t => {
   const { core, workspace } = await fixture(t), port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening'); t.after(() => app.close());
@@ -68,4 +86,9 @@ test('preset routes list, copy, rename, select, import and delete with stale-sav
   list = await (await request('POST', '/import', { presets: [{ name: 'Imported', values: {} }], revision: list.revision })).json(); assert.equal(list.presets.length, 3);
   for (const method of ['PATCH', 'DELETE']) assert.equal((await request(method, '/default', { name: 'No', revision: list.revision })).status, 400);
   list = await (await request('DELETE', `/${id}`, { revision: list.revision })).json(); assert.equal(list.presets.length, 2);
+  const file = path.join(workspace, 'config/hands/presets.json'); await fs.writeFile(file, '{broken');
+  assert.equal((await request()).status, 409);
+  const fallback = await fetch(`${origin}/api/hands`).then(r => r.json());
+  assert.equal(fallback.presetId, 'default'); assert.match(fallback.presetProblem, /invalid/);
+  assert.equal(fallback.profile.sizeFactor, 1); assert.equal(await fs.readFile(file, 'utf8'), '{broken');
 });

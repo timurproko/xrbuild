@@ -35,7 +35,8 @@ function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
   return { ...rest, version: 1, selected: raw.selected, presets };
 }
 export async function readHandPresetsState(core: string, workspace: string): Promise<HandPresetsState> {
-  const file = path.join(workspace, FILE); assertWritablePath(core, workspace, file);
+  const file = path.join(workspace, FILE);
+  try { assertWritablePath(core, workspace, file); } catch (e) { throw new HttpError(409, `Hands preset store is unsafe: ${(e as Error).message}`); }
   const stat = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
   if (!stat) return { version: 1, selected: 'default', presets: [], revision: hash(null) };
   if (!stat.isFile() || stat.size > MAX_BYTES) throw new HttpError(409, 'Hands preset store is unsafe or oversized');
@@ -70,7 +71,7 @@ export async function writeHandPresetsState(core: string, workspace: string, rev
     return await readHandPresetsState(core, workspace);
   } finally { await fs.rm(temp, { force: true }); await lease.close(); await fs.unlink(lock); }
 }
-export async function readHandPreset(core: string, workspace: string, id: unknown = 'default'): Promise<HandPreset & { missing: boolean; state: HandsState }> {
+export async function readHandPreset(core: string, workspace: string, id: unknown = 'default'): Promise<HandPreset & { missing: boolean; state: HandsState; problem?: string }> {
   if (id !== undefined && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
   if (id && id !== 'default') {
     const store = await readHandPresetsState(core, workspace), preset = store.presets.find(p => p.id === id);
@@ -86,9 +87,10 @@ export async function resolveAppHandPreset(core: string, workspace: string, mani
 }
 export async function readSelectedHandPreset(core: string, workspace: string) {
   // A damaged named store must not make Default unusable. The list API still reports the damage.
-  let selected = 'default';
-  try { selected = (await readHandPresetsState(core, workspace)).selected; } catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
-  return readHandPreset(core, workspace, selected);
+  let selected = 'default', problem: string | undefined;
+  try { selected = (await readHandPresetsState(core, workspace)).selected; }
+  catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; problem = e.message; }
+  return { ...await readHandPreset(core, workspace, selected), ...(problem ? { problem } : {}) };
 }
 export async function writeHandPresetState(core: string, workspace: string, id: unknown, revision: unknown, update: (state: HandsState) => Record<string, unknown>): Promise<HandsState> {
   if (!validHandPresetId(id)) throw new HttpError(400, 'Hand preset id required');
@@ -97,7 +99,7 @@ export async function writeHandPresetState(core: string, workspace: string, id: 
     const preset = state.presets.find(p => p.id === id);
     if (!preset) throw new HttpError(409, 'Hand preset was deleted; reload before saving');
     const raw = { ...preset.profile, provider: preset.provider, postprocessing: preset.postprocessing };
-    const next = { ...raw, ...update({ exists: true, raw, provider: preset.provider, profile: preset.profile, revision: state.revision }) };
+    const next = { ...raw, ...update({ exists: preset.provider !== null, raw, provider: preset.provider, profile: preset.profile, revision: state.revision }) };
     if (next.provider !== null && !validHandProviderKey(next.provider)) throw new HttpError(400, 'Invalid hand provider');
     preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing);
   });

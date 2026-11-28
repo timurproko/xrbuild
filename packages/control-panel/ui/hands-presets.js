@@ -61,14 +61,14 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
     positionFloating(menu, placement());
   }
   async function mutate(method, suffix, body, reload = false) {
-    if (busy) return; busy = true;
+    if (busy) return; busy = true; button.disabled = true;
     try {
       await beforeChange();
       const previous = state.selected;
       state = await api(method, suffix, { ...body, revision: state.revision });
       if (reload || previous !== state.selected) { close(); await onSelected(state.selected); } else render();
     } catch (error) { fail(error); state = await api().catch(() => state); render(); }
-    finally { busy = false; }
+    finally { busy = false; button.disabled = false; }
   }
   async function open() {
     if (busy) return;

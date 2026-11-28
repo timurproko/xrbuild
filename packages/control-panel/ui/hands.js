@@ -87,6 +87,12 @@ async function load(discard = false) {
   const read = ++readGeneration, generation = profileGeneration, epoch = adjustments?.deliveryEpoch;
   try {
     const data = await request('GET'); if (disposed || read !== readGeneration || writes) return;
+    if (data.presetProblem) toast({ title: 'Hand presets', message: data.presetProblem, tone: 'err', id: 'hands-presets-state' }); else closeToast('hands-presets-state');
+    if (snapshot?.presetId && data.presetId !== snapshot.presetId) {
+      // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
+      if (!sourceEdit && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
+      return;
+    }
     snapshot = data;
     if (sourceReadError && !sourceEdit) { sourceReadError = false; message(); }
     renderSource();
@@ -234,13 +240,20 @@ const showLayer = label => {
 };
 renderDisplayChoices();
 const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), { onLayer: showLayer });
-// One presets menu for Transform, Display and Mesh, at the end of the side panel's tab bar.
+async function reloadPreset(data = null) {
+  const next = data ?? await request('GET');
+  const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
+  snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
+  renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
+  await applyViewProfile(next);
+}
+// One presets menu for Setup, Transform, Display and Mesh, at the end of the side panel's tab bar.
 { const { mountHandsPresets } = await import('./hands-presets.js');
   const tabBar = document.querySelector('.hands-adjustment-tabs');
   if (tabBar) mountHandsPresets(tabBar, [
     { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
     { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
-  ], { beforeChange: async () => {
+  ], { onSelected: () => reloadPreset(), beforeChange: async () => {
     await enqueue(async () => {});
     if (sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
   } }); }

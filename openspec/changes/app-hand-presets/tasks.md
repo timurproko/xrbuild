@@ -27,6 +27,6 @@
 
 ## 5. Live edits scoped to the run's preset, and docs
 
-- [ ] 5.1 Runs remember their preset id; Hands saves deliver live only to a run started with that preset; deletion leaves the run unchanged.
-- [ ] 5.2 Tests for same-preset delivery, other-preset silence and delete-while-running.
-- [ ] 5.3 `docs/hands.md` and `docs/hand-adjustments.md`: presets, Default, provider per preset, per-app choice on the Settings tab, Launcher inheritance, packages embedding the preset, Mesh limits.
+- [x] 5.1 Runs remember their preset id; Hands saves deliver live only to a run started with that preset; deletion leaves the run unchanged.
+- [x] 5.2 Tests for same-preset delivery, other-preset silence and delete-while-running.
+- [x] 5.3 `docs/hands.md` and `docs/hand-adjustments.md`: presets, Default, provider per preset, per-app choice on the Settings tab, Launcher inheritance, packages embedding the preset, Mesh limits.

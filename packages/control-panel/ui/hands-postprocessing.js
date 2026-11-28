@@ -58,7 +58,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   };
   const editKey = (id, field) => `${id}#${field}`;
   function buttons() {
-    root.dataset.dirty = String(edits.size > 0); root.dataset.saving = String(busy);
+    root.dataset.dirty = String(edits.size > 0); root.dataset.saving = String(busy || layerSwitch.pending !== null);
     select.disabled = !snapshot || !!snapshot.problem;
     layers.querySelector('.dropdown-btn').disabled = select.disabled || !snapshot?.plugins.length;
     message.textContent = failure ?? snapshot?.problem ?? '';
@@ -202,7 +202,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     acceptDelivery(snapshot); render();
   }
   function refresh(data, { discard: discardEdits = false } = {}) {
-    if (disposed || busy) return;
+    if (disposed || busy || !discardEdits && snapshot?.presetId && data.presetId !== snapshot.presetId) return;
     epoch++;
     if (discardEdits) { edits.clear(); failure = conflict = null; }
     incorporate(data);
@@ -212,7 +212,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     reading = true; const token = ++epoch;
     try {
       const data = await load();
-      if (!disposed && token === epoch && !busy) {
+      if (!disposed && token === epoch && !busy && (!snapshot?.presetId || data.presetId === snapshot.presetId)) {
         if (discardEdits) { edits.clear(); failure = conflict = null; }
         incorporate(data);
       }
@@ -346,7 +346,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       }
       incorporate(current);
       if (current.delivery.phase !== 'Failed') return;
-      const result = await retry({ runId: expected.runId, revision: expected.revision });
+      const result = await retry({ presetId: snapshot?.presetId, runId: expected.runId, revision: expected.revision });
       if (disposed || token !== epoch) return;
       if (result.delivery?.runId !== expected.runId || result.delivery?.savedRevision !== expected.revision) {
         deliveryFailure = 'Run or saved configuration changed. Review current status before Retry.'; return;
