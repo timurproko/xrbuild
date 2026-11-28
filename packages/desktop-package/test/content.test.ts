@@ -105,10 +105,10 @@ test('portable config keeps only selected providers and refuses secrets, raw opt
 });
 
 test('input changes during staging fail instead of completing a mixed snapshot', async t => {
-  const f = await fixture(t), copy = fs.copyFile;
+  const f = await fixture(t), copy = fs.copyFile, appIndex = await fs.realpath(path.join(f.app, 'index.html'));
   fs.copyFile = async (source, target, ...rest) => {
     await copy(source, target, ...rest);
-    if (String(source) === path.join(f.app, 'index.html')) await fs.writeFile(String(source), 'changed');
+    if (await fs.realpath(String(source)) === appIndex) await fs.writeFile(String(source), 'changed');
   };
   try { await assert.rejects(stageDesktopPackage(f.options, f.stage), /changed/); }
   finally { fs.copyFile = copy; }

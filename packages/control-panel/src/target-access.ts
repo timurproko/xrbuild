@@ -14,6 +14,21 @@ const context = new AsyncLocalStorage<Access>();
 const lstat = nodeFs.lstatSync, realpath = nodeFs.realpathSync.native;
 const inside = (root: string, file: string) => { const rel = path.relative(root, file); return !rel || rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
 let installed = false;
+/** Canonicalize existing prefixes (including Windows 8.3 names), but never follow links. */
+function canonicalAccessPath(file: string): string {
+  const absolute = path.resolve(file);
+  let current = absolute, existing: string | undefined;
+  while (true) {
+    try {
+      if (lstat(current).isSymbolicLink()) throw new Error(`Target path uses a symbolic link or junction: ${absolute}`);
+      existing ??= current;
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    if (path.dirname(current) === current) break;
+    current = path.dirname(current);
+  }
+  if (!existing) throw new Error(`Target path has no existing parent: ${absolute}`);
+  return path.join(realpath(existing), path.relative(existing, absolute));
+}
 function refuse(access: Access, file: unknown, action: string): never {
   const message = `Target ${access.name}: ${action} refused outside permitted tree: ${String(file)}`;
   access.violations.push(message); throw new Error(message);
@@ -27,17 +42,12 @@ function check(file: unknown, write: boolean, metadata = false) {
   }
   if (!(typeof file === 'string' || Buffer.isBuffer(file) || file instanceof URL)) refuse(access, file, 'descriptor access');
   const absolute = path.resolve(file instanceof URL ? fileURLToPath(file) : String(file));
-  if (write && inside(access.read, absolute)) refuse(access, absolute, 'write to verified tree');
+  let canonical: string;
+  try { canonical = canonicalAccessPath(absolute); }
+  catch { refuse(access, absolute, 'linked or inaccessible path'); }
+  if (write && inside(access.read, canonical)) refuse(access, absolute, 'write to verified tree');
   const roots = write ? access.write : [access.read, ...access.write];
-  if (!roots.some(root => inside(root, absolute) || metadata && inside(absolute, root))) refuse(access, absolute, write ? 'write' : 'read');
-  // Do not follow a link/junction out of an allowed root, even if a target created it itself.
-  let current = absolute;
-  while (true) {
-    try { if (lstat(current).isSymbolicLink()) refuse(access, absolute, 'linked path'); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    if (path.dirname(current) === current) break;
-    current = path.dirname(current);
-  }
+  if (!roots.some(root => inside(root, canonical) || metadata && inside(canonical, root))) refuse(access, absolute, write ? 'write' : 'read');
 }
 function writing(flags: unknown = 'r') {
   return typeof flags === 'number' ? (flags & (nodeFs.constants.O_WRONLY | nodeFs.constants.O_RDWR | nodeFs.constants.O_CREAT | nodeFs.constants.O_TRUNC | nodeFs.constants.O_APPEND)) !== 0 : typeof flags !== 'string' || !['r', 'rs', 'sr'].includes(flags);
@@ -104,7 +114,7 @@ function install() {
 
 export async function withTargetAccess<T>(name: string, root: string, outputs: string[], run: () => Promise<T>): Promise<T> {
   install();
-  const access: Access = { name, read: realpath(root), write: outputs.map(file => path.resolve(file)), violations: [], descriptors: new Map() };
+  const access: Access = { name, read: canonicalAccessPath(root), write: outputs.map(canonicalAccessPath), violations: [], descriptors: new Map() };
   const result = await context.run(access, run);
   if (access.violations.length) throw new Error(access.violations.join('\n'));
   return result;
