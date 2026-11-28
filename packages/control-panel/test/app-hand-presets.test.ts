@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import { validateManifest } from '../src/projects.ts';
+import { validateManifest, type Manifest } from '../src/projects.ts';
+import { refreshManifest } from '../src/embedded-source-refresh.ts';
 import { validateRunOverrides } from '../src/project-run-settings.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -24,6 +25,19 @@ test('preset references are shape-validated and save without editing embedded so
   r = await f.request('PUT', '/api/projects/bundled%3Alauncher/run-settings', { revision: embedded.runSettings.revision, overrides: { handPreset: 'p-missing' } }); assert.equal(r.status, 200);
   assert.equal((await f.get('bundled:launcher')).manifest.handPreset, 'p-missing');
   assert.equal(await fs.readFile(`${f.source}/xrb-project.json`, 'utf8'), before);
+});
+
+test('source refresh treats preset references as personal choices without weakening source conflicts', () => {
+  const source: Manifest = { name: 'Example', kind: 'app', entry: 'dist' };
+  for (const handPreset of ['default', 'p-personal', 'p-deleted']) {
+    const local = { ...source, handPreset };
+    assert.equal(refreshManifest(null, local, source, process.cwd())!.handPreset, handPreset, 'legacy snapshots retain their reference without a baseline');
+    assert.equal(refreshManifest(source, local, { ...source, handPreset: 'p-product' }, process.cwd())!.handPreset, handPreset, 'personal choice wins over a concurrent upstream preset default');
+    assert.throws(() => refreshManifest(null, { ...local, entry: 'personal-output' }, source, process.cwd()), /xrb-project.json:entry.*conflicting/);
+  }
+  const base = { ...source, handPreset: 'p-old' }, next = { ...source, handPreset: 'p-new' };
+  assert.equal(refreshManifest(base, base, next, process.cwd())!.handPreset, 'p-new', 'unchanged choices still follow the installed default');
+  assert.equal(Object.hasOwn(refreshManifest(base, source, next, process.cwd())!, 'handPreset'), false, 'a local removal remains absent');
 });
 
 test('all apps show the saved preset select, missing references show Default and running locks it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {

@@ -251,10 +251,10 @@ test('known baselines update additions and deletions, retain compatible edits an
   assert.equal(await fs.readFile(path.join(resolved.dir, 'local.txt'), 'utf8'), 'conflicting upstream');
 });
 
-test('legacy snapshots adopt current code and retain their complete previous tree and personal choices', async t => {
+for (const handPreset of ['default', 'p-personal']) test(`legacy snapshots adopt current code and retain their complete previous tree and personal choices (${handPreset})`, async t => {
   const f = await fixture(t);
   const p = await prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled());
-  assert.equal((await f.save({ ...p.manifest!, name: 'My legacy name', inputs: ['keyboard'], host: { recordHands: 'session.jsonl' } })).status, 200);
+  assert.equal((await f.save({ ...p.manifest!, name: 'My legacy name', inputs: ['keyboard'], handPreset, host: { recordHands: 'session.jsonl' } })).status, 200);
   const record = path.join(embeddedProjectRoot(f.core, f.workspace, f.projects, p), 'state.json');
   const saved = JSON.parse(await fs.readFile(record, 'utf8')); saved.version = 1; delete saved.baseline; delete saved.outputKey;
   saved.inputs = '0'.repeat(64); // Old Keep sources could advance this without updating the generation marker.
@@ -265,6 +265,7 @@ test('legacy snapshots adopt current code and retain their complete previous tre
   await f.write(path.join(f.source, 'dist/index.html'), '<html><head></head><body>latest legacy upgrade</body></html>');
   const updated = await prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled());
   assert.equal(updated.manifest!.name, 'My legacy name'); assert.deepEqual(updated.manifest!.inputs, ['keyboard']);
+  assert.equal(updated.manifest!.handPreset, handPreset, 'legacy refresh retains Default and named preset choices');
   assert.match(await fs.readFile(path.join(updated.dir, 'dist/index.html'), 'utf8'), /latest legacy upgrade/);
   assert.equal(await fs.readFile(path.join(p.dir, 'unknown-user-edit.txt'), 'utf8'), 'must be retained');
   assert.equal(await fs.readFile(path.join(updated.dir, 'recordings/legacy.jsonl'), 'utf8'), 'recording');
