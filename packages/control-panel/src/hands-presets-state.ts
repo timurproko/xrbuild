@@ -5,7 +5,7 @@ import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
 import { handProfile, type HandProfile } from '../../sdk/src/hand-profile.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
-import { readHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
+import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 
 export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice }
@@ -82,6 +82,20 @@ export async function readSelectedHandPreset(core: string, workspace: string) {
   let selected = 'default';
   try { selected = (await readHandPresetsState(core, workspace)).selected; } catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
   return readHandPreset(core, workspace, selected);
+}
+export async function writeHandPresetState(core: string, workspace: string, id: unknown, revision: unknown, update: (state: HandsState) => Record<string, unknown>): Promise<HandsState> {
+  if (!validHandPresetId(id)) throw new HttpError(400, 'Hand preset id required');
+  if (id === 'default') return writeHandsState(core, workspace, revision, update);
+  const store = await writeHandPresetsState(core, workspace, revision, state => {
+    const preset = state.presets.find(p => p.id === id);
+    if (!preset) throw new HttpError(409, 'Hand preset was deleted; reload before saving');
+    const raw = { ...preset.profile, provider: preset.provider, postprocessing: preset.postprocessing };
+    const next = { ...raw, ...update({ exists: true, raw, provider: preset.provider, profile: preset.profile, revision: state.revision }) };
+    if (next.provider !== null && !validHandProviderKey(next.provider)) throw new HttpError(400, 'Invalid hand provider');
+    preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing);
+  });
+  const preset = store.presets.find(p => p.id === id)!;
+  return { exists: true, provider: preset.provider, profile: preset.profile, revision: store.revision, raw: { ...preset.profile, postprocessing: preset.postprocessing } };
 }
 export const handPresetsList = (state: HandPresetsState) => ({ presets: [{ id: 'default', name: 'Default' }, ...state.presets.map(({ id, name }) => ({ id, name }))], selected: state.selected, revision: state.revision });
 function uniqueName(state: HandPresetsState, base: string) {

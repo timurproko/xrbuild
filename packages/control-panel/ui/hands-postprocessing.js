@@ -15,7 +15,7 @@ async function request(method, body, suffix = '') {
   return data;
 }
 /** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. */
-export function mountHandsPostprocessing(root, { load = () => request('GET'), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {} } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {} } = {}) {
   root.hidden = true;
   root.innerHTML = `<form class="xrb-stack hands-postprocessing" aria-label="Hand post-processing">
     <select data-mesh-selector aria-label="Hand mesh" hidden></select>
@@ -38,10 +38,10 @@ export function mountHandsPostprocessing(root, { load = () => request('GET'), sa
     onError: error => { if (!disposed && !isPanelUnavailable(error)) { failure = `Couldn't switch the layer. ${error.message}`; buttons(); } },
     commit: async next => {
       epoch++; // Answers to reads that started before the click can no longer repaint the old state.
-      const current = await load(), target = key(current.choice?.selected);
+      const current = await load(snapshot?.presetId), target = key(current.choice?.selected);
       if (!target) throw new Error('No layer is selected');
       const values = current.choice?.settings?.[target]?.values ?? {};
-      const result = await save({ selected: identity(target), enabled: next, values, revision: current.revision, registryRevision: current.registryRevision });
+      const result = await save({ presetId: current.presetId, selected: identity(target), enabled: next, values, revision: current.revision, registryRevision: current.registryRevision });
       if (!disposed) { failure = null; epoch++; incorporate({ ...current, ...result }); }
     },
   });
@@ -261,10 +261,11 @@ export function mountHandsPostprocessing(root, { load = () => request('GET'), sa
     const selectionReady = target === selected && ![...edits.values()].some(edit => edit.committed && edit.id && edit.id !== target);
     const sent = new Map([...edits].filter(([name, edit]) => edit.committed && (name === '$selection' ? selectionReady : edit.id === target)));
     if (!sent.size) return;
+    const presetId = snapshot.presetId;
     busy = true; epoch++; deliveryFailure = null; buttons(); let success = false;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
-        const current = await load(); if (disposed) return;
+        const current = await load(presetId); if (disposed) return;
         if (current.problem) throw new Error(current.problem);
         const selection = sent.get('$selection'), savedSelection = key(current.choice?.selected);
         const conflicts = [...sent].filter(([name, edit]) => name === '$selection'
@@ -286,7 +287,7 @@ export function mountHandsPostprocessing(root, { load = () => request('GET'), sa
         let result;
         try {
           if (disposed) return;
-          result = same ? current : { ...current, ...await save({ selected: identity(target), values, revision: current.revision, registryRevision: current.registryRevision }) };
+          result = same ? current : { ...current, ...await save({ presetId, selected: identity(target), values, revision: current.revision, registryRevision: current.registryRevision }) };
         } catch (error) {
           if (error.status === 409 && /profile changed|providers changed|mesh plugins changed/i.test(error.message) && attempt < 2) continue;
           throw error;

@@ -200,12 +200,12 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     busy = true; inFlight = sent; deliveryEpoch++; buttons();
     let success = false;
     try {
-      const result = await serialize(() => commitHandsFields({ base, changes, load, read,
+      const result = await serialize(() => commitHandsFields({ base, changes, load: () => load(base.presetId), read,
         save: (current, patch) => {
           if (disposed) throw new Error('Page closed.');
           const profile = structuredClone(current.profile);
           for (const [key, value] of Object.entries(patch)) set(profile, key, value);
-          return apply({ profile, revision: current.revision, registryRevision: current.registryRevision });
+          return apply({ presetId: base.presetId, profile, revision: current.revision, registryRevision: current.registryRevision });
         } }));
       if (disposed) return;
       state = result; failure = conflict = null; retryDelivery = result.deliveryState === 'failed';

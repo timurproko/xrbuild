@@ -71,7 +71,7 @@ async function mountAdjustments(data) {
   if (disposed) return;
   adjustments = mountHandAdjustments($('hands-adjustments-root'), {
     setup: $('hands-setup'),
-    load: () => request('GET'),
+    load: presetId => request('GET', null, presetId ? `/api/hands?presetId=${encodeURIComponent(presetId)}` : '/api/hands'),
     serialize: operation => enqueue(async () => {
       beginWrite();
       try { const result = await operation(); if (!disposed) { snapshot = result; renderSource(); } return result; }
@@ -104,8 +104,8 @@ async function saveSource(review = false) {
     const result = await enqueue(async () => {
       beginWrite();
       try {
-        return await commitHandsFields({ base: edit.base, changes: { selected: edit.value }, load: () => request('GET'), read: data => key(data.selected),
-          save: (current, changes) => request('PUT', { provider: changes.selected ? { owner: changes.selected.split('/')[0], id: changes.selected.split('/')[1] } : null, revision: current.revision, registryRevision: current.registryRevision }) });
+        return await commitHandsFields({ base: edit.base, changes: { selected: edit.value }, load: () => request('GET', null, edit.base.presetId ? `/api/hands?presetId=${encodeURIComponent(edit.base.presetId)}` : '/api/hands'), read: data => key(data.selected),
+          save: (current, changes) => request('PUT', { presetId: edit.base.presetId, provider: changes.selected ? { owner: changes.selected.split('/')[0], id: changes.selected.split('/')[1] } : null, revision: current.revision, registryRevision: current.registryRevision }) });
       } finally { endWrite(); }
     });
     if (disposed) return;
@@ -240,7 +240,10 @@ const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), 
   if (tabBar) mountHandsPresets(tabBar, [
     { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
     { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
-  ]); }
+  ], { beforeChange: async () => {
+    await enqueue(async () => {});
+    if (sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
+  } }); }
 // The viewer's own side of the mesh stream: whether it got the stream address and whether its connection works.
 { let lastMesh = '';
   setInterval(() => {

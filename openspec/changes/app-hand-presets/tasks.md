@@ -8,10 +8,10 @@
 
 ## 2. Hands page edits the selected preset
 
-- [ ] 2.1 Source, adjustment and mesh save routes write the selected preset (Default through the existing path), carrying the preset id.
-- [ ] 2.2 `hands-presets.js`: server-backed menu with a check on the selected preset, Add preset as a copy, Reset to defaults, Rename, Duplicate, Delete; Default offers only Duplicate.
-- [ ] 2.3 Selecting a preset reloads Setup's source, Transform, Display and Mesh; the presets icon also shows on Setup; one-time import of browser presets.
-- [ ] 2.4 UI tests for the menu, selection reload and import.
+- [x] 2.1 Source, adjustment and mesh save routes write the selected preset (Default through the existing path), carrying the preset id.
+- [x] 2.2 `hands-presets.js`: server-backed menu with a check on the selected preset, Add preset as a copy, Reset to defaults, Rename, Duplicate, Delete; Default offers only Duplicate.
+- [x] 2.3 Selecting a preset reloads Setup's source, Transform, Display and Mesh; the presets icon also shows on Setup; one-time import of browser presets.
+- [x] 2.4 UI tests for the menu, selection reload and import.
 
 ## 3. Per-app Hand preset choice
 

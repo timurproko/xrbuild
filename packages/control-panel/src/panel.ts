@@ -49,7 +49,7 @@ import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plug
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { readHandPresetsState, handPresetsList, mutateHandPresets } from './hands-presets-state.ts';
+import { readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets } from './hands-presets-state.ts';
 import { readHandsState, saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, prepareHandInput, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
@@ -251,6 +251,14 @@ export class Panel {
   }
   private handRuntimeStates = new Map<string, string>();
   private savingHands = false;
+  private activeHandPresetId = 'default';
+  private sessionHandPresetId = 'default';
+  private async handsPreset(id?: unknown) {
+    return id === undefined ? readSelectedHandPreset(this.repo, this.workspace) : readHandPreset(this.repo, this.workspace, id);
+  }
+  private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState {
+    return (core, workspace, revision, update) => writeHandPresetState(core, workspace, id, revision, update);
+  }
   /** Aborts the running post-processing install; its downloads are kept for the next Install. */
   private meshSetupAbort: AbortController | null = null;
   /** Chosen setup files by id: a private copy each, removed once its install ends. */
@@ -345,13 +353,16 @@ export class Panel {
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
     this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement,
-      prepare: request => prepareHandSession(this.repo, this.workspace, request, this.nativeProviders),
+      prepare: async request => {
+        const prepared = await prepareHandSession(this.repo, this.workspace, request, this.nativeProviders);
+        this.sessionHandPresetId = prepared.presetId; return prepared;
+      },
       mesh: prepared => {
         const run = new HandMeshRun(() => [new URL(this.panelUrl!).origin], () => {}, { supervisor: path.join(path.dirname(prepared.workerExe), 'xrb-mesh-supervisor.exe'), beforeProcessor: () => this.meshRetirement.drain() });
         // Gateway opens independently of provider startup; the owner retains it even on failed cleanup.
         void run.start(null, {}, prepared.revision).then(async () => {
           const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-          const latest = await readHandsState(this.repo, this.workspace);
+          const latest = (await this.handsPreset(this.sessionHandPresetId)).state;
           if (this.handSessions.meshRun === run && run.state().savedRevision === prepared.revision) {
             // A committed edit while old optional cleanup drained still belongs to this new consumer.
             this.applyMeshChoice(latest.revision === prepared.revision ? { raw: { postprocessing: prepared.postprocessing }, revision: prepared.revision } : latest, registry, run);
@@ -2226,7 +2237,8 @@ export class Panel {
     }
     switch (key) {
       case 'GET hands/postprocessing': {
-        const [registry, state] = await Promise.all([discoverHandMeshPlugins(this.repo, this.workspace), readHandsState(this.repo, this.workspace)]);
+        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined);
+        const [registry, state] = await Promise.all([discoverHandMeshPlugins(this.repo, this.workspace), Promise.resolve(preset.state)]);
         let choice; let problem: string | null = null;
         try { choice = meshChoice(state.raw.postprocessing); } catch (e) { problem = (e as Error).message; }
         const run = this.activeMeshRun, delivery = run?.state() ?? null;
@@ -2236,7 +2248,7 @@ export class Panel {
         // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
         const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
         sendJson(res, 200, { plugins: registry.plugins.map(({ program, launch, ...p }) => ({ ...p, setup: setups.has(p.owner), setupNeeded: needed.get(p.owner) ?? null, declaration: { ...p.declaration, program: undefined, args: undefined } })),
-          revision: state.revision, registryRevision: registry.revision, choice, problem, status: run?.status ?? (this.handSessions.meshStatus || this.meshStatus),
+          presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, status: run?.status ?? (this.handSessions.meshStatus || this.meshStatus),
           running: this.handSessions.busy || this.runner.busy && this.nativeHandPolicy !== null, active, delivery });
         return true;
       }
@@ -2300,23 +2312,26 @@ export class Panel {
         if (this.handSessions.preparing || this.savingHands || this.preparingNativeRun || this.preparingPreview || this.changingPlugins || this.pluginConsumers || this.jobs.active().length) throw new HttpError(409, 'Wait for Hands preparation before saving');
         this.savingHands = true;
         try {
-          const body = await readJson<{ selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }>(req);
+          const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }>(req);
+          const preset = await this.handsPreset(body.presetId);
+          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
           const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-          const state = await readHandsState(this.repo, this.workspace);
+          const state = preset.state;
           const initial = state.exists ? state.provider : selectedHandProvider(state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
-          const saved = await saveMeshChoice(this.repo, this.workspace, registry, body, initial);
+          const saved = await saveMeshChoice(this.repo, this.workspace, registry, body, initial, this.presetWriter(preset.id));
           this.hub.send('hands-changed', { revision: saved.revision });
-          this.applyMeshChoice(saved, registry);
-          sendJson(res, 200, { revision: saved.revision, choice: meshChoice(saved.raw.postprocessing), delivery: this.activeMeshRun?.state() ?? null });
+          if (this.handSessions.busy && this.sessionHandPresetId === preset.id) this.applyMeshChoice(saved, registry, this.handSessions.meshRun);
+          if (this.runner.busy && this.activeHandPresetId === preset.id) this.applyMeshChoice(saved, registry, this.meshRun);
+          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: meshChoice(saved.raw.postprocessing), delivery: this.activeMeshRun?.state() ?? null });
         } finally { this.savingHands = false; }
         return true;
       }
       case 'GET hands': {
         const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-        const state = await readHandsState(this.repo, this.workspace);
+        const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), state = preset.state;
         const selected = selectedHandProvider(state, registry, 'native');
         sendJson(res, 200, { ...registry, providers: registry.providers.map(p => ({ ...p, runtimeState: this.handRuntimeStates.get(handProviderKey(p)) ?? null })), registryRevision: registry.revision, selected: selected.key, initial: selected.initial, revision: state.revision,
-          choiceRequired: !selected.key, applies: 'next-launch', profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery() });
+          presetId: preset.id, choiceRequired: !selected.key, applies: 'next-launch', profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery() });
         return true;
       }
       case 'POST hands/apply': {
@@ -2324,8 +2339,10 @@ export class Panel {
           throw new HttpError(409, 'Wait for launch, package or provider preparation before applying Hands');
         this.savingHands = true;
         try {
-          const body = await readJson<{ profile?: unknown; revision?: string; registryRevision?: string }>(req);
-          const state = await readHandsState(this.repo, this.workspace);
+          const body = await readJson<{ presetId?: unknown; profile?: unknown; revision?: string; registryRevision?: string }>(req);
+          const preset = await this.handsPreset(body.presetId);
+          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          const state = preset.state;
           let initial = null;
           if (!state.exists) {
             const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
@@ -2333,9 +2350,9 @@ export class Panel {
             initial = selectedHandProvider(state, registry, 'native').key;
           }
           if (!body.profile) throw new HttpError(400, 'Hands adjustment profile required');
-          const saved = await saveHandAdjustments(this.repo, this.workspace, body.profile, body.revision, initial);
-          this.handSessions.live?.update(saved.profile, saved.revision);
-          const live = this.liveHands;
+          const saved = await saveHandAdjustments(this.repo, this.workspace, body.profile, body.revision, initial, this.presetWriter(preset.id));
+          if (this.sessionHandPresetId === preset.id) this.handSessions.live?.update(saved.profile, saved.revision);
+          const live = this.activeHandPresetId === preset.id ? this.liveHands : null;
           if (live && this.runner.busy) live.update(saved.profile, saved.revision);
           this.hub.send('hands-changed', { revision: saved.revision });
           if (live && this.runner.busy) {
@@ -2348,7 +2365,7 @@ export class Panel {
               } catch (error) { live.fail((error as Error).message); }
             }
           }
-          sendJson(res, 200, { revision: saved.revision, profile: saved.profile, ...this.handsDelivery() });
+          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, profile: saved.profile, ...this.handsDelivery() });
         } finally { this.savingHands = false; }
         return true;
       }
@@ -2357,14 +2374,16 @@ export class Panel {
           throw new HttpError(409, 'Wait for launch, package or provider preparation before saving Hands');
         this.savingHands = true;
         try {
-          const body = await readJson<{ provider?: unknown; revision?: string; registryRevision?: string }>(req);
+          const body = await readJson<{ presetId?: unknown; provider?: unknown; revision?: string; registryRevision?: string }>(req);
+          const preset = await this.handsPreset(body.presetId);
+          if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
           const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
           if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before saving');
           if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as import('./hand-providers.ts').HandProviderKey))))
             throw new HttpError(400, 'Choose an installed enabled hand provider');
-          const saved = await saveHandsState(this.repo, this.workspace, body.provider, body.revision);
+          const saved = await saveHandsState(this.repo, this.workspace, body.provider, body.revision, this.presetWriter(preset.id));
           this.hub.send('hands-changed', { revision: saved.revision });
-          sendJson(res, 200, { revision: saved.revision, selected: saved.provider });
+          sendJson(res, 200, { presetId: preset.id, revision: saved.revision, selected: saved.provider });
         } finally { this.savingHands = false; }
         return true;
       }

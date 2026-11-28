@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
-import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets } from '../src/hands-presets-state.ts';
-import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
+import { writeHandPresetState, readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets } from '../src/hands-presets-state.ts';
+import { readHandsState, saveHandAdjustments, saveHandsState } from '../src/hands-state.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 
