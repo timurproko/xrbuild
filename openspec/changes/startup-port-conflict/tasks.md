@@ -2,9 +2,9 @@
 
 ## 1. Startup recognises who holds the port
 
-- [ ] 1.1 The probe tells a matching panel, another XR Build panel (core, workspace, projects), another program (name and process id) and a free port apart.
-- [ ] 1.2 The panel's single-instance check compares the core too, so a mismatch never exits as "already running".
-- [ ] 1.3 Tests in `tools/panel-bootstrap/test/runtime.test.mjs` and `packages/control-panel/test/server.test.ts`.
+- [x] 1.1 The probe tells a matching panel, another XR Build panel (core, workspace, projects), another program (name and process id) and a free port apart.
+- [x] 1.2 The panel's single-instance check compares the core too, so a mismatch never exits as "already running".
+- [x] 1.3 Tests in `tools/panel-bootstrap/test/runtime.test.mjs` and `packages/control-panel/test/server.test.ts`.
 
 ## 2. Startup frees the port and asks only when something would stop
 

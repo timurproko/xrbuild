@@ -56,7 +56,7 @@ export function requestOwner(pipe, target, root, verify = verifiedPeer) {
           const url = new URL(message.url);
           if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password || url.pathname !== '/' || url.search) throw Error('Invalid local startup destination');
           if (message.kind === 'panel') {
-            if (url.port !== String(target.port) || url.hash || await probePanel(target, root) !== 'matching') throw Error('Panel identity changed before opening');
+            if (url.port !== String(target.port) || url.hash || (await probePanel(target, root)).state !== 'matching') throw Error('Panel identity changed before opening');
           } else if (message.kind !== 'setup' || !/^#[a-f0-9]{64}$/.test(url.hash)) throw Error('Invalid startup session');
           resolve(message);
         } catch (error) { reject(error); }
@@ -91,7 +91,7 @@ export async function createCoordinator(options = {}) {
     }
     const until = Date.now() + timeout;
     while (Date.now() < until) {
-      if (await deps.probe(s.target, root) === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
+      if ((await deps.probe(s.target, root)).state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
       if (s.child?.exitCode != null || s.child?.signalCode != null) throw Error(`XR Build exited before it was ready (code ${s.child.exitCode ?? s.child.signalCode}). See startup output below.`);
       await sleep(options.pollInterval ?? 200);
     }
@@ -104,12 +104,12 @@ export async function createCoordinator(options = {}) {
         update(s, 'checking', 'Checking XR Build…');
         deps.runtime();
         const found = await deps.probe(s.target, root);
-        if (found === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
+        if (found.state === 'matching') { s.url = panelUrl(s); update(s, 'ready', 'Opening XR Build…'); releaseIfDone(); return; }
         if (installation) { update(s, 'installing', 'Waiting for this checkout’s app dependency setup…'); await installation; }
         const snapshot = deps.snapshot(root), problems = deps.problems(snapshot);
         if (problems.length) {
           if (!allowInstall) { update(s, 'waiting', 'App dependencies need setup. Packages may be downloaded; project and native tools are not installed.'); return; }
-          if (found !== 'free' || await deps.inUse(root)) throw Error('This core is in use. Close its existing panel before repairing app dependencies; no process was stopped.');
+          if (found.state !== 'free' || await deps.inUse(root)) throw Error('This core is in use. Close its existing panel before repairing app dependencies; no process was stopped.');
           update(s, 'installing', 'Installing app dependencies…');
           if (!installation) installation = Promise.resolve().then(() => deps.install(root, log)).finally(() => { installation = null; });
           await installation;

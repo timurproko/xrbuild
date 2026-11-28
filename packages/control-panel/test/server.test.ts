@@ -584,6 +584,13 @@ test('a second start finds the running panel and only opens the browser', async 
   assert.deepEqual(opened, [`http://127.0.0.1:${port}/`]);
 });
 
+test('a second start refuses another core even with the same workspace and projects', async () => {
+  const opened: string[] = [];
+  const result = await launch({ port, open: true, workspace: repo, repo: path.join(repo, 'other-core'), browser: url => opened.push(url) });
+  assert.equal(result.result, 'workspace-mismatch');
+  assert.deepEqual(opened, []);
+});
+
 test('shortcut recovery replaces only a nonresponsive marked listener', async () => {
   const recoveryPort = await freePort();
   const holder = http.createServer((_req, res) => res.end('not a panel'));
