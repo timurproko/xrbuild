@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change app-build-pipeline. Update Purpose after archive.
+Defines the shared app-delivery pipeline that resolves an allowlisted runtime closure, stages and verifies portable content, and supplies a read-only tree to packaging targets.
 
 ## Requirements
 

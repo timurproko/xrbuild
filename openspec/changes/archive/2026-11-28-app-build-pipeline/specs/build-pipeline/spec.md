@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Defines the shared app-delivery pipeline that resolves an allowlisted runtime closure, stages and verifies portable content, and supplies a read-only tree to packaging targets.
+
 ## ADDED Requirements
 
 ### Requirement: One pipeline for every app delivery
