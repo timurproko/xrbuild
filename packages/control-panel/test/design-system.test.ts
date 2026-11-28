@@ -53,6 +53,20 @@ test('a multi-select without a summary names one choice, counts several and name
   assert.ok(js.includes("label=owner.dataset.summary||(chosen.length>1?`${chosen.length} selected${off.length?` · ${off.map(o=>o.label).join(', ')}`:''}`:chosen[0]?.label)||'None';"));
 });
 
+test('empty Analytics matches the Jobs not-yet wording in both run states',()=>{
+  const analytics=app.slice(app.indexOf("$('#run-metrics').innerHTML ="),app.indexOf('// Not started / Starting'));
+  assert.equal((analytics.match(/<div class="empty-note">No data yet\.<\/div>/g)??[]).length,2,'idle and running-without-metrics use the same note');
+  assert.doesNotMatch(analytics,/No data\./);
+  assert.match(app,/No jobs yet\./);
+});
+
+test('hue slider centres its 16px thumb on the taller 8px track',()=>{
+  assert.match(system,/input\.xrb-range::-webkit-slider-thumb \{ width: 16px; height: 16px; margin-top: -7px;/);
+  assert.match(system,/input\.xrb-range\.xrb-hue::-webkit-slider-runnable-track \{ height: 8px;/);
+  assert.match(system,/input\.xrb-range\.xrb-hue::-webkit-slider-thumb \{ margin-top: -4px; \}/);
+  assert.doesNotMatch(system,/input\.xrb-range\.xrb-hue::-moz-range-thumb/,'Firefox retains native track centring');
+});
+
 test('slider thumbs hover with the shared field hover line',async()=>{
   const css=await (await import('node:fs/promises')).readFile(new URL('../ui/design-system.css',import.meta.url),'utf8');
   for(const thumb of ['-webkit-slider-thumb','-moz-range-thumb'])assert.ok(css.includes('input.xrb-range:hover:not(:disabled)::'+thumb+' { box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--surface), 0 0 0 4px var(--field-hover-line); }'));
