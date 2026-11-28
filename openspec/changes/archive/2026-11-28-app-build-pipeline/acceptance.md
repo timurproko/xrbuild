@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-11-28-app-build-pipeline/",
   "acceptanceManifest": "openspec/changes/archive/2026-11-28-app-build-pipeline/acceptance.md",
   "finalizedDate": "2026-11-28",
-  "specBaseSha": "529875ad5a1752ad3b01858e5406313fd52f3fb5",
+  "specBaseSha": "ec4ea914543dc3a6c04f99613ce612427693ef3d",
   "acceptanceScenarios": [
     "Package targets receive a verified neutral tree containing only the built app, host runtime and selected provider payloads.",
     "Version 2 plugin payloads resolve pinned runtime libraries, models and configuration; older inventories warn during migration.",
@@ -26,8 +26,8 @@ The maintainer integration decision accepts these scenarios:
     "Desktop formats verified inventories, preserves existing package versions and includes a hand provider dependency fixture.",
     "Target filesystem boundaries reject external reads and input writes while keeping unrelated panel jobs isolated."
   ],
-  "archiveDigest": "799127e9e1f9082055c8503e7afa4f220de6fe5d72bd26c4a38b5d5c29e276ee",
-  "specDigest": "45b744086ed177273cd8e47a854094d26047eb4d27641a3e0be117c8251dc90c",
+  "archiveDigest": "6a5b3325546fa8f67607b344f200794235fb1ca9a498b56d689685153201cfd0",
+  "specDigest": "cb315074c7b00aa7befff5c78be292f23ddf2c88c6c099db8f7b44a6f9a9c6a7",
   "tasksDigest": "3d5a5c2a7b532d2e2b5b0034ad8e65e527155e2ed180ff26b3439a8fdcf9b212",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
