@@ -28,7 +28,7 @@ A counter that cannot be opened or read is omitted from the values; the card sho
 
 ### 4. Cards and presets
 
-The machine card is a specialised card: four meters (CPU, GPU, memory, video memory) with a bar, the value, the total, and a shared short history. System and renderer use the generic record and metrics cards. Built-in Performance becomes frame, session, machine, renderer, system; Everything adds cameras. Presets a person has already edited are not changed; Reset to defaults applies the new built-ins.
+The machine card is a specialised card built from the shared chart library's `meter` and `graph` primitives: four meters (CPU, GPU, memory, video memory) with a bar, the value, the total, and a shared short history. System and renderer use the generic record and metrics cards. Built-in Performance becomes frame, session, machine, renderer, system; Everything adds cameras. Presets a person has already edited are not changed; Reset to defaults applies the new built-ins.
 
 ## Risks / Trade-offs
 
