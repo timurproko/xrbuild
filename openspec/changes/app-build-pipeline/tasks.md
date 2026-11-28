@@ -2,8 +2,8 @@
 
 ## 1. Pipeline stages run every package build
 
-- [ ] 1.1 Add a pipeline module with resolve, stage, verify and target stages and a neutral staged layout; move the package build onto it.
-- [ ] 1.2 Cover the stage order and the staged layout with unit tests on a fixture app and plugin.
+- [x] 1.1 Add a pipeline module with resolve, stage, verify and target stages and a neutral staged layout; move the package build onto it.
+- [x] 1.2 Cover the stage order and the staged layout with unit tests on a fixture app and plugin.
 
 ## 2. Plugins declare their runtime payload in one manifest
 

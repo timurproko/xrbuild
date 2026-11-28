@@ -1,13 +1,14 @@
-// Shared adapter input boundary; adapter code is trusted, not sandboxed.
+// Resolve and stage the delivery closure, independently of the output format.
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { handProfile } from '../../sdk/src/hand-profile.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
+export { prepareDelivery as stagePackagerInputs } from './build-pipeline.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, assertPackageDestination, copyContent, verifyContent, RUNTIME_MANIFEST } from './package-content.ts';
 
-export async function stagePackagerInputs(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
+export async function resolvePackagerInputs(options: PackagerBuildOptions, staticProjectRoot = false) {
   const hosted = !!options.runtimeDir;
   const profile = options.handProfile ?? options.selection.handProfile;
   const snapshot = profile ? handProfile(profile) : undefined;
@@ -18,8 +19,15 @@ export async function stagePackagerInputs(options: PackagerBuildOptions, folder:
   const iconHash = options.icon ? await iconContent(options.icon) : null;
   const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.map(plugin => plugin.content.root), ...(options.icon ? [options.icon] : [])];
   for (const [key, value] of Object.entries(options.identity)) if (/secret|password|token|credential|signing|certificate|private.?key/i.test(key) || typeof value !== 'string' || value.length > 4096 || /^(?:[a-zA-Z]:[\\/]|[\\/]|file:)/i.test(value)) throw new Error('Package identity contains private or machine-local state');
-  await assertPackageDestination(folder, sources); await assertPackageDestination(options.out, sources); await assertPackageDestination(options.workDir, sources);
+  await assertPackageDestination(options.out, sources); await assertPackageDestination(options.workDir, sources);
+  return { options, hosted, snapshot, config, app, runtime, plugins, iconHash, sources };
+}
+
+export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof resolvePackagerInputs>>, folder: string): Promise<PackagerBuildOptions> {
+  const { options, hosted, snapshot, config, app, runtime, plugins, iconHash, sources } = closure;
+  await assertPackageDestination(folder, sources);
   await fs.mkdir(path.dirname(folder), { recursive: true }); await fs.mkdir(folder);
+  await fs.writeFile(path.join(folder, 'config.json'), JSON.stringify(config ?? {}, null, 2) + '\n', { flag: 'wx' });
   await copyContent(app, path.join(folder, 'app'));
   if (options.handPolicy) {
     const index = path.join(folder, 'app', 'index.html');
