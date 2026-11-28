@@ -26,7 +26,7 @@ The maintainer integration decision accepts these scenarios:
     "The colour popover hue thumb is centred on its 8 px track without changing Firefox thumb positioning.",
     "Idle Analytics and running Analytics without metrics both show No data yet."
   ],
-  "archiveDigest": "38508bef28b0bf399a02168ca8a34e4834d76f1630854996f2a3829128c6c0a7",
+  "archiveDigest": "85c79e45c58bc96d17b1d70400a713c4acb4647adb45b61cbf3a9fbd7b29978c",
   "specDigest": "cdbb1768c0083c5ae17879a2cedba56b7abcac5ae03eeb2bfe341e85a279ef8d",
   "tasksDigest": "27be166cf6ed7fa78e3e3d64606d9a1b5d42c3ea1a4ad227ee12125315aa34a7",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
