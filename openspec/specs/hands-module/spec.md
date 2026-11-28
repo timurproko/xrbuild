@@ -598,3 +598,11 @@ The presets menu SHALL list saved presets with a check on the one the current va
 #### Scenario: Managing a preset
 - **WHEN** the person right-clicks a saved preset and chooses Rename, Duplicate or Delete
 - **THEN** that preset is renamed, copied under a new unique name or removed, without changing the current values
+
+### Requirement: Viewer grid opacity default
+
+The Setup Grid opacity SHALL default to 0.1 when the person has not stored one; a stored value SHALL be kept.
+
+#### Scenario: Grid opacity default
+- **WHEN** the Hands page opens with no stored grid opacity
+- **THEN** Setup shows Grid 0.1 and the viewer draws the grid at that opacity

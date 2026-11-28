@@ -70,7 +70,7 @@ function updatePresentation(job, error, running, failed, phase) {
     const reason = repo.state === 'failed' ? `; ${(repo.error || 'needs attention').replace(/^(Check|Fetch|LFS|Pull): (Core|Workspace): /, '').split(';')[0].slice(0, 220)}` : '';
     return `${label}: ${revision}${reason}.`;
   });
-  const nextAction = result?.nextAction ?? (result?.restartRequired ? 'Restart to load updated code.' : failed ? 'View job for recovery details.' : '');
+  const nextAction = result?.nextAction ?? (result?.restartRequired ? 'Restart to load updated code.' : failed ? 'See the output below for recovery details.' : '');
   const advanced = result?.repositories?.find(repo => repo.state === 'updated'), refused = result?.repositories?.filter(repo => repo.state === 'failed') ?? [];
   const legacyTitle = failed && advanced && refused.length === 1
     ? `${advanced.role === 'core' ? 'Core' : 'Workspace'} updated; ${refused[0].role} needs attention` : '';
@@ -96,7 +96,6 @@ export function rebuildPresentation(job, error = '') {
       outputHidden: !running && !!job.result?.repositories,
       running,
       succeeded: !running && !failed && !job?.result?.restartRequired,
-      viewJobDisabled: job.id == null,
     };
   }
   const restart = setup && job?.result?.restartRequired === true;
@@ -113,18 +112,14 @@ export function rebuildPresentation(job, error = '') {
       : error ? error : 'Waiting for build output…',
     running,
     succeeded: !running && !failed && !restart && !panelRestart,
-    viewJobDisabled: job?.id == null,
   };
 }
 
-export function rebuildProgressDialog({document: documentRef = globalThis.document, storage = globalThis.localStorage, onViewJob, container = documentRef?.body, idPrefix = 'xrb'} = {}) {
+export function rebuildProgressDialog({document: documentRef = globalThis.document, storage = globalThis.localStorage, container = documentRef?.body, idPrefix = 'xrb'} = {}) {
   if (!documentRef || !container) throw new Error('A document and container are required for rebuild progress');
   if (!/^[a-z][a-z0-9-]*$/.test(idPrefix)) throw new Error('A valid dialog ID prefix is required');
   const existing = controllers.get(container);
-  if (existing) {
-    if (onViewJob) existing.setViewJob(onViewJob);
-    return existing;
-  }
+  if (existing) return existing;
 
   const dialog = documentRef.createElement('dialog');
   dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
@@ -142,7 +137,6 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   <div class="row ask-buttons is-building" data-xrb-rebuild-actions><label class="toggle"><input type="checkbox" data-xrb-rebuild-autoclose> Autoclose on finish</label><span class="spacer"></span>
     <button type="button" class="action-button" data-xrb-rebuild-retry hidden>Retry</button>
     <button type="button" class="action-button primary" data-xrb-rebuild-restart hidden>Restart</button>
-    <button type="button" class="action-button" data-xrb-rebuild-view>View job</button>
     <button type="button" class="action-button primary" data-xrb-rebuild-close>Close</button>
   </div>`;
   const status = dialog.querySelector('[data-xrb-rebuild-status]');
@@ -151,9 +145,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const output = dialog.querySelector('[data-xrb-rebuild-output]');
   const actions = dialog.querySelector('[data-xrb-rebuild-actions]');
   const autoclose = dialog.querySelector('[data-xrb-rebuild-autoclose]');
-  const view = dialog.querySelector('[data-xrb-rebuild-view]');
+  const copyBlock = dialog.querySelector('.xrb-copy-block');
+  const close = dialog.querySelector('[data-xrb-rebuild-close]');
   let currentJob = null;
-  let viewJob = onViewJob;
   let logReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
   const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => logReader(currentJob, output.textContent));
   let recovery = {};
@@ -164,18 +158,12 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
 
   autoclose.checked = storedAutoclose(storage);
   autoclose.addEventListener('change', () => saveAutoclose(storage, autoclose.checked));
-  dialog.querySelector('[data-xrb-rebuild-close]').addEventListener('click', () => dialog.close());
-  view.addEventListener('click', () => {
-    if (!currentJob || view.disabled) return;
-    dialog.close();
-    viewJob?.(currentJob);
-  });
+  close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', (event) => { if (actions.classList.contains('is-building')) event.preventDefault(); });
   container.append(dialog);
 
   const controller = {
     element: dialog,
-    setViewJob(callback) { viewJob = callback; },
     setLogReader(callback) { logReader = callback; },
     setRecovery(callbacks) { recovery = callbacks; },
     render(job, error = '') {
@@ -185,12 +173,12 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       title.textContent = presentation.title;
       message.textContent = presentation.message;
       message.style.whiteSpace = job?.kind === 'update' ? 'pre-line' : '';
-      output.hidden = !!presentation.outputHidden;
+      copyBlock.hidden = output.hidden = !!presentation.outputHidden;
       output.textContent = presentation.output;
       output.scrollTop = output.scrollHeight;
       actions.classList.toggle('is-building', presentation.running);
-      view.disabled = presentation.viewJobDisabled;
       restart.hidden = presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
+      close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
       if (presentation.succeeded && autoclose.checked && dialog.open) dialog.close();
       return presentation;
@@ -210,12 +198,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
 async function followJobInPlace(origin, route, placeholder, options, label, setupAction = 'Rebuild') {
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
-  const defaultViewJob = (job) => {
-    const destination = new URL('/', safe);
-    destination.searchParams.set('job', String(job.id));
-    globalThis.location?.assign(destination.href);
-  };
-  const progress = rebuildProgressDialog({onViewJob: options.onViewJob ?? defaultViewJob});
+  const progress = rebuildProgressDialog();
   progress.setLogReader((job, fallback) => readJobLog(safe, job, fallback));
   progress.setRecovery({
     retry: () => followJobInPlace(origin, route, placeholder, options, label, setupAction),
@@ -243,7 +226,7 @@ async function followJobInPlace(origin, route, placeholder, options, label, setu
 export async function followStartedJobInPlace(origin, started, options = {}) {
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
-  const progress = rebuildProgressDialog({onViewJob: options.onViewJob});
+  const progress = rebuildProgressDialog();
   progress.setLogReader((job, fallback) => readJobLog(safe, job, fallback));
   if (options.onRetry) progress.setRecovery({ retry: options.onRetry, restart: async () => (await import('./navigation.js')).restartPanelInPlace(safe) });
   progress.show(started);
