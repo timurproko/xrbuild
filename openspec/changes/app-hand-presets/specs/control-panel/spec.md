@@ -2,7 +2,7 @@
 
 ### Requirement: Per-app hand preset choice
 
-Each app SHALL have a Hand preset choice on its Develop tab beside Display and Input, offering Default and every saved preset by name. The choice SHALL be stored with the app's settings by preset identifier: in the project manifest for workspace apps and in personal run settings for embedded apps. It SHALL be unavailable while the app runs.
+Every app SHALL show a Settings tab with a Hands group holding a Hand preset choice, offering Default and every saved preset by name, above any component settings. The choice SHALL be stored with the app's settings by preset identifier: in the project manifest for workspace apps and in personal run settings for embedded apps. It SHALL be unavailable while the app runs.
 
 #### Scenario: App without a choice
 - **WHEN** an app has never had a Hand preset chosen
@@ -10,7 +10,11 @@ Each app SHALL have a Hand preset choice on its Develop tab beside Display and I
 
 #### Scenario: Choosing a preset
 - **WHEN** the person chooses a saved preset for an app
-- **THEN** the choice is saved through the same path as Display and Input and is shown again after reload
+- **THEN** the choice is saved with the app's settings and is shown again after reload
+
+#### Scenario: App without component settings
+- **WHEN** an app exposes no component settings
+- **THEN** its Settings tab is still present and shows the Hand preset choice
 
 #### Scenario: Chosen preset no longer exists
 - **WHEN** an app refers to a preset that was deleted
@@ -22,15 +26,23 @@ Each app SHALL have a Hand preset choice on its Develop tab beside Display and I
 
 ### Requirement: App preset applies at start to run, publish and package
 
-Starting, publishing or packaging an app SHALL resolve its Hand preset once to concrete Transform and Display values and use them for that operation. A managed desktop run SHALL also use that preset's Mesh layer and settings. A missing preset SHALL resolve to Default with one line in the job log. Published and packaged output SHALL carry the resolved values as frozen metadata and SHALL remain without mesh processing.
+Starting, publishing or packaging an app SHALL resolve its Hand preset once to a concrete skeleton provider and Transform and Display values and use them for that operation. A managed desktop run SHALL also use that preset's Mesh layer and settings. A missing preset SHALL resolve to Default with one line in the job log. Published and packaged output SHALL embed the resolved values at build time, SHALL keep using them whatever happens to the preset afterwards, and SHALL remain without mesh processing.
 
 #### Scenario: Direct run
 - **WHEN** an app with a chosen preset is started from the Apps page
-- **THEN** it runs with that preset's values, not with Default's
+- **THEN** it runs with that preset's skeleton provider and values, not with Default's
 
 #### Scenario: Package for a station platform
 - **WHEN** an app with a chosen preset is packaged for a platform plugin
-- **THEN** the staged app carries that preset's Transform and Display values and runs with them without the panel
+- **THEN** the package freezes that preset's skeleton provider and carries its Transform and Display values, and runs with them without the panel
+
+#### Scenario: Preset edited after packaging
+- **WHEN** the preset is edited or deleted after a package was built
+- **THEN** that package keeps the values embedded at build time
+
+#### Scenario: Packaged app opened from a packaged Launcher
+- **WHEN** a packaged app is opened from a packaged Launcher
+- **THEN** it uses the preset embedded in its own package
 
 #### Scenario: Publish
 - **WHEN** an app with a chosen preset is published
@@ -42,7 +54,7 @@ Starting, publishing or packaging an app SHALL resolve its Hand preset once to c
 
 ### Requirement: Apps opened from Launcher follow Launcher's preset
 
-An app opened from a running Launcher SHALL use the hand values of that Launcher run, regardless of the app's own Hand preset choice. The same app started directly SHALL use its own choice.
+An app opened from a Launcher run started by the panel SHALL use the hand source and values of that Launcher run, regardless of the app's own Hand preset choice. The same app started directly SHALL use its own choice.
 
 #### Scenario: Child with a different preset
 - **WHEN** Launcher runs with one preset and opens an app whose own choice is another preset

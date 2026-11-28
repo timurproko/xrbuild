@@ -9,25 +9,31 @@
   disturb the running app.
 - **Live update only for the run's own preset.** Hands-page edits to preset X reach a running app only when that
   run started with X.
+- **The skeleton provider is part of a preset.** Calibration stays per provider.
+- **The app's choice lives on its Settings tab**, not on Develop.
+- **Packages embed the preset at build** and always use it; a packaged Launcher's children use their own package's.
 
 ## Storage
 
 - Default stays where the global values are today: `config/hands/profile.json` (adjustments at the top level,
-  mesh under `postprocessing`). No migration, and every existing reader keeps working.
+  provider under `provider`, mesh under `postprocessing`). No migration, and every existing reader keeps working.
 - Named presets: `config/hands/presets.json`, new module `src/hands-presets-state.ts` modelled on `hands-state.ts`
   (bounded size, validation, revision hash, atomic replace, an invalid file is reported and never reset).
 
   ```json
   { "version": 1, "selected": "default",
-    "presets": [{ "id": "p-3f9a", "name": "Showcase", "profile": { "offsetMm": {}, "sizeFactor": 1, "appearance": {} },
+    "presets": [{ "id": "p-3f9a", "name": "Showcase", "provider": { "owner": "workspace:tracker", "id": "tracker" },
+                  "profile": { "offsetMm": {}, "sizeFactor": 1, "appearance": {} },
                   "postprocessing": { "version": 1, "selected": null, "enabled": true, "settings": {} } }] }
   ```
 
   - `id` is random and stable, so a rename never breaks an app's reference. `default` is reserved.
   - `profile` holds only adjustment fields and is normalised with `handProfile()`; `postprocessing` is validated
-    with `meshChoice()`. The skeleton provider is not part of a preset.
+    with `meshChoice()`; `provider` is `null` or a key accepted by `validHandProviderKey()`. A `null` provider
+    follows the existing initial-default rule (exactly one installed enabled real source). Provider calibration is
+    not part of a preset.
   - `selected` is the preset the Hands page shows and its own live session uses (workspace-wide, not per browser).
-- One reader for both: `readHandPreset(core, workspace, id)` returns `{ id, name, profile, postprocessing, missing }`
+- One reader for both: `readHandPreset(core, workspace, id)` returns `{ id, name, provider, profile, postprocessing, missing }`
   and resolves an unknown id to Default with `missing: true`.
 
 ## API
@@ -38,7 +44,7 @@
   refuse `default` (400). Deleting the selected preset selects Default.
 - `PUT /api/hands/presets/selected` with `{ id, revision }`.
 - `POST /api/hands/presets/import` with `{ presets, revision }` for the one-time browser import.
-- The existing adjustment and mesh save routes write the **selected** preset: Default through the current
+- The existing source, adjustment and mesh save routes write the **selected** preset: Default through the current
   `writeHandsState` path, a named preset through `hands-presets-state`. Same request and response shapes, same
   revision and conflict behaviour, so the two editors keep their save queues.
 - A stale revision is a 409, as elsewhere.
@@ -49,7 +55,9 @@
   on the selected one; **Add preset** (always available; copies the selected preset, asks for a name, selects the
   copy); **Reset to defaults** (resets the selected preset's values, Mesh layer choice stays). Right-click:
   Rename, Duplicate, Delete; Default offers only Duplicate.
-- Selecting a preset reloads both editors from that preset (`applyPreset` is replaced by a reload).
+- Selecting a preset reloads the source picker and both editors from that preset (`applyPreset` is replaced by a
+  reload). The presets icon also shows on the Setup tab, because Setup now edits the preset's provider. Changing the
+  selected preset while a Hands session runs on another provider behaves like changing the source in the picker today.
 - One-time import: when `localStorage['xrb.hands.presets.v2']` (or the legacy key through the existing
   `loadPresets` migration) holds presets, post them to the import route, then remove the local keys. Names that
   already exist get a numbered suffix.
@@ -60,16 +68,22 @@
 - Workspace apps: `xrb-project.json` (`handPreset`), saved through the normal manifest save like `display` and
   `inputs`. Embedded apps: `ProjectRunSettings.handPreset` in `config/projects/<key>/run.json`
   (`validateRunOverrides`, `withRunSettings`).
-- Apps page, Develop tab: a **Hand preset** select beside Display and Input, built with `field()`. Options:
-  Default plus presets by name. An unknown id shows as Default. Disabled while the app runs, like its neighbours.
+- Apps page, **Settings tab** (`data-surface="components"`): today it appears only for apps with component
+  groups; it becomes present for every app and starts with a **Hands** group holding the **Hand preset** select,
+  built with `field()`, above any component groups. Options: Default plus presets by name. An unknown id shows as
+  Default. Disabled while the app runs. It saves through the manifest or run-settings path, not the component
+  parameter path.
 - The id is validated for shape only; existence is checked at resolve time so deleting a preset never makes a
   manifest invalid.
 
 ## Resolving for a run, publish or package
 
-- `resolveAppHandPreset(core, workspace, manifest)` returns `{ presetId, profile, postprocessing, missing }`.
+- `resolveAppHandPreset(core, workspace, manifest)` returns `{ presetId, provider, profile, postprocessing, missing }`.
   `Panel.effectiveSelection()` uses it in place of the plain global profile and adds `handPresetId` to the
   selection. A missing preset logs one line to the job and runs with Default.
+- The hand source for the operation comes from the resolved preset's provider: `prepareHandInput()`,
+  `resolveHandInput()` and `browserHandPolicy()` receive it in place of the global state's provider. A package
+  freezes that provider in `xrb-app.json` as today.
 - That one change covers native runs (`LiveHands` envelope), browser preview, publish (`publicationApp`) and
   packages (`stagePackagerInputs`, `portableHostConfig`): all read `selection.handProfile`.
 - Mesh for a managed desktop run comes from the resolved preset's `postprocessing` rather than the global choice.
@@ -87,7 +101,8 @@
 
 ## Launcher
 
-- Running Launcher resolves Launcher's preset. Children already receive `liveHands.envelope.profile` through
+- Running Launcher resolves Launcher's preset. Children reuse the host's captured hand source (existing rule:
+  never open another one mid-run) and already receive `liveHands.envelope.profile` through
   `previewHandProfile()` (native Launcher documents and browser-preview children), so they follow Launcher.
   No behaviour change needed; a test pins it for a child that has a different `handPreset`.
 - The same child started from the Apps page uses its own preset.
@@ -95,9 +110,8 @@
 ## Not in this change
 
 - Mesh processing in publishes, packages or on a station device.
-- Children of a **packaged** Launcher: each package carries the preset stamped when it was built. Making packaged
-  children follow the packaged Launcher needs the station runtime and is separate work.
-- Per-app skeleton provider choice.
+- Inheritance between packages: by decision every package uses the preset embedded when it was built, also when
+  opened from a packaged Launcher.
 
 ## Risks
 

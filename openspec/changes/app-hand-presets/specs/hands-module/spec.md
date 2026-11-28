@@ -2,11 +2,11 @@
 
 ### Requirement: Unified hands presets menu
 
-Hands SHALL offer one presets menu from a sliders icon at the end of the side panel's tab bar, on the Transform, Display and Mesh tabs only. A preset SHALL store every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in the selected workspace, and presets saved earlier in a browser SHALL be imported once.
+Hands SHALL offer one presets menu from a sliders icon at the end of the side panel's tab bar, on the Setup, Transform, Display and Mesh tabs only. A preset SHALL store the skeleton provider and every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in the selected workspace, and presets saved earlier in a browser SHALL be imported once.
 
 #### Scenario: Where the presets menu shows
 - **WHEN** the person switches between the Hands side-panel tabs
-- **THEN** the presets icon shows on Transform, Display and Mesh and is hidden on Setup and Log
+- **THEN** the presets icon shows on Setup, Transform, Display and Mesh and is hidden on Log
 
 #### Scenario: Browser presets
 - **WHEN** the browser holds presets saved before presets moved to the workspace
@@ -26,11 +26,11 @@ The presets menu SHALL list Default first and then the saved presets, with a che
 
 #### Scenario: Selecting a preset
 - **WHEN** the person chooses another preset
-- **THEN** it becomes the selected preset, Transform, Display and Mesh show its values, and the previously selected preset keeps its own values
+- **THEN** it becomes the selected preset, Setup shows its skeleton provider, Transform, Display and Mesh show its values, and the previously selected preset keeps its own values
 
 #### Scenario: Reset to defaults
 - **WHEN** the person chooses Reset to defaults
-- **THEN** the selected preset's Transform, Display and selected Mesh layer's settings return to their defaults while its chosen Mesh layer stays
+- **THEN** the selected preset's Transform, Display and selected Mesh layer's settings return to their defaults while its skeleton provider and chosen Mesh layer stay
 
 #### Scenario: Managing a preset
 - **WHEN** the person right-clicks a saved preset and chooses Rename, Duplicate or Delete
@@ -72,7 +72,7 @@ Hands SHALL provide the Transform and Display tabs in the side panel. Presets an
 
 ### Requirement: Permanent Default preset
 
-Hands SHALL always have a preset named Default that holds the workspace's existing global Transform, Display and Mesh values. Default SHALL be editable and SHALL NOT be renamed or deleted. Introducing presets SHALL NOT rewrite or move those existing values.
+Hands SHALL always have a preset named Default that holds the workspace's existing global skeleton provider, Transform, Display and Mesh values. Default SHALL be editable and SHALL NOT be renamed or deleted. Introducing presets SHALL NOT rewrite or move those existing values.
 
 #### Scenario: Existing workspace
 - **WHEN** a workspace with saved Hands values is opened after this change
@@ -84,11 +84,15 @@ Hands SHALL always have a preset named Default that holds the workspace's existi
 
 ### Requirement: Revision-safe workspace preset store
 
-Named presets SHALL be stored in the selected workspace with a stable identifier per preset, bounded size, validated values and revision-checked atomic saves. An invalid store SHALL be reported and SHALL NOT be reset or overwritten automatically. The skeleton provider choice and provider calibration SHALL NOT be part of a preset.
+Named presets SHALL be stored in the selected workspace with a stable identifier per preset, bounded size, validated values and revision-checked atomic saves. An invalid store SHALL be reported and SHALL NOT be reset or overwritten automatically. Each preset SHALL hold its own skeleton provider choice; a preset without one SHALL follow the existing initial-default rule. Provider calibration SHALL NOT be part of a preset.
 
 #### Scenario: Rename keeps references
 - **WHEN** a preset that apps use is renamed
 - **THEN** those apps still resolve to it
+
+#### Scenario: Two presets with different providers
+- **WHEN** the person chooses another skeleton provider on Setup while a preset is selected
+- **THEN** only that preset's provider changes and calibration of either provider is untouched
 
 #### Scenario: Stale save
 - **WHEN** a preset change is sent with a revision older than the stored one
