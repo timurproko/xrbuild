@@ -7,6 +7,13 @@
 #include <thread>
 #include <vector>
 namespace {
+#ifdef MESH_PORTABLE
+constexpr auto jobPrefix = L"Local\\mesh-";
+constexpr auto versionText = "mesh-supervisor 1\n";
+#else
+constexpr auto jobPrefix = L"Local\\xrb-mesh-";
+constexpr auto versionText = "xrb-mesh-supervisor 1\n";
+#endif
 unsigned long long birthOf(HANDLE p) {
   FILETIME birth{}, exit{}, kernel{}, user{};
   if (!GetProcessTimes(p, &birth, &exit, &kernel, &user)) return 0;
@@ -42,13 +49,13 @@ bool emptyJob(HANDLE job) {
 }
 int wmain(int argc, wchar_t** argv) {
   if (argc == 2 && std::wstring(argv[1]) == L"--version") {
-    const char* text = "xrb-mesh-supervisor 1\n"; writeAll(GetStdHandle(STD_OUTPUT_HANDLE), text, 22); return 0;
+    writeAll(GetStdHandle(STD_OUTPUT_HANDLE), versionText, DWORD(strlen(versionText))); return 0;
   }
   // Read-only fallback: exact creation identity and owned job accounting, never PID-based termination.
   if (argc == 5 && std::wstring(argv[1]) == L"--verify") {
     wchar_t *pe = nullptr, *be = nullptr;
     const auto pid = wcstoul(argv[3], &pe, 10); const auto birth = wcstoull(argv[4], &be, 10);
-    if ((!pid != !birth) || *pe || *be || std::wstring(argv[2]).find(L"Local\\xrb-mesh-") != 0) return 2;
+    if ((!pid != !birth) || *pe || *be || std::wstring(argv[2]).find(jobPrefix) != 0) return 2;
     HANDLE p = pid ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
     if (p) {
       const auto actual = birthOf(p);
@@ -78,7 +85,7 @@ int wmain(int argc, wchar_t** argv) {
   };
   DWORD parentId, count; std::wstring name, cwd, program;
   if (!integer(parentId) || !integer(count) || !parentId || count > 16 || !text(name) || !text(cwd) || !text(program)
-      || name.find(L"Local\\xrb-mesh-") != 0 || name.size() > 100 || cwd.empty() || program.empty()) return 2;
+      || name.find(jobPrefix) != 0 || name.size() > 100 || cwd.empty() || program.empty()) return 2;
   std::wstring command = quote(program);
   for (DWORD i = 0; i < count; ++i) { std::wstring arg; if (!text(arg)) return 2; command += L" " + quote(arg); }
   if (at != boot.size() || command.size() > 32766) return 2;

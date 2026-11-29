@@ -29,7 +29,7 @@ test('development Launcher reads the selected panel across ports and recovers wi
   let inventoryRequests = 0;
   const catalogSource = await fs.readFile(path.join(REPO, 'embedded/projects/core/launcher/src/catalog.js'), 'utf8');
   const dev = http.createServer((req, res) => {
-    if (req.url?.startsWith('/.xrb-publications.json')) inventoryRequests++;
+    if (req.url?.startsWith('/.app-publications.json')) inventoryRequests++;
     if (req.url === '/catalog.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(catalogSource); return; }
     res.writeHead(200, { 'content-type': 'text/html' });
     res.end(`<script type="module">
@@ -47,8 +47,8 @@ test('development Launcher reads the selected panel across ports and recovers wi
     await fs.rm(workspace, { recursive: true, force: true });
   });
   const href = new URL(`http://127.0.0.1:${(dev.address() as { port: number }).port}/`);
-  href.searchParams.set('xrb-panel', panel.url);
-  href.searchParams.set('xrb-project', 'bundled:launcher');
+  href.searchParams.set('app-panel', panel.url);
+  href.searchParams.set('app-project', 'bundled:launcher');
   await withBrowser(async ({ evaluate, navigate }) => {
     await navigate(href.href, `typeof window.refresh==='function'`);
     await evaluate('refresh()');

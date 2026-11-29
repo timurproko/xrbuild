@@ -41,13 +41,13 @@ test('native Launcher destinations and returns reuse native hands, not browser r
     f.app.panel.nativeProviders = async () => ({ providers: [simulated], rejected: [], error: null });
     await f.choose('core', 'simulated');
     await saveHandAdjustments(f.core, f.workspace, { sizeFactor: .8 }, (await readHandsState(f.core, f.workspace)).revision);
-    const root = `https://app.local/index.html?xrb-panel=${encodeURIComponent(f.base + '/')}&xrb-hand=native`;
+    const root = `https://app.local/index.html?app-panel=${encodeURIComponent(f.base + '/')}&app-hand=native`;
     const document = async (url: string) => { const r = await fetch(url); assert.equal(r.status, 200, await r.clone().text()); return r.text(); };
     const link = (id: string, parent: string) => appLaunchUrl(`${f.base}/preview/${id}/`, { returnUrl: parent });
     // The review's metadata-only HTTP reproduction works without starting a host/device.
-    assert.match(await document(link('demo', root)), /__XRB_HAND_POLICY__="native"/);
-    assert.equal((await fetch(`${f.base}/preview/demo/?xrb-hand=native`)).status, 409, 'a bare hint cannot claim a native Launcher context');
-    const foreign = `https://app.local/?xrb-panel=${encodeURIComponent('http://127.0.0.1:1/')}&xrb-hand=native`;
+    assert.match(await document(link('demo', root)), /__APP_HAND_POLICY__="native"/);
+    assert.equal((await fetch(`${f.base}/preview/demo/?app-hand=native`)).status, 409, 'a bare hint cannot claim a native Launcher context');
+    const foreign = `https://app.local/?app-panel=${encodeURIComponent('http://127.0.0.1:1/')}&app-hand=native`;
     assert.equal((await fetch(link('demo', foreign))).status, 409, 'native return context must belong to this panel');
 
     let nativeRoot = '';
@@ -65,11 +65,11 @@ test('native Launcher destinations and returns reuse native hands, not browser r
     await saveHandAdjustments(f.core, f.workspace, { sizeFactor: 1.2 }, (await readHandsState(f.core, f.workspace)).revision);
     const first = link('demo', nativeRoot), second = link('second', first);
     for (const url of [first, second, appResumeUrl(first, 'perspective')]) {
-      const html = await document(url); assert.match(html, /__XRB_HAND_POLICY__="native"/); assert.match(html, /"sizeFactor":0.8/);
+      const html = await document(url); assert.match(html, /__APP_HAND_POLICY__="native"/); assert.match(html, /"sizeFactor":0.8/);
     }
-    assert.match(await document(link('off', nativeRoot)), /__XRB_HAND_POLICY__="off"/, 'destination Hand-off still gates native frames');
-    const devRoot = `http://localhost:5173/?xrb-panel=${encodeURIComponent(f.base + '/')}&xrb-hand=native`;
-    assert.match(await document(link('demo', devRoot)), /__XRB_HAND_POLICY__="native"/, 'active native dev runs share the same hand-off context');
+    assert.match(await document(link('off', nativeRoot)), /__APP_HAND_POLICY__="off"/, 'destination Hand-off still gates native frames');
+    const devRoot = `http://localhost:5173/?app-panel=${encodeURIComponent(f.base + '/')}&app-hand=native`;
+    assert.match(await document(link('demo', devRoot)), /__APP_HAND_POLICY__="native"/, 'active native dev runs share the same hand-off context');
 
     Reflect.deleteProperty(runner, 'busy'); Reflect.deleteProperty(runner, 'projectId'); runner.emit('state', { phase: 'idle' });
     const offLauncher = await project('launcher', []);

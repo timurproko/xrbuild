@@ -124,7 +124,9 @@ export async function withTargetAccess<T>(name: string, root: string, outputs: s
 export function archiveVerifiedFolder(folder: string, file: string): Promise<void> {
   check(folder, false); check(file, true);
   const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  const command = `$ErrorActionPreference='Stop'; Compress-Archive -Path (Join-Path ${quote(folder)} '*') -DestinationPath ${quote(file)} -CompressionLevel Optimal`;
+  // Compress-Archive silently omits Hidden-attribute files. Archive the verified directory itself,
+  // including every planned dot/hidden file, rather than applying a second shell/provider filter.
+  const command = `$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory(${quote(folder)}, ${quote(file)}, [System.IO.Compression.CompressionLevel]::Optimal, $false)`;
   return context.exit(() => new Promise((resolve, reject) => {
     const executable = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
     childProcess.execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true }, (error, _stdout, stderr) => error ? reject(new Error(`could not create package archive: ${stderr.trim() || error.message}`)) : resolve());

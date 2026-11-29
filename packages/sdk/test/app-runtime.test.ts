@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { appLaunchUrl, appResumeUrl, cameraProjectionFromBuild, cameraProjectionFromLaunch, coverViewSize, createManagedCamera, createXrbApp, panelPreviewRoute, pointerRayFromCamera, PREVIEW_PROJECTION_CHANNEL, resizeManagedCamera } from '../src/index.ts';
 import { FakeSocket, projectionMessage } from './fixtures.ts';
 
-const loopback = { hostname: '127.0.0.1', pathname: '/preview/apps/demo/', search: '?xrb-camera=orthographic' };
+const loopback = { hostname: '127.0.0.1', pathname: '/preview/apps/demo/', search: '?app-camera=orthographic' };
 
 test('browser views preserve the display aspect by covering and cropping', () => {
   assert.deepEqual(coverViewSize(1920, 1080, 16 / 9), { width: 1920, height: 1080 });
@@ -14,17 +14,17 @@ test('browser views preserve the display aspect by covering and cropping', () =>
 
 test('managed camera defaults to perspective and only panel previews accept launch projection', () => {
   assert.equal(cameraProjectionFromBuild('', { hostname: 'example.test', pathname: '/apps/demo/' }), 'perspective');
-  assert.equal(cameraProjectionFromLaunch('?xrb-camera=orthographic', { hostname: 'example.test', pathname: '/apps/demo/' }), null);
+  assert.equal(cameraProjectionFromLaunch('?app-camera=orthographic', { hostname: 'example.test', pathname: '/apps/demo/' }), null);
   const launched = new URL(appLaunchUrl('https://example.test/apps/demo/', { returnUrl: 'https://example.test/apps/launcher/', projection: 'orthographic' }));
   assert.equal(cameraProjectionFromLaunch(launched.search, { protocol: launched.protocol, hostname: launched.hostname, pathname: launched.pathname }), 'orthographic');
   const resumed = new URL(appResumeUrl('https://example.test/apps/launcher/', 'orthographic'));
   assert.equal(cameraProjectionFromLaunch(resumed.search, { href: resumed.href }), 'orthographic');
   assert.equal(cameraProjectionFromLaunch(loopback.search, loopback), 'orthographic');
   assert.equal(cameraProjectionFromBuild(loopback.search, loopback), 'orthographic');
-  assert.equal(cameraProjectionFromLaunch('?xrb-camera=parallel', loopback), null);
+  assert.equal(cameraProjectionFromLaunch('?app-camera=parallel', loopback), null);
   assert.equal(panelPreviewRoute(loopback), '/preview/apps/demo/');
-  assert.equal(panelPreviewRoute({ hostname: '127.0.0.1', pathname: '/', search: '?xrb-preview-route=%2Fpreview%2Fapps%2Fdemo%2F' }), '/preview/apps/demo/');
-  assert.equal(panelPreviewRoute({ hostname: '127.0.0.1', pathname: '/preview/apps/another/', search: '?xrb-preview-route=%2Fpreview%2Flauncher%2F' }), '/preview/launcher/', 'launcher destinations retain the preview run control route');
+  assert.equal(panelPreviewRoute({ hostname: '127.0.0.1', pathname: '/', search: '?app-preview-route=%2Fpreview%2Fapps%2Fdemo%2F' }), '/preview/apps/demo/');
+  assert.equal(panelPreviewRoute({ hostname: '127.0.0.1', pathname: '/preview/apps/another/', search: '?app-preview-route=%2Fpreview%2Flauncher%2F' }), '/preview/launcher/', 'launcher destinations retain the preview run control route');
   assert.equal(panelPreviewRoute({ hostname: '127.0.0.1', pathname: '/apps/demo/' }), null);
   assert.equal(createManagedCamera().isPerspectiveCamera, true);
 });
@@ -191,7 +191,7 @@ test('managed runtime follows matching preview projection live and disposes the 
   Object.assign(g, {
     innerWidth: 800,
     innerHeight: 400,
-    location: { ...loopback, pathname: '/preview/apps/destination/', search: '?xrb-camera=orthographic&xrb-preview-route=%2Fpreview%2Fapps%2Fdemo%2F&xrb-preview-token=preview-token&xrb-preview-panel=http%3A%2F%2F127.0.0.1%3A5191' },
+    location: { ...loopback, pathname: '/preview/apps/destination/', search: '?app-camera=orthographic&app-preview-route=%2Fpreview%2Fapps%2Fdemo%2F&app-preview-token=preview-token&app-preview-panel=http%3A%2F%2F127.0.0.1%3A5191' },
     BroadcastChannel: FakeBroadcastChannel,
     fetch: async (input: URL) => {
       projectionRequests.push(String(input));
@@ -237,6 +237,11 @@ test('managed runtime follows matching preview projection live and disposes the 
     listeners.get('message')?.({ origin: 'http://127.0.0.1:5191', data: { route: '/preview/apps/demo/', projection: 'orthographic', token: 'preview-token' } } as unknown as Event);
     assert.equal(app.projection, 'orthographic', 'a bounded loopback dev preview accepts its panel signal');
     assert.equal(app.camera, identity);
+    assert.equal(FakeBroadcastChannel.all[1].name, 'xrb-preview-projection');
+    FakeBroadcastChannel.all[1].onmessage?.({ data: { route: '/preview/apps/demo/', projection: 'perspective' } });
+    assert.equal(app.projection, 'perspective', 'a retained older panel can still change the projection');
+    FakeBroadcastChannel.all[1].onmessage?.({ data: { route: '/preview/apps/demo/', projection: 'orthographic' } });
+    assert.equal(app.projection, 'orthographic');
 
     polledProjection = 'perspective';
     await new Promise((resolve) => setTimeout(resolve, 280));
@@ -252,6 +257,7 @@ test('managed runtime follows matching preview projection live and disposes the 
     assert.equal(loop, null);
     assert.equal(listeners.has('resize'), false);
     assert.equal(FakeBroadcastChannel.all[0].closed, true);
+    assert.equal(FakeBroadcastChannel.all[1].closed, true);
   } finally {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete g[key]; else g[key] = value;

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const {componentApp}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
 const cards=state=>{const result=[];state.app.scene.traverse(object=>{if(object.userData.launcherCard)result.push(object);});return result;};
-export const href='http://127.0.0.1:5398/?xrb-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&xrb-project=bundled%3Alauncher';
+export const href='http://127.0.0.1:5398/?app-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&app-project=bundled%3Alauncher';
 test('mounted catalog recovers identical local inventory after failure without a published fallback',async()=>{
  let available=true;const requests=[];
  const state=await componentApp(root,{href,fetch:async input=>{requests.push(String(input));return available?Response.json({projects:[{id:'bundled:launcher',entryExists:true,manifest:{kind:'app',name:'Launcher'}},{id:'custom',entryExists:true,manifest:{kind:'app',name:'Custom'}}]}):new Response('',{status:503});}});

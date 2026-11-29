@@ -9,8 +9,20 @@ import { stagePackagerInputs } from '../src/package-staging.ts';
 import { buildDelivery } from '../src/build-pipeline.ts';
 import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
-import { portableDebugConfig } from '../src/package-content.ts';
+import { assertDebugAssets, portableDebugConfig } from '../src/package-content.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';
+
+test('debug inventories require the topic helper under both legacy and pipeline roots', () => {
+  for (const root of ['xrb-debug', 'app-debug']) {
+    const debug = { shortcut: 'Ctrl+KeyD', module: `./${root}/cards.mjs`, charts: `./${root}/charts/index.js`, preset: { cards: ['core.frame'] } };
+    const files = ['cards.mjs', 'charts/index.js', 'client.mjs', 'topic-sources.mjs'].map(file => ({ relative: `${root}/${file}`, hash: '' }));
+    assert.doesNotThrow(() => assertDebugAssets({ root: '', files }, debug));
+    assert.throws(() => assertDebugAssets({ root: '', files: files.filter(file => !file.relative.endsWith('topic-sources.mjs')) }, debug), /disagree/);
+    const other = root === 'xrb-debug' ? 'app-debug' : 'xrb-debug';
+    assert.throws(() => assertDebugAssets({ root: '', files: [...files, { relative: `${other}/cards.mjs`, hash: '' }] }, debug), /disagree/);
+    assert.throws(() => assertDebugAssets({ root: '', files }), /disagree/, 'None rejects either reserved inventory');
+  }
+});
 
 test('host packages freeze the app preset and ship only the standalone card/client/chart inventory; None ships none', async () => {
   const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
@@ -30,7 +42,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
       assert.equal(staged.config!.debug!.module, './app-debug/cards.mjs');
       assert.equal(staged.config!.debug!.charts, './app-debug/charts/index.js');
       const declared = Object.keys(staged.stagedTree!.files).filter(file => file.startsWith('app/app-debug/')).sort();
-      assert.deepEqual(declared, ['app/app-debug/cards.mjs', 'app/app-debug/charts/index.js', 'app/app-debug/client.mjs']);
+      assert.deepEqual(declared, ['app/app-debug/cards.mjs', 'app/app-debug/charts/index.js', 'app/app-debug/client.mjs', 'app/app-debug/topic-sources.mjs']);
       assert.doesNotMatch(await fs.readFile(path.join(staged.stagedTree!.root, 'config.json'), 'utf8'), /xrb[-_]/i);
       await stageDesktopPackage(staged, staged.out);
       return { file: staged.out, sizeBytes: 0 };
@@ -43,9 +55,9 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     assert.equal(frozen.debug.shortcut, 'Ctrl+KeyD');
     assert.equal(frozen.debug.module, './app-debug/cards.mjs');
     assert.equal(frozen.debug.charts, './app-debug/charts/index.js');
-    for (const [relative, source] of [['cards.mjs', 'embedded/plugins/debug/browser/cards.mjs'], ['client.mjs', 'embedded/plugins/debug/browser/client.mjs'], ['charts/index.js', 'packages/charts/src/index.js']])
+    for (const [relative, source] of [['cards.mjs', 'embedded/plugins/debug/browser/cards.mjs'], ['client.mjs', 'embedded/plugins/debug/browser/client.mjs'], ['topic-sources.mjs', 'embedded/plugins/debug/browser/topic-sources.mjs'], ['charts/index.js', 'packages/charts/src/index.js']])
       assert.equal(await fs.readFile(path.join(root, 'package/app/app-debug', relative), 'utf8'), await fs.readFile(path.join(REPO, source), 'utf8'));
-    assert.deepEqual((await fs.readdir(path.join(root, 'package/app/app-debug'))).sort(), ['cards.mjs', 'charts', 'client.mjs']);
+    assert.deepEqual((await fs.readdir(path.join(root, 'package/app/app-debug'))).sort(), ['cards.mjs', 'charts', 'client.mjs', 'topic-sources.mjs']);
     assert.doesNotMatch(JSON.stringify(frozen.debug), /127\.0\.0\.1|https?:|configDir|workspace|[A-Z]:[\\/]/);
     // The module and charts import without a panel or any dependency package.
     const cards = await import(pathToFileURL(path.join(root, 'package/app/app-debug/cards.mjs')).href);

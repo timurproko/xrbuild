@@ -16,7 +16,7 @@ export function mountComponentCatalog(root) {
   const on = (element, type, callback) => element.addEventListener(type, callback, {signal});
   const icons = ['folder','settings','rewind','open','play','pause','stop','search','close','code','copy','trash','camera','reset','fullscreen','exit-fullscreen','check-circle','error-circle'];
   for (const name of icons) {
-    const button = doc.createElement('button');button.type = 'button';button.className = 'xrb-icon-button';button.dataset.xrbIcon = name;button.setAttribute('aria-label', name);query('#icon-samples').append(button);
+    const button = doc.createElement('button');button.type = 'button';button.className = 'xrb-icon-button';button.dataset.appIcon = name;button.setAttribute('aria-label', name);query('#icon-samples').append(button);
   }
   for (const name of ['none','blue','green','amber','red','purple','teal','grey']) {
     const button = doc.createElement('button');button.type = 'button';button.className = 'xrb-swatch';button.dataset.swatch = name;button.setAttribute('aria-label', name);button.setAttribute('aria-pressed', String(name === 'blue'));query('#example-swatches').append(button);

@@ -1,5 +1,5 @@
 #pragma once
-// Plugin discovery and loading (design D6). Plugins are DLLs named xrb_*.dll in
+// Plugin discovery and loading (design D6). Plugins are DLLs named xrb_*.dll or app_*.dll in
 // <root>\<name>\ (or directly in <root>), where root is <exe>\plugins and every --plugin-dir=.
 // Each is loaded with its own folder first on the DLL search path, queried for its ABI version,
 // role and name, and kept only when its ABI major matches the host's. Call only in the browser
@@ -63,5 +63,7 @@ std::string catalogJson(const Catalog& catalog, const std::vector<Builtin>& buil
 
 // Loads a DLL with its own folder first on the search path (then the system folders).
 HMODULE loadWithOwnDir(const std::wstring& path);
+// Neutral exports take precedence; the legacy ABI remains supported without binary rewriting.
+FARPROC providerCreateExport(HMODULE module, int role);
 
 }  // namespace plugins

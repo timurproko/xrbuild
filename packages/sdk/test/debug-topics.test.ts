@@ -76,9 +76,10 @@ test('debug payload cap: 16384 bytes pass, one more is rejected', () => {
   assert.equal(decodeDebugControl(hostDebug(at(DEBUG_MAX_PAYLOAD_BYTES + 1), MSG_DEBUG_CONTROL)), null);
 });
 
-test('topic namespaces: core.* and app.* only, lower case, at most 64 characters', () => {
+test('topic namespaces: core, app and scoped plugins, lower case, at most 64 characters', () => {
   for (const ok of ['core.frame', 'app.physics', 'app.a.b-c_d', 'core.0', `app.${'a'.repeat(60)}`]) assert.ok(validTopic(ok), ok);
-  for (const bad of ['plugin.x.y', 'frame', 'core', 'core.', 'core.Frame', 'app._x', 'app.-x', 'app.a..b', 'app.a.', 'APP.x', ' core.frame',
+  assert.equal(validTopic('plugin.x.y'), true);
+  for (const bad of ['plugin.x', 'frame', 'core', 'core.', 'core.Frame', 'app._x', 'app.-x', 'app.a..b', 'app.a.', 'APP.x', ' core.frame',
     `app.${'a'.repeat(61)}`, 7, null]) assert.equal(validTopic(bad), false, String(bad));
 });
 
@@ -87,7 +88,7 @@ test('declarations: kind, title, group and fields are validated', () => {
   assert.ok(validDeclaration(FRAME_DECLARATION));
   assert.ok(validDeclaration({ ...declaration, kind: 'images', fields: [] }));
   const bad: Array<Record<string, unknown>> = [
-    { topic: 'plugin.x.y' }, { kind: 'chart' }, { title: '' }, { title: 'x'.repeat(81) }, { group: '' }, { group: 'x'.repeat(41) },
+    { topic: 'plugin.x' }, { kind: 'chart' }, { title: '' }, { title: 'x'.repeat(81) }, { group: '' }, { group: 'x'.repeat(41) },
     { fields: 'fps' }, { fields: Array.from({ length: 33 }, (_, i) => ({ key: `f${i}` })) }, { fields: [{ key: '1fps' }] },
     { fields: [{ key: 'a'.repeat(41) }] }, { fields: [{ key: 'fps', good: 'high' }] }, { fields: [{ key: 'fps', label: 3 }] }, { op: 'data' },
   ];

@@ -43,9 +43,10 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 
 /** Which provider runs each role (the project's selection). */
 export interface RoleSelection {
-  debug?: import('../../sdk/src/debug-overlay.ts').DebugOverlayConfig;
-  handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile;
-  handProfileRun?: import('../../sdk/src/hand-profile-control.ts').HandProfileEnvelope;
+  handMesh?: { version: 1; manifest: 'hand-mesh/mesh.json' };
+  debug?: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig;
+  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
+  handProfileRun?: import('../../runtime/src/hand-profile-control.ts').HandProfileEnvelope;
   /** Legacy first host input; packaged hosts use inputs when present. */
   input: string;
   inputs?: string[];
@@ -96,6 +97,8 @@ export interface PackagerBuildOptions {
    * Ship each into the package's plugins/<name>/. Unset (an older caller): `<runtimeDir>/plugins/<name>`.
    */
   pluginDirs?: Record<string, string>;
+  /** Resolve-time only: committed mesh selection and catalog; never forwarded to targets. */
+  mesh?: import('./hand-mesh-package.ts').MeshPackageInput;
   /** Resolve-time only: owning plugin sources and pinned dependency storage. Never forwarded to targets. */
   pluginPayloads?: Record<string, { sourceRoot: string; dependencyRoot: string }>;
   /** plugin names to ship (the selected ones that are plugins, not built-ins); empty for a `webxr` packager */
@@ -103,15 +106,15 @@ export interface PackagerBuildOptions {
   selection: RoleSelection;
   /** Resolved SDK source policy frozen into the staged web output. */
   handPolicy?: 'off' | 'native' | 'webxr';
-  handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile;
+  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */
-  debug?: { config: import('../../sdk/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
+  debug?: { config: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
   /** Project display name, available for package metadata defaults. */
   projectName: string;
   /** the manifest's `plugins.<platform>` section: the declared identity fields, version included */
   identity: Record<string, string>;
   /** Complete effective host configuration; unset for a `webxr` package. */
-  config?: RoleSelection & { plugins: Record<string, unknown> };
+  config?: RoleSelection & { plugins: Record<string, unknown>; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
   /** Canonical published app route for a configured WebXR app; a launcher package should open this URL. */
   launchUrl?: string;
   /** PNG icon; a default one when absent */

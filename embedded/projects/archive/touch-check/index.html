@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>XR Build touch-target check</title>
+<title>App runtime touch-target check</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0f14; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; }
@@ -17,7 +17,7 @@
 // with your index fingertip and hold still. The page records the tracked index
 // fingertip (keypoint 8) and reports where it was relative to the target.
 // Results are logged as TOUCH-RESULT / TOUCH-SUMMARY lines (copied into the host log).
-const host = window.__XRB_HOST__;
+const host = window.__APP_HOST__;
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const TARGETS = [[0, 0], [-0.2, 0.1], [0.2, 0.1], [0.2, -0.1], [-0.2, -0.1]];  // panel metres

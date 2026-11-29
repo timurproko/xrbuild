@@ -86,6 +86,8 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> f
   shell->send("xrb-shell-register");
   host->SetValue("requestClose", CefV8Value::CreateFunction("requestClose", shell), kFrozen);
   host->SetValue("setCursorStyle", CefV8Value::CreateFunction("setCursorStyle", shell), kFrozen);
+  context->GetGlobal()->SetValue("__APP_HOST__", host, kFrozen);
+  // Deprecated bridge alias for apps built before the neutral runtime.
   context->GetGlobal()->SetValue("__XRB_HOST__", host, kFrozen);
   // Escape belongs to SDK return navigation only. No automatic session-close fallback.
 }

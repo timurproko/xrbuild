@@ -30,7 +30,7 @@ test('opaque SDK skin has single-sided lighting from front and rear without inhe
         window.skinCamera=new T.PerspectiveCamera(30,640/480,.01,10);skinCamera.position.set(-.1,.08,.5);skinCamera.lookAt(-.1,.08,0);
         const v=new HandVisual();skinScene.add(v);v.applyAppearance({showJoints:false,showBones:false,opacity:0,boneColorLinear:[.1,.4,.7]});
         v.updateMeshes([{id:1,topology:'proof',positions:new Float32Array(${JSON.stringify(Array.from(surface.positions))}),indices:new Uint32Array(${JSON.stringify(Array.from(surface.indices))})}],new PanelFrame());
-        window.skinVisual=v;skinRenderer.render(skinScene,skinCamera);const m=v.getObjectByName('xrb-hand-mesh').children[0].material;
+        window.skinVisual=v;skinRenderer.render(skinScene,skinCamera);const m=v.getObjectByName('app-hand-mesh').children[0].material;
         return{opaque:m.opacity,transparent:m.transparent,depthWrite:m.depthWrite,side:m.side,color:m.color.toArray()};
       })()`);
       assert.deepEqual(properties, { opaque: 1, transparent: false, depthWrite: true, side: 0, color: [.1, .4, .7] });

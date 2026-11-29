@@ -2,7 +2,7 @@
   "name": "@xr-build/ui-kit",
   "version": "0.1.0",
   "private": true,
-  "description": "3D controls for XR Build apps (button, switch, segmented, slider, dial, trackball, label) on the shared hand interaction core",
+  "description": "Deprecated core alias for @app/runtime/ui",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -14,6 +14,7 @@
     "test:react": "tsx --test test/*.test.tsx"
   },
   "dependencies": {
+    "@app/runtime": "workspace:*",
     "@xr-build/sdk": "workspace:*",
     "lucide": "^1.54.0"
   },

@@ -9,7 +9,7 @@ for (const cursorStyle of ['system', 'ring', 'ring-dot'] as const) for (const pr
     test(`managed ${projection} ${cursorStyle} cursor, mouse disabled by ${disabledBy}`, () => {
       const g = globalThis as typeof globalThis & Record<string, unknown>;
       const saved = new Map(['innerWidth', 'innerHeight', 'location'].map(key => [key, g[key]]));
-      Object.assign(g, { innerWidth: 1600, innerHeight: 900, location: { search: disabledBy === 'launch' ? '?xrb-mouse=0' : '' } });
+      Object.assign(g, { innerWidth: 1600, innerHeight: 900, location: { search: disabledBy === 'launch' ? '?app-mouse=0' : '' } });
       const handlers = new Map<string, (event: PointerEvent) => void>();
       const renderer = {
         domElement: {
@@ -57,7 +57,7 @@ for (const style of ['system', 'ring', 'ring-dot'] as const) for (const disabled
   const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
   const styles: string[] = [];
   FakeSocket.all.length = 0;
-  Object.assign(g, { location: { search: `?xrb-cursor=${style}` }, WebSocket: FakeSocket, __XRB_HOST__: {
+  Object.assign(g, { location: { search: `?app-cursor=${style}` }, WebSocket: FakeSocket, __XRB_HOST__: {
     version: 2, stereo: false, switchable: true, mouseEnabled: disabled !== 'host',
     display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450 },
     eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000,
@@ -91,9 +91,9 @@ for (const style of ['system', 'ring', 'ring-dot'] as const) for (const disabled
 
 test('Mouse input selection follows launcher destinations and returns', () => {
   for (const mouse of ['0', '1']) {
-    const launcher = `http://127.0.0.1:5181/preview/launcher/?xrb-mouse=${mouse}`;
+    const launcher = `http://127.0.0.1:5181/preview/launcher/?app-mouse=${mouse}`;
     const destination = appLaunchUrl('http://127.0.0.1:5181/preview/test/', { returnUrl: launcher });
-    assert.equal(new URL(destination).searchParams.get('xrb-mouse'), mouse);
-    assert.equal(new URL(appResumeUrl(launcher, 'perspective')).searchParams.get('xrb-mouse'), mouse);
+    assert.equal(new URL(destination).searchParams.get('app-mouse'), mouse);
+    assert.equal(new URL(appResumeUrl(launcher, 'perspective')).searchParams.get('app-mouse'), mouse);
   }
 });

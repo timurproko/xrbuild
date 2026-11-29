@@ -4,9 +4,9 @@ import { iconRender, iconServing, serveIconCapture, type IconStudioEnv } from '.
 
 test('reads the icon request from the URL', () => {
   assert.equal(iconRender(''), null);
-  assert.deepEqual(iconRender('?xrb-icon=512'), { size: 512, interactive: false });
-  assert.deepEqual(iconRender('?a=1&xrb-icon=256&interactive'), { size: 256, interactive: true });
-  assert.deepEqual(iconRender('?xrb-icon=bad'), { size: 512, interactive: false });
+  assert.deepEqual(iconRender('?app-icon=512'), { size: 512, interactive: false });
+  assert.deepEqual(iconRender('?a=1&app-icon=256&interactive'), { size: 256, interactive: true });
+  assert.deepEqual(iconRender('?app-icon=bad'), { size: 512, interactive: false });
 });
 
 function studio() {
@@ -28,10 +28,10 @@ test('answers a capture from the parent with a PNG of a freshly drawn frame', ()
   const png = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
   const canvas = { toBlob: (cb: (b: Blob | null) => void, type?: string) => { order.push(`toBlob ${type}`); cb(png); } };
   const stop = serveIconCapture(canvas, () => order.push('render'), 512, s.env);
-  assert.deepEqual(s.sent[0].message, { type: 'xrb-icon:hello', size: 512, canPause: false, canReset: false });
-  s.send({ type: 'xrb-icon:capture', id: 7 });
+  assert.deepEqual(s.sent[0].message, { type: 'app-icon:hello', size: 512, canPause: false, canReset: false });
+  s.send({ type: 'app-icon:capture', id: 7 });
   assert.deepEqual(order, ['render', 'toBlob image/png'], 'drawn, then read in the same task');
-  assert.deepEqual(s.sent[1], { message: { type: 'xrb-icon:png', id: 7, png }, origin: 'http://127.0.0.1:5180' });
+  assert.deepEqual(s.sent[1], { message: { type: 'app-icon:png', id: 7, png }, origin: 'http://127.0.0.1:5180' });
   stop();
   assert.equal(s.listening(), false);
 });
@@ -41,13 +41,13 @@ test('ignores other windows and other messages, reports failures', () => {
   let renders = 0;
   const canvas = { toBlob: (cb: (b: Blob | null) => void) => cb(null) };
   serveIconCapture(canvas, () => renders++, 512, s.env);
-  s.send({ type: 'xrb-icon:capture', id: 1 }, { not: 'the parent' });
+  s.send({ type: 'app-icon:capture', id: 1 }, { not: 'the parent' });
   s.send({ type: 'something-else', id: 2 });
   s.send(null);
   assert.equal(renders, 0);
   assert.equal(s.sent.length, 1, 'only the hello');
-  s.send({ type: 'xrb-icon:capture', id: 3 });
-  assert.equal(s.sent[1].message.type, 'xrb-icon:error');
+  s.send({ type: 'app-icon:capture', id: 3 });
+  assert.equal(s.sent[1].message.type, 'app-icon:error');
   assert.equal(s.sent[1].message.id, 3);
 });
 
@@ -56,8 +56,8 @@ test('a still view offers Reset instead of Pause and resets on request', () => {
   let resets = 0;
   const env = { ...s.env, requestAnimationFrame: (cb: FrameRequestCallback) => { cb(0); return 1; } };
   serveIconCapture({ toBlob: () => {} }, () => {}, 512, env, { reset: () => resets++, pausable: false });
-  assert.deepEqual(s.sent[0].message, { type: 'xrb-icon:hello', size: 512, canPause: false, canReset: true });
-  s.send({ type: 'xrb-icon:reset' });
+  assert.deepEqual(s.sent[0].message, { type: 'app-icon:hello', size: 512, canPause: false, canReset: true });
+  s.send({ type: 'app-icon:reset' });
   assert.equal(resets, 1);
 });
 
@@ -85,15 +85,15 @@ test('pause freezes the animation timeline; capture works and resume does not ju
   frames.shift()!(100);
   assert.deepEqual(ran, ['frame 100'], 'not paused: passes through');
   raf();  // already queued in the browser before Pause
-  s.send({ type: 'xrb-icon:pause', paused: true });
+  s.send({ type: 'app-icon:pause', paused: true });
   clock = 1100;
   frames.shift()!(1100);
   raf();
   assert.equal(frames.length, 0, 'pending and new frames are held while paused');
-  s.send({ type: 'xrb-icon:capture', id: 1 });
+  s.send({ type: 'app-icon:capture', id: 1 });
   assert.deepEqual(ran, ['frame 100', 'render'], 'capture draws its own frame while paused');
-  assert.equal(s.sent.at(-1).message.type, 'xrb-icon:png');
-  s.send({ type: 'xrb-icon:pause', paused: false });
+  assert.equal(s.sent.at(-1).message.type, 'app-icon:png');
+  s.send({ type: 'app-icon:pause', paused: false });
   assert.equal(frames.length, 2, 'resume: the held frames are requested again');
   frames.shift()!(1116);
   assert.equal(ran.at(-1), 'frame 116', 'the one-second pause is removed from the RAF timestamp');
@@ -106,7 +106,7 @@ test('interactive preview can start paused on its first frame', () => {
   const frames: FrameRequestCallback[] = [];
   let now = 100;
   const env = {
-    ...s.env, location: { search: '?xrb-icon=512&interactive&paused' }, now: () => now,
+    ...s.env, location: { search: '?app-icon=512&interactive&paused' }, now: () => now,
     requestAnimationFrame: (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; },
   };
   const ran: number[] = [];
@@ -114,7 +114,7 @@ test('interactive preview can start paused on its first frame', () => {
   env.requestAnimationFrame((time) => ran.push(time));
   assert.equal(frames.length, 0, 'next frame waits until Play');
   now = 1100;
-  s.send({ type: 'xrb-icon:pause', paused: false });
+  s.send({ type: 'app-icon:pause', paused: false });
   frames.shift()!(1116);
   assert.deepEqual(ran, [116], 'time spent paused does not advance the app');
   stop();

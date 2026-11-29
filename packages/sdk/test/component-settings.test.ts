@@ -3,16 +3,16 @@ import { test } from 'node:test';
 import { componentSettingsEndpoint, connectComponentSettings } from '../src/component-settings-client.ts';
 import type { ComponentMetadata } from '../src/component-settings.ts';
 const metadata: ComponentMetadata = { componentLibraries: { 'bundled:ui-kit': { props: { theme: 'theme' }, defaults: { theme: 'default' } } } };
-const href = 'https://app.local/index.html?xrb-panel=http://127.0.0.1:5486/&xrb-project=launcher&xrb-hand-profile-run=run-1';
+const href = 'https://app.local/index.html?app-panel=http://127.0.0.1:5486/&app-project=launcher&app-hand-profile-run=run-1';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 test('only existing bounded managed launch identities produce a settings endpoint', () => {
   assert.equal(componentSettingsEndpoint('http://localhost:5173/'), null);
   assert.equal(componentSettingsEndpoint(href.replace('http://127.0.0.1:5486/', 'https://outside.test/')), null);
   assert.equal(componentSettingsEndpoint(href.replace('https://app.local', 'https://outside.test')), null);
-  assert.equal(componentSettingsEndpoint(href.replace('&xrb-hand-profile-run=run-1', '')), null);
+  assert.equal(componentSettingsEndpoint(href.replace('&app-hand-profile-run=run-1', '')), null);
   assert.equal(componentSettingsEndpoint(href)?.searchParams.get('run'), 'run-1');
-  const preview = componentSettingsEndpoint('http://127.0.0.1:5173/?xrb-panel=http://127.0.0.1:5486/&xrb-project=launcher&xrb-preview-token=token&xrb-preview-session=session&xrb-preview-route=/preview/launcher/');
+  const preview = componentSettingsEndpoint('http://127.0.0.1:5173/?app-panel=http://127.0.0.1:5486/&app-project=launcher&app-preview-token=token&app-preview-session=session&app-preview-route=/preview/launcher/');
   assert.equal(preview?.searchParams.get('session'), 'session');
   assert.equal(preview?.searchParams.get('route'), '/preview/launcher/');
 });

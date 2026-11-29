@@ -1,6 +1,6 @@
 # Component app
 
-Run through the XR Build panel, or set `XRB_CORE` to the core checkout and run `pnpm install`, then `pnpm dev` or `pnpm build`.
+Run `pnpm install`, then `pnpm dev` or `pnpm build`. The local `runtime/` dependency is self-contained; no host or other checkout is needed.
 
 - `src/main.tsx` starts the SDK-hosted React tree and owns pagehide/HMR cleanup.
 - `src/index.ts` exports `AppScene` and its props without running the app.
@@ -21,7 +21,7 @@ resolve: {
 
 ```tsx
 import { AppScene } from '@scene/text-app';
-// Inside the consumer's mountXrbApp tree:
+// Inside the consumer's mountApp tree:
 <AppScene title="Another scene" />
 ```
 

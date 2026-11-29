@@ -15,8 +15,8 @@ const React = requireCore('react');
 const jsx = requireCore('react/jsx-runtime');
 const THREE = requireCore('three');
 const ts = createRequire(path.join(core, 'package.json'))('typescript');
-const bridge = await import(pathToFileURL(path.join(core, 'packages/react/src/index.ts')).href);
-const sdk = await import(pathToFileURL(path.join(core, 'packages/sdk/src/index.ts')).href);
+const bridge = await import(pathToFileURL(path.join(core, 'packages/runtime/src/react/index.ts')).href);
+const sdk = await import(pathToFileURL(path.join(core, 'packages/runtime/src/index.ts')).href);
 const { fixture, settle, installPointerEvents } = await import(pathToFileURL(path.join(core, 'packages/react/test/fixture.ts')).href);
 const { openHand } = await import(pathToFileURL(path.join(core, 'packages/sdk/test/fixtures.ts')).href);
 const { pointerProvenance } = await import(pathToFileURL(path.join(core, 'packages/sdk/src/pointer.ts')).href);
@@ -36,9 +36,9 @@ async function sample(entry = 'main.tsx', input = {}) {
   const dependencies = {
     react: { ...React, default: React }, 'react/jsx-runtime': jsx, three: THREE,
     'three/examples/jsm/controls/OrbitControls.js': { OrbitControls: Controls },
-    '@xr-build/react': { ...bridge, mountXrbApp(container, children, options) {
-      app = sdk.createXrbApp(state.renderer, { ...options, xrb: { ...options.xrb, ...input }, autoStart: false });
-      handle = bridge.mountXrbApp(container, children, { ...options, app });
+    '@app/runtime/react': { ...bridge, mountApp(container, children, options) {
+      app = sdk.createApp(state.renderer, { ...options, runtime: { ...options.runtime, ...input }, autoStart: false });
+      handle = bridge.mountApp(container, children, { ...options, app });
       let done;
       return { ...handle, dispose() {
         return done ??= handle.dispose().then(() => { app.dispose(); state.renderer.dispose(); state.canvas.remove(); });
@@ -118,7 +118,7 @@ test('SDK compatibility picking matches the original whole-canvas raycaster in e
   const state = await sample(), objects = cubes(state);
   const raycaster = new THREE.Raycaster();
   for (const projection of ['perspective', 'orthographic']) for (const stereo of [false, true]) {
-    state.app.setProjection(projection); state.app.xrb.setStereo(stereo); state.tick(1000);
+    state.app.setProjection(projection); state.app.runtime.setStereo(stereo); state.tick(1000);
     for (let x = 0; x <= 800; x += 100) {
       raycaster.setFromCamera(new THREE.Vector2(x / 800 * 2 - 1, 0), state.app.camera);
       const expected = raycaster.intersectObjects(objects)[0]?.object;
@@ -136,11 +136,11 @@ for (const stereo of [false, true]) for (const projection of ['perspective', 'or
     let state;
     try {
       state = await sample('main.tsx', { mouse: false });
-      state.app.setProjection(projection); state.app.xrb.setStereo(stereo);
+      state.app.setProjection(projection); state.app.runtime.setStereo(stereo);
       const objects = cubes(state);
       let pinching = false, domHandClicks = 0;
       const points = openHand([0, 0, 0]); points[8] = [0, 0, 0];
-      state.app.xrb.hands.sample = () => [{ id: 7, handedness: 'right', keypoints: points, rawKeypoints: points,
+      state.app.runtime.hands.sample = () => [{ id: 7, handedness: 'right', keypoints: points, rawKeypoints: points,
         pinching, grabbing: false, pinchPoint: [0, 0, 0], coasting: false, lastSeen: 0 }];
       state.canvas.addEventListener('click', (event) => { if (pointerProvenance(event)) domHandClicks++; });
       state.tick(1000);
@@ -156,8 +156,8 @@ for (const stereo of [false, true]) for (const projection of ['perspective', 'or
       state.canvas.dispatchEvent(new globalThis.MouseEvent('click', { clientX: 0, clientY: 0 }));
       await settle();
       assert.equal(objects[1].material.color.getHexString(), 'ffffff', 'unmarked Mouse events stay disabled');
-      assert.equal(state.app.xrb.interaction.pointer, null);
-      assert.equal(state.app.xrb.cursorObject.visible, false);
+      assert.equal(state.app.runtime.interaction.pointer, null);
+      assert.equal(state.app.runtime.cursorObject.visible, false);
     } finally { try { await state?.exports.dispose(); } finally { restoreEvents(); } }
   });
 }

@@ -106,7 +106,7 @@ test('bundled cached builds isolate installation, publish only output and pin pr
   await rebuildBundledProject(f.core, f.workspace, f.p, f.ctx);
   const output = await resolveProjectOutput(f.core, f.workspace, f.p);
   assert.equal(output.problem, null); assert.equal(output.origin, 'cache'); assert.ok(output.generation);
-  assert.deepEqual(await fs.readFile(path.join(output.entry!, 'xrb-app-icon.png')), icon);
+  assert.deepEqual(await fs.readFile(path.join(output.entry!, 'app-icon.png')), icon);
   assert.deepEqual(await snapshot(f.core), before);
   const page = await f.request('GET', '/preview/bundled%3Ademo/'); assert.equal(page.status, 200, page.text); assert.match(page.text, /cached output/);
   const route = projectPreviewRoute(f.p, output);
@@ -334,8 +334,8 @@ test('packaged browser preview and icons are read-only, skip scripts/finalizatio
   t.after(() => fs.chmod(locked, 0o644).catch(() => {}));
   const page = await f.request('GET', '/preview/bundled%3Aarchive/demo/');
   assert.equal(page.status, 200); assert.equal(page.text, handPolicyDocument('<h1>demo</h1>', 'off', handProfile(), false));
-  assert.match(page.text, /__XRB_HAND_PROFILE__=\{"version":1,"offsetMm":\{"x":0,"y":0,"z":0\},"sizeFactor":1,"appearance":\{\}\}/);
-  assert.match(page.text, /__XRB_HAND_PROFILE_FROZEN__=false/);
+  assert.match(page.text, /__APP_HAND_PROFILE__=\{"version":1,"offsetMm":\{"x":0,"y":0,"z":0\},"sizeFactor":1,"appearance":\{\}\}/);
+  assert.match(page.text, /__APP_HAND_PROFILE_FROZEN__=false/);
   assert.equal(await fs.readFile(locked, 'utf8'), '<h1>demo</h1>', 'policy stamping changes the response, never packaged source bytes');
   assert.equal((await f.request('GET', '/preview/bundled%3Aarchive/demo/icon.js')).status, 200);
   assert.equal((await f.request('GET', '/api/projects/bundled%3Aarchive/demo/icon')).status, 200);
@@ -387,7 +387,7 @@ test('copy strips deployment, signing, machine and generated state and belongs o
   const response = await f.request('POST', '/api/projects/bundled%3Aarchive/demo/copy', { folder: 'new-demo', name: 'My demo' });
   assert.equal(response.status, 201, response.text); assert.equal(response.json.id, 'new-demo'); assert.equal(response.json.readOnly, false);
   const target = path.join(f.projects, 'projects/unsorted/new-demo');
-  const manifest = JSON.parse(await fs.readFile(path.join(target, 'xrb-project.json'), 'utf8'));
+  const manifest = JSON.parse(await fs.readFile(path.join(target, 'app.json'), 'utf8'));
   assert.deepEqual(manifest, { name: 'My demo', kind: 'app', entry: 'dist', scripts: { build: 'build', dev: 'dev' } });
   const pkg = JSON.parse(await fs.readFile(path.join(target, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'new-demo'); assert.equal(pkg.private, true); assert.equal(pkg.publishConfig, undefined);
@@ -571,7 +571,7 @@ test('native and browser launches consume saved settings while per-run options r
   assert.equal(preview.status, 200, preview.text); assert.equal(preview.json.monitor, 2); assert.equal(preview.json.fullscreen, true);
   assert.equal(browser.monitor, 2); assert.equal(browser.fullscreen, true);
   const query = new URL(browser.url).searchParams;
-  assert.equal(query.get('xrb-camera'), 'orthographic'); assert.equal(query.get('xrb-mouse'), '0');
+  assert.equal(query.get('app-camera'), 'orthographic'); assert.equal(query.get('app-mouse'), '0');
   assert.deepEqual(await snapshot(f.core), before);
 });
 
@@ -619,7 +619,7 @@ test('browser selects duplicate origins and copies a bundled project into editab
     assert.equal(await evaluate(`!!document.querySelector('.proj[data-id="custom-demo"][aria-current="true"]') && !!document.querySelector('#settings')`), true);
     assert.equal(await evaluate(`!!document.querySelector('#bundled-copy')`), false);
     await navigate(`${f.url}preview/bundled%3Ademo/`, `document.querySelector('h1')?.textContent === 'demo'`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-app-icon]')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('[data-app-icon]')`), false);
   });
   assert.deepEqual(await snapshot(f.core), before);
 });

@@ -45,8 +45,9 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /setAppRunOption\('flat', p, e\.target\.checked\)/);
   assert.doesNotMatch(app, /removeItem\(legacyRunOptionKey\('flat'/);
   assert.match(app, /displayOptions \? `<div class="settings-tools"><span class="display-options">\$\{displayOptions\}/);
-  assert.match(app, /const manifestButton = m[\s\S]*id="open-manifest"[\s\S]*aria-label="Open JSON"/);
-  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Folder and Open JSON sit at the identity row\'s right edge');
+  assert.match(app, /const manifestButton = m[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('settings'\)/);
+  assert.match(app, /function openProjectTools[\s\S]*id="open-manifest"[\s\S]*Open JSON/);
+  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Folder and Project tools sit at the identity row\'s right edge');
   assert.match(app, /const actionRow = heroButton \? `<div class="project-actions">\$\{heroButton\}<\/div>` : '';/, 'the primary action row sits below the surface content');
   assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/);
   assert.match(app, /const projectActions =[\s\S]*id="out-path"[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/);
@@ -58,8 +59,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /dataset\.act !== 'refresh-displays'[\s\S]*await loadMonitors\(\);[\s\S]*refreshedDesktopDisplay\(p\.manifest, state\.monitors\)[\s\S]*saveSettings\(p, form, 'display'\)/);
   assert.match(app, /flatLocked = running \? state\.run\?\.phase !== 'running' \|\| !state\.run\?\.channelUrl/);
   assert.match(app, /Use an Orthographic camera in 2D; Perspective in 3D/);
-  assert.match(app, /previewPath[\s\S]*xrb-preview-projection/);
-  assert.match(panel, /const projection = flat \? 'orthographic' : 'perspective'[\s\S]*url\.searchParams\.set\('xrb-camera', projection\)[\s\S]*url\.searchParams\.set\('xrb-preview-route', route\)/);
+  assert.match(app, /previewPath[\s\S]*app-preview-projection/);
+  assert.match(panel, /const projection = flat \? 'orthographic' : 'perspective'[\s\S]*url\.searchParams\.set\('app-camera', projection\)[\s\S]*url\.searchParams\.set\('app-preview-route', route\)/);
   assert.match(app, /signalPreviewProjection\(p, e\.target\.checked\)/);
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(app, /function headsetButtons\(p, busy\)[\s\S]*id="act-dev"[\s\S]*id="act-fullscreen"[\s\S]*id="act-flat"/);
@@ -74,7 +75,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const monitor = Math\.max[\s\S]*projectUrl\(p\.id\)\}\/preview`[\s\S]*mode, flat, fullscreen, monitor/);
   assert.match(panel, /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);
   assert.match(fullscreenHtml, /iframe[^>]+xr-spatial-tracking/);
-  assert.match(fullscreenApp, /BroadcastChannel\('xrb-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
+  assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
   assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: e\.target\.checked \}\)/);
 
   assert.match(app, /const filters = new Set\(\[\.\.\.\(plugins\.length \? \['all'\] : \[\]\), 'control-panel', \.\.\.plugins\.map/);

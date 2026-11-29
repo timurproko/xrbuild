@@ -16,7 +16,7 @@ for (const showJoints of [true, false]) for (const showBones of [true, false]) t
     for (const surfaces of [[surface], [], [surface]]) {
       visual.updateMeshes(surfaces, panel); visual.update(hands, panel);
       assert.equal(visual.children[0].visible, showJoints); assert.equal(visual.children[1].visible, showBones);
-      const mesh = visual.getObjectByName('xrb-hand-mesh')!; assert.equal(mesh.visible, !!surfaces.length);
+      const mesh = visual.getObjectByName('app-hand-mesh')!; assert.equal(mesh.visible, !!surfaces.length);
       assert.equal(visual.visible, true, 'hiding skeleton components must not hide the mesh parent');
       if (surfaces.length) { const material = (mesh.children[0] as any).material; assert.equal(material.opacity, 1); assert.equal(material.transparent, false); assert.equal(material.depthWrite, true); assert.equal(material.side, THREE.FrontSide); assert.equal(material.color.g, .2);
         visual.applyAppearance({ showJoints, showBones, boneColorLinear: [.1, .2, .3], opacity: 0 }); visual.updateMeshes(surfaces, panel); assert.equal(material.opacity, 1); }

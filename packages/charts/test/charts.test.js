@@ -54,6 +54,15 @@ test('meter shows value against total with its tone', () => {
   assert.match(el.textContent, /–/);
 });
 
+test('meter with showTotal false fills against the total and shows the value alone', () => {
+  const { el } = host();
+  const m = meter(el, { label: 'CPU', total: 100, showTotal: false, format: (v) => `${Math.round(v)}%` });
+  m.update(40);
+  assert.equal(m.state().fraction, 0.4);
+  assert.match(el.textContent, /40%/);
+  assert.doesNotMatch(el.textContent, /100%/);
+});
+
 test('primitives render with built-in colours and type outside the panel stylesheet', () => {
   const { el } = host();
   assert.deepEqual(themeColors(el), { ...FALLBACK });

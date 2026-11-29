@@ -5,6 +5,7 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath } from './extension-catalog.ts';
 import { buildJson, metadataText, buildInventory, embeddedDeclaration, embeddedInputs, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
+import { assertAppRuntime, RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
 
 export interface EmbeddedPackage { name: string; relative: string; dependencies: string[]; build: string | null; test: string | null }
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -94,7 +95,8 @@ export async function embeddedWorkspacePlan(core: string, workspaceRoot?: string
   const initial = await buildInventory(root, true);
   if (initial.files.some(name => name.endsWith('/pnpm-workspace.yaml') || name.endsWith('/pnpm-workspace.yml'))) throw new Error('Nested package workspaces require an editable copy');
   const excluded: string[] = [], builds = new Map<string, string>();
-  for (const file of initial.files.filter(name => /^projects\/[^/]+\/[^/]+\/xrb-project.json$/.test(name))) {
+  for (const file of initial.files.filter(name => /^projects\/[^/]+\/[^/]+\/(?:app|xrb-project)\.json$/.test(name))) {
+    if (file.endsWith('/xrb-project.json') && initial.files.includes(file.replace(/xrb-project\.json$/, 'app.json'))) continue;
     const manifest = await buildJson(await containedPath(root, file));
     if (!object(manifest)) throw new Error('Invalid embedded project manifest');
     if (manifest.scripts?.build !== undefined) {
@@ -117,6 +119,13 @@ export async function embeddedWorkspacePlan(core: string, workspaceRoot?: string
     const declared = builds.get(relative), build = packageScript(pkg, declared ?? 'build');
     if (declared && !build) throw new Error('Missing declared project build script');
     packages.push({ name: pkg.name, relative, dependencies: [], build, test: packageScript(pkg, 'test') }); maps.set(pkg.name, deps);
+  }
+  if (patterns.includes(RUNTIME_PACKAGE)) {
+    if (workspaceRoot) await assertAppRuntime(core, await containedPath(root, RUNTIME_PACKAGE));
+    if (packages.some(pkg => pkg.name === '@app/runtime')) throw new Error('The managed runtime package name is reserved');
+    const pkg = await runtimeDeclaration(core);
+    packages.push({ name: pkg.name, relative: RUNTIME_PACKAGE, dependencies: [], build: null, test: null });
+    maps.set(pkg.name, dependencies(pkg, packageManager));
   }
   const local = (deps: Record<string, string>) => Object.entries(deps).flatMap(([name, value]) => {
     if (value.startsWith('workspace:')) {

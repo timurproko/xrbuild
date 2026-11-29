@@ -5,7 +5,7 @@ import { appLaunchUrl, appResumeUrl } from '../src/launch-context.ts';
 import type { HostInfo } from '../src/host.ts';
 
 const base = 'http://127.0.0.1:5181/preview/launcher/';
-const preview = `${base}?xrb-preview-panel=http://127.0.0.1:5181&xrb-preview-route=/preview/launcher/&xrb-preview-token=preview-token-1234&xrb-preview-session=session-token-1234&xrb-preview-fullscreen=1&xrb-cursor=ring`;
+const preview = `${base}?app-preview-panel=http://127.0.0.1:5181&app-preview-route=/preview/launcher/&app-preview-token=preview-token-1234&app-preview-session=session-token-1234&app-preview-fullscreen=1&app-cursor=ring`;
 
 test('Escape policy returns launcher children and never closes direct apps', () => {
   for (const fullscreen of [false, true]) assert.equal(escapeAction(base, fullscreen), 'return');
@@ -18,7 +18,7 @@ test('Escape policy returns launcher children and never closes direct apps', () 
 
 test('cursor and owned-session scope survive launch and return without leaking to foreign pages', () => {
   const child = appLaunchUrl('http://localhost:5173/', { returnUrl: preview, projection: 'orthographic' });
-  assert.equal(new URL(child).searchParams.get('xrb-cursor'), 'ring');
+  assert.equal(new URL(child).searchParams.get('app-cursor'), 'ring');
   assert.deepEqual(previewCloseContext(child), previewCloseContext(preview));
   assert.deepEqual(previewCloseContext(appResumeUrl(preview, 'perspective')), previewCloseContext(preview));
   const foreign = appLaunchUrl('https://outside.test/', { returnUrl: preview });

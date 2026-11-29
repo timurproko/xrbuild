@@ -14,8 +14,9 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
     { id: 'archive/demo', origin: 'workspace', archived: true, running: false },
     { id: 'running', origin: 'workspace', archived: false, running: true },
     { id: 'bundled:running', origin: 'bundled', archived: false, running: true },
-  ].map(project => ({ ...project, manifest: { kind: 'app', scripts: { build: 'build' } } }));
-  const items = new Map(['rename', 'favicon', 'rebuild-app', 'delete', 'archive'].map(action => [action, { hidden: false, disabled: false, dataset: {} as Record<string, string>, textContent: '' }]));
+    { id: 'modern', origin: 'workspace', archived: false, running: false },
+  ].map(project => ({ ...project, legacyRuntime: project.id !== 'modern', manifest: { kind: 'app', scripts: { build: 'build' } } }));
+  const items = new Map(['rename', 'favicon', 'rebuild-app', 'migrate-runtime', 'delete', 'archive'].map(action => [action, { hidden: false, disabled: false, dataset: {} as Record<string, string>, textContent: '' }]));
   const menu = {
     dataset: {} as Record<string, string>,
     querySelector(selector: string) {
@@ -38,11 +39,12 @@ test('shared project menu recomputes Delete visibility for embedded, ordinary, a
     const deletion = items.get('delete')!, archive = items.get('archive')!;
     assert.equal(menu.dataset.project, project.id);
     assert.equal(deletion.hidden, project.origin === 'bundled' || project.running, project.id);
+    assert.equal(items.get('migrate-runtime')!.hidden, !project.legacyRuntime || project.origin === 'bundled' || project.running, `${project.id}: migrate-runtime`);
     assert.equal(deletion.disabled, false, project.id);
     assert.equal(deletion.dataset.tooltip, undefined, project.id);
     assert.equal(archive.hidden, project.running, project.id);
     assert.equal(archive.textContent, project.archived ? 'Unarchive' : 'Archive', project.id);
     for (const action of ['rename', 'favicon', 'rebuild-app']) assert.equal(items.get(action)!.hidden, false, `${project.id}: ${action}`);
   }
-  assert.equal(positioned, 9);
+  assert.equal(positioned, 10);
 });

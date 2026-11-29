@@ -57,7 +57,7 @@ Authorized developers clone the independent private `.xrbuild` repository at `<c
 
 ```text
 <workspace>/
-  projects/<section>/<name>/    projects: a folder with an xrb-project.json, in a section folder
+  projects/<section>/<name>/    projects: a folder with an app.json, in a section folder
   projects/unsorted/<name>/     projects in no section (and new ones)
   projects/archive/<name>/      archived projects
   plugins/<name>/               plugins: a native CMake project and/or a packager package; built files in bin/
@@ -66,13 +66,14 @@ Authorized developers clone the independent private `.xrbuild` repository at `<c
 ```
 
 A combined workspace or separate project repository keeps its own `package.json` and `pnpm-workspace.yaml`; neither is part of the core pnpm workspace. Projects may live in the private workspace or in a separately selected project repository, but are not duplicated between them.
+Projects use `app.json`; older `xrb-project.json` files remain readable and are changed only by explicit migration.
 Source, manifests and lock files are versioned by their owning repository. The private workspace tracks pinned `third_party/`
 dependencies through its own Git LFS configuration, while ordinary user workspaces and core dependencies do not. `node_modules/`,
 plugin `bin/`, builds, credentials and generated output stay ignored. A missing or empty user workspace opens normally, with no setup dialog
 or automatic starter app. Confirming "New project" creates the missing workspace files and only the requested app from
-[`templates/app`](templates/app); explicit settings/build actions create their needed user storage lazily. Apps get the SDK straight from
-this repo's sources: the panel sets `XRB_CORE` and the app's Vite config maps `@xr-build/sdk` and
-`@xr-build/ui-kit` to it ([SDK](packages/sdk/README.md#getting-the-sdk-into-an-app)).
+[`templates/app`](templates/app); explicit settings/build actions create their needed user storage lazily. Apps depend on the standalone [`@app/runtime`](packages/runtime/README.md), including its React and UI entries.
+New apps contain a portable local runtime dependency: no core checkout path, environment variable or Vite source alias.
+Older workspace apps offer **Migrate app runtime**, with the exact changes recorded in the job log. Ambiguous API/schema changes are refused with file/line guidance; the legacy manifest is retained for existing readers rather than guessing filename rewrites. See [migration limits](packages/sdk/README.md#getting-the-sdk-into-an-app).
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 
@@ -101,7 +102,7 @@ one explicitly. Synthetic/replay sources are testing choices, never automatic fa
 read as Hand, and the next settings Save writes the new form without dropping `plugins.<provider>` settings.
 Saved adjustment/mesh edits reach only running apps started with that preset; provider changes apply on next launch.
 A project still picks display/platform in `xrb-project.json`; launches resolve Hand to a concrete provider, and a package
-freezes that provider in `xrb-app.json` next to the exe. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
+freezes that provider in `xrb-app.json` next to the exe. Hosted Hand packages also freeze a selected post-processing layer's declared redistributable runtime and settings; the host owns its mesh supervisor offline, using package-relative paths. Browser previews and published web builds remain skeleton-only. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 
@@ -285,13 +286,14 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs`.
 
 Build a package from the panel (Build package). Every package runs **resolve → stage → verify → target**: only the
 selected app/runtime/plugin closure enters a fresh neutral tree, and missing dependencies, author paths or non-app
-build-tool leaks stop delivery before output. App-file SDK branding temporarily emits visible job warnings until the
-neutral-app-runtime migration (roadmap step 2, PR #79) restores blocking app-branding checks; no other gate is relaxed. Plugins declare runtime libraries, models and configuration in a
+build-tool leaks stop delivery before output. App branding is blocking too; the real built Launcher passes with zero branding warnings and its authored scripts unchanged. Plugins declare runtime libraries, models and configuration in a
 [version 2 payload manifest](docs/embedded-extensions.md#desktop-package-content-boundary); older inventories warn.
 Desktop uses the built-in portable Windows packager;
 other targets use the packager of the project's platform plugin. A host package holds the built app,
 `xrb-host.exe`, the selected plugins (from their `bin/`) and `xrb-app.json` with the providers and settings
 it starts with. Extract a Desktop package and run `xrb-host.exe`. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.
+
+The project header's **gear → Export…** creates a [source ZIP](docs/source-export.md) in `builds/source/` and opens that folder after a successful job. It includes the app's frozen dependency closure, vendored neutral runtime and root `start.cmd`/`start.sh` launchers. Native input/display exports also include their checked runtime payloads under neutral filenames; any remaining build-tool marker blocks the ZIP, including markers inside binaries. **Open JSON** remains in the same menu.
 
 Render an app's icon (`icon.png` in the app's folder) with the app itself:
 
@@ -309,8 +311,8 @@ Layout:
 |---|---|
 | `native/host` | `xrb-host.exe`: CEF off-screen browser → frame on the display; providers for display, input and platform; host channel WebSocket to the page |
 | `native/plugin-sdk` | `xrb_plugin.h`: the C ABI between the host and its plugins |
-| [`packages/sdk`](packages/sdk/README.md) | `@xr-build/sdk`: stereo rig, hand input, pointer emulation for three.js |
-| [`packages/react`](packages/react/README.md) | React 19 / Fiber 9 through the SDK-owned runtime; [apps run and export reusable components](docs/app-components.md) |
+| [`packages/runtime`](packages/runtime/README.md) | `@app/runtime`: standalone stereo rig, hand input, React bindings and 3D controls |
+| [`packages/react`](packages/react/README.md) | Deprecated core React alias; React 19 / Fiber 9 through the runtime; [apps run and export reusable components](docs/app-components.md) |
 | [`packages/ui-kit`](packages/ui-kit/README.md) | imperative and optional React 3D controls; UI Kit runs as a library app and Launcher consumes its exports |
 | `packages/app-icon` | `@xr-build/app-icon`: default app icon, `.ico`, rendering an app's own icon |
 | `packages/control-panel` | `@xr-build/control-panel`: the control panel (Node server + browser UI) |
@@ -378,7 +380,7 @@ these two names. To rotate the key, generate a new one on the App's page, replac
 ## Troubleshooting
 
 - **No projects in the panel** — check `--projects` or `XRB_PROJECTS_HOME`; without either, projects come from the selected `XRB_HOME`/repository workspace. Both resolved roots are shown in the top bar.
-- **An app build stops with "XRB_CORE is not set"** — build it from the panel, or set `XRB_CORE` to this repo.
+- **An older app build stops with "XRB_CORE is not set"** — build it from the panel, or explicitly use **Migrate app runtime** and then `pnpm install` to remove the legacy source aliases.
 - **`fetch-deps`: source not found** — a plugin's local source is missing or elsewhere; set its `XRB_*` path.
 - **`fetch-deps`: SHA-256 mismatch** — the local source is on a different version than the lock.
   Check out the pinned version, or re-pin with `--update-lock` if the upgrade is intended.

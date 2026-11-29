@@ -77,9 +77,13 @@ static_assert(sizeof(Header) == 16, "wire header must stay 16 bytes");
 //   {"op":"data","topic":"core.frame","t":123456.7,"values":{"fps":54,"frameMs":18.6}}
 //   {"op":"watch","topics":["core.frame"]}       client -> host only
 //   {"op":"watched","topics":["core.frame"]}     host -> clients only (sorted union, retained)
-// Topic names: ^(core|app)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$, at most 64 characters.
+// Topic names: core.* / app.* / plugin.<id>.*, lower-case alphanumeric/dash/underscore segments,
+// at most 64 characters. Only host-side publishers may declare or send plugin.* values.
 constexpr size_t kDebugMaxPayload = 16384;  // bytes of one debug JSON message
-constexpr size_t kDebugMaxTopics = 64;      // declared topics
+constexpr size_t kDebugMaxTopics = 64;      // declared topics, including the reserved core names below
+// Keep these slots available even when plugins/apps declare first; Frame arrives from the SDK later.
+inline constexpr const char* kDebugReservedCoreTopics[] = {
+  "core.session", "core.cameras", "core.frame", "core.machine", "core.system", "core.renderer"};
 constexpr size_t kDebugMaxWatch = 64;       // names in one watch list
 constexpr size_t kDebugMaxTopicName = 64;
 
@@ -100,7 +104,7 @@ class DebugTopics {
  public:
   // Validates one message from a publisher or a client. A valid declare or data message is retained
   // (newest per topic); a watch message is only parsed (setWatch applies it to a client).
-  // `allowWatch` is false for the host's own messages.
+  // `allowWatch` is false for host-side messages, which may also publish plugin.* topics.
   DebugResult accept(const std::string& json, bool allowWatch = true);
 
   // Replaces a client's whole watch list. True when the union of all lists changed.
@@ -147,7 +151,7 @@ class Server {
   std::vector<uint8_t> publish(MessageType type, const void* payload, size_t size);
 
   // Debug topics (not in session mode). Publishes one of the host's own "declare" or "data" messages
-  // (core.* topics); false when it is invalid (logged once per topic and reason) or in session mode.
+  // (core.* or scoped plugin.* topics); false when it is invalid (logged once per topic and reason) or in session mode.
   bool publishDebug(const std::string& json);
   // Whether any connected client watches `topic`: publishers sample a topic only while it is watched.
   bool debugWatched(const std::string& topic) const;

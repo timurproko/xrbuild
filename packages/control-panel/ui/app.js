@@ -860,6 +860,7 @@ function openMenu(x, y, projectId) {
   menu.querySelector('[data-act="rename"]').hidden = !p?.manifest;  // a broken manifest can only be deleted
   menu.querySelector('[data-act="favicon"]').hidden = !p?.manifest;
   menu.querySelector('[data-act="rebuild-app"]').hidden = p?.manifest?.kind !== 'app' || !p.manifest.scripts?.build;
+  menu.querySelector('[data-act="migrate-runtime"]').hidden = !p?.manifest || !p.legacyRuntime || p.origin === 'bundled' || !!p.running;
   const deletion = menu.querySelector('[data-act="delete"]');
   deletion.hidden = p?.origin === 'bundled' || !!p?.running;
   // Archive for live projects, Unarchive for archived ones
@@ -873,6 +874,7 @@ const closeMenu = () => {
   document.querySelectorAll('.menu:not(.dropdown-list)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#publication-links')?.setAttribute('aria-expanded', 'false');
+  $('#project-tools')?.setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
 
@@ -910,6 +912,7 @@ $('#version-menu').addEventListener('click', (event) => {
 });
 $('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuTarget.input?.focus(); }));
 $('#publication-links-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#publication-links-menu'), () => { closeMenu(); $('#publication-links')?.focus(); }));
+$('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
 $('#sec-menu').addEventListener('click', action(async (e) => {
   const act = e.target.closest('button')?.dataset.act;
@@ -945,7 +948,7 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   [l.sections[index], l.sections[to]] = [l.sections[to], l.sections[index]];
   await saveLayout(l);
 }));
-addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, .dropdown')) closeMenu(); });
+addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, #project-tools, .dropdown')) closeMenu(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
@@ -983,9 +986,17 @@ $('#ctx-menu').addEventListener('click', (e) => {
   closeMenu();
   if (act === 'rename') startRename(id);
   if (act === 'rebuild-app') rebuildApp(id).catch(report);
+  if (act === 'migrate-runtime') migrateRuntime(id).catch(report);
   if (act === 'delete') deleteProject(id).catch(report);
   if (act === 'archive') archiveProject(id).catch(report);
 });
+
+async function migrateRuntime(id) {
+  if (!confirm('Migrate this app to a standalone runtime? Imports, Vite config and the project filename will change. The job records the diff. Commit or back up local changes first.')) return;
+  const job = await api('POST', `${projectUrl(id)}/migrate-runtime`);
+  state.jobs.set(job.id, { ...job, lines: [] });
+  renderJobsSoon();
+}
 
 async function rebuildApp(id) {
   const job = await api('POST', `${projectUrl(id)}/rebuild-app`);
@@ -1600,6 +1611,32 @@ function openPublicationLinks(button, p) {
   button.setAttribute('aria-expanded', 'true');
 }
 
+async function startSourceExport(p) {
+  const pending = settingsWriter.entry(p.id);
+  await pending?.running;
+  if (pending?.error) throw pending.error;
+  const job = await api('POST', `${projectUrl(p.id)}/export-source`);
+  showProgressDialog('source', job);
+}
+
+function openProjectTools(button, p) {
+  const menu = $('#project-tools-menu');
+  if (!menu.hidden) return closeMenu();
+  closeMenu();
+  const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
+  menu.dataset.project = p.id;
+  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export…</button>` + (p.origin === 'bundled'
+    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON</button>'
+    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON</a>`);
+  $('#export-source').addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
+  $('#open-manifest').addEventListener('click', action(async () => {
+    closeMenu();
+    if (p.origin === 'bundled') await api('POST', `${projectUrl(p.id)}/open-manifest`);
+  }));
+  openFloating(menu, { anchor: button });
+  button.setAttribute('aria-expanded', 'true');
+}
+
 function publicationFields(p) {
   // Publication is a WebXR deployment workflow, independent of the package target selected above.
   if (p.manifest?.kind !== 'app') return { button: '', fields: '' };
@@ -1804,10 +1841,12 @@ const flatMode = (p) => appRunOption('flat', p);
 const fullscreenMode = (p) => appRunOption('fullscreen', p);
 const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
 const previewTokenKey = (p) => `panel.previewToken.${p.id}`;
-const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('xrb-preview-projection');
+const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');
+const legacyPreviewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('xrb-preview-projection');
 function signalPreviewProjection(p, flat) {
   const route = previewPath(p), projection = flat ? 'orthographic' : 'perspective';
   previewProjectionChannel?.postMessage({ route, projection });
+  legacyPreviewProjectionChannel?.postMessage({ route, projection });
   const token = sessionStorage.getItem(previewTokenKey(p));
   if (token) void api('POST', '/api/preview/projection', { route, token, projection }).catch(report);
 }
@@ -1881,6 +1920,8 @@ function renderDetail(force = false) {
   state.dirty = false;
   const el = $('#detail');
   const p = selected();
+  const toolsMenu = $('#project-tools-menu');
+  if (!toolsMenu.hidden && (!p?.manifest || toolsMenu.dataset.project !== p.id)) closeMenu();
   if (!p && state.view === 'archive') {
     el.innerHTML = '';
     syncRunDock(null);
@@ -1914,10 +1955,7 @@ function renderDetail(force = false) {
       <button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
-  const manifestButton = m && p.origin === 'bundled'
-    ? `<button type="button" class="xrb-icon-button" id="open-manifest" aria-label="Open JSON">${iconSvg('code')}</button>`
-    : m ? `<a href="${esc(vscodeLink(`${p.dir}/xrb-project.json`))}" class="xrb-icon-button" id="open-manifest" title="Open ${esc(p.dir)}/xrb-project.json in VS Code" aria-label="Open JSON">${iconSvg('code')}</a>`
-    : '';
+  const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
   // One click to the version chosen in Live version: an inspected release opens its archive, published or not;
   // otherwise the selected destination's live app, whenever it is published and reachable.
   const selectedPublisherName = m?.publication?.publisher ?? '';
@@ -1990,7 +2028,14 @@ function renderDetail(force = false) {
     setRevealed(block, block.dataset.publicationEffect === 'enter', { elapsed: Number(block.dataset.publicationElapsed) || 0 });
   }
 
-  if (p.origin === 'bundled') $('#open-manifest')?.addEventListener('click', action(() => api('POST', `${projectUrl(p.id)}/open-manifest`)));
+  const toolsButton = $('#project-tools');
+  toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
+  // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
+  // accessible state in sync without moving keyboard focus out of the existing menu items.
+  if (toolsButton && !toolsMenu.hidden) {
+    openFloating(toolsMenu, { anchor: toolsButton, focus: false });
+    toolsButton.setAttribute('aria-expanded', 'true');
+  }
   // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
   $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await api('POST', `${projectUrl(p.id)}/open-folder`); }));
   $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
@@ -2554,6 +2599,7 @@ async function loadDebug() {
       const [cards, client, presets, store] = await Promise.all([import(status.cards), import(status.client), import(status.presets), api('GET', '/api/debug/presets')]);
       debugView.cards ??= await cards.loadCards(status.charts);
       debugView.client ??= client.createDebugClient();
+      debugView.client.setPlugins((await api('GET', '/api/debug/topics')).plugins);
       debugView.presetsModule = presets;
       debugView.presets = store.document;
     } else {
@@ -2876,7 +2922,7 @@ const NO_3D_ICON = 'This app has no 3D icon. Choose a PNG instead.';
 
 function loadStudioPreview(url) {
   const preview = new URL(url, location.href);
-  preview.searchParams.set('xrb-icon', '512');
+  preview.searchParams.set('app-icon', '512');
   preview.searchParams.set('interactive', '');
   preview.searchParams.set('paused', '');
   studio.frameOrigin = preview.origin;
@@ -3067,12 +3113,12 @@ $('#studio-reset').addEventListener('click', () => {
     drawCrop();
     return;
   }
-  $('#studio-frame').contentWindow?.postMessage({ type: 'xrb-icon:reset' }, studio.frameOrigin);
+  $('#studio-frame').contentWindow?.postMessage({ type: 'app-icon:reset' }, studio.frameOrigin);
 });
 
 $('#studio-pause').addEventListener('click', () => {
   studioPause(!studio.paused);
-  $('#studio-frame').contentWindow?.postMessage({ type: 'xrb-icon:pause', paused: studio.paused }, studio.frameOrigin);
+  $('#studio-frame').contentWindow?.postMessage({ type: 'app-icon:pause', paused: studio.paused }, studio.frameOrigin);
 });
 
 $('#studio').addEventListener('close', () => {
@@ -3087,7 +3133,7 @@ window.addEventListener('message', (e) => {
   const frame = $('#studio-frame');
   if (e.source !== frame.contentWindow || e.origin !== studio.frameOrigin) return;
   const m = e.data;
-  if (m?.type === 'xrb-icon:hello') {
+  if (m?.type === 'app-icon:hello') {
     clearTimeout(studio.helloTimer);
     studioMessage(null);
     studioControls(true, true);
@@ -3095,9 +3141,9 @@ window.addEventListener('message', (e) => {
     if (m.canPause) {
       studioPause(true);
       // Also pause older SDK versions that do not recognise the preview's paused URL flag.
-      frame.contentWindow?.postMessage({ type: 'xrb-icon:pause', paused: true }, studio.frameOrigin);
+      frame.contentWindow?.postMessage({ type: 'app-icon:pause', paused: true }, studio.frameOrigin);
     }
-  } else if (m?.type === 'xrb-icon:png' || m?.type === 'xrb-icon:error') {
+  } else if (m?.type === 'app-icon:png' || m?.type === 'app-icon:error') {
     const done = studio.pending.get(m.id);
     studio.pending.delete(m.id);
     done?.(m);
@@ -3109,10 +3155,10 @@ async function studioCapture() {
   const id = studio.nextId++;
   const reply = await new Promise((resolve, reject) => {
     studio.pending.set(id, resolve);
-    $('#studio-frame').contentWindow.postMessage({ type: 'xrb-icon:capture', id }, studio.frameOrigin);
+    $('#studio-frame').contentWindow.postMessage({ type: 'app-icon:capture', id }, studio.frameOrigin);
     setTimeout(() => reject(new Error('the app did not answer the capture')), 5000);
   });
-  if (reply.type === 'xrb-icon:error') throw new Error(reply.message);
+  if (reply.type === 'app-icon:error') throw new Error(reply.message);
   return reply.png;
 }
 
@@ -3248,7 +3294,8 @@ function renderManagedPlugins() {
     <p class="xrb-help">Selects the whole plugin: services, settings, tools and native providers. Stop running apps and jobs first. Changed tool sources still require a panel restart.</p>
     <button type="submit" class="action-button">Use selected source</button>
   </form>` : ''}
-  <div class="card"><p class="plugin-description">${esc(description)}</p></div>
+  <div class="card"><p class="plugin-description">${esc(description)}</p>
+    ${(p.warnings ?? []).map(warning => `<p class="xrb-help" role="status"><span class="state warn">Warning</span> ${esc(warning)}</p>`).join('')}</div>
   ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, '$1<div class="settings-owner-heading xrb-card-heading"><h2>Settings</h2></div>') : ''}
   ${samples.length ? `<div class="card"><h2>Sample projects</h2><div class="plugin-sample-list">${samples.map((sample) =>
     `<div class="plugin-sample"><div><h3>${esc(sample.name)}</h3>${sample.description ? `<p class="xrb-help">${esc(sample.description)}</p>` : ''}</div>
@@ -3687,15 +3734,16 @@ function renderProgressDialog() {
   const running = !progressError && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!progressError || job?.state === 'failed';
   const setup = progressKind === 'setup';
+  const source = progressKind === 'source';
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   $('#job-progress-title').textContent = running
-    ? (setup ? 'Setting up package tools' : 'Building package')
-    : failed ? (setup ? 'Package setup failed' : 'Package build failed')
-      : (setup ? 'Package tools ready' : 'Package built');
+    ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
+    : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
+      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built');
   $('#job-progress-message').textContent = progressError || (running
-    ? (setup ? 'Installing prerequisites…' : 'Preparing the package…')
+    ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : 'Preparing the package…')
     : job?.state === 'failed' ? job.error || 'See job output below.'
-      : setup ? 'You can build the package now.' : 'The package is ready.');
+      : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   const output = $('#job-progress-output');
   output.textContent = job?.lines?.length ? job.lines.slice(setup ? -200 : -20).join('\n')
     : progressError || 'Waiting for output…';
@@ -3778,7 +3826,10 @@ $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').
 $('#job-progress-retry').addEventListener('click', () => {
   const job = state.jobs.get(progressJobId);
   $('#job-progress').close();
-  if (job?.projectId === selected()?.id) $('#act-package-setup, #act-package')?.click();
+  if (job?.projectId === selected()?.id) {
+    if (progressKind === 'source') void startSourceExport(selected()).catch(report);
+    else $('#act-package-setup, #act-package')?.click();
+  }
 });
 $('#job-progress').addEventListener('cancel', (event) => { if ($('#job-progress-actions').classList.contains('is-building')) event.preventDefault(); });
 $('#jobs-clear').addEventListener('click', action(async (e) => {

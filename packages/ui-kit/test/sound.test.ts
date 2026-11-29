@@ -11,8 +11,8 @@ test('UI library and return control use one feedback engine and volume/mute stat
   assert.equal(Glide, UiSoundGlide);
   assert.equal(pitchOf, uiSoundPitch);
   const [control, dialog] = await Promise.all([
-    readFile(new URL('../../sdk/src/return-control.ts', import.meta.url), 'utf8'),
-    readFile(new URL('../src/dialog.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../../runtime/src/return-control.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../../runtime/src/ui/dialog.ts', import.meta.url), 'utf8'),
   ]);
   assert.match(control, /import \{ play as playFeedback \} from '\.\/ui-sound\.ts'/);
   assert.match(control, /playFeedback\('off'\)/);

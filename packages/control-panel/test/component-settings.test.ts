@@ -13,8 +13,8 @@ const consumer: ComponentMetadata = { componentLibraries: { 'bundled:ui-kit': { 
 const libraries = new Map([['bundled:ui-kit', { name: 'UI Kit', componentLibrary: library }]]);
 
 test('typed declarations match UI Kit registration and consumer defaults without loading app code', async () => {
-  const kit = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/ui-kit/xrb-project.json'), 'utf8'));
-  const launcher = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/launcher/xrb-project.json'), 'utf8'));
+  const kit = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/ui-kit/app.json'), 'utf8'));
+  const launcher = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/launcher/app.json'), 'utf8'));
   assert.deepEqual(kit.componentLibrary, library);
   assert.equal(kit.componentLibrary.parameters.theme.default, kitTheme.defaultTheme);
   assert.equal(launcher.componentLibraries['bundled:ui-kit'].defaults.theme, launcherTheme.defaultTheme);
@@ -23,7 +23,7 @@ test('typed declarations match UI Kit registration and consumer defaults without
   assert.deepEqual(launcher.componentLibraries, consumer.componentLibraries);
   assert.deepEqual(validateManifest(kit, root), []);
   assert.deepEqual(validateManifest(launcher, root), []);
-  const registry = await fs.readFile(path.join(root, 'packages/ui-kit/src/visual-theme.ts'), 'utf8');
+  const registry = await fs.readFile(path.join(root, 'packages/runtime/src/ui/visual-theme.ts'), 'utf8');
   assert.match(registry, /Record<UiKitThemeId, UiKitTheme>/);
 });
 

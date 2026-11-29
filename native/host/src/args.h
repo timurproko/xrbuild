@@ -23,7 +23,7 @@ struct HostArgs {
   std::string status;            // --status=stdout  "@channel <url>" once and "@status {json}" every second on stdout (tools)
   std::wstring icon;             // --icon=<file.png>  window/taskbar icon (default: <exe>\app-icon.png, else built-in)
   // --render-icon=<out.png>  render the app's own icon: hidden square view, desktop display, no input,
-  // page opened with ?xrb-icon=<size> on a transparent background; saved when the page calls
+  // page opened with ?app-icon=<size> on a transparent background; saved when the page calls
   // iconReady() (SDK). --icon-size=N (default 512).
   std::wstring renderIcon;
   int iconSize = 512;

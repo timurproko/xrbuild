@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
+import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, copyContent, verifyContent, RUNTIME_MANIFEST } from './package-content.ts';
@@ -21,11 +22,16 @@ export async function resolvePackagerInputs(options: PackagerBuildOptions, stati
   const hosted = !!options.runtimeDir;
   const profile = options.handProfile ?? options.selection.handProfile;
   const snapshot = profile ? handProfile(profile) : undefined;
-  if (!hosted && (options.plugins.length || Object.keys(options.pluginDirs ?? {}).length || options.config || options.debug)) throw new Error('WebXR package inputs must not contain host runtime state');
+  if (!hosted && (options.plugins.length || Object.keys(options.pluginDirs ?? {}).length || options.config || options.debug || options.mesh)) throw new Error('WebXR package inputs must not contain host runtime state');
+  const mesh = hosted && options.mesh && options.handPolicy === 'native' ? await resolveMeshPackage(options.mesh, options.runtimeDir) : null;
   const debug = options.debug;
   const config = hosted ? portableHostConfig({ ...options, config: options.config && { ...options.config, ...(debug ? { debug: portableDebugConfig(debug.config) } : {}) } }) : undefined;
   const libraries = debug ? await debugContent(debug.cardsDir, debug.chartsDir) : null;
   const app = await appContent(options.app, staticProjectRoot), runtime = hosted ? await hostContent(options.runtimeDir) : null;
+  if (mesh && runtime && config) {
+    config.handMesh = { version: 1, manifest: 'hand-mesh/mesh.json' };
+    runtime.files.push(...mesh.supervisor.files, ...mesh.content.files.map(file => ({ ...file, relative: `hand-mesh/${file.relative}` } )));
+  }
   if (!libraries) assertDebugAssets(app, config?.debug);
   else if (app.files.some(file => /^(?:xrb|app)-debug\//i.test(file.relative))) throw new Error('App output collides with reserved debug files');
   const plugins = await Promise.all(options.plugins.map(async name => ({ name, content: await pluginContent(options.pluginDirs?.[name] ?? path.join(options.runtimeDir, 'plugins', name), options.pluginPayloads?.[name], options.log) })));
@@ -37,10 +43,10 @@ export async function resolvePackagerInputs(options: PackagerBuildOptions, stati
     app.files = app.files.map(file => file.relative === 'xrb-app-icon.png' ? { ...file, relative: 'app-icon.png', source: path.join(app.root, file.relative) } : file);
   }
   const iconHash = options.icon ? await iconContent(options.icon) : null;
-  const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.flatMap(plugin => [plugin.content.root, ...plugin.content.files.flatMap(file => file.source ? [file.source] : [])]), ...(options.icon ? [options.icon] : []), ...(libraries ? [libraries.cards.root, libraries.charts.root] : [])];
+  const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.flatMap(plugin => [plugin.content.root, ...plugin.content.files.flatMap(file => file.source ? [file.source] : [])]), ...(options.icon ? [options.icon] : []), ...(mesh ? [mesh.sourceRoot, mesh.content.root, ...mesh.content.files.map(file => file.source!)] : []), ...(libraries ? [libraries.cards.root, libraries.charts.root] : [])];
   for (const [key, value] of Object.entries(options.identity)) if (/secret|password|token|credential|signing|certificate|private.?key/i.test(key) || typeof value !== 'string' || value.length > 4096 || /^(?:[a-zA-Z]:[\\/]|[\\/]|file:)/i.test(value)) throw new Error('Package identity contains private or machine-local state');
   await assertPackageDestination(options.out, sources); await assertPackageDestination(options.workDir, sources);
-  return { options, hosted, snapshot, config, app, runtime, plugins, libraries, iconHash, sources, generatedIcon, document: index };
+  return { options, hosted, snapshot, config, app, runtime, plugins, libraries, iconHash, sources, generatedIcon, mesh, document: index };
 }
 
 export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof resolvePackagerInputs>>, folder: string, neutral = true): Promise<PackagerBuildOptions> {
@@ -68,10 +74,11 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     if (generatedIcon) tag = tag.replace(/(["'])\.\/xrb-app-icon\.png(\?[^"']*)?\1/i, (_match, quote, query = '') => `${quote}./app-icon.png${query}${quote}`);
     return tag.replace(/\bdata-xrb-app-icon\b/gi, 'data-app-icon');
   }).replace(/<meta\b[^>]*>/gi, tag => tag.replace(/(\bname=["'])xrb-app-card(["'])/gi, '$1app-card$2').replace(/\bdata-xrb-description\b/gi, 'data-app-description'));
-  if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, neutral);
+  if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true);
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   if (runtime) await copyContent(runtime, path.join(folder, 'runtime'));
+  if (closure.mesh) await fs.writeFile(path.join(folder, 'runtime/hand-mesh/mesh.json'), closure.mesh.manifest, { flag: 'wx' });
   const pluginDirs: Record<string, string> = {};
   for (const plugin of plugins) {
     const target = path.join(folder, 'plugins', plugin.name);
@@ -83,12 +90,13 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     icon = path.join(folder, 'app-icon.png'); await fs.copyFile(options.icon, icon, constants.COPYFILE_EXCL);
     if (await iconContent(options.icon) !== iconHash || await iconContent(icon) !== iconHash) throw new Error('Package icon changed during input staging');
   }
-  await Promise.all([verifyContent(app), ...(runtime ? [verifyContent(runtime)] : []), ...plugins.map(plugin => verifyContent(plugin.content)), ...(libraries ? [verifyContent(libraries.cards), verifyContent(libraries.charts)] : [])]);
+  await Promise.all([...(closure.mesh ? [verifyMeshPackage(closure.mesh)] : []), verifyContent(app), ...(runtime ? [verifyContent(runtime)] : []), ...plugins.map(plugin => verifyContent(plugin.content)), ...(libraries ? [verifyContent(libraries.cards), verifyContent(libraries.charts)] : [])]);
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
   const files = Object.freeze(Object.fromEntries([
     ['config.json', hash(configBytes)], ...stagedApp.files.map(file => [`app/${file.relative}`, file.relative === 'index.html' ? hash(document) : file.hash]),
     ...(libraries ? [...libraries.cards.files.map(file => [`app/${debugRoot}/${file.relative}`, file.hash]), ...libraries.charts.files.map(file => [`app/${debugRoot}/charts/${file.relative}`, file.hash])] : []),
     ...(runtime?.files.map(file => [`runtime/${file.relative}`, file.hash]) ?? []),
+    ...(closure.mesh ? [['runtime/hand-mesh/mesh.json', hash(closure.mesh.manifest)]] : []),
     ...plugins.flatMap(plugin => plugin.content.files.map(file => [`plugins/${plugin.name}/${file.relative}`, file.hash])),
     ...(icon ? [['app-icon.png', iconHash!]] : []),
   ]));

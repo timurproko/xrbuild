@@ -1,4 +1,4 @@
-# @xr-build/react (new, opt-in)
+# @app/runtime/react (new, opt-in)
 
 React 19.3.1 and React Three Fiber 9.8.2 components **through the SDK**. This package is optional:
 existing vanilla SDK apps and imperative UI Kit imports do not need React. UI Kit, Launcher and new template apps use this bridge and expose side-effect-free component entries; see [app-to-app composition](../../docs/app-components.md).
@@ -6,9 +6,9 @@ existing vanilla SDK apps and imperative UI Kit imports do not need React. UI Ki
 ## New mount API
 
 ```tsx
-import { mountXrbApp } from '@xr-build/react';
+import { mountApp } from '@app/runtime/react';
 
-const mount = mountXrbApp(document.body, <MyScene />, {
+const mount = mountApp(document.body, <MyScene />, {
   camera: { position: [0, 0, 6] },
 });
 await mount.ready;
@@ -18,7 +18,7 @@ mount.update(<MyScene />);
 await mount.dispose();
 ```
 
-`mountXrbApp(container, children, options)` returns an `XrbAppMount`: `app` (the SDK runtime),
+`mountApp(container, children, options)` returns an `XrbAppMount`: `app` (the SDK runtime),
 `ready`, `update(children)`, and `dispose(): Promise<void>`. It creates/owns the SDK renderer,
 runtime and canvas by default. All normal `XrbAppOptions` except setup/frame are accepted;
 `autoStart:false` lets the caller start `mount.app` after readiness. A supplied `app` is **borrowed**:
@@ -37,7 +37,7 @@ subscriptions and resources. Fiber disposes declaratively created geometry/mater
 ## Frame and rendering ownership
 
 The root uses `createRoot`/`extend`, never `Canvas`. Only the SDK owns `setAnimationLoop`, the scene,
-managed camera, output sizing/DPR, stereo eye views, WebXR session and final `xrb.render()` submission.
+managed camera, output sizing/DPR, stereo eye views, WebXR session and final `runtime.render()` submission.
 Fiber size/viewport metadata mirrors the SDK's per-eye dimensions and scene-unit frustum, including
 orthographic projection/zoom; it does not apply Fiber's default pixel-sized orthographic frustum.
 A component phase runs after fresh SDK hand sampling and before interaction and drawing. Fiber
@@ -53,11 +53,11 @@ and SDK per-eye sizing are authoritative. Use the SDK context for access to the 
 
 ## New hooks and event types
 
-- `useXrb()` returns the SDK app, including `app.xrb`, the real `renderer`, `scene` and stable `camera`.
-- `useXrbFrame(callback)` receives `XrbAppFrame` once per SDK frame, after fresh hands and before picking/drawing. Animate object refs here; React state commits are scheduled normally.
-- `useXrbHands()` returns stable frame-readable getters `current` (processed SDK hands) and `scene` (scene-space hands). Read inside a frame callback; it does not rerender React per joint. Use existing `xrb.on` for discrete gesture subscriptions and clean up the returned unsubscribe function.
-- `useXrbPointer(objectRef, handlers, options?)` registers a mesh or recursive group after commit. It retains registration across handler updates and unregisters on removal. Do not register the same object twice.
-- `useXrbTarget(targetOrFactory, handler)` owns one existing SDK poke/pinch/grab/volume target registration for its effect lifetime. A factory runs after refs are attached; memoize its identity with `useCallback`. Targets cannot already have another owner. Cleanup releases held capture with `removed` before unsubscribing; handler changes do not cancel capture.
+- `useRuntime()` returns the SDK app, including `app.runtime`, the real `renderer`, `scene` and stable `camera`.
+- `useFrame(callback)` receives `XrbAppFrame` once per SDK frame, after fresh hands and before picking/drawing. Animate object refs here; React state commits are scheduled normally.
+- `useHands()` returns stable frame-readable getters `current` (processed SDK hands) and `scene` (scene-space hands). Read inside a frame callback; it does not rerender React per joint. Use existing `runtime.on` for discrete gesture subscriptions and clean up the returned unsubscribe function.
+- `usePointer(objectRef, handlers, options?)` registers a mesh or recursive group after commit. It retains registration across handler updates and unregisters on removal. Do not register the same object twice.
+- `useTarget(targetOrFactory, handler)` owns one existing SDK poke/pinch/grab/volume target registration for its effect lifetime. A factory runs after refs are attached; memoize its identity with `useCallback`. Targets cannot already have another owner. Cleanup releases held capture with `removed` before unsubscribing; handler changes do not cancel capture.
 
 All hooks require the bridge context. `ComponentPointerHandlers` supports `onPointerOver`,
 `onPointerOut`, `onPointerMove`, `onPointerDown`, `onPointerUp`, `onPointerCancel`, `onClick` and
@@ -80,29 +80,28 @@ that must preserve an older app's whole-canvas camera ray instead of SDK per-eye
 this explicitly to remain functionally identical, including its historical stereo selection. New controls
 should omit it. Both policies are computed and picked inside the SDK and respect capture/cancellation.
 
-The corresponding new low-level SDK surface is `xrb.componentPointer.add(object, handlers, options?)`, returning
+The corresponding new low-level SDK surface is `runtime.componentPointer.add(object, handlers, options?)`, returning
 an unregister function; `clear()` retires all registrations. Most apps should use the hooks.
 
 ```tsx
 import { useRef } from 'react';
 import * as THREE from 'three';
-import { useXrbFrame, useXrbPointer } from '@xr-build/react';
+import { useFrame, usePointer } from '@app/runtime/react';
 
 function Cube() {
   const mesh = useRef<THREE.Mesh>(null);
-  useXrbFrame(({ timeMs }) => { mesh.current!.rotation.y = timeMs / 1000; });
-  useXrbPointer(mesh, { onClick: () => console.log('selected'), onPointerMissed: () => console.log('miss') });
+  useFrame(({ timeMs }) => { mesh.current!.rotation.y = timeMs / 1000; });
+  usePointer(mesh, { onClick: () => console.log('selected'), onPointerMissed: () => console.log('miss') });
   return <mesh ref={mesh}><boxGeometry /><meshStandardMaterial color="#f08a24" /></mesh>;
 }
 ```
 
-## Source aliases and dependencies
+## Standalone dependencies
 
-Like the SDK, the entry is TypeScript source: alias `@xr-build/react` to
-`<XRB_CORE>/packages/react/src/index.ts`. An opt-in app installs the pinned React, react-dom and Fiber
-versions above plus its usual Three/Vite dependencies, with a TSX transform (`@vitejs/plugin-react`).
-Use `resolve.dedupe: ['three', 'react', 'react-dom', '@react-three/fiber']` so a core source alias and an
-independently installed app share one runtime. Do not add these dependencies to vanilla apps.
+Import `@app/runtime/react` from the same standalone dependency as the SDK and controls. No core path,
+Vite alias or filesystem allowlist is needed. React apps install the pinned React, React DOM, Fiber and
+three.js versions with `@vitejs/plugin-react`, and dedupe `three`, `react`, `react-dom` and `@react-three/fiber`.
+Vanilla apps do not need the optional React dependencies. `@xr-build/react` is a deprecated core alias.
 
 This is a component layer, not another runtime. No themes, settings tab, editor or runtime module sharing
 is included. Components can accept props and be wrapped in ordinary providers as later features arrive.
@@ -110,6 +109,7 @@ is included. Components can accept props and be wrapped in ordinary providers as
 ## Focused checks
 
 ```text
-pnpm --filter @xr-build/react check:types
+pnpm check:types
+pnpm --filter @app/runtime test
 pnpm --filter @xr-build/react test
 ```

@@ -1,0 +1,39 @@
+// One source-payload policy and one copy plan, shared by entry auditing and materialization.
+import path from 'node:path';
+
+const OMIT = new Set(['.git', '.gitmodules', '.hg', '.svn', '.xrbuild', '.xrb', 'node_modules', '.ds_store', 'thumbs.db', 'desktop.ini', '.cache', '.vite', '.parcel-cache', '.turbo', '.pytest_cache', '__pycache__', 'coverage', 'recordings', 'logs', '.ssh', '.aws', '.azure', '.kube', '.gnupg', '.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs']);
+export function sourcePayloadPath(relative: string): boolean {
+  return !relative.split('/').some(segment => OMIT.has(segment.toLowerCase()) || /^\.env(?:\.|$)/i.test(segment)
+    || /^(?:secrets?|credentials?|id_rsa|id_ed25519)(?:\.|$)/i.test(segment)
+    || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(segment));
+}
+interface PackageInput {
+  from: string;
+  to: string;
+  inventory: { files: string[]; hashes: Record<string, string> };
+}
+export interface SourceCopy { source: string; relative: string; hash: string }
+export function planSourcePayload(packages: PackageInput[]) {
+  const generatedPackages = new Map(packages.map(item => [item.to === '.' ? 'package.json' : `${item.to}/package.json`, path.join(item.from, 'package.json')]));
+  const generatedRoot = ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md', 'start.cmd', 'start.sh', 'start.mjs'];
+  const copies = new Map<string, SourceCopy>();
+  for (const item of packages) for (const name of item.inventory.files) {
+    if (name === 'package.json' || item.to === '.' && ['pnpm-lock.yaml', 'pnpm-workspace.yaml'].includes(name)) continue;
+    if (item.to === '.' && /^(?:native)(?:\/|$)|^(?:config\.json|start\.(?:cmd|sh|mjs))$/i.test(name)) throw new Error(`${name}: reserved export destination`);
+    const relative = item.to === '.' ? name === 'README.md' ? 'README.app.md' : name : `${item.to}/${name}`;
+    const source = path.join(item.from, name), metadataSource = generatedPackages.get(relative);
+    // A selected nested package can occur at its original path and its canonical vendor path.
+    // Use canonical generated metadata only when it belongs to that exact source package.
+    if (metadataSource) {
+      if (path.resolve(metadataSource) !== path.resolve(source)) throw new Error(`${relative}: source collides with generated dependency metadata`);
+      continue;
+    }
+    const previous = copies.get(relative);
+    if (previous && path.resolve(previous.source) !== path.resolve(source)) throw new Error(`${relative}: source payload destination collision`);
+    copies.set(relative, { source, relative, hash: item.inventory.hashes[name] });
+  }
+  return { copies: [...copies.values()], paths: [...new Set([...copies.keys(), ...generatedPackages.keys(), ...generatedRoot])] };
+}
+export function packagePayloadPaths(paths: string[], destination: string): string[] {
+  return destination === '.' ? paths : paths.filter(file => file.startsWith(`${destination}/`)).map(file => file.slice(destination.length + 1));
+}

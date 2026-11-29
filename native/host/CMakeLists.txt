@@ -24,12 +24,15 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../mesh-supervisor" mesh-superviso
 
 set(HOST_SOURCES
   src/main.cpp
+  src/packaged_mesh.cpp
   src/log.cpp
   src/args.cpp
   src/presenter.cpp
   src/app_scheme.cpp
   src/host_channel.cpp
   src/debug_topics.cpp
+  src/machine_topics.cpp
+  src/machine_counters_win.cpp
   src/host_info.cpp
   src/app_icon.cpp
   src/status_report.cpp
@@ -49,8 +52,8 @@ target_include_directories(xrb-host PRIVATE src "${XRB_PLUGIN_SDK}/include" "${T
 add_dependencies(xrb-host libcef_dll_wrapper)
 target_link_libraries(xrb-host PRIVATE
   libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS}
-  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32)
-add_dependencies(xrb-host xrb-acquisition xrb-provider-session xrb-provider-supervisor xrb-mesh-supervisor)
+  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh)
+add_dependencies(xrb-host xrb-acquisition xrb-provider-session xrb-provider-supervisor xrb-mesh-supervisor mesh-supervisor)
 # GUI subsystem (entry still main()): a console exe opens a terminal window for itself and for
 # every CEF sub-process (same exe) when a station agent starts it. Logs go to the log file.
 set_target_properties(xrb-host PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
@@ -78,7 +81,7 @@ add_custom_command(TARGET xrb-host POST_BUILD
   VERBATIM)
 
 # Unit tests for the host's pure functions (path mapping, coordinate frames).
-add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/status_report.cpp src/plugins.cpp
+add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/machine_topics.cpp src/status_report.cpp src/plugins.cpp
   src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp
   "${XRB_PLUGIN_SDK}/tests/abi_check.c")
 # The ABI check is plain C11: it proves xrb_plugin.h compiles as C.
@@ -91,6 +94,25 @@ add_dependencies(host-tests libcef_dll_wrapper)
 target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32)
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests xrb-host)  # runs from the same folder as libcef.dll
+
+# Focused package-owned mesh lifecycle checks, also invoked by the real package fixture.
+add_executable(packaged-mesh-tests ../packaged-mesh-tests/main.cpp src/packaged_mesh.cpp)
+add_executable(mesh-fixture ../packaged-mesh-tests/main.cpp)
+foreach(mesh_test packaged-mesh-tests mesh-fixture)
+  target_compile_features(${mesh_test} PRIVATE cxx_std_20)
+  target_compile_definitions(${mesh_test} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 JSON_DIAGNOSTICS=1)
+  target_include_directories(${mesh_test} PRIVATE src "${THIRD_PARTY}/nlohmann")
+  target_link_libraries(${mesh_test} PRIVATE ws2_32 bcrypt winhttp)
+  add_dependencies(${mesh_test} mesh-supervisor)
+endforeach()
+target_compile_definitions(mesh-fixture PRIVATE MESH_FIXTURE_ONLY)
+target_compile_options(mesh-fixture PRIVATE /experimental:deterministic "/pathmap:${PORTABLE_CORE_ROOT}=runtime-src" "/pathmap:${PORTABLE_DEPS_ROOT}=runtime-deps")
+target_link_options(mesh-fixture PRIVATE /PDBALTPATH:mesh-fixture.pdb)
+
+add_library(xrb_test_legacy SHARED "${XRB_PLUGIN_SDK}/tests/legacy_plugin.c")
+set_target_properties(xrb_test_legacy PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/test-plugins/legacy"
+  RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/test-plugins/legacy")
+add_dependencies(host-tests xrb_test_legacy)
 
 # Test plugins (C, DLL CRT): <out>\test-plugins\<name>\xrb_test_<name>.dll, found by host-tests.
 foreach(tp "input;1;tinput;1" "display;2;tdisplay;1" "platform;3;tplatform;1" "oldabi;1;oldabi;99")

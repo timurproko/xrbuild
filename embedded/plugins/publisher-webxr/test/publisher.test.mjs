@@ -93,7 +93,7 @@ test('root publication owns only its files and preserves named routes', async (t
   assert.equal((await f.plugin.status(root)).state, 'published');
   assert.equal(git(f.root, '--git-dir', f.remote, 'show', 'apps:apps/index.html'), '<html>New app</html>');
   assert.equal(git(f.root, '--git-dir', f.remote, 'show', 'apps:apps/named-app/index.html'), '<html>New app</html>');
-  const inventory = JSON.parse(git(f.root, '--git-dir', f.remote, 'show', 'apps:.xrb-publications.json'));
+  const inventory = JSON.parse(git(f.root, '--git-dir', f.remote, 'show', 'apps:.app-publications.json'));
   assert.deepEqual(inventory.publications.find((item) => item.id === root.id).files.sort(), ['.xrb-publication.json', 'assets/app.js', 'index.html']);
   await fs.writeFile(path.join(f.app, 'index.html'), '<html>Updated root</html>');
   await f.plugin.publish({ app: f.app, publication: root, log });

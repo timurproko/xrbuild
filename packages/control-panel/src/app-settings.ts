@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { isCursorStyle, resolveCursorStyle, type CursorStyle } from '../../sdk/src/cursor-style.ts';
+import { isCursorStyle, resolveCursorStyle, type CursorStyle } from '../../runtime/src/cursor-style.ts';
 
 export interface AppSettings { cursor: CursorStyle }
 const file = (workspace: string) => path.join(workspace, '.xrb', 'app-settings.json');

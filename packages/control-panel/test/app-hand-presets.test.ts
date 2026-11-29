@@ -33,7 +33,7 @@ test('source refresh treats preset references as personal choices without weaken
     const local = { ...source, handPreset };
     assert.equal(refreshManifest(null, local, source, process.cwd())!.handPreset, handPreset, 'legacy snapshots retain their reference without a baseline');
     assert.equal(refreshManifest(source, local, { ...source, handPreset: 'p-product' }, process.cwd())!.handPreset, handPreset, 'personal choice wins over a concurrent upstream preset default');
-    assert.throws(() => refreshManifest(null, { ...local, entry: 'personal-output' }, source, process.cwd()), /xrb-project.json:entry.*conflicting/);
+    assert.throws(() => refreshManifest(null, { ...local, entry: 'personal-output' }, source, process.cwd()), /app\.json:entry.*conflicting/);
   }
   const base = { ...source, handPreset: 'p-old' }, next = { ...source, handPreset: 'p-new' };
   assert.equal(refreshManifest(base, base, next, process.cwd())!.handPreset, 'p-new', 'unchanged choices still follow the installed default');

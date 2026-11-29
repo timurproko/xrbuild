@@ -1,0 +1,391 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <bcrypt.h>
+#include "packaged_mesh.h"
+#include <atomic>
+#include <condition_variable>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <set>
+#include <thread>
+#include <vector>
+#include <algorithm>
+#include <cmath>
+#include <cctype>
+#include <climits>
+using nlohmann::json;
+namespace {
+constexpr uint32_t magic = 0x314d5258, maxPacket = 2 * 1024 * 1024;
+std::wstring wide(const std::string& s) {
+  const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), int(s.size()), nullptr, 0);
+  if (!n && !s.empty()) throw std::runtime_error("Invalid mesh path");
+  std::wstring out(n, 0); if (n) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), int(s.size()), out.data(), n); return out;
+}
+std::string utf8(const std::wstring& s) {
+  const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0, nullptr, nullptr);
+  std::string out(n, 0); WideCharToMultiByte(CP_UTF8, 0, s.data(), int(s.size()), out.data(), n, nullptr, nullptr); return out;
+}
+std::string hex(const unsigned char* b, size_t n) { std::string s; const char* h = "0123456789abcdef"; for (size_t i = 0; i < n; ++i) { s += h[b[i] >> 4]; s += h[b[i] & 15]; } return s; }
+std::string randomId() { unsigned char b[32]; if (BCryptGenRandom(nullptr, b, sizeof(b), BCRYPT_USE_SYSTEM_PREFERRED_RNG)) throw std::runtime_error("Mesh credential unavailable"); return hex(b, sizeof(b)); }
+std::filesystem::path contained(const std::filesystem::path& root, const std::string& relative) {
+  if (relative.empty() || relative.size() > 240 || relative.find_first_of("\\:") != std::string::npos || relative.front() == '/') throw std::runtime_error("Unsafe mesh path");
+  auto p = root;
+  for (auto& part : std::filesystem::path(wide(relative))) {
+    if (part == L"." || part == L".." || part.empty()) throw std::runtime_error("Unsafe mesh path");
+    p /= part;
+    const auto attributes = GetFileAttributesW(p.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || attributes & FILE_ATTRIBUTE_REPARSE_POINT) throw std::runtime_error("Missing or linked mesh runtime");
+  }
+  return p;
+}
+std::string hashFile(const std::filesystem::path& p, const std::atomic<bool>* active = nullptr) {
+  HANDLE file = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+  if (file == INVALID_HANDLE_VALUE) throw std::runtime_error("Missing mesh runtime file");
+  BY_HANDLE_FILE_INFORMATION info{};
+  bool ok = GetFileInformationByHandle(file, &info) && info.nNumberOfLinks == 1 && !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+  BCRYPT_ALG_HANDLE alg = nullptr; BCRYPT_HASH_HANDLE hash = nullptr;
+  ok = ok && !BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) && !BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0);
+  unsigned char buffer[65536], result[32]; DWORD n = 0;
+  while (ok) { if (active && !*active) { ok = false; break; } if (!ReadFile(file, buffer, sizeof(buffer), &n, nullptr)) { ok = false; break; } if (!n) break; ok = !BCryptHashData(hash, buffer, n, 0); }
+  if (ok) ok = !BCryptFinishHash(hash, result, sizeof(result), 0);
+  if (hash) BCryptDestroyHash(hash); if (alg) BCryptCloseAlgorithmProvider(alg, 0); CloseHandle(file);
+  if (!ok) throw std::runtime_error("Unsafe mesh runtime file"); return hex(result, sizeof(result));
+}
+bool readAll(HANDLE h, void* p, DWORD n) { auto b = static_cast<char*>(p); while (n) { DWORD count; if (!ReadFile(h, b, n, &count, nullptr) || !count) return false; b += count; n -= count; } return true; }
+bool writeAll(HANDLE h, const void* p, DWORD n) { auto b = static_cast<const char*>(p); while (n) { DWORD count; if (!WriteFile(h, b, n, &count, nullptr) || !count) return false; b += count; n -= count; } return true; }
+std::vector<char> packet(const json& j) { auto s = j.dump(); if (s.size() > 16384) throw std::runtime_error("Mesh control too large"); uint32_t header[]{magic, uint32_t(s.size()), 0}; std::vector<char> b(12 + s.size()); memcpy(b.data(), header, 12); memcpy(b.data() + 12, s.data(), s.size()); return b; }
+bool safeInteger(const json& v) { return v.is_number_integer() && v.get<double>() >= 0 && v.get<double>() <= 9007199254740991.; }
+bool validFrame(const json& f) {
+  if (!f.is_object() || f.value("type", "") != "frame" || !safeInteger(f.at("sequence")) || !safeInteger(f.at("revision")) || !f.at("sentMs").is_number() || !f.at("sampleMs").is_number() || !f.at("hands").is_array() || f["hands"].size() > 2) return false;
+  std::vector<int64_t> ids;
+  for (const auto& hand : f["hands"]) {
+    if (!safeInteger(hand.at("id"))) return false;
+    const auto id = hand["id"].get<int64_t>();
+    if (std::find(ids.begin(), ids.end(), id) != ids.end()) return false; ids.push_back(id);
+    const auto side = hand.value("handedness", "");
+    if (side != "left" && side != "right" && side != "unknown") return false;
+    const auto& points = hand.at("keypoints"); if (!points.is_array() || points.size() != 21) return false;
+    for (const auto& point : points) { if (!point.is_array() || point.size() != 3) return false; for (const auto& n : point) if (!n.is_number() || !std::isfinite(n.get<double>())) return false; }
+    if (hand.contains("observations")) for (const auto key : {"confidence", "supported", "ageMs"}) {
+      const auto& values = hand["observations"].at(key); if (!values.is_array() || values.size() != 21) return false;
+      for (const auto& n : values) if (!n.is_null() && (std::string(key) == "supported" ? !n.is_boolean() : !n.is_number() || !std::isfinite(n.get<double>()) || n.get<double>() < 0 || std::string(key) == "confidence" && n.get<double>() > 1)) return false;
+    }
+  }
+  return true;
+}
+bool text(const json& value, size_t max, bool allowEmpty = false) {
+  if (!value.is_string()) return false;
+  const auto& s = value.get_ref<const std::string&>();
+  return (allowEmpty || !s.empty()) && s.size() <= max * 4 && wide(s).size() <= max
+    && std::none_of(s.begin(), s.end(), [](unsigned char c) { return c < 32 || c == 127; });
+}
+bool identifier(const json& value, size_t max) {
+  if (!text(value, max)) return false;
+  const auto& s = value.get_ref<const std::string&>();
+  return s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == std::string::npos
+    && std::isalnum(static_cast<unsigned char>(s.front()));
+}
+bool relativePath(const json& value) {
+  if (!text(value, 240)) return false;
+  const auto& s = value.get_ref<const std::string&>();
+  if (s.front() == '/' || s.find_first_of("\\:") != std::string::npos) return false;
+  size_t at = 0;
+  while (at <= s.size()) {
+    const auto end = s.find('/', at);
+    const auto part = s.substr(at, end == std::string::npos ? end : end - at);
+    if (part.empty() || part == "." || part == "..") return false;
+    if (end == std::string::npos) return true;
+    at = end + 1;
+  }
+  return false;
+}
+bool sha256(const json& value) {
+  return text(value, 64) && value.get_ref<const std::string&>().size() == 64
+    && value.get_ref<const std::string&>().find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+struct ManifestMetadata { int protocol = 1, preparationMs = 10000; bool observations = false; };
+ManifestMetadata manifestMetadata(const json& m) {
+  // Validate every consumed field before creating a thread. at() reports missing fields by
+  // exception, unlike const operator[] whose assertion could terminate the owning host.
+  const auto invalid = [] { throw std::runtime_error("Invalid mesh manifest"); };
+  if (!m.is_object() || !safeInteger(m.at("version")) || m.at("version") != 1
+    || !safeInteger(m.at("protocolVersion")) || (m.at("protocolVersion") != 1 && m.at("protocolVersion") != 2)
+    || !text(m.at("owner"), 160) || !identifier(m.at("id"), 128)
+    || !safeInteger(m.at("settingsVersion")) || m.at("settingsVersion").get<double>() < 1 || m.at("settingsVersion").get<double>() > INT_MAX
+    || !relativePath(m.at("program")) || !sha256(m.at("supervisorSha256"))) invalid();
+  const auto owner = m.at("owner").get<std::string>();
+  const auto colon = owner.find(':');
+  if (colon == std::string::npos || (owner.substr(0, colon) != "workspace" && owner.substr(0, colon) != "bundled")
+    || !identifier(owner.substr(colon + 1), 128)) invalid();
+  if (m.contains("cwd") && m.at("cwd") != "." && !relativePath(m.at("cwd"))) invalid();
+  const auto& args = m.at("args");
+  if (!args.is_array() || args.size() > 16) invalid();
+  for (const auto& arg : args) if (!text(arg, 256, true)) invalid();
+  const auto& settings = m.at("settings");
+  if (!settings.is_object() || settings.size() > 8 || settings.dump().size() > 2048) invalid();
+  for (const auto& [key, value] : settings.items()) {
+    if (!identifier(key, 64) || !(value.is_boolean() || value.is_number() && std::isfinite(value.get<double>()) || text(value, 80))) invalid();
+  }
+  ManifestMetadata metadata; metadata.protocol = m.at("protocolVersion").get<int>();
+  if (m.contains("preparationTimeoutMs")) {
+    const auto& timeout = m.at("preparationTimeoutMs");
+    if (!safeInteger(timeout) || timeout.get<double>() < 1000 || timeout.get<double>() > 120000) invalid();
+    metadata.preparationMs = timeout.get<int>();
+  }
+  const auto& capabilities = m.at("capabilities");
+  if (!capabilities.is_array() || capabilities.size() > 3 || metadata.protocol == 1 && !capabilities.empty()) invalid();
+  std::set<std::string> seen;
+  for (const auto& value : capabilities) {
+    if (!text(value, 64)) invalid();
+    const auto capability = value.get<std::string>();
+    if (!seen.insert(capability).second || (capability != "final-pose-observations-v1" && capability != "live-configure-v1" && capability != "preparation-progress-v1")) invalid();
+    if (capability == "final-pose-observations-v1") metadata.observations = true;
+  }
+  const auto& files = m.at("files");
+  if (!files.is_array() || files.empty() || files.size() > 32768) invalid();
+  seen.clear(); bool program = false;
+  for (const auto& file : files) {
+    if (!file.is_object() || !relativePath(file.at("file")) || !sha256(file.at("sha256"))) invalid();
+    auto name = file.at("file").get<std::string>();
+    if (name == m.at("program").get<std::string>()) program = true;
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (name == "mesh.json" || !seen.insert(name).second) invalid();
+  }
+  if (!program) invalid();
+  return metadata;
+}
+bool empty(HANDLE job) { JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{}; return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr) && !info.ActiveProcesses; }
+bool socketWrite(SOCKET s, const char* data, size_t n) { while (n) { const int sent = send(s, data, int(n), 0); if (sent <= 0) return false; data += sent; n -= sent; } return true; }
+}
+struct PackagedMesh::Impl {
+  std::atomic<bool> running{false};
+  HANDLE job = nullptr, child = nullptr, input = nullptr, output = nullptr;
+  SOCKET listener = INVALID_SOCKET;
+  std::atomic<SOCKET> client{INVALID_SOCKET};
+  std::thread reader, server, watch, prepare;
+  bool sockets = false;
+  mutable std::mutex mutex;
+  std::mutex writer;
+  std::condition_variable cv;
+  json manifest, frame;
+  ManifestMetadata metadata;
+  std::set<std::string> retiredEpochs;
+  std::string token, runId, epoch, phase = "Stopped", reason;
+  std::vector<char> result;
+  uint64_t lastRequest = 0, started = 0, dispatched = 0, deliveredAt = 0;
+  int64_t sequence = -1;
+  bool executing = false, connected = false, ready = false;
+  bool modern() const noexcept { return metadata.protocol == 2; }
+  void fail(const char* text) noexcept {
+    try { std::lock_guard lock(mutex); ready = false; phase = "Failed"; reason = text; result.clear(); executing = false; } catch (...) {}
+    cv.notify_all(); if (job) TerminateJobObject(job, 4);
+  }
+  json state(bool drawing = false) const { return {{"runId", runId}, {"phase", phase}, {"reason", reason.empty() ? json(nullptr) : json(reason)}, {"progress", nullptr}, {"requestedGeneration", 1}, {"appliedGeneration", ready ? json(1) : json(nullptr)}, {"drawingGeneration", drawing && ready ? json(1) : json(nullptr)}, {"savedRevision", nullptr}, {"owner", manifest.value("owner", "")}, {"id", manifest.value("id", "")}}; }
+  bool sendPacket(const json& j) { const auto b = packet(j); std::lock_guard lock(writer); return input && writeAll(input, b.data(), DWORD(b.size())); }
+  bool identity(const json& j) const { return j.value("version", 0) == 2 && j.value("runId", "") == runId && j.value("settingsGeneration", 0) == 1 && j.value("owner", "") == manifest["owner"].get<std::string>() && j.value("id", "") == manifest["id"].get<std::string>() && j.value("settingsVersion", 0) == manifest["settingsVersion"]; }
+  void readLoop() noexcept {
+    try {
+      while (running) {
+        uint32_t h[3]; if (!readAll(output, h, 12)) break;
+        if (h[0] != magic || h[1] > 16384 || h[1] < 2 || uint64_t(h[1]) + h[2] + 12 > maxPacket) throw std::runtime_error("Invalid mesh output");
+        std::vector<char> bytes(12 + h[1] + h[2]); memcpy(bytes.data(), h, 12);
+        if (!readAll(output, bytes.data() + 12, h[1] + h[2])) break;
+        const json j = json::parse(bytes.begin() + 12, bytes.begin() + 12 + h[1]);
+        if (!running) return;
+        std::lock_guard lock(mutex);
+        const auto type = j.value("type", "");
+        if (type == "ready" && !ready && phase == "Preparing" && !h[2]) {
+          if (modern() ? !identity(j) || j.value("settings", json()) != manifest["settings"] || j.value("capabilities", json()) != manifest["capabilities"] : j.value("version", 0) != 1) throw std::runtime_error("Mesh readiness mismatch");
+          ready = true; phase = "Ready";
+        } else if (type == "preparing" && !ready && modern() && identity(j) && !h[2]) {
+          // Progress is deliberately not a deadline renewal.
+        } else if (type == "result" && ready && executing) {
+          if (j.value("epoch", "") != frame.value("epoch", "") || j.value("sequence", -1LL) != frame.value("sequence", -1LL) || j.value("revision", -1LL) != frame.value("revision", -1LL)
+            || modern() && (j.value("version", 0) != 2 || j.value("runId", "") != runId || j.value("settingsGeneration", 0) != 1)) throw std::runtime_error("Mesh result association mismatch");
+          // Full geometry decoding/finite/index/topology checks also remain mandatory in the SDK.
+          const auto meshes = j.at("meshes"); if (!meshes.is_array() || meshes.size() > 2) throw std::runtime_error("Invalid mesh geometry");
+          size_t payload = 0; std::vector<int> ids;
+          for (const auto& mesh : meshes) {
+            const int id = mesh.at("id"); if (std::find(ids.begin(), ids.end(), id) != ids.end()) throw std::runtime_error("Duplicate mesh hand"); ids.push_back(id);
+            bool found = false; for (auto& hand : frame["hands"]) if (hand["id"] == id) found = true;
+            const auto vertices = mesh.at("vertices").get<int>(), indices = mesh.at("indices").get<int>();
+            if (!found || vertices < 1 || vertices > 16384 || indices < 0 || indices > 98304 || indices % 3 || !mesh.at("normals").is_boolean() || !mesh.at("topology").is_string()) throw std::runtime_error("Invalid mesh geometry");
+            const size_t floats = size_t(vertices) * 3 * (mesh["normals"].get<bool>() ? 2 : 1), length = floats * 4 + size_t(indices) * 4;
+            if (payload + length > h[2]) throw std::runtime_error("Invalid mesh payload size");
+            for (size_t i = 0; i < floats; ++i) { float f; memcpy(&f, bytes.data() + 12 + h[1] + payload + i * 4, 4); if (!std::isfinite(f)) throw std::runtime_error("Invalid mesh coordinate"); }
+            for (int i = 0; i < indices; ++i) { uint32_t v; memcpy(&v, bytes.data() + 12 + h[1] + payload + floats * 4 + i * 4, 4); if (v >= uint32_t(vertices)) throw std::runtime_error("Invalid mesh index"); }
+            payload += length;
+          }
+          if (payload != h[2]) throw std::runtime_error("Invalid mesh payload size");
+          executing = false;
+          // A replaced consumer can leave one old processor request in flight. Drain it,
+          // but never attribute its geometry or drawing evidence to the replacement epoch.
+          if (frame.value("epoch", "") == epoch && GetTickCount64() - dispatched <= 100) result = std::move(bytes);
+          cv.notify_all();
+        } else throw std::runtime_error("Mesh processor failed or sent invalid output");
+      }
+    } catch (...) { fail("Mesh processor output unavailable or invalid"); return; }
+    if (running) fail("Mesh processor exited");
+  }
+  void reply(SOCKET s, int code, const std::string& body, const std::string& origin, const std::string& extra = "") {
+    const auto header = "HTTP/1.1 " + std::to_string(code) + " OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: " + std::to_string(body.size()) + "\r\nAccess-Control-Allow-Origin: " + origin + "\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: authorization, content-type\r\nAccess-Control-Expose-Headers: x-xrb-mesh-state, x-xrb-mesh-status\r\n" + extra + "\r\n";
+    socketWrite(s, header.data(), header.size()); socketWrite(s, body.data(), body.size());
+  }
+  void serve(SOCKET s) {
+    std::string bytes; char buffer[4096]; size_t end;
+    while ((end = bytes.find("\r\n\r\n")) == std::string::npos) { const int n = recv(s, buffer, sizeof(buffer), 0); if (n <= 0 || bytes.size() + n > 32768) return; bytes.append(buffer, n); }
+    const auto first = bytes.substr(0, bytes.find("\r\n"));
+    const bool connect = first == "POST /connect HTTP/1.1", frames = first == "POST /frame HTTP/1.1", preflight = first == "OPTIONS /connect HTTP/1.1" || first == "OPTIONS /frame HTTP/1.1";
+    std::map<std::string, std::string> headers;
+    for (size_t at = bytes.find("\r\n") + 2; at < end;) { const auto next = bytes.find("\r\n", at), colon = bytes.find(':', at); if (colon >= next) return; auto key = bytes.substr(at, colon - at), value = bytes.substr(colon + 1, next - colon - 1); std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return char(tolower(c)); }); while (!value.empty() && value.front() == ' ') value.erase(0, 1); if (headers.count(key)) return; headers[key] = value; at = next + 2; }
+    const auto origin = headers["origin"];
+    if (origin != "https://app.local") { reply(s, 403, "", "null"); return; }
+    if (preflight) { reply(s, 204, "", origin, "Access-Control-Allow-Private-Network: true\r\n"); return; }
+    size_t size = 0; try { size_t used; size = std::stoul(headers.at("content-length"), &used); if (used != headers.at("content-length").size() || size > 16384) return; } catch (...) { return; }
+    auto body = bytes.substr(end + 4); if (body.size() > size) return;
+    while (body.size() < size) { const int n = recv(s, buffer, int(std::min<size_t>(sizeof(buffer), size - body.size())), 0); if (n <= 0) return; body.append(buffer, n); }
+    if ((!connect && !frames) || headers["authorization"] != "Bearer " + token) { reply(s, 403, "", origin); return; }
+    const json request = json::parse(body);
+    std::unique_lock lock(mutex);
+    if (connect) {
+      if (!request.contains("epoch") || !request["epoch"].is_string()) { reply(s, 409, "", origin); return; }
+      const auto nextEpoch = request["epoch"].get<std::string>();
+      if (nextEpoch.empty() || nextEpoch.size() > 80 || nextEpoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos) { reply(s, 400, "", origin); return; }
+      // Invalid negotiations must not retire the current page. Retired pages cannot
+      // regain ownership by reconnecting, even with the otherwise valid run credential.
+      if (modern() && request.value("protocolVersion", 0) != 2 || retiredEpochs.count(nextEpoch) || nextEpoch != epoch && retiredEpochs.size() >= 64) { reply(s, 409, "", origin); return; }
+      if (connected && epoch != nextEpoch) retiredEpochs.insert(epoch);
+      epoch = nextEpoch; connected = true; sequence = -1; lastRequest = GetTickCount64();
+      result.clear(); deliveredAt = 0;
+      if (modern()) {
+        const json hello{{"protocolVersion", 2}, {"capabilities", manifest["capabilities"]}, {"runId", runId}, {"settingsGeneration", 1}, {"state", state()}};
+        reply(s, 200, hello.dump(), origin, "Content-Type: application/json\r\n");
+      } else reply(s, 204, "", origin);
+      return;
+    }
+    if (!validFrame(request) || !connected || request.value("epoch", "") != epoch || !request.contains("hands") || !request["hands"].is_array() || request["hands"].size() > 2 || request.value("sequence", -1LL) <= sequence
+      || modern() && (request.value("version", 0) != 2 || request.value("runId", "") != runId || request.value("settingsGeneration", 0) != 1)) { reply(s, 400, "", origin); return; }
+    sequence = request["sequence"].get<int64_t>(); lastRequest = GetTickCount64();
+    const bool drawing = ready && !request["hands"].empty() && deliveredAt && GetTickCount64() - deliveredAt <= 100 && request.value("drawingGeneration", json()) == 1;
+    result.clear();
+    if (ready && !executing && !request["hands"].empty()) {
+      frame = request; frame.erase("drawingStatus"); frame.erase("drawingGeneration"); frame.erase("maxAgeMs");
+      if (!metadata.observations) for (auto& hand : frame["hands"]) hand.erase("observations");
+      executing = true; dispatched = GetTickCount64(); lock.unlock();
+      const bool sent = sendPacket(frame); lock.lock();
+      if (!sent) { lock.unlock(); fail("Mesh processor unavailable"); lock.lock(); }
+      cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return !running || !executing; });
+    }
+    const auto outputBytes = std::move(result); result.clear();
+    if (!outputBytes.empty()) deliveredAt = GetTickCount64();
+    const auto extra = "x-xrb-mesh-state: " + state(drawing).dump() + "\r\nx-xrb-mesh-status: " + (ready ? "Skeleton fallback: mesh not current" : reason.empty() ? "Preparing" : "Skeleton fallback: " + reason) + "\r\nContent-Type: application/octet-stream\r\n";
+    lock.unlock(); reply(s, outputBytes.empty() ? 204 : 200, std::string(outputBytes.begin(), outputBytes.end()), origin, extra);
+  }
+  void serverLoop(SOCKET socket) noexcept {
+    try {
+      while (running) {
+        const SOCKET s = accept(socket, nullptr, nullptr);
+        if (s == INVALID_SOCKET) continue;
+        client = s; DWORD timeout = 2000;
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout));
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout));
+        try { serve(s); } catch (...) { try { reply(s, 400, "", "https://app.local"); } catch (...) {} }
+        client = INVALID_SOCKET; closesocket(s);
+      }
+    } catch (...) {
+      const auto s = client.exchange(INVALID_SOCKET); if (s != INVALID_SOCKET) closesocket(s);
+      fail("Mesh gateway unavailable");
+    }
+  }
+  void watchLoop() noexcept {
+    try {
+      while (running) {
+        Sleep(50); bool expired;
+        {
+          std::lock_guard lock(mutex); const auto now = GetTickCount64();
+          expired = (!ready && phase == "Preparing" && now - started > uint64_t(metadata.preparationMs))
+            || (connected ? now - lastRequest > 2000 : now - started > 30000)
+            || (executing && now - dispatched > 2000);
+        }
+        if (expired) { fail("Mesh preparation, frame or consumer timed out"); break; }
+      }
+    } catch (...) { fail("Mesh watchdog unavailable"); }
+  }
+};
+PackagedMesh::PackagedMesh() : p(std::make_unique<Impl>()) {}
+PackagedMesh::~PackagedMesh() { stop(); }
+std::string PackagedMesh::status() const { std::lock_guard lock(p->mutex); return p->reason.empty() ? p->phase : "Skeleton fallback: " + p->reason; }
+json PackagedMesh::start(const std::wstring& root, const json& selection) {
+  try {
+    if (p->running || p->job || !p->runId.empty() || selection.value("version", 0) != 1 || selection.value("manifest", "") != "hand-mesh/mesh.json") throw std::runtime_error("Invalid packaged mesh selection");
+    const auto meshRoot = contained(root, "hand-mesh"), manifestPath = contained(root, "hand-mesh/mesh.json");
+    if (std::filesystem::file_size(manifestPath) > 8 * 1024 * 1024) throw std::runtime_error("Mesh manifest too large");
+    std::ifstream input(manifestPath); p->manifest = json::parse(input); const auto& m = p->manifest;
+    p->metadata = manifestMetadata(m);
+    p->token = randomId(); p->runId = randomId();
+    p->job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{}; limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!p->job || !SetInformationJobObject(p->job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) throw std::runtime_error("Mesh containment unavailable");
+    WSADATA wsa; if (WSAStartup(MAKEWORD(2, 2), &wsa)) throw std::runtime_error("Mesh socket unavailable"); p->sockets = true;
+    p->listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); sockaddr_in address{}; address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(p->listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) || listen(p->listener, 4)) throw std::runtime_error("Mesh socket unavailable");
+    int addressSize = sizeof(address); getsockname(p->listener, reinterpret_cast<sockaddr*>(&address), &addressSize);
+    p->running = true; p->phase = "Preparing"; p->started = GetTickCount64();
+    // Hashing large immutable runtimes and all processor preparation stay off the host/input thread.
+    p->prepare = std::thread([this, root, meshRoot]() noexcept { try {
+    const auto& m = p->manifest;
+    std::vector<std::string> names;
+    for (const auto& f : m["files"]) { const auto name = f.at("file").get<std::string>(); if (std::find(names.begin(), names.end(), name) != names.end() || hashFile(contained(meshRoot, name), &p->running) != f.at("sha256").get<std::string>()) throw std::runtime_error("Mesh runtime changed"); names.push_back(name); }
+    if (std::find(names.begin(), names.end(), m.at("program").get<std::string>()) == names.end()) throw std::runtime_error("Mesh launch program not inventoried");
+    const auto program = contained(meshRoot, m.at("program")), cwd = m.value("cwd", ".") == "." ? meshRoot : contained(meshRoot, m.at("cwd"));
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(meshRoot)) {
+      const auto name = utf8(entry.path().lexically_relative(meshRoot).generic_wstring());
+      contained(meshRoot, name);
+      if (!entry.is_directory() && name != "mesh.json" && std::find(names.begin(), names.end(), name) == names.end()) throw std::runtime_error("Unexpected mesh runtime file");
+    }
+    const auto supervisor = contained(root, "mesh-supervisor.exe");
+    if (hashFile(supervisor, &p->running) != m.at("supervisorSha256").get<std::string>()) throw std::runtime_error("Mesh supervisor changed");
+    { std::lock_guard lock(p->mutex); if (!p->running || p->phase != "Preparing") return; }
+    SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE}; HANDLE handles[3]{};
+    bool ok = CreatePipe(&handles[0], &p->input, &security, 65536) && CreatePipe(&p->output, &handles[1], &security, 65536);
+    if (p->input) SetHandleInformation(p->input, HANDLE_FLAG_INHERIT, 0); if (p->output) SetHandleInformation(p->output, HANDLE_FLAG_INHERIT, 0);
+    handles[2] = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    STARTUPINFOEXW si{}; si.StartupInfo.cb = sizeof(si); si.StartupInfo.dwFlags = STARTF_USESTDHANDLES; si.StartupInfo.hStdInput = handles[0]; si.StartupInfo.hStdOutput = handles[1]; si.StartupInfo.hStdError = handles[2];
+    SIZE_T length = 0; InitializeProcThreadAttributeList(nullptr, 2, 0, &length); std::vector<char> storage(length); si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    const bool initialized = InitializeProcThreadAttributeList(si.lpAttributeList, 2, 0, &length) != 0;
+    ok = ok && initialized && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr) && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &p->job, sizeof(p->job), nullptr, nullptr);
+    PROCESS_INFORMATION child{}; std::wstring command = L"\"" + supervisor.wstring() + L"\"";
+    if (ok) ok = CreateProcessW(supervisor.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, root.c_str(), &si.StartupInfo, &child) != 0;
+    if (initialized) DeleteProcThreadAttributeList(si.lpAttributeList); for (auto h : handles) if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    if (!ok) throw std::runtime_error("Mesh supervisor could not start"); CloseHandle(child.hThread); p->child = child.hProcess;
+    std::vector<char> bootstrap; auto number = [&](uint32_t n) { const auto at = bootstrap.size(); bootstrap.resize(at + 4); memcpy(bootstrap.data() + at, &n, 4); }; auto text = [&](const std::string& s) { number(uint32_t(s.size())); bootstrap.insert(bootstrap.end(), s.begin(), s.end()); };
+    number(GetCurrentProcessId()); number(uint32_t(m["args"].size())); text("Local\\mesh-" + p->runId); text(utf8(cwd.wstring())); text(utf8(program.wstring())); for (auto& arg : m["args"]) text(arg.get<std::string>());
+    const auto size = uint32_t(bootstrap.size()); if (!writeAll(p->input, &size, 4) || !writeAll(p->input, bootstrap.data(), size)) throw std::runtime_error("Mesh bootstrap unavailable");
+    if (!p->running) return;
+    p->reader = std::thread([this]() noexcept { p->readLoop(); });
+    json start{{"type", "start"}, {"version", m["protocolVersion"]}, {"owner", m["owner"]}, {"id", m["id"]}, {"settingsVersion", m["settingsVersion"]}, {"settings", m["settings"]}, {"ownerLoss", "exit-on-stdin-end"}, {"limits", {{"hands", 2}, {"vertices", 16384}, {"triangles", 32768}, {"bytes", maxPacket}}}};
+    if (p->modern()) { start["runId"] = p->runId; start["settingsGeneration"] = 1; start["savedRevision"] = nullptr; start["capabilities"] = m["capabilities"]; }
+    if (!p->sendPacket(start)) throw std::runtime_error("Mesh start unavailable");
+    } catch (...) { p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
+    p->server = std::thread([this, listener = p->listener]() noexcept { p->serverLoop(listener); });
+    p->watch = std::thread([this]() noexcept { p->watchLoop(); });
+    return {{"version", 1}, {"url", "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port))}, {"token", p->token}};
+  } catch (...) { stop(); std::lock_guard lock(p->mutex); p->phase = "Failed"; p->reason = "Packaged mesh runtime missing, unsafe or changed"; return nullptr; }
+}
+bool PackagedMesh::stop() {
+  p->running = false; p->cv.notify_all();
+  if (p->listener != INVALID_SOCKET) { closesocket(p->listener); p->listener = INVALID_SOCKET; }
+  const SOCKET client = p->client; if (client != INVALID_SOCKET) shutdown(client, SD_BOTH);
+  if (p->prepare.joinable()) p->prepare.join();
+  if (p->server.joinable()) p->server.join(); if (p->watch.joinable()) p->watch.join();
+  if (p->input) { try { p->sendPacket({{"type", "stop"}}); } catch (...) { p->fail("Mesh stop unavailable"); } CloseHandle(p->input); p->input = nullptr; }
+  if (p->child && WaitForSingleObject(p->child, 7500) != WAIT_OBJECT_0 && p->job) TerminateJobObject(p->job, 4);
+  if (p->job) { TerminateJobObject(p->job, 4); const auto end = GetTickCount64() + 5000; while (!empty(p->job) && GetTickCount64() < end) Sleep(10); }
+  const bool joined = !p->job || empty(p->job);
+  if (p->reader.joinable()) { CancelSynchronousIo(p->reader.native_handle()); p->reader.join(); }
+  if (p->output) { CloseHandle(p->output); p->output = nullptr; } if (p->child) { CloseHandle(p->child); p->child = nullptr; }
+  if (joined && p->job) { CloseHandle(p->job); p->job = nullptr; }
+  if (p->sockets) { WSACleanup(); p->sockets = false; }
+  std::lock_guard lock(p->mutex); p->ready = false; p->phase = joined ? "Stopped" : "Failed"; if (!joined) p->reason = "Mesh cleanup not verified"; return joined;
+}

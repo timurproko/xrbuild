@@ -1,4 +1,4 @@
-// The app renders its own icon: xrb-host opens it in a hidden square view (`?xrb-icon=<size>`, transparent
+// The app renders its own icon: xrb-host opens it in a hidden square view (`?app-icon=<size>`, transparent
 // background, no devices) and saves the frame when the page calls the SDK's iconReady().
 import { spawn } from 'node:child_process';
 import path from 'node:path';

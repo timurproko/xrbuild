@@ -17,8 +17,8 @@ export async function componentSettingsFixture(t: TestContext) {
     await fs.writeFile(path.join(dir, 'index.html'), '<html><body>fixture</body></html>');
     return dir;
   };
-  const kit = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/ui-kit/xrb-project.json'), 'utf8'));
-  const launcher = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/launcher/xrb-project.json'), 'utf8'));
+  const kit = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/ui-kit/app.json'), 'utf8'));
+  const launcher = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/launcher/app.json'), 'utf8'));
   await writeProject(path.join(core, 'embedded'), 'ui-kit', { name: 'UI Kit', componentLibrary: kit.componentLibrary });
   await writeProject(workspace, 'launcher', { componentLibraries: launcher.componentLibraries, description: 'Keep me' });
   await writeProject(workspace, 'plain');

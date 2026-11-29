@@ -46,6 +46,28 @@ test('built-in presets, validation and reset keep user presets', () => {
   assert.equal(reset.defaultPreset, 'mine-2');
 });
 
+test('built-in Performance and Everything include the machine, renderer and system cards; edited presets keep theirs', async () => {
+  const builtins = Object.fromEntries(presets.defaultPresets().presets.map((p: any) => [p.id, p.cards]));
+  assert.deepEqual(builtins.performance, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']);
+  assert.deepEqual(builtins.everything, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system', 'core.cameras']);
+  for (const topic of ['core.machine', 'core.renderer', 'core.system']) assert.ok(CORE_TOPICS[topic], `${topic} is in the library before an app runs`);
+  // A presets file saved before this change (Performance edited to frame and session) reads back unchanged.
+  const dir = await scratch('debug-presets-edited');
+  try {
+    const before = { version: 1, defaultPreset: 'performance', presets: [
+      { id: 'performance', name: 'Performance', cards: ['core.session', 'core.frame'] },
+      { id: 'everything', name: 'Everything', cards: ['core.frame', 'core.session', 'core.cameras'] },
+    ] };
+    await fs.writeFile(path.join(dir, 'presets.json'), JSON.stringify(before));
+    const store = createPresetStore(dir);
+    const read = await store.read();
+    assert.deepEqual(read.document.presets.map((p: any) => [p.id, p.cards]), before.presets.map(p => [p.id, p.cards]));
+    // Reset to defaults applies the new built-ins.
+    const reset = await store.reset(read.revision);
+    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'performance').cards, builtins.performance);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
 test('presets menu edits: add, rename, duplicate, delete', () => {
   let doc = presets.defaultPresets();
   const dup = presets.duplicatePreset(doc, 'cameras');
@@ -132,7 +154,7 @@ test('preset store: defaults, atomic writes, conflicts, corrupt files and interr
     const added = presets.addPreset(repaired.document, 'Lab', ['core.cameras']);
     const withUser = await store.write(presets.setCards(added.document, 'everything', []), repaired.revision);
     const reset = await store.reset(withUser.revision);
-    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, ['core.frame', 'core.session', 'core.cameras']);
+    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system', 'core.cameras']);
     assert.ok(reset.document.presets.some((p: any) => p.id === 'lab'));
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
@@ -233,8 +255,8 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   client.emit('core.frame', { declaration: frame, values: { fps: 59.6, frameMs: 16.8, avgFps: 58.2, low1: 41, low01: 20, renderMs: 3.2, latencyMs: null } });
   const frameText = card('core.frame').textContent;
   assert.match(frameText, /59\.6/); assert.match(frameText, /1% low/); assert.match(frameText, /41 fps/); assert.match(frameText, /20 fps/);
-  const tones = card('core.frame').all().filter((e: any) => /xrb-debug-(good|warn|bad)/.test(e.className)).map((e: any) => e.className.split(' ').at(-1));
-  assert.deepEqual(tones, ['xrb-debug-good', 'xrb-debug-good', 'xrb-debug-warn', 'xrb-debug-bad', 'xrb-debug-good'], 'fps, average, 1%, 0.1% and render coloured by the declared thresholds');
+  const tones = card('core.frame').all().filter((e: any) => /app-debug-(good|warn|bad)/.test(e.className)).map((e: any) => e.className.split(' ').at(-1));
+  assert.deepEqual(tones, ['app-debug-good', 'app-debug-good', 'app-debug-warn', 'app-debug-bad', 'app-debug-good'], 'fps, average, 1%, 0.1% and render coloured by the declared thresholds');
   const temps = { op: 'declare', topic: 'app.temps', title: 'Temps', group: 'App', kind: 'metrics', fields: [{ key: 'gpu', label: 'GPU', unit: '°C', good: 60, warn: 80 }] };
   client.emit('app.temps', { declaration: temps, values: { gpu: 72.5 } });
   assert.match(card('app.temps').textContent, /Temps/); assert.match(card('app.temps').textContent, /72\.5 °C/);
@@ -248,6 +270,52 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   view.dispose();
   assert.equal(root.children.length, 0);
   assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'disposing unsubscribes every card');
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`machine card (${theme}): four meters with totals, an unavailable field and a shared history`, () => {
+    const lib = createCards(charts);
+    assert.equal(lib.cardFor('core.machine', 'metrics'), lib.SPECIALISED['core.machine']);
+    const d = new FakeDocument();
+    const tokens = theme === 'dark' ? { '--accent': '#86a4ff', '--ok': '#4cc38a', '--warn': '#e0a33a', '--err': '#ff6b5e', '--fg': '#e6e9ef', '--line': '#2b3340' } : { '--accent': '#2f5bd3', '--ok': '#23724a', '--warn': '#9a6200', '--err': '#b0261d', '--fg': '#1a2230', '--line': '#d7dce5' };
+    Object.assign(d.tokens, tokens);
+    const root = d.createElement('div'); d.body.appendChild(root);
+    const client = fakeClient();
+    const view = lib.mountCards(root, ['core.machine'], { client });
+    const card = root.children[0];
+    assert.match(card.textContent, /CPU/); assert.match(card.textContent, /Video memory/);
+    const meterTexts = () => card.all().filter((e: any) => e.className === 'app-chart app-chart-meter').map((m: any) => m.textContent);
+    const na = () => card.all().filter((e: any) => e.className === 'app-debug-machine-na' && !e.hidden).length;
+    assert.equal(na(), 0, 'no data yet is empty, not unavailable');
+    // Recorded host messages: the first sample has no CPU or GPU load yet, the second has everything but GPU.
+    const machine = CORE_TOPICS['core.machine'];
+    client.emit('core.machine', { declaration: machine, values: { memoryUsed: 14498795520, memoryTotal: 68112736256, videoMemoryUsed: 619077632, videoMemoryTotal: 25309478912 } });
+    client.emit('core.machine', { declaration: machine, values: { cpu: 93.4, memoryUsed: 14490427392, memoryTotal: 68112736256, videoMemoryUsed: 619077632, videoMemoryTotal: 25309478912 } });
+    const [cpu, gpu, memory, video] = meterTexts();
+    assert.match(cpu, /CPU93%/); assert.doesNotMatch(cpu, /100%/);
+    assert.match(gpu, /GPU–/);
+    assert.match(memory, /13\.5 GB \/ 63\.4 GB/);
+    assert.match(video, /590 MB \/ 23\.6 GB/);
+    assert.equal(na(), 1, 'GPU shows as unavailable, the others keep updating');
+    const fills = card.all().filter((e: any) => e.style?.width?.endsWith('%')).map((e: any) => e.style.background);
+    assert.equal(fills[0], tokens['--err'], 'CPU above its warn threshold is drawn in the theme error colour');
+    client.emit('core.machine', { declaration: machine, values: { cpu: 20, gpu: 50, memoryUsed: 1, memoryTotal: 2, videoMemoryUsed: 1, videoMemoryTotal: 4 } });
+    assert.equal(na(), 0);
+    assert.match(meterTexts()[1], /50%/);
+    view.dispose();
+    assert.equal(root.children.length, 0);
+  });
+}
+
+test('renderer and system cards render recorded messages with the generic cards', () => {
+  const lib = createCards(charts), client = fakeClient(), root = doc();
+  const view = lib.mountCards(root, ['core.renderer', 'core.system'], { client });
+  client.emit('core.renderer', { declaration: CORE_TOPICS['core.renderer'], values: { calls: 200, triangles: 10000, geometries: 12, textures: 5, programs: 3, eyeWidth: 1920, eyeHeight: 1080 } });
+  client.emit('core.system', { declaration: CORE_TOPICS['core.system'], values: { screen: '3840x2160 @ 60 Hz', window: '3840x2160', gpu: 'Test GPU', cpu: 'Test CPU', cores: 24, memory: '63.4 GB', os: 'Windows 11 (build 26300)', display: 'desktop', view: '3D', input: 'none' } });
+  const [renderer, system] = root.children;
+  assert.match(renderer.textContent, /Draw calls200/); assert.match(renderer.textContent, /1920 px/);
+  assert.match(system.textContent, /3840x2160 @ 60 Hz/); assert.match(system.textContent, /View3D/); assert.match(system.textContent, /63\.4 GB/);
+  view.dispose();
 });
 
 test('cards show empty values without an app and an unavailable reason for unpublished topics', () => {
@@ -296,6 +364,19 @@ test('Debug page, menu entry, modules and workspace presets with the plugin enab
     assert.equal(status.available, true, status.reason);
     assert.equal((await fetch(base + '/debug/')).status, 200);
     for (const module of [status.board, status.cards, status.client, status.presets, status.style, status.charts]) assert.equal((await fetch(base + module)).status, 200, module);
+    assert.equal((await fetch(base + '/debug/tools/topic-sources.mjs')).status, 200);
+    const fixture = path.join(root, 'plugins', 'topic-fixture'); await fs.mkdir(fixture, { recursive: true });
+    await fs.writeFile(path.join(fixture, 'xrb-plugin.json'), JSON.stringify({ title: 'Topic fixture', type: 'plugin', version: '1.0.0',
+      settings: [{ key: 'quality', label: 'Quality', type: 'number' }],
+      debugTopics: [{ topic: 'counter', title: 'Counter', group: 'Fixture', kind: 'metrics', fields: [{ key: 'count' }] }, { topic: 'invalid', title: 'Invalid', group: 'Fixture', kind: 'chart', fields: [] }] }));
+    const topics = await fetch(base + '/api/debug/topics');
+    assert.equal(topics.status, 200);
+    const source = (await topics.json()).plugins.find((p: any) => p.id === 'topic-fixture');
+    assert.equal(source.title, 'Topic fixture'); assert.equal(source.topics[0].topic, 'plugin.topic-fixture.counter');
+    const managed = await fetch(base + '/api/plugins/manage').then(r => r.json());
+    const plugin = managed.plugins.find((p: any) => p.id === 'topic-fixture');
+    assert.match(plugin.warnings.join(' '), /debugTopics\[1\]/);
+    assert.equal(plugin.problem, null, 'invalid topic warnings do not hide the plugin settings'); assert.equal(plugin.settings.length, 1);
     assert.equal((await fetch(base + '/debug/tools/preset-store.mjs')).status, 404, 'only browser modules are served');
     const navigation = await fetch(base + '/api/navigation').then(r => r.json());
     assert.ok(navigation.tools.some((t: any) => t.id === 'debug'));
@@ -311,7 +392,7 @@ test('Debug page, menu entry, modules and workspace presets with the plugin enab
     const stale = await fetch(base + '/api/debug/presets', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: first.revision, document }) });
     assert.equal(stale.status, 409);
     const reset = await fetch(base + '/api/debug/presets/reset', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: again.revision }) }).then(r => r.json());
-    assert.deepEqual(reset.document.presets[0].cards, ['core.frame', 'core.session']);
+    assert.deepEqual(reset.document.presets[0].cards, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']);
   });
 });
 
@@ -323,6 +404,7 @@ test('with the Debug plugin disabled or absent there is no page module, menu ent
     const navigation = await fetch(base + '/api/navigation').then(r => r.json());
     assert.equal(navigation.tools.some((t: any) => t.id === 'debug'), false);
     assert.equal((await fetch(base + '/api/debug/presets')).status, 404);
+    assert.equal((await fetch(base + '/api/debug/topics')).status, 404);
     assert.equal((await fetch(base + '/debug/tools/cards.mjs')).status, 404);
     assert.equal((await fetch(base + '/charts/index.js')).status, 200, 'charts do not depend on the Debug module');
   });

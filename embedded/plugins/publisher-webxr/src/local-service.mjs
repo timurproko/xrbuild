@@ -69,7 +69,7 @@ export async function createPublisher(context,dependencies={}){
   }
   async function handle(req,res){try{
     await readable();const pathname=decodeURIComponent((req.url??'/').split('?')[0]);
-    if(pathname==='/.xrb-publications.json'){const data=await getInventory();res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({version:1,publications:data.publications.map(p=>({id:p.id,slug:p.slug,publishedMs:p.publishedMs,...cardOf(p.card)}))}));return;}
+    if(pathname==='/.app-publications.json'||pathname==='/.xrb-publications.json'){const data=await getInventory();res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({version:1,publications:data.publications.map(p=>({id:p.id,slug:p.slug,publishedMs:p.publishedMs,...cardOf(p.card)}))}));return;}
     if(pathname==='/'){const data=await getInventory();res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store'});res.end('<!doctype html><title>Local publications</title><ul>'+data.publications.map(p=>`<li><a href="/apps/${p.slug}/">${p.slug}</a></li>`).join('')+'</ul>');return;}
     const segments=pathname.replace(/^\//,'').split('/');if(segments.some(s=>s==='.'||s==='..'||s.includes('\\')||s.includes(':')||s.includes('\0')))throw Error('Invalid local route');
     let base,relative;

@@ -25,7 +25,7 @@ test('new project has pure public exports, exact text/ring animation and owned t
   for(const [key,value]of Object.entries({size:Math.min(0.85,7/'Fresh Components'.length),depth:0.22,curveSegments:12,bevelEnabled:true,bevelThickness:0.025,bevelSize:0.018,bevelSegments:5}))assert.equal(options[key],value,key);
   assert.equal(text.scale.x,0.7);assert.equal(text.material.metalness,0.35);assert.equal(text.material.roughness,0.22);assert.equal(ring.geometry.parameters.radius,1.35);assert.equal(ring.position.z,-0.8);assert.equal(ring.material.opacity,0.55);
   state.tick(1000);assert.equal(text.rotation.x,Math.sin(0.7)*0.16);assert.equal(text.rotation.y,0.45);assert.equal(text.position.y,Math.sin(1.2)*0.08);assert.equal(ring.rotation.z,-0.08);
-  state.app.setProjection('orthographic');state.tick(1016);assert.equal(state.app.camera.isOrthographicCamera,true);state.app.xrb.setStereo(true);state.tick(1032);
+  state.app.setProjection('orthographic');state.tick(1016);assert.equal(state.app.camera.isOrthographicCamera,true);state.app.runtime.setStereo(true);state.tick(1032);
   let disposed=0;text.geometry.addEventListener('dispose',()=>disposed++);await state.exports.dispose();await state.exports.dispose();assert.equal(disposed,1);
  }finally{await state.dispose();}
 });
@@ -34,7 +34,7 @@ test('generated production/icon and import-only consumer builds retain relative 
  // Use the installed consumer toolchain/dedupe root; all scene, HTML, icon and manifest inputs are generated files.
  const tools=path.resolve('..','launcher');const output=path.join(root,'output');
  const installed=createRequire(path.join(tools,'package.json'));
- const dependencies={name:'fixture-installed-dependencies',enforce:'pre',resolveId(id){if(['three','react','react-dom','@react-three/fiber'].some(name=>id===name||id.startsWith(name+'/')))return installed.resolve(id);}};
+ const dependencies={name:'fixture-installed-dependencies',enforce:'pre',resolveId(id){if(['@app/runtime','three','react','react-dom','@react-three/fiber'].some(name=>id===name||id.startsWith(name+'/')))return installed.resolve(id);}};
  await build({configFile:false,root,plugins:[dependencies,...config.plugins],resolve:{...config.resolve,dedupe:[]},define:config.define,logLevel:'silent',build:{target:'es2022',outDir:output,rollupOptions:{input:{main:path.join(root,'index.html'),icon:path.join(root,'src/icon.js')},preserveEntrySignatures:'exports-only',output:{entryFileNames:chunk=>chunk.name==='icon'?'icon.js':'assets/[name]-[hash].js'}}}});
  const icon=await import(pathToFileURL(path.join(output,'icon.js')));assert.equal(icon.default().isObject3D,true);
  const entry=path.join(root,'consumer.ts');await fs.writeFile(entry,`export { AppScene } from ${JSON.stringify(path.join(root,'src/index.ts').replaceAll('\\','/'))};`);

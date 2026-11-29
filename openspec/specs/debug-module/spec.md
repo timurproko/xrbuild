@@ -169,3 +169,111 @@ A package SHALL include the card library and the debug preset the app resolves t
 #### Scenario: Packaged app set to None
 - **WHEN** an app set to None is packaged
 - **THEN** the package holds no debug files and the shortcut does nothing
+
+### Requirement: The host publishes machine load
+
+The host SHALL publish a machine topic once a second while it is watched, with CPU load, GPU load, memory in use and video memory in use, and their totals. It SHALL NOT sample while unwatched. A value that cannot be measured SHALL be omitted without affecting the others.
+
+#### Scenario: Machine card while an app runs
+- **WHEN** the machine card is on a board and an app runs
+- **THEN** it shows CPU, GPU, memory and video memory with totals, updated every second
+
+#### Scenario: Not watched
+- **WHEN** no client watches the machine topic
+- **THEN** the host reads no system counters for it
+
+#### Scenario: A counter is unavailable
+- **WHEN** the GPU load counter cannot be read on a machine
+- **THEN** the card shows GPU as unavailable, the other three meters keep updating, and the failure is logged once
+
+#### Scenario: Packaged app
+- **WHEN** a packaged app runs without the panel and its overlay shows the machine card
+- **THEN** the card shows live values
+
+### Requirement: The host publishes a system record
+
+The host SHALL publish once per run a record with the screen, window, GPU, CPU and core count, memory, operating system, and the active display and input providers, and SHALL replay it to clients that connect later.
+
+#### Scenario: System card
+- **WHEN** the Debug page opens after the app started
+- **THEN** the system card shows the machine description and the app's display and input providers
+
+#### Scenario: View changes
+- **WHEN** a 3D display switches between 2D and 3D
+- **THEN** the system card shows the current view
+
+### Requirement: The SDK publishes renderer counters
+
+The SDK SHALL publish, while watched, the renderer's draw calls and triangles per frame summed over every eye pass, and its geometry, texture and shader program counts and eye size. It SHALL NOT change the app's renderer settings.
+
+#### Scenario: Stereo frame
+- **WHEN** an app draws 100 calls per eye in 3D
+- **THEN** the renderer card shows 200 draw calls
+
+#### Scenario: App manages counter reset itself
+- **WHEN** an app has disabled the renderer's automatic counter reset
+- **THEN** the card still shows per-frame calls and triangles and the app's own counters are unchanged
+
+### Requirement: Built-in presets include the performance cards
+
+The built-in Performance and Everything presets SHALL include the machine, renderer and system cards. Presets a person has edited SHALL NOT change.
+
+#### Scenario: Reset to defaults
+- **WHEN** a person resets to defaults after this change
+- **THEN** Performance lists frame, session, machine, renderer and system
+
+#### Scenario: Edited preset
+- **WHEN** a person edited Performance before this change
+- **THEN** its cards stay as edited and the new cards are offered in the library
+
+### Requirement: Native plugins publish debug data
+
+The native plugin interface SHALL let a plugin of any provider role publish a JSON value on one of its declared debug topics and ask whether a topic is watched. The host SHALL scope each plugin topic to its plugin. Plugins built against the earlier interface SHALL keep loading and running unchanged.
+
+#### Scenario: Plugin value reaches a card
+- **WHEN** a selected plugin publishes a value on a declared topic while its card is on a board
+- **THEN** the card shows the value under the plugin's group
+
+#### Scenario: Older plugin
+- **WHEN** a plugin built before this change is loaded
+- **THEN** it runs as before and offers no debug topics
+
+#### Scenario: Topic scoping
+- **WHEN** a plugin publishes on a local topic name that matches a core topic's name
+- **THEN** the value appears only under that plugin's scoped topic and the core topic is unaffected
+
+#### Scenario: Undeclared topic
+- **WHEN** a plugin publishes on a topic missing from its manifest
+- **THEN** the value is dropped and the mistake is logged once
+
+#### Scenario: Flooding plugin
+- **WHEN** a plugin publishes far above the per-topic rate or size limit
+- **THEN** excess values are dropped and logged once, and other topics keep updating
+
+### Requirement: Plugin manifests declare debug topics
+
+A plugin manifest SHALL declare its debug topics with title, group, kind and fields. The Debug library SHALL list them without an app running and SHALL state why a card is unavailable. A plugin SHALL NOT supply cards, layouts or panel code for them.
+
+#### Scenario: Listed before a run
+- **WHEN** an enabled plugin declares a topic and no app is running
+- **THEN** the library lists its card under the plugin's title
+
+#### Scenario: Plugin not used by the running app
+- **WHEN** a preset holds a plugin's card and the running app does not select that plugin
+- **THEN** the card is marked unavailable with that reason
+
+#### Scenario: Invalid declaration
+- **WHEN** a manifest declares a topic with an unknown kind
+- **THEN** that topic is skipped with a visible plugin warning and the plugin's other features still work
+
+### Requirement: Apps publish their own debug topics
+
+The SDK SHALL offer a documented call for an app to declare and publish topics in the app namespace. Such topics SHALL be drawn by the Debug module's generic cards.
+
+#### Scenario: App counter
+- **WHEN** an app declares a metrics topic and publishes a counter
+- **THEN** the library lists the card under the app's name while it runs, and the card shows the counter
+
+#### Scenario: Outside the app namespace
+- **WHEN** an app tries to declare a topic outside the app namespace
+- **THEN** the call is rejected with an error and nothing is published

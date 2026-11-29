@@ -32,7 +32,7 @@ test('inventory validation sorts newest publications first', () => {
 
 test('catalog paths stay at the publication origin', () => {
   const endpoints = catalogEndpoints('https://example.test/apps/launcher/');
-  assert.equal(endpoints.inventory.href, 'https://example.test/.xrb-publications.json');
+  assert.equal(endpoints.inventory.href, 'https://example.test/.app-publications.json');
   assert.equal(endpoints.apps.href, 'https://example.test/apps/');
   assert.equal(currentPublicationSlug('/apps/launcher/'), 'launcher');
   assert.equal(currentPublicationSlug('/'), null);
@@ -59,14 +59,14 @@ test('only loopback origins enable development catalog fixtures', () => {
   assert.equal(isPanelPreview('http://localhost:5173/'), false);
   assert.equal(isPanelPreview('https://app.local/preview/launcher/'), false);
   assert.equal(catalogBaseHref('https://app.local/'), 'https://app.local/', 'native hosting never adopts an ambient production origin');
-  assert.equal(workspaceCatalogBase('https://app.local/?xrb-panel=http%3A%2F%2F127.0.0.1%3A5191%2F'), 'http://127.0.0.1:5191/',
+  assert.equal(workspaceCatalogBase('https://app.local/?app-panel=http%3A%2F%2F127.0.0.1%3A5191%2F'), 'http://127.0.0.1:5191/',
     'a panel-launched native app reads locally rebuilt workspace previews');
-  assert.equal(workspaceCatalogBase('https://app.local/?xrb-panel=https%3A%2F%2Fexample.test%2F'), null, 'only loopback panel contexts are accepted');
+  assert.equal(workspaceCatalogBase('https://app.local/?app-panel=https%3A%2F%2Fexample.test%2F'), null, 'only loopback panel contexts are accepted');
   assert.equal(workspaceCatalogBase('https://app.local/'), null, 'packaged launchers have no workspace context');
   assert.equal(catalogBaseHref('https://example.test/apps/launch/'), 'https://example.test/apps/launch/', 'published hosting keeps its own origin');
   assert.equal(catalogBaseHref('https://127.0.0.1:8443/apps/launch/'), 'https://127.0.0.1:8443/apps/launch/', 'a launcher published on a local test publisher lists that publisher, not production');
   assert.equal(catalogBaseHref('https://127.0.0.1:8443/releases/11111111-1111-4111-8111-111111111111/abc-0123456789ab/'), 'https://127.0.0.1:8443/releases/11111111-1111-4111-8111-111111111111/abc-0123456789ab/', 'a release archive preview lists its own publisher too');
-  assert.equal(catalogBaseHref('https://example.test/.xrb-releases/11111111-1111-4111-8111-111111111111/abc-0123456789ab/'), 'https://example.test/.xrb-releases/11111111-1111-4111-8111-111111111111/abc-0123456789ab/');
+  assert.equal(catalogBaseHref('https://example.test/.app-releases/11111111-1111-4111-8111-111111111111/abc-0123456789ab/'), 'https://example.test/.app-releases/11111111-1111-4111-8111-111111111111/abc-0123456789ab/');
   assert.equal(catalogBaseHref('http://localhost:5173/'), 'http://localhost:5173/', 'plain development stays local unless explicitly configured');
   for (const origin of ['http://external.example/', 'https://user:secret@example.test/', 'https://example.test/?private=1']) assert.throws(() => catalogBaseHref('https://app.local/', origin), /clean HTTPS/);
   assert.equal(catalogBaseHref('http://localhost:5173/', 'https://staging.example/apps/'), 'https://staging.example/apps/', 'an explicit development catalog wins');
@@ -74,7 +74,7 @@ test('only loopback origins enable development catalog fixtures', () => {
 
 test('panel context rejects non-loopback, credentialed, relative and dirty URLs', () => {
   for (const panel of ['https://remote.test/', 'http://user@localhost:5180/', '/relative', 'ftp://localhost/', 'http://localhost:5180/path', 'http://localhost:5180/?query=1', 'http://localhost:5180/#fragment']) {
-    assert.equal(workspaceCatalogBase(`https://app.local/?xrb-panel=${encodeURIComponent(panel)}`), null, panel);
+    assert.equal(workspaceCatalogBase(`https://app.local/?app-panel=${encodeURIComponent(panel)}`), null, panel);
   }
 });
 
@@ -98,8 +98,8 @@ test('explicit local catalog context is authoritative, ordered and recoverable a
   };
   for (const runtime of ['http://localhost:54321/', 'https://app.local/index.html', 'http://127.0.0.1:5191/preview/bundled%3Alauncher/@r-generation/']) {
     const href = new URL(runtime);
-    href.searchParams.set('xrb-panel', 'http://127.0.0.1:5191/');
-    href.searchParams.set('xrb-project', 'bundled:launcher');
+    href.searchParams.set('app-panel', 'http://127.0.0.1:5191/');
+    href.searchParams.set('app-project', 'bundled:launcher');
     available = false;
     await assert.rejects(loadRuntimeCatalog({ runtimeHref: href.href, fetchImpl }), /workspace apps \(503\)/);
     available = true;
@@ -123,7 +123,7 @@ test('runtime without panel context retains publisher inventory selection', asyn
       return Response.json({ version: 1, publications: [] });
     } });
     assert.deepEqual(result, []);
-    assert.deepEqual(requests, ['/.xrb-publications.json']);
+    assert.deepEqual(requests, ['/.app-publications.json']);
   }
 });
 
@@ -156,7 +156,7 @@ test('panel preview lists every active workspace app without contacting the prod
   assert.deepEqual(apps.map(({ title, slug }) => [title, slug]), [
     ['Launcher', 'launcher'], ['UI Kit', 'ui-kit'], ['Offline', 'offline'], ['Globe', 'globe'], ['Desktop', 'desktop'],
   ], 'publication state and target do not hide active workspace apps; archived, unbuilt and test projects stay out');
-  assert.equal(apps[1].launchUrl, 'http://127.0.0.1:5180/preview/ui-kit/?xrb-xr=enter');
+  assert.equal(apps[1].launchUrl, 'http://127.0.0.1:5180/preview/ui-kit/?app-xr=enter');
   assert.equal(apps[1].iconUrl, 'http://127.0.0.1:5180/api/projects/ui-kit/icon');
   assert.equal(apps[1].defaultIcon3d, false, 'an app-provided 3D model wins');
   assert.equal(apps[1].defaultSphere, false);
@@ -208,7 +208,7 @@ test('catalog enriches inventory with same-origin app metadata and immersive lau
   const fetchImpl = async (input) => {
     const url = new URL(input);
     requests.push(url);
-    if (url.pathname === '/.xrb-publications.json') return Response.json({ version: 1, publications: [
+    if (url.pathname === '/.app-publications.json') return Response.json({ version: 1, publications: [
       { id: 'root', slug: '', publishedMs: 30 },
       { id: 'one', slug: 'ui-kit', publishedMs: 20 },
       { id: 'two', slug: 'plain-app', publishedMs: 10 },
@@ -216,11 +216,11 @@ test('catalog enriches inventory with same-origin app metadata and immersive lau
     if (url.pathname === '/apps/manifest.webmanifest') return new Response('', { status: 404 });
     if (url.pathname === '/apps/') return new Response('<title>Root Experience</title>');
     if (url.pathname === '/apps/ui-kit/manifest.webmanifest') return Response.json({
-      name: 'XRBuild',
+      name: 'App',
       description: 'Shared spatial controls.',
       icons: [{ src: './art/icon.png' }],
     });
-    if (url.pathname === '/apps/ui-kit/') return new Response('<title>UI Kit</title><meta name="xrb-app-card" content="default" data-color="amber" data-shape="sphere" data-model="1">');
+    if (url.pathname === '/apps/ui-kit/') return new Response('<title>UI Kit</title><meta name="app-card" content="default" data-color="amber" data-shape="sphere" data-model="1">');
     if (url.pathname === '/apps/plain-app/manifest.webmanifest') return Response.json({ icons: [{ src: 'https://other.example/icon.png' }] });
     if (url.pathname === '/apps/plain-app/') return new Response('<main>Untitled</main>');
     return new Response('', { status: 404 });
@@ -237,13 +237,13 @@ test('catalog enriches inventory with same-origin app metadata and immersive lau
   assert.deepEqual([apps[1].defaultSphere, apps[1].defaultIcon3d, apps[1].iconColor], [true, false, 'amber'], 'the stamped card metadata drives the default sphere sizing and colour');
   assert.deepEqual([apps[2].defaultSphere, apps[2].defaultIcon3d, apps[2].iconColor], [false, false, 'blue'], 'a page without card metadata keeps authored icon sizing');
   assert.equal(apps[0].route, 'https://example.test/apps/');
-  assert.equal(apps[0].iconUrl, 'https://example.test/apps/xrb-app-icon.png');
+  assert.equal(apps[0].iconUrl, 'https://example.test/apps/app-icon.png');
   assert.equal(apps[1].iconUrl, 'https://example.test/apps/ui-kit/art/icon.png');
-  assert.equal(apps[2].iconUrl, 'https://example.test/apps/plain-app/xrb-app-icon.png');
-  assert.equal(apps[1].launchUrl, 'https://example.test/apps/ui-kit/?xrb-xr=enter');
+  assert.equal(apps[2].iconUrl, 'https://example.test/apps/plain-app/app-icon.png');
+  assert.equal(apps[1].launchUrl, 'https://example.test/apps/ui-kit/?app-xr=enter');
   assert.deepEqual(await loadCatalog({ fetchImpl: async () => new Response('', { status: 404 }), baseHref: 'https://127.0.0.1:8443/apps/launch/', token: 'test' }), [],
     'a publisher without an inventory yet has published nothing');
   await assert.rejects(loadCatalog({ fetchImpl: async () => new Response('', { status: 503 }), baseHref: 'https://example.test/apps/launcher/', token: 'test' }), /Could not load the app library \(503\)/,
     'other failures remain errors');
-  assert.ok(requests.every((url) => url.searchParams.get('xrb-launcher') === 'test'));
+  assert.ok(requests.every((url) => url.searchParams.get('app-launcher') === 'test'));
 });

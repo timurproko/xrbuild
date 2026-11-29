@@ -28,7 +28,8 @@ test('stages a runnable host, app, config, icon and only selected plugins', asyn
   await fs.writeFile(path.join(plugin, 'tracker.dll'), peFixture());
   const icon = path.join(root, 'icon.png'); await fs.writeFile(icon, 'icon');
   const out = path.join(root, 'stage');
-  const config = { inputs: ['tracker'], input: 'tracker', display: 'desktop', platform: '', plugins: { tracker: { quality: 'high' } } };
+  const config = { inputs: ['tracker'], input: 'tracker', display: 'desktop', platform: '', plugins: { tracker: { quality: 'high' } },
+    debugTopics: { tracker: { id: 'input-tracker', topics: [{ topic: 'device', title: 'Device', group: 'Input', kind: 'record' as const, fields: [{ key: 'firmware' }] }] } } };
   await stageDesktopPackage({
     app, runtimeDir: runtime, pluginDirs: { tracker: plugin }, plugins: ['tracker'], selection: config,
     projectName: 'Demo App', identity: { id: 'Demo App', title: 'Demo App', version: '0.1.0' }, config,

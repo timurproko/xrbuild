@@ -29,7 +29,7 @@ extern "C" {
 #endif
 
 #define XRB_ABI_MAJOR 1
-#define XRB_ABI_MINOR 0
+#define XRB_ABI_MINOR 1
 
 #define XRB_CALL __cdecl
 #ifdef XRB_PLUGIN_BUILD
@@ -186,6 +186,11 @@ typedef struct XrbHost {
   void(XRB_CALL* publish_image)(void* ctx, const XrbImage* image);
   /* platform */
   void(XRB_CALL* lifecycle)(void* ctx, int32_t event, const char* json);
+  /* ABI 1.1: local manifest topic name and JSON values object. Copied before return, any thread.
+     Check host->size >= offsetof(XrbHost, debug_watched) + sizeof(host->debug_watched)
+     before reading these appended members, then check the callback is non-NULL. */
+  void(XRB_CALL* publish_debug)(void* ctx, const char* topic, const char* json);
+  int32_t(XRB_CALL* debug_watched)(void* ctx, const char* topic);
 } XrbHost;
 
 /* ---- plugin function tables ----------------------------------------------------------------------

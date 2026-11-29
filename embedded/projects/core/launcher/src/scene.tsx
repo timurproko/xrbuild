@@ -1,10 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ChevronLeft, ChevronRight, Glasses } from 'lucide';
-import { useXrb, useXrbFrame } from '@xr-build/react';
-import { appLaunchUrl, fitIcon, loadAppIcon, updateIcon } from '@xr-build/sdk';
-import { UiKitThemeProvider, type UiKitThemeSelection, Board, Button, Dialog, Label } from '@xr-build/ui-kit-app';
-import { COLORS, type Button as ButtonObject, type Label as LabelObject } from '@xr-build/ui-kit';
+import { useRuntime, useFrame } from '@app/runtime/react';
+import { appLaunchUrl, fitIcon, loadAppIcon, updateIcon } from '@app/runtime';
+import { UiKitThemeProvider, type UiKitThemeSelection, Board, Button, Dialog, Label } from '@app/ui-components';
+import { COLORS, type Button as ButtonObject, type Label as LabelObject } from '@app/runtime/ui';
 import { catalogBaseHref, excludeCurrentPublication, isLoopbackDevelopment, isPanelPreview, isPublishedHosting, loadRuntimeCatalog, workspaceCatalogBase } from './catalog.js';
 import { loadIconModel } from './icon-loader.js';
 import { uiKitTheme } from './theme.ts';
@@ -60,7 +60,7 @@ function IconView({entry,fallback}:{entry:Entry;fallback:React.RefObject<LabelOb
     }
     return()=>{disposed=true;if(image)disposeObject(image);if(model.current)disposeObject(model.current);model.current=null;};
   },[]);
-  useXrbFrame(({deltaSeconds})=>{
+  useFrame(({deltaSeconds})=>{
     const icon=model.current;if(!icon)return;const dt=Math.min(0.1,deltaSeconds),state=animation.current;
     if(state.reveal<1){const before=1-Math.pow(1-state.reveal,3);state.reveal=Math.min(1,state.reveal+dt*2.8);const reveal=1-Math.pow(1-state.reveal,3);icon.scale.multiplyScalar(Math.max(reveal,0.01)/Math.max(before,0.01));icon.rotation.y=(1-reveal)*-0.6;}
     state.seconds+=dt;updateIcon(icon.children[0],state.seconds);
@@ -69,7 +69,7 @@ function IconView({entry,fallback}:{entry:Entry;fallback:React.RefObject<LabelOb
 }
 
 export function LauncherCard({entry,index,x,launching,onLaunch}:{entry:Entry;index:number;x:number;launching:number|null;onLaunch:(index:number,launchUrl:string)=>void}) {
-  const app=useXrb(),root=useRef<THREE.Group>(null),content=useRef<THREE.Group>(null);
+  const app=useRuntime(),root=useRef<THREE.Group>(null),content=useRef<THREE.Group>(null);
   const fallback=useRef<LabelObject>(null),button=useRef<ButtonObject>(null),spinner=useRef<THREE.Object3D|null>(null);
   const animation=useRef({launching:false,startedAt:0,origin:new THREE.Vector3(),lift:0});
   const action=useReleaseAction(()=>{
@@ -84,7 +84,7 @@ export function LauncherCard({entry,index,x,launching,onLaunch}:{entry:Entry;ind
     transparent(content.current!);
     root.current!.userData.launcherCard={entry,index};
   },[]);
-  useXrbFrame(({timeMs:now,deltaSeconds})=>{
+  useFrame(({timeMs:now,deltaSeconds})=>{
     const dt=Math.min(0.1,deltaSeconds),state=animation.current,group=root.current;
     if(!group)return;
     if(state.launching){
@@ -112,7 +112,7 @@ export function LauncherCard({entry,index,x,launching,onLaunch}:{entry:Entry;ind
 
 function EmptyState({error}:{error:boolean}) {
   const label=useRef<LabelObject>(null);
-  useXrbFrame(({timeMs})=>{if(label.current)label.current.position.z=Math.sin(timeMs*0.001)*0.0014;});
+  useFrame(({timeMs})=>{if(label.current)label.current.position.z=Math.sin(timeMs*0.001)*0.0014;});
   return <Label ref={label} text={error?'The app library could not be loaded. Reload to try again.':'No apps published yet.'} size={0.011} weight={600} color={COLORS.muted} position={[0,-0.01,0.012]}/>;
 }
 
@@ -122,7 +122,7 @@ export function LauncherScene({ theme }: LauncherSceneProps = {}) {
   return <UiKitThemeProvider theme={theme} defaultTheme={uiKitTheme.defaultTheme}><LauncherContent /></UiKitThemeProvider>;
 }
 function LauncherContent() {
-  const app=useXrb(),{xrb,renderer,camera}=app;
+  const app=useRuntime(),{runtime,renderer,camera}=app;
   const root=useRef<THREE.Group>(null),cards=useRef<THREE.Group>(null),dots=useRef<THREE.Group>(null);
   const previous=useRef<ButtonObject>(null),next=useRef<ButtonObject>(null),enter=useRef<ButtonObject>(null);
   const [catalog,setCatalog]=useState<{apps:Entry[];loaded:boolean;error:boolean;revision:number}>({apps:[],loaded:false,error:false,revision:0});
@@ -152,7 +152,7 @@ function LauncherContent() {
     listen('pointermove',event=>{if(!tilting)return;event.preventDefault();event.stopImmediatePropagation();const dx=event.clientX-pointer.x,dy=event.clientY-pointer.y;pointer={x:event.clientX,y:event.clientY};tilt.current.y=THREE.MathUtils.clamp(tilt.current.y+dx*0.0012,-0.09,0.09);tilt.current.x=THREE.MathUtils.clamp(tilt.current.x+dy*0.001,-0.055,0.055);},true);
     const stopTilt=event=>{if(!tilting)return;event.preventDefault();event.stopImmediatePropagation();tilting=false;tilt.current.set(0,0);};
     listen('pointerup',stopTilt,true);listen('pointercancel',stopTilt,true);
-    listen('pointerdown',event=>{if(event.button!==0||xrb.interaction.captured(-1))return;sliding.current=true;startX=event.clientX;canvas.setPointerCapture(event.pointerId);});
+    listen('pointerdown',event=>{if(event.button!==0||runtime.interaction.captured(-1))return;sliding.current=true;startX=event.clientX;canvas.setPointerCapture(event.pointerId);});
     listen('pointermove',event=>{if(sliding.current)cards.current!.position.x=THREE.MathUtils.clamp((event.clientX-startX)/canvas.clientWidth*0.7,-0.18,0.18);});
     const stopSlide=()=>{if(!sliding.current)return;sliding.current=false;const offset=cards.current!.position.x,state=latest.current;if(offset< -0.055&&(state.page+1)*PAGE_SIZE<state.catalog.apps.length)changePage(state.page+1,1);else if(offset>0.055&&state.page>0)changePage(state.page-1,-1);};
     listen('pointerup',stopSlide);listen('pointercancel',stopSlide);
@@ -166,8 +166,8 @@ function LauncherContent() {
         const panelPreview=isPanelPreview(location.href),workspaceBase=workspaceCatalogBase(location.href),development=isLoopbackDevelopment(location.href);
         const publishedBase=panelPreview||workspaceBase?location.href:catalogBaseHref(location.href,import.meta.env.VITE_CATALOG_ORIGIN);
         const inventory=await loadRuntimeCatalog({runtimeHref:location.href,publishedBase,signal:controller.signal});if(!active)return;
-        let apps=excludeCurrentPublication(inventory,location.href,{id:import.meta.env.VITE_XRB_PUBLICATION_ID,slug:import.meta.env.VITE_XRB_PUBLICATION_SLUG});
-        if(development&&!panelPreview&&!workspaceBase)apps=apps.map(entry=>{const local=import.meta.env.VITE_XRB_LOCAL_PUBLICATIONS[entry.slug];if(!local)return entry;const launch=new URL(local,location.origin);launch.searchParams.set('xrb-xr','enter');return {...entry,route:launch.href,launchUrl:launch.href};});
+        let apps=excludeCurrentPublication(inventory,location.href,{id:import.meta.env.VITE_APP_PUBLICATION_ID,slug:import.meta.env.VITE_APP_PUBLICATION_SLUG});
+        if(development&&!panelPreview&&!workspaceBase)apps=apps.map(entry=>{const local=import.meta.env.VITE_APP_LOCAL_PUBLICATIONS[entry.slug];if(!local)return entry;const launch=new URL(local,location.origin);launch.searchParams.set('app-xr','enter');return {...entry,route:launch.href,launchUrl:launch.href};});
         const nextSignature=JSON.stringify(apps.map(({id,title,description,route,launchUrl,iconUrl,iconColor,defaultSphere,defaultIcon3d,iconModelUrl,iconRevision})=>[id,title,description,route,launchUrl,iconUrl,iconColor,defaultSphere,defaultIcon3d,iconModelUrl,iconRevision]));
         if(nextSignature!==signature){signature=nextSignature;setCatalog(old=>({apps,loaded:true,error:false,revision:old.revision+1}));setPage(old=>Math.min(old,Math.max(0,Math.ceil(apps.length/PAGE_SIZE)-1)));cards.current!.position.x=0;}
       }catch(error){if(active&&error?.name!=='AbortError'){console.warn('[launcher] library unavailable:',error);signature='';setCatalog(old=>({apps:[],loaded:true,error:true,revision:old.revision+1}));setPage(0);cards.current!.position.x=0;}}
@@ -177,16 +177,16 @@ function LauncherContent() {
     const timer=interval?setInterval(()=>void update(),interval):null;
     return()=>{active=false;controller?.abort();if(timer!==null)clearInterval(timer);};
   },[app]);
-  useXrbFrame(({timeMs:now,deltaSeconds})=>{
+  useFrame(({timeMs:now,deltaSeconds})=>{
     // A retired subscriber can still be in the current Fiber advance snapshot.
     if(!root.current||!cards.current)return;
     const dt=Math.min(0.1,deltaSeconds);
     if(!sliding.current)cards.current!.position.x+=(0-cards.current!.position.x)*(1-Math.exp(-dt*12));
     const progress=THREE.MathUtils.clamp((now-revealStartedAt.current)/720,0,1),reveal=1-Math.pow(1-progress,3),group=root.current!;
     group.scale.setScalar(0.94+reveal*0.06);group.position.y=-0.012*(1-reveal);
-    const tiltX=(xrb.presenting?0:tilt.current.x)-0.04*(1-reveal),tiltY=xrb.presenting?0:tilt.current.y;
+    const tiltX=(runtime.presenting?0:tilt.current.x)-0.04*(1-reveal),tiltY=runtime.presenting?0:tilt.current.y;
     group.rotation.x+=(tiltX-group.rotation.x)*(1-Math.exp(-dt*10));group.rotation.y+=(tiltY-group.rotation.y)*(1-Math.exp(-dt*10));
-    const available=Boolean(xrb.xrMode)&&!xrb.presenting;if(available!==xrAvailable){if(enter.current){enter.current.visible=available;enter.current.setEnabled(available);}setXrAvailable(available);}
+    const available=Boolean(runtime.xrMode)&&!runtime.presenting;if(available!==xrAvailable){if(enter.current){enter.current.visible=available;enter.current.setEnabled(available);}setXrAvailable(available);}
   });
   const visible=catalog.apps.slice(page*PAGE_SIZE,page*PAGE_SIZE+PAGE_SIZE);
   const cardPlaneWidth=FRAME.width*(camera.position.z-CARD_REST_LIFT)/(camera.position.z+0.025),gap=(cardPlaneWidth-visible.length*CARD_WIDTH)/(visible.length+1);
@@ -205,7 +205,7 @@ function LauncherContent() {
       <group ref={dots} position={[0,-0.118,CARD_REST_LIFT]} visible={paged&&launching===null}><Visual create={()=>dotsVisual(totalPages,page)} revision={`${totalPages}:${page}`}/></group>
       <Button ref={previous} title="Previous page" shape="round" text="" icon={ChevronLeft} compact position={[-0.055,-0.118,CARD_REST_LIFT]} scale={0.6} visible={paged&&launching===null} enabled={paged&&page>0} {...previousAction}/>
       <Button ref={next} title="Next page" shape="round" text="" icon={ChevronRight} compact position={[0.055,-0.118,CARD_REST_LIFT]} scale={0.6} visible={paged&&launching===null} enabled={paged&&page<totalPages-1} {...nextAction}/>
-      <Button ref={enter} title="Enter XR" shape="pill" text="Enter XR" icon={Glasses} compact position={[-0.24,0.118,0.008]} visible={xrAvailable} enabled={xrAvailable} onClick={()=>void xrb.enterXR().catch(error=>console.warn('[launcher] could not enter XR:',error))}/>
+      <Button ref={enter} title="Enter XR" shape="pill" text="Enter XR" icon={Glasses} compact position={[-0.24,0.118,0.008]} visible={xrAvailable} enabled={xrAvailable} onClick={()=>void runtime.enterXR().catch(error=>console.warn('[launcher] could not enter XR:',error))}/>
       <group ref={cards}>
         {visible.map((entry,index)=><LauncherCard key={`${catalog.revision}:${page}:${index}`} entry={entry} index={index} x={-cardPlaneWidth/2+gap+CARD_WIDTH/2+index*(CARD_WIDTH+gap)} launching={launching} onLaunch={beginLaunch}/>)}
         {!visible.length&&catalog.loaded&&<EmptyState error={catalog.error}/>}
