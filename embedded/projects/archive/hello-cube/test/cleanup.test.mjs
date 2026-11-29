@@ -8,8 +8,8 @@ import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 globalThis.innerWidth = 800;
 globalThis.innerHeight = 450;
-const core = process.env.XRB_CORE;
-assert.ok(core, 'XRB_CORE is required, as for the sample build');
+const core = process.env.APP_TEST_SUPPORT;
+assert.ok(core, 'APP_TEST_SUPPORT must point to the repository test-support checkout (not needed for app builds)');
 const requireCore = createRequire(path.join(core, 'packages/react/package.json'));
 const React = requireCore('react');
 const jsx = requireCore('react/jsx-runtime');

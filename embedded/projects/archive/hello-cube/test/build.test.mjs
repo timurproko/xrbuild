@@ -9,7 +9,7 @@ import config from '../vite.config.js';
 const sampleRoot = fileURLToPath(new URL('../', import.meta.url));
 
 test('production app keeps relative assets/icon entry and import-only consumer bundles components without bootstrapping', async (t) => {
-  const scratch = process.env.XRB_TEST_ROOT ?? path.join(process.env.XRB_CORE, '.artifacts');
+  const scratch = process.env.APP_TEST_ROOT ?? path.join(sampleRoot, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'hello-component-build-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

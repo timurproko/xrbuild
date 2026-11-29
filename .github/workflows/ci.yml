@@ -1,7 +1,7 @@
 name: CI
 
 # Every PR to main runs the checks its changes need; "CI required" collects them and is the one check the main ruleset
-# requires. A draft runs only the light jobs; marking it ready runs the rest. Body/title edits and label changes do
+# requires. A draft runs the light jobs and public build gates; marking it ready runs the rest. Body/title edits and label changes do
 # not restart CI. Pushes to main run the fast jobs; the nightly schedule and explicit dispatch also build and test
 # the native host. Delivery
 # rules are not checked here: the shared Delivery workflow publishes its own check.
@@ -140,6 +140,34 @@ jobs:
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node --test --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts packages/control-panel/test/service-artifacts.test.ts packages/control-panel/test/package-staging.test.ts packages/control-panel/test/project-provider-settings.test.ts packages/control-panel/test/cache-maintenance.test.ts
 
+  public-build:
+    name: Public build targets and leak gates
+    # Every PR, including drafts and docs-only changes; fixture payloads need no CEF or devices.
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      XRB_BUILD_GATE_REPORTS: ${{ github.workspace }}/.artifacts/public-build-reports
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: corepack install
+      - run: node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate
+      - name: Upload gate diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: public-build-gate-reports
+          path: .artifacts/public-build-reports
+          if-no-files-found: warn
+          retention-days: 7
+
   native:
     name: Host build and tests
     needs: [readiness]
@@ -201,7 +229,7 @@ jobs:
     name: CI required
     # Still collect failed needs, but never publish a failure for a cancelled/superseded run.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    needs: [readiness, changes, names, openspec, node, embedded, native]
+    needs: [readiness, changes, names, openspec, node, embedded, public-build, native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
