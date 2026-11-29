@@ -139,6 +139,42 @@ and uses `#helper` as its publisher/packager/tool module. The target must be the
 export must be a contained owner module. This declaration is a component API, not source-export approval. Factories
 retain the declaring plugin's configuration/identity. Containment is not a sandbox for arbitrary plugin code.
 
+## Debug module and topics
+
+The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The
+selected enabled plugin that exports `debug-module` (the embedded Debug plugin) owns the card library, the board and
+the preset store; the panel resolves it like `camera-calibration`. Its module exports `createDebugTools(context)`
+returning `{ handle(req, res), status?(), close?() }`; it serves its browser modules under `/debug/tools/` and the
+preset API under `/api/debug/presets` (`GET` → `{ revision, document, problem? }`, `PUT { revision, document }`,
+`POST /api/debug/presets/reset { revision }`; a stale revision is a 409). `GET /api/debug` reports availability and
+the module URLs. With no owner, or more than one, the page, menu entry, app page card and preset API are unavailable.
+
+Browser modules: `cards.mjs` (card library, `createCards(charts)` / `loadCards()`), `client.mjs` (topic client),
+`board.mjs` (the page) and `presets.mjs` (document validation and edits). The card library and client are standalone
+so another surface can load them without the board. Every card follows one read-only contract:
+`mount(element, declaration)`, `update(values)`, `dispose()`; cards draw charts only through `/charts/index.js`.
+
+Presets: `<workspace>/config/plugins/debug/presets.json` holds
+`{ version: 1, defaultPreset, presets: [{ id, name, cards: [topic, ...] }] }`, written atomically (staged file, flush,
+rename). A preset may list a topic nothing publishes; its card stays in place, marked unavailable.
+
+Topics travel on the host channel (16-byte header, version 2):
+
+- type `9` host → client, type `106` client → host, both a UTF-8 JSON object of at most 16 KiB;
+- `{"op":"declare","topic","title","group","kind","fields":[{key,label?,unit?,good?,warn?,max?}]}` with kind
+  `metrics`, `record` or `images` (when `good < warn`, lower is better);
+- `{"op":"data","topic","t","values":{key: number | string | null}}`;
+- `{"op":"watch","topics":[...]}` replaces a client's watch list; the host answers every change of the union with the
+  retained `{"op":"watched","topics":[...]}`.
+
+The host keeps the newest declaration and value per topic (at most 64 topics), replays declarations and the watched
+state to a client that connects later, forwards a topic's data only to clients watching it, and drops data for an
+undeclared topic, an unknown kind, an oversized payload or a topic outside the sender's namespace, logging each
+once. Topic names are `core.*` (core), `app.*` (the app page); a later change adds `plugin.<id>.*`. Publishers sample
+only watched topics. Core topics: `core.frame` (SDK, four times a second), `core.session` (host, once a second) and
+`core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
+streams on, no watcher turns them off).
+
 ## Toasts
 
 Panel pages and plugins show short notices the same way, as toasts in the bottom-right corner: a tone dot (`info`,

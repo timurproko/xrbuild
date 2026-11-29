@@ -20,6 +20,8 @@ importers:
 
   packages/app-icon: {}
 
+  packages/charts: {}
+
   packages/control-panel:
     dependencies:
       yaml:

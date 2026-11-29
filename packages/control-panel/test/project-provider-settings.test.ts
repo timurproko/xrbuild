@@ -6,6 +6,8 @@ import { REPO } from '../src/env.ts';
 import { readProjectRunSettings, saveProjectRunSettings, projectRunSettingsFile, withRunSettings } from '../src/project-run-settings.ts';
 import { savePluginPrefs } from '../src/plugin-manager.ts';
 import { discoverProjectCatalog } from '../src/extension-catalog.ts';
+import { readHandsState, saveHandsState } from '../src/hands-state.ts';
+import { readHandPresetsState, mutateHandPresets, writeHandPresetState } from '../src/hands-presets-state.ts';
 import type { ProviderList } from '../src/host-build.ts';
 
 async function fixture(t: TestContext) {
@@ -49,6 +51,19 @@ test('unknown, secret, text/path, out-of-range and forged schema values preserve
     await assert.rejects(saveProjectRunSettings(f.core, f.workspace, f.p, { providerSettings: { tracker: record } }, saved.revision, f.options));
     assert.deepEqual(await fs.readFile(file), bytes);
   }
+});
+
+test('advanced hand options resolve the app preset rather than the editor or Default source', async t => {
+  const f = await fixture(t);
+  await saveHandsState(f.core, f.workspace, { owner: 'core', id: 'webxr' }, (await readHandsState(f.core, f.workspace)).revision);
+  let store = await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Tracker', revision: (await readHandPresetsState(f.core, f.workspace)).revision });
+  const id = store.selected;
+  await writeHandPresetState(f.core, f.workspace, id, store.revision, () => ({ provider: { owner: 'workspace:input-tracker', id: 'tracker' } }));
+  const initial = await readProjectRunSettings(f.core, f.workspace, f.p, f.options);
+  assert.equal(initial.providerSchemas, undefined, 'Default WebXR has no native hand settings');
+  const saved = await saveProjectRunSettings(f.core, f.workspace, f.p, { handPreset: id }, initial.revision, f.options);
+  assert.equal(saved.providerSchemas![0].provider, 'tracker'); assert.equal(saved.providerSchemas![0].owner, 'workspace:input-tracker');
+  assert.equal(withRunSettings(f.p, saved).manifest!.handPreset, id);
 });
 
 test('changing selected source/schema invalidates advanced choices without reinterpreting or resetting bytes', async t => {

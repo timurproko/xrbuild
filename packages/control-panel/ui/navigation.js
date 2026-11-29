@@ -29,6 +29,7 @@ export function panelDestination(origin,page) {
   else if(page==='settings')u.pathname='/settings/';
   else if(page==='hands')u.pathname='/hands/';
   else if(page==='calibration')u.pathname='/calibration/';
+  else if(page==='debug')u.pathname='/debug/';
   else if(page==='design-system')u.pathname='/design';
   else if(['rebuild','restart','update'].includes(page))u.searchParams.set('maintenance',page);
   else throw new Error('Unknown panel destination');return u.href;
@@ -40,7 +41,7 @@ export function toolDestination(url,origin,passPanelOrigin=true) {
 }
 export function managedToolDestination(route,origin) {
   const safe=panelOrigin(origin);
-  if(!safe||typeof route!=='string'||!/^\/(?:[a-z][a-z0-9-]*\/)+$/.test(route)||['/calibration/','/hands/','/hand-tracking/','/api/','/plugins/','/settings/','/preview/','/vendor/','/sdk/','/design-system/','/design/'].some(prefix=>route.startsWith(prefix)))throw new Error('Invalid managed tool destination');
+  if(!safe||typeof route!=='string'||!/^\/(?:[a-z][a-z0-9-]*\/)+$/.test(route)||['/calibration/','/debug/','/charts/','/hands/','/hand-tracking/','/api/','/plugins/','/settings/','/preview/','/vendor/','/sdk/','/design-system/','/design/'].some(prefix=>route.startsWith(prefix)))throw new Error('Invalid managed tool destination');
   return new URL(route,safe).href;
 }
 /** A stale panel already has one actionable state: restart to load its newer code. */
@@ -60,9 +61,12 @@ export function requestedNavigation(url) {
 /** One menu model for the panel and every standalone workspace tool. */
 export function navigationItems(origin,tools=[],current='projects',{maintenance=true}={}) {
   const design=tools.some(tool=>tool.id==='design-system');
+  // Debug is a core page shown only while the plugin that exports the debug module is enabled.
+  const debug=tools.some(tool=>tool.id==='debug');
   return [{id:'projects',label:'Apps',href:panelDestination(origin,'projects')},
     {id:'hands',label:'Hands',href:panelDestination(origin,'hands')},
-    ...tools.filter(tool=>tool.id!=='design-system'&&tool.id!=='hands'&&tool.id!=='calibration'&&!isRetiredHandsTool(tool)).map(t=>({id:t.id,label:t.label,href:t.route?managedToolDestination(t.route,origin):toolDestination(t.url,origin,t.passPanelOrigin!==false)})),
+    ...(debug?[{id:'debug',label:'Debug',href:panelDestination(origin,'debug')}]:[]),
+    ...tools.filter(tool=>tool.id!=='design-system'&&tool.id!=='hands'&&tool.id!=='calibration'&&tool.id!=='debug'&&!isRetiredHandsTool(tool)).map(t=>({id:t.id,label:t.label,href:t.route?managedToolDestination(t.route,origin):toolDestination(t.url,origin,t.passPanelOrigin!==false)})),
     {id:'plugins',label:'Plugins',href:panelDestination(origin,'plugins')},
     {id:'settings',label:'Settings',href:panelDestination(origin,'settings')},
     {id:'calibration',label:'Cameras',href:panelDestination(origin,'calibration')},

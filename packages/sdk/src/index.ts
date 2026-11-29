@@ -11,6 +11,7 @@
 // xrb.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
+import { FrameTopic } from './debug-frame.ts';
 import { resolveCursorStyle, type CursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
 export { CURSOR_STYLES, DEFAULT_CURSOR_STYLE, resolveCursorStyle, isCursorStyle, type CursorStyle } from './cursor-style.ts';
@@ -157,6 +158,8 @@ export class Xrb {
   // Performance goes to the host (and from there to the control panel); the app draws none.
   private readonly deliveryMs: number[] = [];
   private readonly frameIntervals: number[] = [];
+  /** the `core.frame` debug topic; samples only while some client watches it (null without a host) */
+  private readonly frameTopic: FrameTopic | null;
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
   private unbindMouse: (() => void) | null = null;
@@ -226,6 +229,8 @@ export class Xrb {
     this.display = this.host?.display ?? (this.xrOptions.panel ? virtualDisplay(DEFAULT_DISPLAY, this.xrOptions.panel) : DEFAULT_DISPLAY);
     this.displayLatencyMs = options.displayLatencyMs ?? 8;
     this.channel = this.host ? new HostChannel(this.host) : null;
+    const host = this.host;
+    this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ ?? (globalThis as { __XRB_HAND_POLICY__?: unknown }).__XRB_HAND_POLICY__));
     this.interaction = new Interactor(options.interaction);
@@ -637,6 +642,7 @@ export class Xrb {
     if (xr) this.drawXr(scene, camera);
     else this.view.render(scene, camera, this.currentEyes);
     this.renderMs = performance.now() - t0;
+    this.frameTopic?.frame(now, this.renderMs);
     this.revealResumeCover();
 
     if (this.lastFrameAt > 0) {
@@ -672,14 +678,18 @@ export class Xrb {
     const scale = this.view.resolutionScale;
     // Only samples from about the last second (latency arrives at the tracking rate).
     const frames = this.frameIntervals.slice(-Math.max(1, Math.round(this.fps) || 60));
-    const latency = this.deliveryMs.slice(-Math.max(1, Math.round(this.channel?.hands?.trackingHz ?? 60)));
     return {
       fps: this.fps,
       frameMs: median(frames) ?? 0,
-      latencyMs: median(latency),
+      latencyMs: this.handLatencyMs(),
       eyeWidth: eye.width * scale,
       eyeHeight: eye.height * scale,
     };
+  }
+
+  /** Median camera-to-page hand delivery over about the last second (it arrives at the tracking rate), ms. */
+  private handLatencyMs(): number | null {
+    return median(this.deliveryMs.slice(-Math.max(1, Math.round(this.channel?.hands?.trackingHz ?? 60))));
   }
 
   /** Physical part of the panel currently visible after mono cover-cropping. */
@@ -835,6 +845,7 @@ export class Xrb {
     this.returnControl?.dispose();
     this.resumeCover?.remove();
     this.resumeCover = null;
+    this.frameTopic?.dispose();
     this.channel?.close();
     this.xrButton?.remove();
     this.handProblemNotice?.remove();

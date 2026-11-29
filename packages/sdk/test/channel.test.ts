@@ -98,7 +98,7 @@ test('keeps only the newest message per type', () => {
   assert.equal(ch.eyes?.seq, 2);
   assert.ok(Math.abs(ch.eyes!.left[0] - 0.1) < 1e-6);
   assert.equal(ch.hands?.hands[0].id, 1);
-  assert.deepEqual(ch.counts, { eyes: 2, hands: 1, status: 0, view: 0, platform: 0, projection: 0 });
+  assert.deepEqual(ch.counts, { eyes: 2, hands: 1, status: 0, view: 0, platform: 0, projection: 0, debug: 0 });
 });
 
 test('projection messages are decoded, retained and announced', () => {

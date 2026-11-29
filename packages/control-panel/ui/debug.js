@@ -1,0 +1,25 @@
+import { mountToolNavigation } from './navigation.js';
+import { installTooltips, installOverlayScrollbars } from './design-system.js';
+import { toast, closeToast } from './toast.js';
+
+// The core Debug page: shell, route and menu entry. The board, card library and presets come from the plugin
+// that exports the debug module; without it the page says so and offers Plugins.
+const root = document.getElementById('debug-root');
+const disposers = [mountToolNavigation(document.getElementById('debug-menu-button'), document.getElementById('debug-menu'), { origin: location.origin, current: 'debug', tools: [{ id: 'debug', label: 'Debug', url: new URL('/debug/', location.origin).href }] }), installTooltips(), installOverlayScrollbars(document)];
+let disposed = false;
+addEventListener('pagehide', () => { disposed = true; disposers.reverse().forEach(dispose => dispose?.()); }, { once: true });
+const notify = (message, tone = 'warn') => toast({ id: 'debug-notice', title: 'Debug', message, tone, timeoutMs: tone === 'warn' ? 8000 : 4000 });
+try {
+  const status = await fetch('/api/debug', { cache: 'no-store' }).then(r => r.json());
+  if (!status.available) {
+    toast({ id: 'debug-availability', title: 'Debug unavailable', message: status.reason || 'The Debug plugin is unavailable.', tone: 'warn', timeoutMs: 0, actions: [{ label: 'Plugins', onClick: () => location.assign('/plugins/') }] });
+  } else {
+    closeToast('debug-availability');
+    const { mountDebugBoard } = await import(status.board);
+    if (!disposed) {
+      const dispose = await mountDebugBoard(root, { notify });
+      if (disposed) dispose(); else { disposers.push(dispose); root.hidden = false; }
+    }
+  }
+} catch (error) { if (!disposed) notify(error.message); }
+finally { document.getElementById('debug-loading').hidden = true; }

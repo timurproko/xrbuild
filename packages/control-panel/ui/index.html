@@ -38,12 +38,12 @@
     </section>
 
     <aside id="side" class="xrb-card-stack">
-      <section class="card" id="run-card">
-        <div class="row xrb-card-heading"><h2>Analytics</h2><span class="spacer"></span><label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" id="camera-toggle" data-tooltip="Show input camera images, such as hand-tracking views, here." hidden><input type="checkbox" id="act-cams"> Cameras</label></div>
+      <section class="card" id="run-card" hidden>
+        <div class="row xrb-card-heading"><h2>Debug</h2><span id="run-debug-preset" class="muted run-debug-preset"></span><span class="spacer"></span><a id="run-debug-open" class="small" href="/debug/" data-tooltip="Compose and edit debug presets on the Debug page.">Open Debug</a></div>
         <div id="run-warning" class="warning" hidden></div>
-        <div id="run-metrics"></div>
-        <!-- Camera view (Run with "Cameras" on): the input provider's debug images, e.g. infrared with the 2D detections and colour -->
-        <div id="run-cameras" class="cameras" hidden></div>
+        <p id="run-note" class="empty-note" hidden></p>
+        <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
+        <div id="run-debug" class="run-debug"></div>
       </section>
       <section class="card activity-card" id="log-card">
         <div class="xrb-tab-toolbar">

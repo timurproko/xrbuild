@@ -1,0 +1,67 @@
+// The debug plugin's panel tools (export `debug-module`): serves its browser modules under /debug/tools/ and the
+// workspace preset API under /api/debug/presets. The core panel owns the /debug/ page, its route and menu entry;
+// this module owns the card library, the board and the preset store.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPresetStore, PresetStoreError } from './preset-store.mjs';
+
+const BROWSER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'browser');
+/** Browser modules: the card library and topic client are standalone (the later in-app overlay loads them). */
+export const BROWSER_FILES = Object.freeze({ 'cards.mjs': 'text/javascript', 'client.mjs': 'text/javascript', 'board.mjs': 'text/javascript', 'presets.mjs': 'text/javascript', 'debug.css': 'text/css' });
+const MAX_BODY = 128 * 1024;
+
+function send(res, status, value) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(value));
+}
+async function body(req) {
+  const chunks = []; let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new PresetStoreError(413, 'Request body too large.');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
+  catch { throw new PresetStoreError(400, 'Invalid JSON body.'); }
+}
+
+/** context: the panel's plugin service context ({ plugin: { configDir }, workspace, core }). */
+export function createDebugTools(context) {
+  const configDir = context?.plugin?.configDir ?? path.join(context.workspace, 'config', 'plugins', 'debug');
+  const store = createPresetStore(configDir);
+  return {
+    store,
+    status() { return { presets: store.file }; },
+    async handle(req, res) {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const method = req.method ?? 'GET';
+      if (url.pathname.startsWith('/debug/tools/')) {
+        const name = url.pathname.slice('/debug/tools/'.length);
+        if (!Object.hasOwn(BROWSER_FILES, name)) return false;
+        if (!['GET', 'HEAD'].includes(method)) { res.writeHead(405).end(); return true; }
+        const source = await fs.readFile(path.join(BROWSER, name));
+        res.writeHead(200, { 'Content-Type': `${BROWSER_FILES[name]}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(method === 'HEAD' ? undefined : source);
+        return true;
+      }
+      try {
+        if (url.pathname === '/api/debug/presets') {
+          if (method === 'GET') { send(res, 200, await store.read()); return true; }
+          if (method === 'PUT') { const value = await body(req); send(res, 200, await store.write(value.document, value.revision)); return true; }
+          res.writeHead(405).end(); return true;
+        }
+        if (url.pathname === '/api/debug/presets/reset') {
+          if (method !== 'POST') { res.writeHead(405).end(); return true; }
+          const value = await body(req);
+          send(res, 200, await store.reset(value.revision)); return true;
+        }
+      } catch (error) {
+        const status = error instanceof PresetStoreError ? error.status : error?.code === 'invalid-presets' ? 400 : 500;
+        send(res, status, { error: error.message }); return true;
+      }
+      return false;
+    },
+    close() {},
+  };
+}

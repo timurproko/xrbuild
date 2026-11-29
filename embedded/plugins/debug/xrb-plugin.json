@@ -1,0 +1,8 @@
+{
+  "title": "Debug",
+  "type": "plugin",
+  "version": "0.1.0",
+  "description": "Live diagnostic cards composed into workspace presets, on the Debug page and the app page.",
+  "glyph": "🐞",
+  "exports": { "debug-module": "./debug-tools.mjs" }
+}

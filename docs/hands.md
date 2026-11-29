@@ -1,7 +1,7 @@
 # Hands
 
-`/hands/` is the core hand workspace: global skeleton provider, optional desktop hand-mesh selector,
-SDK hand view and grouped global adjustments. It opens without optional hand tools.
+`/hands/` edits workspace hand presets: a skeleton provider, optional desktop hand-mesh selector,
+SDK hand view and grouped adjustments for the selected preset. It opens without optional hand tools.
 Choosing Skeleton provider saves silently for the next app launch; a failed save retains the choice with an inline retry.
 The sidebar omits routine source status/guidance. Viewing this page never starts hardware.
 Start/Stop sits above Skeleton provider. Rejected observations keep a visible diagnostic line with value kind, joint index and count; report that line if real tracking fails. Stalled clears hands/holds after 250 ms and shows dash tracking fps; fresh input resumes, or ten seconds without fresh usable input ends the owned session. Start returns only after worker teardown and ownership release. If cleanup cannot be verified, Retry cleanup replaces permanent Stopping rather than pretending the camera is free. See [session ownership and deadlines](hand-provider-sessions.md).
@@ -13,9 +13,36 @@ Hands (or Hands (unavailable)); its saved value remains `hand`, so existing app 
 
 ## Post-processing
 
-Post-processing appears below Skeleton provider only when at least one mesh plugin is installed; otherwise its entire root is hidden, including its heading and empty state, without clearing stored settings. When visible, the selector offers None or an installed mesh plugin, with its settings and status underneath. Committed changes reach the active Hands session or compatible managed desktop app asynchronously; they do not save unfinished adjustment inputs. Selection/settings share the global Hands profile. Saved, processor-applied and actually drawing generations are distinct. Older app bundles may require rebuild/relaunch.
+Post-processing appears below Skeleton provider only when at least one mesh plugin is installed; otherwise its entire root is hidden, including its heading and empty state, without clearing stored settings. When visible, the selector offers None or an installed mesh plugin, with its settings and status underneath. Committed changes reach the active Hands session or compatible managed desktop app asynchronously; they do not save unfinished adjustment inputs. Selection/settings belong to the selected preset. Saved, processor-applied and actually drawing generations are distinct. Older app bundles may require rebuild/relaunch.
 
 A selected plugin adds only a mesh from the final processed skeleton, never changes input/gestures/interaction, and runs for explicit Hands sessions and desktop apps launched from this panel. The Hands viewport dispatches its final sampled SDK pose after interaction and draws through the same SDK mesh visual as apps. Geometry changes, acquisition loss and retired settings fence old mesh; Stop/page disposal closes its client and releases GPU geometry. Missing, late or failed output leaves skeleton visibility governed by the person's Joints/Bones switches. Mesh uses opaque, single-sided lighting and the existing bone colour; Skeleton opacity affects only the skeleton. Joints and Bones never automatically hide mesh or one another. Browser previews, published web builds and offline packages remain skeleton-only. No actual mesh processor or model is bundled by this mechanism; see [plugin setup and contract](hand-mesh-plugins.md).
+
+## Presets and app settings
+
+The presets icon appears on Setup, Transform, Display and Mesh, but not Log. Default is always first and is
+editable, never renamed or deleted. Add preset copies the selected preset and selects the copy. Right-click a
+named preset to Rename, Duplicate or Delete; Default offers only Duplicate. A rename keeps its stable id.
+Reset to defaults resets Transform, Display and the chosen Mesh layer's settings, retaining its provider and layer.
+Edits stay in the selected preset, which remains checked. Presets saved by older versions in this browser are
+imported once into the workspace; successful import removes the browser copy, and duplicate names get a number.
+Other browsers connected to the same workspace see the same presets and selection.
+
+Every app has **Settings → Hands → Hand preset**, above any component settings. The choice is disabled while
+that app runs. Workspace apps save the id in `xrb-project.json`; read-only embedded apps use personal run settings.
+An absent or deleted choice silently uses Default without rewriting the app's reference.
+
+Run, Publish and Build package resolve the app's preset once when the operation starts. Selecting a different
+preset on Hands does not retarget a running app. Adjustment and mesh edits reach only a run started with the
+edited preset; renaming or deleting its preset leaves its current values intact. Skeleton-provider changes apply
+on the next launch, not by opening another device mid-run. The Hands session follows the editor's selection.
+Apps opened from a panel-launched Launcher inherit that running Launcher's provider and profile, even if their
+own choice differs; starting the same app directly uses its own choice.
+
+Publications and packages embed their build-time skeleton profile and packages freeze the provider. Later edits
+or deletion cannot change them; rebuild to adopt new values. An app opened from a packaged Launcher uses its own
+package's embedded profile, not the Launcher's. Mesh choice/settings are stored in presets and used for managed
+desktop runs only: browser preview, publication and offline packaging remain skeleton-only. Shipping mesh is
+separate work.
 
 ## Independent modules
 
@@ -65,9 +92,12 @@ storage operations use `/api/hands/tools/`. No device/model/inference/fusion mod
 
 ## Data
 
-Global source, adjustments and mesh selection/settings belong to workspace `config/hands/profile.json`.
+Default's source, adjustments and mesh selection/settings stay in workspace `config/hands/profile.json`, unchanged
+by introducing presets. Named presets and the shared editor selection live in `config/hands/presets.json`.
+Saves are bounded, validated, revision-checked atomic replacements. A malformed preset store is reported, never
+automatically reset; Default remains usable. Provider calibration is never copied into a preset.
 The existing right-side component owns both standard direct-panel groups, independent immediate resets, committed-edit saves and revision/delivery handling;
-see [global adjustment behaviour](hand-adjustments.md).
+see [adjustment behaviour](hand-adjustments.md).
 Legacy pose CSV remains in `.xrb/hand-tracking/recordings/`; optional calibration/preferences remain in
 `config/plugins/input-hands/preferences.json`. Exports and models stay in their existing locations.
 The page redesign does not migrate, delete or rewrite user data. Replay preserves a recording's coordinate space

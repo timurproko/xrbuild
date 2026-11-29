@@ -47,6 +47,8 @@ import { ManagedTools } from './managed-tools.ts';
 import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { CalibrationTools } from './calibration-tools.ts';
+import { DebugTools } from './debug-tools.ts';
+import { readHandPresetsState, handPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { listMonitors } from './monitors.ts';
 import { applyLayout, readLayout, validateLayout, type Layout } from './layout.ts';
@@ -251,6 +253,7 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     section: p.section,
     dir: path.relative(await fs.realpath(p.readOnly ? panel.repo : projects), p.dir).split(path.sep).join('/'),
     manifest: m,
+    handPresets: await readHandPresetsState(panel.repo, panel.workspace).then(s => handPresetsList(s).presets, () => [{ id: 'default', name: 'Default' }]),
     componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
     errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
     manifestMtimeMs: p.manifestMtimeMs,
@@ -298,6 +301,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) managedTools.invalidatePluginRuntimes(); await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
   const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
+  const debugTools = new DebugTools(core, workspace);
   const autoRoute = opts.autoRoute;
   let autoRouteWork: Promise<string | null> | null = null;
 
@@ -334,6 +338,19 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname.startsWith('/calibration/tools/') || url.pathname.startsWith('/api/calibration/')) {
       if (await calibrationTools.handle(req, res)) return;
       throw new HttpError(404, 'not found');
+    }
+    if (url.pathname === '/api/debug' && method === 'GET') return sendJson(res, 200, await debugTools.status());
+    if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      if (await debugTools.handle(req, res)) return;
+      throw new HttpError(404, 'not found');
+    }
+    if (method === 'GET' && url.pathname === '/charts/index.js') {
+      // The shared chart library: dependency-free browser modules, served as they are.
+      const source = await fs.readFile(path.join(core, 'packages', 'charts', 'src', 'index.js'));
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(source);
+      return;
     }
     if (url.pathname === '/api/hands/session' || url.pathname.startsWith('/api/hands/session/')) {
       await panel.handSessions.handle(req, res); return;
@@ -407,7 +424,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url), false)); return;
+        res.end(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false)); return;
       }
       return serveStatic(res, entry, file);
     }
@@ -431,6 +448,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
         return serveStatic(res, uiDir, 'calibration.html');
+      }
+      if (url.pathname === '/debug/') {
+        if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
+        if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
+        return serveStatic(res, uiDir, 'debug.html');
       }
       if (url.pathname === '/hands/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
@@ -474,6 +496,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (is('GET', 'navigation')) {
       const navigation = await managedTools.navigation();
       return sendJson(res, 200, { ...navigation, tools: [...navigation.tools,
+        ...(await debugTools.available() ? [{ id: 'debug', label: 'Debug', url: new URL('/debug/', url).href }] : []),
         ...(opts.developerMode === true ? [{ id: 'design-system', label: 'Design', url: new URL('/design', url).href }] : []),
       ] });
     }
@@ -786,6 +809,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await managedTools.close();
       await handsTools.close();
       await calibrationTools.close();
+      await debugTools.close();
       await panel.dispose();
       server.closeIdleConnections();
       await closed;

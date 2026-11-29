@@ -51,7 +51,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/);
   assert.match(app, /const projectActions =[\s\S]*id="out-path"[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/);
   assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lockedByRun[\s\S]*?\}>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}<\/div><\/section>`, p\.id\)/);
-  assert.match(app, /view: `\$\{fullBox\}\$\{viewBox\}`/);
+  assert.match(app, /view: `\$\{fullBox\}\$\{viewBox\}\$\{debugSelect\(p\)\}`/);
   assert.match(app, /3D displays always run fullscreen\.[\s\S]*checked disabled> Fullscreen/);
   assert.match(html, /id="display-menu"[\s\S]*data-act="refresh-displays"[^>]*>Refresh displays/);
   assert.match(app, /name="display"[\s\S]*closest\('\.dropdown'\)[\s\S]*contextmenu/);

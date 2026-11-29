@@ -1,0 +1,325 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { createServer } from '../src/server.ts';
+import { REPO } from '../src/env.ts';
+import { freePort } from '../src/host-runner.ts';
+import { DebugTools } from '../src/debug-tools.ts';
+import { validateRunOverrides } from '../src/project-run-settings.ts';
+import { navigationItems } from '../ui/navigation.js';
+// @ts-ignore browser modules without type declarations
+import * as presets from '../../../embedded/plugins/debug/browser/presets.mjs';
+// @ts-ignore
+import { createPresetStore } from '../../../embedded/plugins/debug/preset-store.mjs';
+// @ts-ignore
+import { createDebugClient, encodeControl, decodeDebug, decodeImage, MSG_DEBUG, MSG_DEBUG_CONTROL } from '../../../embedded/plugins/debug/browser/client.mjs';
+// @ts-ignore
+import { createCards, CORE_TOPICS, defaultReason, formatValue } from '../../../embedded/plugins/debug/browser/cards.mjs';
+// @ts-ignore
+import { libraryGroups } from '../../../embedded/plugins/debug/browser/board.mjs';
+// @ts-ignore
+import * as charts from '../../charts/src/index.js';
+// @ts-ignore
+import { FakeDocument } from '../../charts/test/fake-dom.js';
+
+const parent = process.env.XRB_TEST_ROOT ?? path.resolve(REPO, '.artifacts');
+async function scratch(name: string) { await fs.mkdir(parent, { recursive: true }); return fs.mkdtemp(path.join(parent, `${name}-`)); }
+
+// ---- presets
+
+test('built-in presets, validation and reset keep user presets', () => {
+  const doc = presets.defaultPresets();
+  assert.deepEqual(doc.presets.map((p: any) => p.id), ['performance', 'cameras', 'everything']);
+  assert.equal(doc.defaultPreset, 'performance');
+  assert.throws(() => presets.validatePresets({ ...doc, version: 2 }), /version/);
+  assert.throws(() => presets.validatePresets({ ...doc, defaultPreset: 'missing' }), /default/);
+  assert.throws(() => presets.validatePresets({ ...doc, presets: [{ id: 'a', name: 'A', cards: ['core.frame', 'core.frame'] }], defaultPreset: 'a' }), /distinct/);
+  assert.throws(() => presets.validatePresets({ ...doc, presets: [{ id: 'a', name: 'A', cards: ['other.x'] }], defaultPreset: 'a' }), /topic/);
+  let edited = presets.setCards(doc, 'performance', ['core.cameras']);
+  edited = presets.renamePreset(edited, 'cameras', 'Mine');
+  const added = presets.addPreset(edited, 'Mine', ['core.frame']);
+  assert.equal(added.id, 'mine-2');
+  const reset = presets.resetPresets(presets.setDefaultPreset(added.document, added.id));
+  assert.deepEqual(reset.presets.slice(0, 3), presets.defaultPresets().presets, 'built-ins return to their cards and names');
+  assert.deepEqual(reset.presets[3], { id: 'mine-2', name: 'Mine 2', cards: ['core.frame'] }, 'user presets remain');
+  assert.equal(reset.defaultPreset, 'mine-2');
+});
+
+test('presets menu edits: add, rename, duplicate, delete', () => {
+  let doc = presets.defaultPresets();
+  const dup = presets.duplicatePreset(doc, 'cameras');
+  assert.deepEqual(dup.document.presets.at(-1), { id: 'cameras-copy', name: 'Cameras copy', cards: ['core.frame', 'core.cameras'] });
+  doc = presets.renamePreset(dup.document, 'cameras-copy', '  Lab  ');
+  assert.equal(doc.presets.at(-1).name, 'Lab');
+  assert.throws(() => presets.renamePreset(doc, 'cameras-copy', ''), /name/);
+  doc = presets.setDefaultPreset(doc, 'cameras-copy');
+  doc = presets.deletePreset(doc, 'cameras-copy');
+  assert.equal(doc.defaultPreset, 'performance', 'deleting the default falls back to the first preset');
+  let one = presets.validatePresets({ version: 1, defaultPreset: 'a', presets: [{ id: 'a', name: 'A', cards: [] }] });
+  assert.throws(() => presets.deletePreset(one, 'a'), /at least one/);
+});
+
+test('board ordering: add at the end, remove, drag onto another card takes its position', () => {
+  let cards = presets.addCard(['core.frame'], 'core.session');
+  assert.deepEqual(cards, ['core.frame', 'core.session']);
+  assert.deepEqual(presets.addCard(cards, 'core.frame'), cards, 'no duplicate');
+  cards = presets.addCard(cards, 'core.cameras');
+  assert.deepEqual(presets.moveCard(cards, 'core.cameras', 'core.frame'), ['core.cameras', 'core.frame', 'core.session']);
+  assert.deepEqual(presets.moveCard(cards, 'core.frame', 'core.cameras'), ['core.session', 'core.cameras', 'core.frame']);
+  assert.deepEqual(presets.removeCard(cards, 'core.session'), ['core.frame', 'core.cameras']);
+});
+
+test('per-app preset resolution: own, None, default and the deleted-preset fallback', () => {
+  const doc = presets.defaultPresets();
+  assert.equal(presets.resolveAppPreset(doc, 'cameras').preset.id, 'cameras');
+  assert.deepEqual(presets.resolveAppPreset(doc, 'none'), { id: 'none', preset: null, fallback: false });
+  assert.equal(presets.resolveAppPreset(doc, '').id, 'performance');
+  assert.equal(presets.resolveAppPreset(doc, undefined).fallback, false);
+  const gone = presets.resolveAppPreset(doc, 'deleted');
+  assert.equal(gone.id, 'performance'); assert.equal(gone.fallback, true);
+  assert.deepEqual(validateRunOverrides({ debugPreset: 'cameras' }), { debugPreset: 'cameras' });
+  assert.deepEqual(validateRunOverrides({ debugPreset: 'none' }), { debugPreset: 'none' });
+  assert.throws(() => validateRunOverrides({ debugPreset: 'Bad Id' }), /unsupported/);
+  assert.throws(() => validateRunOverrides({ debugPreset: 3 }), /unsupported/);
+});
+
+// ---- store
+
+test('preset store: defaults, atomic writes, conflicts, corrupt files and interrupted saves', async () => {
+  const dir = await scratch('debug-presets');
+  try {
+    const store = createPresetStore(dir);
+    const first = await store.read();
+    assert.equal(first.revision, 'missing');
+    assert.deepEqual(first.document, presets.defaultPresets());
+    await assert.rejects(fs.stat(path.join(dir, 'presets.json')), /ENOENT/, 'reading never creates the file');
+    const edited = presets.setCards(first.document, 'performance', ['core.session', 'core.frame']);
+    const saved = await store.write(edited, first.revision);
+    assert.deepEqual(saved.document, edited);
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'presets.json'), 'utf8')), edited);
+    await assert.rejects(store.write(first.document, first.revision), (e: any) => e.status === 409);
+    await assert.rejects(store.write({ version: 1 }, saved.revision), /Invalid debug presets/);
+
+    // An interrupted save (the rename never happens) leaves the previous file readable and no staged file.
+    const failing = createPresetStore(dir, { open: fs.open, rename: async () => { throw new Error('power loss'); } });
+    await assert.rejects(failing.write(presets.setCards(edited, 'performance', []), saved.revision), /power loss/);
+    assert.deepEqual((await store.read()).document, edited);
+    assert.deepEqual((await fs.readdir(dir)).filter(f => f.endsWith('.tmp')), []);
+
+    // A corrupt file reads as the defaults with a problem; the next save keeps a copy and replaces it.
+    await fs.writeFile(path.join(dir, 'presets.json'), '{ not json');
+    const corrupt = await store.read();
+    assert.match(corrupt.problem, /could not be read/);
+    assert.deepEqual(corrupt.document, presets.defaultPresets());
+    const repaired = await store.reset(corrupt.revision);
+    assert.equal(repaired.problem, undefined);
+    assert.equal(await fs.readFile(path.join(dir, 'presets.corrupt.json'), 'utf8'), '{ not json');
+
+    // Reset restores the built-ins and keeps user presets.
+    const added = presets.addPreset(repaired.document, 'Lab', ['core.cameras']);
+    const withUser = await store.write(presets.setCards(added.document, 'everything', []), repaired.revision);
+    const reset = await store.reset(withUser.revision);
+    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, ['core.frame', 'core.session', 'core.cameras']);
+    assert.ok(reset.document.presets.some((p: any) => p.id === 'lab'));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+// ---- topic client
+
+class FakeSocket {
+  static last: FakeSocket | null = null;
+  binaryType = ''; readyState = 0; sent: ArrayBuffer[] = [];
+  onopen: (() => void) | null = null; onclose: (() => void) | null = null; onerror: (() => void) | null = null; onmessage: ((e: { data: unknown }) => void) | null = null;
+  url: string;
+  constructor(url: string) { this.url = url; FakeSocket.last = this; }
+  send(data: ArrayBuffer) { this.sent.push(data); }
+  close() { this.readyState = 3; }
+  open() { this.readyState = 1; this.onopen?.(); }
+  receive(data: ArrayBuffer) { this.onmessage?.({ data }); }
+}
+function hostMessage(op: object, type = MSG_DEBUG) {
+  const json = new TextEncoder().encode(JSON.stringify(op)), out = new Uint8Array(16 + json.length);
+  out[0] = type; out[1] = 2; out.set(json, 16);
+  return out.buffer;
+}
+const controls = (socket: FakeSocket) => socket.sent.map(b => JSON.parse(new TextDecoder().decode(new Uint8Array(b, 16))));
+function image(stream: number, w: number, h: number, label = 'IR') {
+  const l = new TextEncoder().encode(label), out = new Uint8Array(16 + 12 + l.length + 20 + w * h), v = new DataView(out.buffer);
+  out[0] = 10 + stream; out[1] = 2; out[16] = stream; out[17] = 1; out[18] = 1; out[19] = l.length;
+  v.setUint16(20, w, true); v.setUint16(22, h, true); v.setUint16(24, w * 2, true); v.setUint16(26, h * 2, true);
+  out.set(l, 28); v.setFloat32(28 + l.length, 4, true); v.setFloat32(28 + l.length + 16, 0.9, true);
+  return out.buffer;
+}
+
+test('debug control and host messages encode and decode per the wire contract', () => {
+  const buffer = encodeControl({ op: 'watch', topics: ['core.frame'] });
+  assert.equal(new DataView(buffer).getUint8(0), MSG_DEBUG_CONTROL);
+  assert.equal(new DataView(buffer).getUint8(1), 2);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 16))), { op: 'watch', topics: ['core.frame'] });
+  assert.equal(decodeDebug(hostMessage({ op: 'declare', topic: 'core.x', title: 'X', group: 'G', kind: 'gauge', fields: [] })), null, 'unknown kind');
+  assert.equal(decodeDebug(hostMessage({ op: 'data', topic: 'other.x', values: {} })), null, 'outside namespaces');
+  assert.equal(decodeDebug(hostMessage({ op: 'data', topic: 'core.x', values: { a: 'x'.repeat(20000) } })), null, 'oversized');
+  assert.deepEqual(decodeDebug(hostMessage({ op: 'watched', topics: ['core.frame', 3] })), { op: 'watched', topics: ['core.frame'] });
+  const decoded = decodeImage(image(2, 2, 2));
+  assert.equal(decoded.stream, 2); assert.equal(decoded.label, 'IR'); assert.equal(decoded.boxes.length, 1); assert.equal(decoded.fullWidth, 4);
+});
+
+test('the client watches exactly the subscribed topics and ignores undeclared or malformed data once', () => {
+  const warnings: string[] = [];
+  const client = createDebugClient({ WebSocket: FakeSocket, warn: (m: string) => warnings.push(m) });
+  const seen: any[] = [];
+  const stop = client.subscribe('core.frame', (e: any) => seen.push(e));
+  client.connect('ws://127.0.0.1:1/?token=t');
+  const socket = FakeSocket.last!;
+  socket.open();
+  assert.deepEqual(controls(socket), [{ op: 'watch', topics: ['core.frame'] }]);
+  socket.receive(hostMessage({ op: 'data', topic: 'core.frame', t: 1, values: { fps: 60 } }));
+  socket.receive(hostMessage({ op: 'data', topic: 'core.frame', t: 1, values: { fps: 60 } }));
+  assert.equal(warnings.length, 1, 'undeclared topic logged once');
+  socket.receive(hostMessage({ op: 'declare', ...CORE_TOPICS['core.frame'] }));
+  socket.receive(hostMessage({ op: 'data', topic: 'core.frame', t: 2, values: { fps: 59 } }));
+  assert.equal(seen.at(-1).values.fps, 59);
+  socket.receive(new Uint8Array([MSG_DEBUG, 2, ...new Array(14).fill(0), 123, 34]).buffer);
+  socket.receive(new Uint8Array([MSG_DEBUG, 2, ...new Array(14).fill(0), 123, 34]).buffer);
+  assert.equal(warnings.length, 2, 'malformed logged once');
+  const cams: any[] = [];
+  socket.receive(image(0, 2, 2));
+  assert.equal(cams.length, 0);
+  const stopCams = client.subscribe('core.cameras', (e: any) => cams.push(e));
+  assert.deepEqual(controls(socket).at(-1), { op: 'watch', topics: ['core.cameras', 'core.frame'] });
+  socket.receive(image(0, 2, 2));
+  assert.equal(cams.at(-1).image.label, 'IR');
+  stopCams(); stop();
+  assert.deepEqual(controls(socket).at(-1), { op: 'watch', topics: [] }, 'nothing watched once nobody subscribes');
+  client.connect(null);
+  assert.equal(client.connected, false);
+  client.close();
+});
+
+// ---- cards
+
+const doc = () => { const d = new FakeDocument(); const el = d.createElement('div'); d.body.appendChild(el); return el; };
+function fakeClient() {
+  const subs = new Map<string, Set<(e: any) => void>>();
+  return {
+    connected: true, subs,
+    subscribe(topic: string, fn: (e: any) => void) { if (!subs.has(topic)) subs.set(topic, new Set()); subs.get(topic)!.add(fn); fn({ topic, declaration: null, values: null }); return () => subs.get(topic)!.delete(fn); },
+    emit(topic: string, event: object) { for (const fn of subs.get(topic) ?? []) fn({ topic, declaration: null, values: null, ...event }); },
+  };
+}
+
+test('cards render recorded topic messages: frame, generic metrics, record and images', () => {
+  const lib = createCards(charts);
+  assert.equal(lib.cardFor('core.frame', 'metrics'), lib.SPECIALISED['core.frame']);
+  assert.equal(lib.cardFor('app.custom', 'metrics'), lib.KINDS.metrics);
+  assert.equal(lib.cardFor('app.custom', 'gauge'), null);
+  const client = fakeClient(), root = doc();
+  const view = lib.mountCards(root, ['core.frame', 'app.temps', 'core.session', 'core.cameras'], { client });
+  const card = (topic: string) => root.children.find((c: any) => c.dataset.topic === topic);
+  const frame = CORE_TOPICS['core.frame'];
+  client.emit('core.frame', { declaration: frame, values: { fps: 59.6, frameMs: 16.8, avgFps: 58.2, low1: 41, low01: 20, renderMs: 3.2, latencyMs: null } });
+  const frameText = card('core.frame').textContent;
+  assert.match(frameText, /59\.6/); assert.match(frameText, /1% low/); assert.match(frameText, /41 fps/); assert.match(frameText, /20 fps/);
+  const tones = card('core.frame').all().filter((e: any) => /xrb-debug-(good|warn|bad)/.test(e.className)).map((e: any) => e.className.split(' ').at(-1));
+  assert.deepEqual(tones, ['xrb-debug-good', 'xrb-debug-good', 'xrb-debug-warn', 'xrb-debug-bad', 'xrb-debug-good'], 'fps, average, 1%, 0.1% and render coloured by the declared thresholds');
+  const temps = { op: 'declare', topic: 'app.temps', title: 'Temps', group: 'App', kind: 'metrics', fields: [{ key: 'gpu', label: 'GPU', unit: '°C', good: 60, warn: 80 }] };
+  client.emit('app.temps', { declaration: temps, values: { gpu: 72.5 } });
+  assert.match(card('app.temps').textContent, /Temps/); assert.match(card('app.temps').textContent, /72\.5 °C/);
+  client.emit('core.session', { declaration: CORE_TOPICS['core.session'], values: { uptime: 125, clients: 2, handState: 'running', handsHz: 60, hands: 1, eyeSize: '1920x1080', latencyMs: 31 } });
+  assert.match(card('core.session').textContent, /2m 05s/); assert.match(card('core.session').textContent, /1920x1080/);
+  client.emit('core.cameras', { declaration: CORE_TOPICS['core.cameras'] });
+  assert.match(card('core.cameras').textContent, /No stream/);
+  client.emit('core.cameras', { declaration: CORE_TOPICS['core.cameras'], image: decodeImage(image(1, 2, 2, 'Colour')) });
+  assert.doesNotMatch(card('core.cameras').textContent, /No stream/);
+  assert.match(card('core.cameras').textContent, /Colour · 1 box/);
+  view.dispose();
+  assert.equal(root.children.length, 0);
+  assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'disposing unsubscribes every card');
+});
+
+test('cards show empty values without an app and an unavailable reason for unpublished topics', () => {
+  const lib = createCards(charts), root = doc();
+  const idle = { ...fakeClient(), connected: false };
+  const view = lib.mountCards(root, ['core.frame', 'app.gone'], { client: idle });
+  const [frame, gone] = root.children;
+  assert.equal(frame.dataset.state, 'unavailable');
+  assert.match(frame.textContent, /No app is running/);
+  assert.match(frame.textContent, /1% low/, 'the core card keeps its layout with empty values');
+  assert.match(gone.textContent, /No app is running/);
+  view.dispose();
+  assert.equal(defaultReason('app.gone', { running: true, declared: false }), 'Nothing in the running app publishes this topic.');
+  assert.match(defaultReason('core.cameras', { running: true, declared: false }), /camera images/);
+  assert.equal(formatValue(null), '–'); assert.equal(formatValue(3661, 's'), '1h 01m'); assert.equal(formatValue(16.66, 'ms'), '16.7 ms');
+});
+
+test('the library groups cards by source with their board state and reasons', () => {
+  const declarations = new Map([['app.temps', { topic: 'app.temps', title: 'Temps', group: 'My app', kind: 'metrics', fields: [] }], ['core.frame', CORE_TOPICS['core.frame']]]);
+  const groups = libraryGroups({ declarations, running: true, cards: ['core.frame', 'app.missing'] });
+  assert.deepEqual(groups.map((g: any) => g.group), ['App', 'Input', 'My app', 'Performance']);
+  const entries = Object.fromEntries(groups.flatMap((g: any) => g.entries).map((e: any) => [e.topic, e]));
+  assert.equal(entries['core.frame'].checked, true); assert.equal(entries['core.frame'].available, true);
+  assert.equal(entries['core.session'].checked, false); assert.match(entries['core.session'].reason, /does not publish/);
+  assert.equal(entries['app.missing'].checked, true); assert.match(entries['app.missing'].reason, /Nothing in the running app/);
+  assert.match(libraryGroups({ running: false, cards: [] }).flatMap((g: any) => g.entries)[0].reason, /No app is running/);
+});
+
+// ---- panel integration
+
+async function panel(disabled: boolean, run: (base: string, root: string) => Promise<void>) {
+  const root = await scratch('debug-panel'), port = await freePort();
+  if (disabled) await fs.writeFile(path.join(root, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
+  const app = createServer({ repo: REPO, workspace: root, port });
+  await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
+  try { await run(`http://127.0.0.1:${port}`, root); } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+}
+
+test('Debug page, menu entry, modules and workspace presets with the plugin enabled', async () => {
+  const items = navigationItems('http://127.0.0.1:5180', [{ id: 'debug', label: 'Debug', url: 'http://127.0.0.1:5180/debug/' }], 'debug');
+  assert.deepEqual(items.slice(0, 3).map((i: any) => i.id), ['projects', 'hands', 'debug']);
+  assert.equal(items.find((i: any) => i.id === 'debug').current, true);
+  assert.equal(navigationItems('http://127.0.0.1:5180', [], 'projects').some((i: any) => i.id === 'debug'), false);
+  await panel(false, async (base, root) => {
+    const status = await fetch(base + '/api/debug').then(r => r.json());
+    assert.equal(status.available, true, status.reason);
+    assert.equal((await fetch(base + '/debug/')).status, 200);
+    for (const module of [status.board, status.cards, status.client, status.presets, status.style, status.charts]) assert.equal((await fetch(base + module)).status, 200, module);
+    assert.equal((await fetch(base + '/debug/tools/preset-store.mjs')).status, 404, 'only browser modules are served');
+    const navigation = await fetch(base + '/api/navigation').then(r => r.json());
+    assert.ok(navigation.tools.some((t: any) => t.id === 'debug'));
+    const first = await fetch(base + '/api/debug/presets').then(r => r.json());
+    await assert.rejects(fs.stat(path.join(root, 'config')), /ENOENT/, 'opening the page writes nothing');
+    const document = presets.setCards(first.document, 'performance', ['core.session', 'core.frame']);
+    const put = await fetch(base + '/api/debug/presets', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: first.revision, document }) });
+    assert.equal(put.status, 200);
+    // Another browser reads the same presets and order from the workspace.
+    const again = await fetch(base + '/api/debug/presets').then(r => r.json());
+    assert.deepEqual(again.document.presets[0].cards, ['core.session', 'core.frame']);
+    assert.ok(await fs.stat(path.join(root, 'config', 'plugins', 'debug', 'presets.json')));
+    const stale = await fetch(base + '/api/debug/presets', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: first.revision, document }) });
+    assert.equal(stale.status, 409);
+    const reset = await fetch(base + '/api/debug/presets/reset', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: again.revision }) }).then(r => r.json());
+    assert.deepEqual(reset.document.presets[0].cards, ['core.frame', 'core.session']);
+  });
+});
+
+test('with the Debug plugin disabled or absent there is no page module, menu entry or preset API', async () => {
+  await panel(true, async (base) => {
+    const status = await fetch(base + '/api/debug').then(r => r.json());
+    assert.equal(status.available, false);
+    assert.match(status.reason, /disabled/);
+    const navigation = await fetch(base + '/api/navigation').then(r => r.json());
+    assert.equal(navigation.tools.some((t: any) => t.id === 'debug'), false);
+    assert.equal((await fetch(base + '/api/debug/presets')).status, 404);
+    assert.equal((await fetch(base + '/debug/tools/cards.mjs')).status, 404);
+    assert.equal((await fetch(base + '/charts/index.js')).status, 200, 'charts do not depend on the Debug module');
+  });
+  const empty = await scratch('debug-absent');
+  try {
+    const tools = new DebugTools(empty, empty);
+    const status = await tools.status();
+    assert.equal(status.available, false);
+    assert.match(String(status.reason), /not installed/);
+    await tools.close();
+  } finally { await fs.rm(empty, { recursive: true, force: true }); }
+});

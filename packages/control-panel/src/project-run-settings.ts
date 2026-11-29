@@ -5,6 +5,7 @@ import path from 'node:path';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
 import { projectFile } from './embedded-projects.ts';
+import { validHandPresetId } from './hand-preset-id.ts';
 import { HttpError } from './http.ts';
 import { MANIFEST, logicalInputs, selectionOf, type Manifest, type Project } from './projects.ts';
 import { providerRunSchemas, applyProviderRunOverrides, selectedRunProviders, privateRunField, type ProviderRunOverride, type ProviderRunSchema, type ProviderSettingsOptions } from './project-provider-settings.ts';
@@ -16,6 +17,9 @@ export interface ProjectRunValues {
   fullscreen: boolean;
   flat: boolean;
   cameraView: boolean;
+  /** Debug preset: absent uses the global default, a preset id selects it, `none` shows no Debug card. */
+  debugPreset?: string;
+  handPreset?: string;
   providerSettings?: Record<string, ProviderRunOverride>;
 }
 export type ProjectRunOverrides = Partial<ProjectRunValues>;
@@ -28,6 +32,7 @@ export interface ProjectRunSettings {
 }
 const MAX_BYTES = 8192;
 const PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const DEBUG_PRESET = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 export const projectStorageKey = (p: Project) => p.origin === 'bundled' && !p.workingRoot
@@ -49,9 +54,11 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
   for (const [key, field] of Object.entries(value)) {
     let valid = false;
     if (key === 'inputs') valid = Array.isArray(field) && field.length <= 16 && field.every(input => typeof input === 'string' && PROVIDER.test(input) && input !== 'none') && new Set(field).size === field.length;
+    if (key === 'handPreset') valid = validHandPresetId(field);
     if (key === 'display') valid = typeof field === 'string' && PROVIDER.test(field);
     if (key === 'monitor') valid = Number.isInteger(field) && Number(field) >= 0 && Number(field) <= 255;
     if (['fullscreen', 'flat', 'cameraView'].includes(key)) valid = typeof field === 'boolean';
+    if (key === 'debugPreset') valid = typeof field === 'string' && DEBUG_PRESET.test(field);
     if (key === 'providerSettings') valid = object(field) && Object.keys(field).length <= 16 && Object.entries(field).every(([provider, record]) =>
       PROVIDER.test(provider) && object(record) && Object.keys(record).every(key => ['owner', 'schema', 'values'].includes(key))
       && typeof record.owner === 'string' && /^(bundled|workspace):[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(record.owner)
@@ -63,7 +70,7 @@ export function validateRunOverrides(value: unknown): ProjectRunOverrides {
 }
 function defaultsOf(m: Manifest): ProjectRunValues {
   const selection = selectionOf(m), desktop = m.plugins?.desktop;
-  return { inputs: [...selection.inputs ?? []], display: selection.display,
+  return { inputs: [...selection.inputs ?? []], display: selection.display, handPreset: m.handPreset ?? 'default',
     monitor: Number.isInteger(desktop?.monitor) && Number(desktop?.monitor) >= 0 && Number(desktop?.monitor) <= 255 ? Number(desktop!.monitor) : 0,
     fullscreen: desktop?.fullscreen === true, flat: false, cameraView: false };
 }
@@ -162,6 +169,6 @@ export function withRunSettings(p: Project, settings: ProjectRunSettings): Proje
   const m = requireBundled(p), selected = new Set([...selectedRunProviders(p, settings.values), ...(settings.providerSchemas ?? []).map(s => s.provider)]);
   const plugins = { ...m.plugins };
   for (const [provider, record] of Object.entries(settings.values.providerSettings ?? {})) if (selected.has(provider)) plugins[provider] = { ...plugins[provider], ...record.values };
-  return { ...p, manifest: { ...m, inputs: [...settings.values.inputs], display: settings.values.display,
+  return { ...p, manifest: { ...m, inputs: [...settings.values.inputs], display: settings.values.display, handPreset: settings.values.handPreset ?? 'default',
     plugins: { ...plugins, desktop: { ...plugins.desktop, fullscreen: settings.values.fullscreen, monitor: settings.values.monitor } } } };
 }

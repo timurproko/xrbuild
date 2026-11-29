@@ -38,14 +38,14 @@ export async function readHandsState(core: string, workspace: string): Promise<H
   try { profile = handProfile(raw); } catch (error) { throw new HttpError(409, `Hands profile: ${(error as Error).message}`); }
   return { exists: true, provider: raw.provider as HandProviderKey | null, revision: hash(bytes), raw, profile };
 }
-export async function saveHandsState(core: string, workspace: string, provider: unknown, revision: unknown): Promise<HandsState> {
+export async function saveHandsState(core: string, workspace: string, provider: unknown, revision: unknown, write = writeHandsState): Promise<HandsState> {
   if (provider !== null && !validHandProviderKey(provider)) throw new HttpError(400, 'A valid hand provider identity is required');
-  return writeHandsState(core, workspace, revision, () => ({ provider }));
+  return write(core, workspace, revision, () => ({ provider }));
 }
-export async function saveHandAdjustments(core: string, workspace: string, value: unknown, revision: unknown, initialProvider: HandProviderKey | null = null): Promise<HandsState> {
+export async function saveHandAdjustments(core: string, workspace: string, value: unknown, revision: unknown, initialProvider: HandProviderKey | null = null, write = writeHandsState): Promise<HandsState> {
   let profile: HandProfile;
   try { profile = handProfile(value); } catch (error) { throw new HttpError(400, (error as Error).message); }
-  return writeHandsState(core, workspace, revision, state => ({ provider: state.exists ? state.provider : initialProvider,
+  return write(core, workspace, revision, state => ({ provider: state.exists ? state.provider : initialProvider,
     offsetMm: profile.offsetMm, sizeFactor: profile.sizeFactor,
     appearance: { ...Object.fromEntries(Object.entries(state.raw.appearance as object ?? {}).filter(([k]) => !Object.hasOwn(HAND_APPEARANCE_DEFAULTS, k))), ...profile.appearance } }));
 }

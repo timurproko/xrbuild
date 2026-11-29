@@ -39,6 +39,8 @@ toolchain. Installation requires your consent and may show an administrator prom
 
 **Settings → Apps (core) → Theme** offers System, Light and Dark, applied immediately and saved only in this browser. The **Dev shortcut** (or repository-development CLI) exposes **Design** in the app menu. Its [gallery](packages/control-panel/ui/DESIGN-SYSTEM.md#appearance-and-case-gallery) at `/design` collects shared components in Main and simulated workflow cases without installing anything; normal user launches do not show that menu entry.
 
+The **[Debug module](docs/debug.md)** composes live diagnostic cards (frame rate and lows, session, input cameras) into workspace presets; each app picks a preset, shown live on its page while it runs.
+
 The **[Calibration module](docs/calibration.md)** measures the transform between two depth cameras for hand providers, independently of Hands. It retains existing saved results and needs the optional calibration plugin and explicitly prepared native bridge for capture; opening the page starts no device.
 
 The core runs without any device: the `desktop` display shows the page in a window and the `simulated`
@@ -90,12 +92,14 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
   contract in [`packages/control-panel/src/packagers.ts`](packages/control-panel/src/packagers.ts).
 - **Settings:** `--plugin.<name>.<key>=<value>`, or the project's `plugins.<name>` section.
 
-An app selects **Mouse**, **Keyboard** and **Hand** as input methods. **Hands** in the app menu chooses one
-skeleton provider globally for the selected workspace, with availability and next-launch status; opening it starts
-no capture. When no choice exists, exactly one installed enabled real source is the initial default; otherwise choose
+An app selects **Mouse**, **Keyboard** and **Hand** as input methods. **Hands** in the app menu edits workspace
+presets containing the skeleton provider, position, size, drawing and Mesh settings; opening it starts no capture.
+Every app's **Settings → Hands → Hand preset** chooses its launch/build snapshot, defaulting silently to the
+permanent editable Default. Named presets are shared across browsers. Panel-launched Launcher children inherit
+its running preset; offline packages use their own embedded skeleton snapshot. See [Hands](docs/hands.md). When no choice exists, exactly one installed enabled real source is the initial default; otherwise choose
 one explicitly. Synthetic/replay sources are testing choices, never automatic fallback. Existing provider input names
 read as Hand, and the next settings Save writes the new form without dropping `plugins.<provider>` settings.
-Position, size and skeleton appearance controls are the next change, not a live laboratory in this delivery.
+Saved adjustment/mesh edits reach only running apps started with that preset; provider changes apply on next launch.
 A project still picks display/platform in `xrb-project.json`; launches resolve Hand to a concrete provider, and a package
 freezes that provider in `xrb-app.json` next to the exe. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
 

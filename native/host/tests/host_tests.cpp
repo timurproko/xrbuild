@@ -1,10 +1,15 @@
 // Unit tests for the host's pure functions. Run: build\Release\host-tests.exe
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <mutex>
 #include <cstring>
 #include <cstdio>
 #include <string>
 
 #include "app_icon.h"
+#include "debug_topics.h"
+#include "json_util.h"
 #include "app_scheme.h"
 #include "args.h"
 #include "host_channel.h"
@@ -443,7 +448,303 @@ static void testHandProfiles() {
   EXPECT(handprofile::decode(bytes.data(), 2, handprofile::kSetProfile).is_null());
 }
 
+// ---- Debug topics (debug_topics.h): validation, retention, watch lists, core topics.
+
+static std::string declareJson(const std::string& topic, const std::string& kind = "metrics") {
+  return "{\"op\":\"declare\",\"topic\":\"" + topic + "\",\"title\":\"T\",\"group\":\"G\",\"kind\":\"" + kind +
+         "\",\"fields\":[{\"key\":\"fps\",\"label\":\"fps\",\"unit\":\"fps\",\"good\":57,\"warn\":30,\"max\":120}]}";
+}
+static std::string dataJson(const std::string& topic, const std::string& values = "{\"fps\":54}") {
+  return "{\"op\":\"data\",\"topic\":\"" + topic + "\",\"t\":123456.7,\"values\":" + values + "}";
+}
+
+// Encoding, size caps, namespace and kind rejection (task 1.1).
+static void testDebugValidation() {
+  using channel::DebugResult;
+  EXPECT(channel::kDebug == 9 && channel::kDebugControl == 106);
+  EXPECT(channel::validDebugTopic("core.frame") && channel::validDebugTopic("app.my-game.score_2"));
+  EXPECT(!channel::validDebugTopic("plugin.x.y") && !channel::validDebugTopic("core.") && !channel::validDebugTopic("core.Frame"));
+  EXPECT(!channel::validDebugTopic("core.a..b") && !channel::validDebugTopic("core.-a") && !channel::validDebugTopic("app.a."));
+  EXPECT(channel::validDebugTopic("app." + std::string(60, 'a')) && !channel::validDebugTopic("app." + std::string(61, 'a')));
+
+  channel::DebugTopics d;
+  DebugResult r = d.accept(declareJson("core.frame"));
+  EXPECT(r.kind == DebugResult::kDeclared && r.topic == "core.frame");
+  EXPECT(d.accept(declareJson("app.thing", "record")).kind == DebugResult::kDeclared);
+  EXPECT(d.accept(declareJson("app.pics", "images")).kind == DebugResult::kDeclared);
+  r = d.accept(declareJson("app.chart", "chart"));
+  EXPECT(r.kind == DebugResult::kRejected && r.reason == "bad-kind" && r.logRejection);
+  r = d.accept(declareJson("app.chart", "chart"));
+  EXPECT(r.kind == DebugResult::kRejected && r.reason == "bad-kind" && !r.logRejection);  // logged once per topic and reason
+  r = d.accept(declareJson("plugin.x.y"));
+  EXPECT(r.kind == DebugResult::kRejected && r.reason == "namespace" && r.logRejection);
+  EXPECT(d.accept(declareJson("other.thing")).reason == "namespace");
+  EXPECT(d.accept(declareJson("core.Bad")).reason == "bad-topic");
+  EXPECT(d.accept("{not json").reason == "malformed");
+  EXPECT(d.accept("[1,2]").reason == "malformed");
+  EXPECT(d.accept("{\"op\":\"paint\",\"topic\":\"core.frame\"}").reason == "bad-op");
+  EXPECT(d.accept("{\"op\":\"declare\",\"topic\":\"core.x\",\"kind\":\"record\",\"group\":\"G\",\"fields\":[]}").reason == "bad-declaration");
+  EXPECT(d.accept("{\"op\":\"declare\",\"topic\":\"core.x\",\"title\":\"T\",\"group\":\"G\",\"kind\":\"record\",\"fields\":[{\"key\":\"1x\"}]}").reason ==
+         "bad-declaration");
+  EXPECT(d.accept("{\"op\":\"declare\",\"topic\":\"core.x\",\"title\":\"T\",\"group\":\"G\",\"kind\":\"record\",\"fields\":[{\"key\":\"x\",\"good\":\"a\"}]}").reason ==
+         "bad-declaration");
+  EXPECT(d.accept("{\"op\":\"declare\",\"topic\":\"core.x\",\"title\":\"" + std::string(81, 't') + "\",\"group\":\"G\",\"kind\":\"record\",\"fields\":[]}").reason ==
+         "bad-declaration");
+  // Size cap: 16384 bytes of JSON; one byte more is rejected, the topic still named for the log.
+  const std::string base = dataJson("core.frame", "{\"s\":\"\"}");
+  std::string atCap = dataJson("core.frame", "{\"s\":\"\",\"pad\":\"" + std::string(channel::kDebugMaxPayload - base.size() - 9, 'x') + "\"}");
+  EXPECT(atCap.size() == channel::kDebugMaxPayload);
+  EXPECT(d.accept(atCap).reason == "bad-data");  // within the cap, but a string value over 200 characters
+  r = d.accept(atCap + " ");
+  EXPECT(r.kind == DebugResult::kRejected && r.reason == "too-large" && r.topic == "core.frame");
+  // Data: values are finite numbers, strings up to 200 characters or null; only for declared topics.
+  EXPECT(d.accept(dataJson("core.frame", "{\"fps\":54,\"s\":\"" + std::string(200, 'a') + "\",\"n\":null}")).kind == DebugResult::kData);
+  EXPECT(d.accept(dataJson("core.frame", "{\"fps\":[1]}")).reason == "bad-data");
+  EXPECT(d.accept(dataJson("core.frame", "{\"fps\":1e999}")).kind == DebugResult::kRejected);
+  EXPECT(d.accept("{\"op\":\"data\",\"topic\":\"core.frame\",\"values\":{}}").reason == "bad-data");  // no t
+  r = d.accept(dataJson("app.nobody"));
+  EXPECT(r.kind == DebugResult::kRejected && r.reason == "undeclared" && r.logRejection);
+  EXPECT(!d.accept(dataJson("app.nobody")).logRejection);
+  // Watch: only from clients; invalid names ignored, sorted, no duplicates, at most 64.
+  r = d.accept("{\"op\":\"watch\",\"topics\":[\"core.session\",\"plugin.x\",\"core.frame\",\"core.session\",7]}");
+  EXPECT(r.kind == DebugResult::kWatch && r.topics == std::vector<std::string>({"core.frame", "core.session"}));
+  EXPECT(d.accept("{\"op\":\"watch\",\"topics\":[\"core.frame\"]}", false).reason == "bad-op");
+  std::string many = "{\"op\":\"watch\",\"topics\":[";
+  for (int i = 0; i < 70; i++) many += (i ? ",\"app.t" : "\"app.t") + std::to_string(i) + "\"";
+  EXPECT(d.accept(many + "]}").topics.size() == channel::kDebugMaxWatch);
+  // Topic cap: 64 declared topics; a 65th new one is rejected, a known one may still be re-declared.
+  while (d.topicCount() < channel::kDebugMaxTopics) d.accept(declareJson("app.fill" + std::to_string(d.topicCount())));
+  r = d.accept(declareJson("app.one-too-many"));
+  EXPECT(r.kind == DebugResult::kRejected && r.reason == "too-many-topics");
+  EXPECT(d.accept(declareJson("core.frame", "record")).kind == DebugResult::kDeclared);
+  EXPECT(d.topicCount() == channel::kDebugMaxTopics);
+}
+
+// Newest declaration and data per topic, replay, data only to watchers, the watched union (1.2, 1.3).
+static void testDebugRetentionAndWatch() {
+  channel::DebugTopics d;
+  EXPECT(d.watchedJson() == "{\"op\":\"watched\",\"topics\":[]}");
+  d.accept(declareJson("core.frame"));
+  d.accept(declareJson("app.b", "record"));
+  d.accept(declareJson("core.frame", "record"));  // the newer declaration replaces the older one
+  auto decl = d.declarations();
+  EXPECT(decl.size() == 2 && decl[0].first == "app.b" && decl[1].first == "core.frame" && decl[1].second == declareJson("core.frame", "record"));
+  EXPECT(d.latestData("core.frame") == nullptr);
+  d.accept(dataJson("core.frame", "{\"fps\":1}"));
+  d.accept(dataJson("core.frame", "{\"fps\":2}"));
+  EXPECT(d.latestData("core.frame") && *d.latestData("core.frame") == dataJson("core.frame", "{\"fps\":2}"));
+
+  std::vector<std::string> added;
+  EXPECT(!d.watched("core.frame"));
+  EXPECT(d.setWatch(1, {"core.frame"}, &added));  // union changed
+  EXPECT(added == std::vector<std::string>({"core.frame"}));
+  EXPECT(d.watched("core.frame") && d.clientWatches(1, "core.frame") && !d.clientWatches(2, "core.frame"));
+  EXPECT(!d.setWatch(2, {"core.frame", "bad name"}, &added));  // same union
+  EXPECT(added == std::vector<std::string>({"core.frame"}) && d.clientWatches(2, "core.frame"));
+  EXPECT(!d.setWatch(1, {"core.frame"}, &added) && added.empty());  // nothing new for client 1
+  EXPECT(d.setWatch(2, {"core.frame", "app.b"}, &added) && added == std::vector<std::string>({"app.b"}));
+  EXPECT(d.watchedJson() == "{\"op\":\"watched\",\"topics\":[\"app.b\",\"core.frame\"]}");
+  EXPECT(!d.removeClient(1));  // client 2 still watches both
+  EXPECT(d.removeClient(2));
+  EXPECT(d.watchedTopics().empty() && !d.watched("core.frame"));
+  EXPECT(!d.removeClient(3));  // never watched anything
+}
+
+// core.session from the @status values (2.2) and core.cameras on and off from watch state (2.3).
+static void testDebugCoreTopics() {
+  channel::DebugTopics d;
+  EXPECT(d.accept(debugtopics::sessionDeclaration(), false).kind == channel::DebugResult::kDeclared);
+  EXPECT(d.accept(debugtopics::camerasDeclaration(), false).kind == channel::DebugResult::kDeclared);
+  const nlohmann::json decl = nlohmann::json::parse(debugtopics::sessionDeclaration(), nullptr, false);
+  EXPECT(jsonOr(decl, "kind", "") == "record" && jsonOr(decl, "topic", "") == "core.session");
+  std::vector<std::string> keys;
+  for (const auto& f : decl["fields"]) keys.push_back(jsonOr(f, "key", "") + "/" + jsonOr(f, "unit", ""));
+  EXPECT(keys == std::vector<std::string>({"uptime/s", "clients/", "handState/", "handsHz/Hz", "hands/", "eyeSize/", "latencyMs/ms"}));
+  const nlohmann::json cams = nlohmann::json::parse(debugtopics::camerasDeclaration(), nullptr, false);
+  EXPECT(jsonOr(cams, "kind", "") == "images" && cams["fields"].is_array() && cams["fields"].empty());
+
+  HostStatus s;
+  s.uptimeS = 3.26;
+  s.handState = "off";
+  s.clients = 2;
+  std::string text = debugtopics::sessionData(s, 1000.04);
+  EXPECT(d.accept(text, false).kind == channel::DebugResult::kData);
+  nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
+  nlohmann::json v = j["values"];
+  EXPECT(jsonOr(j, "topic", "") == "core.session" && std::fabs(jsonOr(j, "t", 0.0) - 1000.0) < 1e-9);
+  EXPECT(std::fabs(jsonOr(v, "uptime", 0.0) - 3.3) < 1e-9 && jsonOr(v, "clients", 0) == 2 && jsonOr(v, "handState", "") == "off");
+  EXPECT(jsonOr(v, "hands", -1) == 0 && jsonOr(v, "handsHz", -1.0) == 0.0 && v["eyeSize"].is_null() && v["latencyMs"].is_null());
+  s.pageSeen = true;
+  s.page.eyeW = 1920, s.page.eyeH = 1080, s.page.latencyMs = 21.04;
+  s.handState = "running", s.handsHz = 59.96, s.handCount = 2;
+  v = nlohmann::json::parse(debugtopics::sessionData(s, 1), nullptr, false)["values"];
+  EXPECT(jsonOr(v, "eyeSize", "") == "1920x1080" && std::fabs(jsonOr(v, "latencyMs", 0.0) - 21.0) < 1e-9);
+  EXPECT(std::fabs(jsonOr(v, "handsHz", 0.0) - 60.0) < 1e-9 && jsonOr(v, "hands", 0) == 2 && jsonOr(v, "handState", "") == "running");
+  s.page.latencyMs = std::nan("");
+  v = nlohmann::json::parse(debugtopics::sessionData(s, 1), nullptr, false)["values"];
+  EXPECT(v["latencyMs"].is_null());
+
+  using debugtopics::cameraStreamWanted;
+  EXPECT(!cameraStreamWanted(false, true, true));  // never without --camera-view=on
+  EXPECT(!cameraStreamWanted(true, false, false));
+  EXPECT(cameraStreamWanted(true, true, false) && cameraStreamWanted(true, false, true));
+  // Watching core.cameras turns the streams on, the last watcher leaving turns them off; no restart.
+  EXPECT(cameraStreamWanted(true, false, d.watched("core.cameras")) == false);
+  d.setWatch(1, {"core.cameras"});
+  EXPECT(cameraStreamWanted(true, false, d.watched("core.cameras")));
+  d.removeClient(1);
+  EXPECT(!cameraStreamWanted(true, false, d.watched("core.cameras")));
+  EXPECT(cameraStreamWanted(true, true, d.watched("core.cameras")));  // kSetCameras still on
+}
+
+// A tiny WebSocket client for the loopback test (client frames masked, server frames not).
+struct TestWsClient {
+  SOCKET s = INVALID_SOCKET;
+  bool connect(const std::string& url) {
+    const size_t colon = url.rfind(':'), slash = url.find('/', colon);
+    const int port = std::atoi(url.substr(colon + 1, slash - colon - 1).c_str());
+    s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port = htons((u_short)port);
+    if (::connect(s, (sockaddr*)&a, sizeof(a)) != 0) return false;
+    const std::string req = "GET " + url.substr(slash) + " HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+    ::send(s, req.data(), (int)req.size(), 0);
+    std::string resp;
+    char c;
+    DWORD timeout = 2000;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
+    while (resp.find("\r\n\r\n") == std::string::npos && recv(s, &c, 1, 0) == 1) resp += c;
+    return resp.rfind("HTTP/1.1 101", 0) == 0;
+  }
+  void sendDebug(const std::string& json) {
+    std::vector<uint8_t> msg(16 + json.size(), 0);
+    msg[0] = channel::kDebugControl;
+    msg[1] = channel::kVersion;
+    memcpy(msg.data() + 16, json.data(), json.size());
+    std::vector<uint8_t> f{0x82};
+    if (msg.size() < 126) f.push_back(0x80 | (uint8_t)msg.size());
+    else f.push_back(0x80 | 126), f.push_back((uint8_t)(msg.size() >> 8)), f.push_back((uint8_t)msg.size());
+    const uint8_t mask[4] = {1, 2, 3, 4};
+    f.insert(f.end(), mask, mask + 4);
+    for (size_t i = 0; i < msg.size(); i++) f.push_back(msg[i] ^ mask[i & 3]);
+    ::send(s, (const char*)f.data(), (int)f.size(), 0);
+  }
+  bool recvAll(uint8_t* b, size_t n) {
+    while (n) {
+      const int r = recv(s, (char*)b, (int)n, 0);
+      if (r <= 0) return false;
+      b += r, n -= r;
+    }
+    return true;
+  }
+  // Reads messages for up to `ms` and returns the kDebug JSON ones; stops early once `until` arrives.
+  std::vector<std::string> read(int ms, const std::string& until = "") {
+    std::vector<std::string> out;
+    const ULONGLONG end = GetTickCount64() + ms;
+    for (ULONGLONG now; (now = GetTickCount64()) < end;) {
+      const DWORD timeout = (DWORD)(end - now);
+      setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
+      uint8_t h[2];
+      if (!recvAll(h, 2)) break;
+      uint64_t len = h[1] & 127;
+      if (len == 126) {
+        uint8_t e[2];
+        if (!recvAll(e, 2)) break;
+        len = e[0] << 8 | e[1];
+      } else if (len == 127) {
+        uint8_t e[8];
+        if (!recvAll(e, 8)) break;
+        len = 0;
+        for (uint8_t x : e) len = len << 8 | x;
+      }
+      std::vector<uint8_t> p((size_t)len);
+      if (len && !recvAll(p.data(), p.size())) break;
+      if (p.size() < 16 || p[0] != channel::kDebug) continue;
+      out.emplace_back(p.begin() + 16, p.end());
+      if (!until.empty() && out.back() == until) break;
+    }
+    return out;
+  }
+  void close() {
+    if (s != INVALID_SOCKET) closesocket(s);
+    s = INVALID_SOCKET;
+  }
+};
+
+static bool contains(const std::vector<std::string>& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); }
+
+// The same through a real channel::Server on loopback with two clients.
+static void testDebugChannelLoopback() {
+  channel::Server srv;
+  std::mutex m;
+  std::vector<std::vector<std::string>> unions;
+  srv.onDebugWatch = [&](const std::vector<std::string>& topics) {
+    std::lock_guard<std::mutex> g(m);
+    unions.push_back(topics);
+  };
+  auto lastUnionIs = [&](const std::vector<std::string>& expected) {  // waits up to a second
+    for (int i = 0; i < 100; i++) {
+      {
+        std::lock_guard<std::mutex> g(m);
+        if (!unions.empty() && unions.back() == expected) return true;
+      }
+      Sleep(10);
+    }
+    return false;
+  };
+  EXPECT(srv.start());
+  const std::string declTest = declareJson("core.test", "record"), data1 = dataJson("core.test", "{\"fps\":1}"),
+                    data2 = dataJson("core.test", "{\"fps\":2}");
+  EXPECT(srv.publishDebug(declTest) && srv.publishDebug(data1));
+  EXPECT(!srv.publishDebug(declareJson("plugin.x.y")) && !srv.publishDebug(dataJson("core.nobody")));
+  EXPECT(!srv.publishDebug("{\"op\":\"watch\",\"topics\":[\"core.test\"]}"));  // the host does not watch
+
+  const std::string watchedNone = "{\"op\":\"watched\",\"topics\":[]}", watchedTest = "{\"op\":\"watched\",\"topics\":[\"core.test\"]}";
+  TestWsClient a, b;
+  EXPECT(a.connect(srv.url()));
+  std::vector<std::string> got = a.read(1500, watchedNone);  // replay: declarations, then the watched state
+  EXPECT(contains(got, declTest) && contains(got, watchedNone) && !contains(got, data1));
+
+  a.sendDebug("{\"op\":\"watch\",\"topics\":[\"core.test\"]}");
+  got = a.read(1500, watchedTest);
+  EXPECT(contains(got, data1) && contains(got, watchedTest));  // the newest data at once, then the new union
+  EXPECT(lastUnionIs({"core.test"}));
+  EXPECT(srv.debugWatched("core.test") && !srv.debugWatched("core.other"));
+
+  EXPECT(b.connect(srv.url()));
+  got = b.read(1500, watchedTest);
+  EXPECT(contains(got, declTest) && contains(got, watchedTest) && !contains(got, data1));
+  EXPECT(srv.publishDebug(data2));
+  got = a.read(1500, data2);
+  EXPECT(contains(got, data2));
+  // b publishes its own topics; a namespace outside app./core. and undeclared data go nowhere.
+  const std::string declB = declareJson("app.b");
+  b.sendDebug(declareJson("plugin.x.y"));
+  b.sendDebug(dataJson("app.undeclared"));
+  b.sendDebug(declB);
+  got = a.read(1500, declB);
+  EXPECT(contains(got, declB) && got.size() == 1);
+  got = b.read(400);  // b sees its own declaration, never core.test data (it does not watch it)
+  EXPECT(contains(got, declB) && !contains(got, data2));
+
+  a.close();  // the only watcher leaves: the union is empty again
+  got = b.read(1500, watchedNone);
+  EXPECT(contains(got, watchedNone));
+  for (int i = 0; i < 100 && srv.debugWatched("core.test"); i++) Sleep(10);
+  EXPECT(!srv.debugWatched("core.test"));
+  EXPECT(lastUnionIs({}));
+  b.close();
+  srv.stop();
+}
+
 int main() {
+  testDebugValidation();
+  testDebugRetentionAndWatch();
+  testDebugCoreTopics();
+  testDebugChannelLoopback();
   testHandProfiles();
   testShellPolicy();
   testPluginAbi();

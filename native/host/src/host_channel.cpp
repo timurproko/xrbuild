@@ -5,8 +5,11 @@
 #include <bcrypt.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 
+#include "json_util.h"
 #include "log.h"
 
 namespace channel {
@@ -117,6 +120,10 @@ struct Server::Client {
   std::mutex m;
   std::condition_variable cv;
   std::map<uint8_t, std::vector<uint8_t>> pending;  // newest frame per message type
+  // kDebug frames, newest per key: "0d <topic>" declaration, "1v <topic>" data, "2w" watched
+  // (the key order is the send order: a declaration goes before its data).
+  std::map<std::string, std::vector<uint8_t>> debugPending;
+  uint64_t id = 0;
   bool closed = false, authenticated = false;
   uint32_t pendingSequence = 0, waitingSequence = 0;
   std::thread writer, reader;
@@ -147,6 +154,11 @@ bool Server::start() {
   getsockname(listen_, (sockaddr*)&addr, &len);
   port_ = ntohs(addr.sin_port);
   token_ = randomToken();
+  if (sessionToken.empty()) {
+    const std::string watched = debug_.watchedJson();  // nobody watches yet; retained for every connection
+    std::lock_guard<std::mutex> g(clientsMutex_);
+    debugWatchedFrame_ = frame(kDebug, watched.data(), watched.size());
+  }
   running_ = true;
   acceptThread_ = std::thread([this] { acceptLoop(); });
   LOGI("[channel] listening on 127.0.0.1:%d", port_);
@@ -310,7 +322,13 @@ void Server::serve(std::shared_ptr<Client> c) {
     // tracking status that was sent once at start-up.
     std::lock_guard<std::mutex> g(clientsMutex_);
     std::lock_guard<std::mutex> cg(c->m);
-    if (!session) for (const auto& [type, frame] : lastFrames_) c->pending[type] = frame;
+    if (!session) {
+      for (const auto& [type, frame] : lastFrames_) c->pending[type] = frame;
+      // Debug topics: every declaration and the current watched list; data only once it watches.
+      c->id = ++nextClientId_;
+      for (const auto& [topic, text] : debug_.declarations()) c->debugPending["0d " + topic] = frame(kDebug, text.data(), text.size());
+      if (!debugWatchedFrame_.empty()) c->debugPending["2w"] = debugWatchedFrame_;
+    }
   }
   if (!session) clientCount_++;
   LOGI("[channel] page connected (%d client%s)", clientCount_.load(), clientCount_.load() == 1 ? "" : "s");
@@ -319,10 +337,11 @@ void Server::serve(std::shared_ptr<Client> c) {
   c->writer = std::thread([this, c, session] {
     for (;;) {
       std::map<uint8_t, std::vector<uint8_t>> out;
+      std::map<std::string, std::vector<uint8_t>> debugOut;
       {
         std::unique_lock<std::mutex> g(c->m);
         c->cv.wait(g, [&] {
-          if (c->closed) return true;
+          if (c->closed || !c->debugPending.empty()) return true;
           for (const auto& entry : c->pending) if (!session || entry.first != sessionFrameType || !c->waitingSequence) return true;
           return false;
         });
@@ -332,13 +351,16 @@ void Server::serve(std::shared_ptr<Client> c) {
           if (session && it->first == sessionFrameType) c->waitingSequence = c->pendingSequence;
           out.emplace(it->first, std::move(it->second)); it = c->pending.erase(it);
         }
+        debugOut.swap(c->debugPending);
       }
-      for (auto& [type, frame] : out)
-        if (!sendAll(c->sock, frame.data(), frame.size())) {
-          std::lock_guard<std::mutex> g(c->m);
-          c->closed = true; shutdown(c->sock, SD_BOTH);
-          return;
-        }
+      auto sendFrame = [&](const std::vector<uint8_t>& frame) {
+        if (sendAll(c->sock, frame.data(), frame.size())) return true;
+        std::lock_guard<std::mutex> g(c->m);
+        c->closed = true; shutdown(c->sock, SD_BOTH);
+        return false;
+      };
+      for (auto& [type, frame] : out) if (!sendFrame(frame)) return;
+      for (auto& [key, frame] : debugOut) if (!sendFrame(frame)) return;
     }
   });
 
@@ -360,6 +382,11 @@ void Server::serve(std::shared_ptr<Client> c) {
       std::lock_guard<std::mutex> g(c->m);
       c->pending[0xFF] = std::move(pong);
       c->cv.notify_one();
+    } else if (opcode == 0x2 && !session && payload.size() >= sizeof(Header) && payload[0] == kDebugControl) {
+      // Debug topics are routed here: watch lists belong to the connection that sent them.
+      bool watchChanged = false;
+      acceptDebug(c, std::string(payload.begin() + sizeof(Header), payload.end()), &watchChanged);
+      if (watchChanged) notifyDebugWatch();
     } else if (opcode == 0x2 && onMessage) {
       onMessage(payload.data(), payload.size());
     }
@@ -371,7 +398,112 @@ void Server::serve(std::shared_ptr<Client> c) {
   c->cv.notify_all();
   clientCount_--;
   LOGI("[channel] page disconnected");
+  if (!session) {  // a client that disconnects watches nothing
+    bool watchChanged = false;
+    {
+      std::lock_guard<std::mutex> g(clientsMutex_);
+      watchChanged = debug_.removeClient(c->id);
+      if (watchChanged) broadcastWatchedLocked();
+    }
+    if (watchChanged) notifyDebugWatch();
+  }
   if (session && onDisconnect) onDisconnect();
+}
+
+std::vector<uint8_t> Server::frame(MessageType type, const void* payload, size_t size) {
+  std::vector<uint8_t> msg(sizeof(Header) + size);
+  Header h{type, kVersion, 0, ++seq_, hostTimeMs()};
+  memcpy(msg.data(), &h, sizeof(h));
+  if (size) memcpy(msg.data() + sizeof(h), payload, size);
+  return encodeBinaryFrame(msg.data(), msg.size());
+}
+
+// A topic for the log: bounded and printable (it may come from a client).
+static std::string printable(const std::string& s) {
+  std::string o = s.substr(0, 64);
+  for (char& ch : o) if ((unsigned char)ch < 0x20 || (unsigned char)ch >= 0x7F) ch = '?';
+  return o + (s.size() > 64 ? "..." : "");
+}
+
+DebugResult Server::acceptDebug(const std::shared_ptr<Client>& from, const std::string& text, bool* watchChanged) {
+  *watchChanged = false;
+  std::lock_guard<std::mutex> g(clientsMutex_);
+  DebugResult r = debug_.accept(text, from != nullptr);
+  switch (r.kind) {
+    case DebugResult::kRejected:
+      if (r.logRejection)
+        LOGI("[channel] debug message from %s rejected (%s): topic '%s'", from ? "a client" : "the host", r.reason.c_str(),
+             printable(r.topic).c_str());
+      break;
+    case DebugResult::kDeclared: {  // every client, now and later (declarations are replayed)
+      const std::vector<uint8_t> f = frame(kDebug, text.data(), text.size());
+      for (auto& c : clients_) {
+        std::lock_guard<std::mutex> cg(c->m);
+        if (c->closed) continue;
+        c->debugPending["0d " + r.topic] = f;
+        c->cv.notify_one();
+      }
+      break;
+    }
+    case DebugResult::kData: {  // only the watchers; each keeps the newest unsent value per topic
+      std::vector<uint8_t> f;
+      for (auto& c : clients_) {
+        if (!debug_.clientWatches(c->id, r.topic)) continue;
+        if (f.empty()) f = frame(kDebug, text.data(), text.size());
+        std::lock_guard<std::mutex> cg(c->m);
+        if (c->closed) continue;
+        c->debugPending["1v " + r.topic] = f;
+        c->cv.notify_one();
+      }
+      break;
+    }
+    case DebugResult::kWatch: {
+      std::vector<std::string> added;
+      *watchChanged = debug_.setWatch(from->id, r.topics, &added);
+      {  // a topic it starts watching: its newest data at once
+        std::lock_guard<std::mutex> cg(from->m);
+        for (const std::string& topic : added)
+          if (const std::string* data = debug_.latestData(topic)) from->debugPending["1v " + topic] = frame(kDebug, data->data(), data->size());
+        if (!added.empty()) from->cv.notify_one();
+      }
+      if (*watchChanged) broadcastWatchedLocked();
+      break;
+    }
+  }
+  return r;
+}
+
+void Server::broadcastWatchedLocked() {
+  const std::string watched = debug_.watchedJson();
+  debugWatchedFrame_ = frame(kDebug, watched.data(), watched.size());
+  for (auto& c : clients_) {
+    std::lock_guard<std::mutex> cg(c->m);
+    if (c->closed) continue;
+    c->debugPending["2w"] = debugWatchedFrame_;
+    c->cv.notify_one();
+  }
+}
+
+void Server::notifyDebugWatch() {
+  std::lock_guard<std::mutex> n(debugWatchMutex_);
+  std::vector<std::string> topics;
+  {
+    std::lock_guard<std::mutex> g(clientsMutex_);
+    topics = debug_.watchedTopics();
+  }
+  if (onDebugWatch) onDebugWatch(topics);
+}
+
+bool Server::publishDebug(const std::string& text) {
+  if (!sessionToken.empty()) return false;
+  bool watchChanged = false;
+  const DebugResult r = acceptDebug(nullptr, text, &watchChanged);
+  return r.kind == DebugResult::kDeclared || r.kind == DebugResult::kData;
+}
+
+bool Server::debugWatched(const std::string& topic) const {
+  std::lock_guard<std::mutex> g(clientsMutex_);
+  return debug_.watched(topic);
 }
 
 std::vector<uint8_t> Server::publish(MessageType type, const void* payload, size_t size) {
@@ -395,6 +527,194 @@ std::vector<uint8_t> Server::publish(MessageType type, const void* payload, size
     c->cv.notify_one();
   }
   return msg;
+}
+
+// ---- debug topics: validation, retention and watch lists (no sockets, no locks)
+
+// Characters, not bytes: UTF-8 continuation bytes do not count.
+static size_t utf8Chars(const std::string& s) {
+  size_t n = 0;
+  for (unsigned char c : s) n += (c & 0xC0) != 0x80;
+  return n;
+}
+
+bool validDebugTopic(const std::string& topic) {
+  if (topic.size() > kDebugMaxTopicName) return false;
+  size_t start;
+  if (topic.rfind("core.", 0) == 0) start = 5;
+  else if (topic.rfind("app.", 0) == 0) start = 4;
+  else return false;
+  // One or more segments separated by '.', each [a-z0-9][a-z0-9_-]*.
+  bool segmentStart = true;
+  for (size_t i = start; i < topic.size(); i++) {
+    const char c = topic[i];
+    if (c == '.') {
+      if (segmentStart) return false;
+      segmentStart = true;
+      continue;
+    }
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (!segmentStart && (c == '_' || c == '-'));
+    if (!ok) return false;
+    segmentStart = false;
+  }
+  return !segmentStart;
+}
+
+static bool validFieldKey(const std::string& key) {
+  if (key.empty() || key.size() > 40) return false;
+  auto alpha = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+  if (!alpha(key[0])) return false;
+  for (size_t i = 1; i < key.size(); i++)
+    if (!alpha(key[i]) && !(key[i] >= '0' && key[i] <= '9') && key[i] != '_') return false;
+  return true;
+}
+
+static bool stringOfLength(const nlohmann::json& j, const char* key, size_t minChars, size_t maxChars, bool required) {
+  auto it = j.find(key);
+  if (it == j.end()) return !required;
+  if (!it->is_string()) return false;
+  const size_t n = utf8Chars(it->get_ref<const std::string&>());
+  return n >= minChars && n <= maxChars;
+}
+
+static bool optionalNumber(const nlohmann::json& j, const char* key) {
+  auto it = j.find(key);
+  if (it == j.end()) return true;
+  return it->is_number() && std::isfinite(it->get<double>());
+}
+
+static bool validDeclaration(const nlohmann::json& j) {
+  if (!stringOfLength(j, "title", 1, 80, true) || !stringOfLength(j, "group", 1, 40, true)) return false;
+  auto fields = j.find("fields");
+  if (fields == j.end() || !fields->is_array() || fields->size() > 32) return false;
+  for (const nlohmann::json& f : *fields) {
+    if (!f.is_object()) return false;
+    auto key = f.find("key");
+    if (key == f.end() || !key->is_string() || !validFieldKey(key->get_ref<const std::string&>())) return false;
+    if (!stringOfLength(f, "label", 0, SIZE_MAX, false) || !stringOfLength(f, "unit", 0, SIZE_MAX, false)) return false;
+    if (!optionalNumber(f, "good") || !optionalNumber(f, "warn") || !optionalNumber(f, "max")) return false;
+  }
+  return true;
+}
+
+static bool validData(const nlohmann::json& j) {
+  auto t = j.find("t");
+  if (t == j.end() || !t->is_number() || !std::isfinite(t->get<double>())) return false;
+  auto values = j.find("values");
+  if (values == j.end() || !values->is_object()) return false;
+  for (auto it = values->begin(); it != values->end(); ++it) {
+    const nlohmann::json& v = it.value();
+    if (v.is_null()) continue;
+    if (v.is_number()) {
+      if (!std::isfinite(v.get<double>())) return false;
+      continue;
+    }
+    if (v.is_string() && utf8Chars(v.get_ref<const std::string&>()) <= 200) continue;
+    return false;
+  }
+  return true;
+}
+
+DebugResult DebugTopics::reject(const std::string& topic, const std::string& reason) {
+  DebugResult r;
+  r.kind = DebugResult::kRejected;
+  r.topic = topic;
+  r.reason = reason;
+  // Bounded: a client sending endless distinct names must not grow the host's memory.
+  if (logged_.size() < 512) r.logRejection = logged_.insert(reason + " " + topic).second;
+  return r;
+}
+
+DebugResult DebugTopics::accept(const std::string& text, bool allowWatch) {
+  const nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
+  const bool object = !j.is_discarded() && j.is_object();
+  // The topic is read first so that every rejection is logged once per topic and reason.
+  const std::string topic = object ? jsonOr(j, "topic", "") : std::string();
+  if (text.size() > kDebugMaxPayload) return reject(topic, "too-large");
+  if (!object) return reject("", "malformed");
+  const std::string op = jsonOr(j, "op", "");
+  if (op == "watch" && allowWatch) {
+    auto list = j.find("topics");
+    if (list == j.end() || !list->is_array()) return reject("", "malformed");
+    DebugResult r;
+    r.kind = DebugResult::kWatch;
+    std::set<std::string> names;
+    for (const nlohmann::json& name : *list) {
+      if (names.size() >= kDebugMaxWatch) break;
+      if (name.is_string() && validDebugTopic(name.get_ref<const std::string&>())) names.insert(name.get<std::string>());
+    }
+    r.topics.assign(names.begin(), names.end());
+    return r;
+  }
+  if (op != "declare" && op != "data") return reject(topic, "bad-op");
+  if (!validDebugTopic(topic)) {
+    const bool namespaced = topic.rfind("core.", 0) == 0 || topic.rfind("app.", 0) == 0;
+    return reject(topic, namespaced ? "bad-topic" : "namespace");
+  }
+  DebugResult r;
+  r.topic = topic;
+  if (op == "declare") {
+    const std::string kind = jsonOr(j, "kind", "");
+    if (kind != "metrics" && kind != "record" && kind != "images") return reject(topic, "bad-kind");
+    if (!validDeclaration(j)) return reject(topic, "bad-declaration");
+    if (!declarations_.count(topic) && declarations_.size() >= kDebugMaxTopics) return reject(topic, "too-many-topics");
+    declarations_[topic] = text;
+    r.kind = DebugResult::kDeclared;
+    return r;
+  }
+  if (!declarations_.count(topic)) return reject(topic, "undeclared");
+  if (!validData(j)) return reject(topic, "bad-data");
+  data_[topic] = text;
+  r.kind = DebugResult::kData;
+  return r;
+}
+
+bool DebugTopics::setWatch(uint64_t client, const std::vector<std::string>& topics, std::vector<std::string>* added) {
+  const std::vector<std::string> before = watchedTopics();
+  std::set<std::string> next;
+  for (const std::string& t : topics)
+    if (next.size() < kDebugMaxWatch && validDebugTopic(t)) next.insert(t);
+  const auto old = watches_.find(client);
+  if (added) {
+    added->clear();
+    for (const std::string& t : next)
+      if (old == watches_.end() || !old->second.count(t)) added->push_back(t);
+  }
+  if (next.empty()) watches_.erase(client);
+  else watches_[client] = std::move(next);
+  return watchedTopics() != before;
+}
+
+bool DebugTopics::removeClient(uint64_t client) { return setWatch(client, {}); }
+
+bool DebugTopics::watched(const std::string& topic) const {
+  for (const auto& [client, topics] : watches_)
+    if (topics.count(topic)) return true;
+  return false;
+}
+
+bool DebugTopics::clientWatches(uint64_t client, const std::string& topic) const {
+  const auto it = watches_.find(client);
+  return it != watches_.end() && it->second.count(topic) > 0;
+}
+
+std::vector<std::string> DebugTopics::watchedTopics() const {
+  std::set<std::string> all;
+  for (const auto& [client, topics] : watches_) all.insert(topics.begin(), topics.end());
+  return {all.begin(), all.end()};
+}
+
+std::string DebugTopics::watchedJson() const {
+  return nlohmann::json{{"op", "watched"}, {"topics", watchedTopics()}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+std::vector<std::pair<std::string, std::string>> DebugTopics::declarations() const {
+  return {declarations_.begin(), declarations_.end()};
+}
+
+const std::string* DebugTopics::latestData(const std::string& topic) const {
+  const auto it = data_.find(topic);
+  return it == data_.end() ? nullptr : &it->second;
 }
 
 }  // namespace channel
