@@ -41,7 +41,11 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
   await fs.writeFile(path.join(generation, MESH_RUNTIME_RECEIPT), JSON.stringify(await meshRuntimeReceipt({ owner: owner.key, sourceRoot, declaration }, generation)));
   const mesh = { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'mesh-user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } };
   const lifecycle = execFileSync(path.join(runtimeDir, 'packaged-mesh-tests.exe'), [root], { encoding: 'utf8', timeout: 60000, windowsHide: true });
-  assert.match(lifecycle, /PASS start, negotiation/); t.diagnostic(lifecycle.trim());
+  assert.match(lifecycle, /PASS start, negotiation/);
+  assert.match(lifecycle, /PASS replacement epochs, retired connects\/frames\/results/);
+  assert.match(lifecycle, /PASS malformed and missing manifest fields/);
+  assert.match(lifecycle, /PASS malformed negotiation and processor packets/);
+  t.diagnostic(lifecycle.trim());
   const app = process.env.XRB_TEST_PACKAGE_APP ?? path.join(root, 'app');
   if (!process.env.XRB_TEST_PACKAGE_APP) {
     await fs.mkdir(app);
