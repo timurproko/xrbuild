@@ -53,7 +53,7 @@ import { HandMeshRun } from './hand-mesh-run.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets } from './hands-presets-state.ts';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
-import { ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
@@ -966,7 +966,7 @@ export class Panel {
     if (p.workingRoot) await markEffectiveBuildFailed(this.repo, this.workspace, p);
     await this.executeBrowserBuild(p, m, ctx);
     if (before && before !== await effectiveInputFingerprint(p)) throw new HttpError(409, 'Project source changed during Build; try again');
-    const currentMtimeMs = (await fs.stat(path.join(p.dir, MANIFEST))).mtimeMs;
+    const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
     if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
     const entry = this.entryOf(p, m);
     await this.recordBrowserBuild(p, entry);
@@ -2065,7 +2065,7 @@ export class Panel {
         sendJson(res, 200, { opened: p.dir });
         return true;
       case 'open-manifest':
-        this.openInShell(path.join(p.dir, MANIFEST));
+        this.openInShell(path.join(p.dir, projectManifest(p)));
         sendJson(res, 200, { opened: true });
         return true;
       case 'preview': {

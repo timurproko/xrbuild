@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pluginMeta, readPluginPrefs, type PluginMeta, type PluginPrefs } from './plugin-manager.ts';
-import { discoverAll, type Project } from './projects.ts';
+import { projectManifest, manifestFile, discoverAll, type Project } from './projects.ts';
 import { nativeArtifacts, type NativeArtifacts } from './plugin-artifacts.ts';
 import { effectiveEmbeddedProject } from './embedded-project-state.ts';
 import { readSavedLayout, withEmbeddedPlacement } from './layout.ts';
@@ -191,7 +191,7 @@ export async function discoverProjectCatalog(core: string, workspace: string, pr
       if (!projectRoot) continue;
       for (const project of await discoverAll(workspaceRoot)) {
         try {
-          await containedPath(workspaceRoot, path.relative(workspaceRoot, path.join(project.dir, 'xrb-project.json')).split(path.sep).join('/'));
+          await containedPath(workspaceRoot, path.relative(workspaceRoot, path.join(project.dir, projectManifest(project))).split(path.sep).join('/'));
           const key = `${origin}:${project.id}`, readOnly = origin === 'bundled';
           const owned = { ...project, id: readOnly ? key : project.id, key, origin, readOnly };
           const effective = readOnly ? withEmbeddedPlacement(await effectiveEmbeddedProject(core, workspace, projects, owned), layout) : { ...owned, organizationRevision: undefined };

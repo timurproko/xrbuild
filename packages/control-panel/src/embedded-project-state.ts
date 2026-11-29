@@ -10,7 +10,7 @@ import { buildInventory, buildJson, metadataText, embeddedInputs, inputHash, pre
 import { embeddedWorkspacePlan, embeddedPrerequisites } from './embedded-workspace.ts';
 import { projectFile, packagedProjectEntry } from './embedded-projects.ts';
 import { projectStateKey, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { defaultEntry, liveId, MANIFEST, readProject, type Project } from './projects.ts';
+import { projectManifest, manifestFile, defaultEntry, liveId, MANIFEST, readProject, type Project } from './projects.ts';
 import { HttpError } from './http.ts';
 import { sourceFiles, normalizedSourceFiles, refreshManifest, writeSourceBaseline, readSourceBaseline, relocateFiles, mergeSourceFiles, preservePersonalFiles, type SourceBaseline } from './embedded-source-refresh.ts';
 import type { JobContext } from './jobs.ts';
@@ -65,7 +65,7 @@ export async function effectiveEmbeddedProject(core: string, workspace: string, 
     if (!await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; })) return original;
     const state = await stateRecord(core, workspace, projects, original);
     const dir = await containedPath(state.workingRoot, state.scope.relative);
-    await projectFile({ ...p, dir }, MANIFEST);
+    await projectFile({ ...p, dir }, await manifestFile(dir));
     const current = await readProject(dir, p.id, p.section);
     if (!current) throw new Error('Effective project manifest is missing');
     return { ...original, ...current, key: p.key, origin: 'bundled', readOnly: false, workingRoot: state.workingRoot,
@@ -107,7 +107,7 @@ async function prepareProject(core: string, workspace: string, projects: string,
     const baseline = await writeSourceBaseline(stage.work, { version: 1, relative: scope.relative, files, manifest: source.manifest }, core, projects);
     if (inputHash(JSON.stringify(files)) !== inputHash(JSON.stringify(await sourceFiles(before.root, excluded, scope.relative, source.manifest)))) throw new HttpError(409, 'Installed sources changed during preparation; try again');
     const manifest = personal ? withRunSettings(raw, personal).manifest : source.manifest;
-    if (manifest) await fs.writeFile(path.join(dir, MANIFEST), JSON.stringify(manifest, null, 2) + '\n');
+    if (manifest) await fs.writeFile(path.join(dir, await manifestFile(dir)), JSON.stringify(manifest, null, 2) + '\n');
     await stage.markWorking('complete');
     await writeBuildReceipt(root, 'state.json', { version: 2, scope, baseline, outputKey: projectStateKey(core, { ...p, dir, workingRoot: stage.snapshot }), legacyRunRevision: personal?.revision ?? null, initialManifest: inputHash(JSON.stringify(manifest)), inputs: before.fingerprint, excluded, working: path.basename(stage.work),
       runDefaults: { flat: personal?.values.flat ?? false, cameraView: personal?.values.cameraView ?? false } }, core, projects);
@@ -204,7 +204,7 @@ async function refreshProject(core: string, workspace: string, projects: string,
     await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(from, to);
   }
   const verifyPersonal = await preservePersonalFiles(core, projects, p.dir, dir, local, state.scope.relative);
-  if (manifest) await fs.writeFile(path.join(dir, MANIFEST), JSON.stringify(manifest, null, 2) + '\n');
+  if (manifest) await fs.writeFile(path.join(dir, await manifestFile(dir)), JSON.stringify(manifest, null, 2) + '\n');
   if (manifest?.scripts?.build || manifest?.scripts?.dev) await embeddedWorkspacePlan(core, stage.snapshot);
   const newBaseline = await writeSourceBaseline(stage.work, nextBaseline, core, projects);
   await stage.markWorking('complete');

@@ -25,6 +25,7 @@ import {
   UNSORTED,
   ManifestConflictError,
   MANIFEST,
+  projectManifest,
   saveManifest,
   unregisteredApps,
   type Manifest,
@@ -655,7 +656,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (p.origin === 'bundled') assertEditableProject(core, projects, p);
         const current = p.origin === 'bundled' ? await readProject(p.dir, p.id, p.section) : null;
         if (p.origin === 'bundled' && (!current || embeddedManifestRevision({ ...p, ...current }) !== writeManifestRevision)) throw new HttpError(409, 'Project settings changed; reload before saving', { stale: 'manifest' });
-        if ((await fs.stat(path.join(p.dir, MANIFEST))).mtimeMs !== writeRevision) throw new ManifestConflictError('Project settings changed; reload before saving');
+        if ((await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs !== writeRevision) throw new ManifestConflictError('Project settings changed; reload before saving');
       };
       if (method === 'GET' && rest.length === 0) return sendJson(res, 200, await describeProject(projects, p, panel));
       // While the app runs, live-capable settings change only that run (never saved); idle edits save through the manifest.
@@ -704,7 +705,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         }
         try {
           assertEditableProject(core, projects, p);
-          assertWritablePath(core, writable, path.join(p.dir, MANIFEST));
+          assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
           if (body.mtimeMs !== undefined && body.mtimeMs !== editTime) throw new ManifestConflictError('Project settings changed; reload before saving');
           const r = await withEmbeddedProjectLock(core, projects, p, async () => {
             await checkWriteRevision();
@@ -734,7 +735,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           const file = path.resolve(p.dir, rel);
           if (!isInside(p.dir, rel)) throw new HttpError(400, 'icon path outside the project');
           assertWritablePath(core, writable, file);
-          assertWritablePath(core, writable, path.join(p.dir, MANIFEST));
+          assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
           await withEmbeddedProjectLock(core, projects, p, async () => {
             await checkWriteRevision();
             await fs.writeFile(file, png);
@@ -750,7 +751,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           if (m.icon) {
             const file = path.resolve(p.dir, m.icon);
             assertWritablePath(core, writable, file);
-            assertWritablePath(core, writable, path.join(p.dir, MANIFEST));
+            assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
             const next = { ...m };
             delete next.icon;
             await withEmbeddedProjectLock(core, projects, p, async () => {

@@ -9,7 +9,7 @@ import { containedPath } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
 import { projectStateKey, projectStorageKey } from './project-run-settings.ts';
 import { packagedProjectEntry, projectFile } from './embedded-projects.ts';
-import { defaultEntry, type Project } from './projects.ts';
+import { projectManifest, manifestFile, defaultEntry, type Project } from './projects.ts';
 import { HttpError } from './http.ts';
 import type { JobContext } from './jobs.ts';
 import { finalizeBrowserBuild } from './browser-build.ts';
@@ -45,7 +45,7 @@ export async function bundledBuildPlan(core: string, p: Project) {
   const entry = buildEntry(p), { root, relative } = await sourceLocation(core, p);
   try {
     const { packageManager } = await embeddedDeclaration(core);
-    const current = await json(await projectFile(p, 'xrb-project.json'));
+    const current = await json(await projectFile(p, projectManifest(p)));
     if (JSON.stringify(current) !== JSON.stringify(p.manifest)) throw new Error('Project manifest changed');
     const pkg = await json(await projectFile(p, 'package.json'));
     if (typeof pkg?.scripts?.[m.scripts.build] !== 'string') throw new Error('Missing declared package script');
@@ -112,7 +112,7 @@ export async function rebuildBundledProject(core: string, workspace: string, p: 
     stage = await prepareEmbeddedSnapshot(core, workspace, root, before, before.plan.excluded);
     await receipt(root, PROJECT_BUILD_RECEIPT, { ...identity, status: 'building', working: path.basename(stage.work) }, core, workspace);
     const project = path.join(stage.snapshot, plan.relative);
-    if (JSON.stringify(await json(await containedPath(project, 'xrb-project.json'))) !== JSON.stringify(p.manifest)) throw new Error('Project defaults changed; reload before rebuilding');
+    if (JSON.stringify(await json(await containedPath(project, await manifestFile(project)))) !== JSON.stringify(p.manifest)) throw new Error('Project defaults changed; reload before rebuilding');
     await stage.install(ctx);
     for (const dependency of prerequisites) if (dependency.build) {
       ctx.line(`Build prerequisite ${dependency.name}`); await stage.run(ctx, dependency.relative, dependency.build);

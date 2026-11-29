@@ -12,8 +12,8 @@
 
 ## 3. Apps use a neutral project file and Vite config
 
-- [ ] 3.1 Read `app.json` and the previous project file in discovery, preferring `app.json`.
-- [ ] 3.2 Resolve the runtime as a dependency in the app Vite config without the core path variable.
+- [x] 3.1 Read `app.json` and the previous project file in discovery, preferring `app.json`.
+- [x] 3.2 Resolve the runtime as a dependency in the app Vite config without the core path variable.
 
 ## 4. Template, embedded and workspace apps are migrated
 

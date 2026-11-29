@@ -110,10 +110,11 @@ export function relocateFiles(files: Files, from: string, to: string): Files {
 
 export async function mergeSourceFiles(core: string, projects: string, oldRoot: string, newRoot: string, base: Files, local: Files, next: Files,
   oldRelative: string, relative: string, icon?: string): Promise<void> {
-  const selectedManifest = `${relative}/${MANIFEST}`, merged: Files = Object.create(null);
+  const selectedManifest = (name: string) => name === `${relative}/${MANIFEST}` || name === `${relative}/xrb-project.json`;
+  const merged: Files = Object.create(null);
   const personalIcon = icon ? path.join(relative, icon).split(path.sep).join('/') : null;
   for (const name of new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(next)])) {
-    if (name === selectedManifest) continue;
+    if (selectedManifest(name)) continue;
     const b = base[name], l = local[name], n = next[name];
     let chosen: string | undefined;
     if (l === b) chosen = n;
@@ -128,7 +129,7 @@ export async function mergeSourceFiles(core: string, projects: string, oldRoot: 
   }
   // All removals affect only the new, unpublished candidate. Old inputs stay untouched.
   for (const name of Object.keys(next).sort((a, b) => b.length - a.length)) {
-    if (name === selectedManifest || merged[name] === next[name]) continue;
+    if (selectedManifest(name) || merged[name] === next[name]) continue;
     const target = path.join(newRoot, name); assertWritablePath(core, projects, target);
     await fs.rm(target, { recursive: next[name] === 'directory', force: true });
   }
@@ -175,7 +176,7 @@ export async function staticSourcesMatchBaseline(p: Project): Promise<boolean> {
   const baseline = await readSourceBaseline(work, inputHash(text), relative);
   const files = await normalizedSourceFiles(work, inputHash(text), await sourceFiles(p.workingRoot, [], relative, p.manifest), relative, p.manifest);
   const prefix = path.join(relative, p.manifest.entry ?? defaultEntry(p.manifest.kind)).split(path.sep).join('/');
-  const inEntry = (name: string) => name.startsWith(`${prefix}/`) && name !== `${relative}/${MANIFEST}`;
+  const inEntry = (name: string) => name.startsWith(`${prefix}/`) && name !== `${relative}/${MANIFEST}` && name !== `${relative}/xrb-project.json`;
   const names = new Set([...Object.keys(files), ...Object.keys(baseline.files)].filter(inEntry));
   return names.size > 0 && [...names].every(name => files[name] === baseline.files[name]);
 }
