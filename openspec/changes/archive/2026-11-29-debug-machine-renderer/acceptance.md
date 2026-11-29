@@ -20,7 +20,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-11-29-debug-machine-renderer/",
   "acceptanceManifest": "openspec/changes/archive/2026-11-29-debug-machine-renderer/acceptance.md",
   "finalizedDate": "2026-11-29",
-  "specBaseSha": "8f04820b931f3b75e217f3a18901c0eba5d1b8ad",
+  "specBaseSha": "bd7d81da8122b9e77c17978d937e97571b8c196a",
   "acceptanceScenarios": [
     "The host publishes core.machine once a second only while watched, with CPU, GPU, memory and video memory and totals.",
     "An unreadable machine counter is omitted and logged once; the other values keep updating.",
@@ -31,7 +31,7 @@ The maintainer integration decision accepts these scenarios:
     "Reset to defaults gives Performance frame, session, machine, renderer and system; saved presets keep their cards."
   ],
   "archiveDigest": "c13dc5ce865bc0c9eabbccf1a35cb584ee4b01a81dcc7dda242230bdadff9139",
-  "specDigest": "8f6c2504cb22436fcf05f6236fbf985ac354d6238d414d6c798751eff76b6cd3",
+  "specDigest": "a1568b6556a28b6fe6bbb551661307ee25cc88a81d2935bf4cea4460c4ab7027",
   "tasksDigest": "4be68073b86b4fed48b52dd6cf1d03a47c515da3e1e1cc8f2d4ca3fe13e8b68f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
