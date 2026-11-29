@@ -1665,11 +1665,15 @@ export class Panel {
       const inputRoot = path.join(this.workspace, 'build', 'package-inputs');
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
-      const r = await buildDelivery(packager, {
+      const options: import('./packagers.ts').PackagerBuildOptions = {
         app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, mesh, debug, projectName: m.name, identity, config, launchUrl,
         icon: packageIcon, iconColor: m.iconColor,
         out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
-      }, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
+      };
+      if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
+        native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform) ? { ...options } : undefined,
+        handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: options.log };
+      const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
       return { zip: r.file, sizeBytes: r.sizeBytes, version };

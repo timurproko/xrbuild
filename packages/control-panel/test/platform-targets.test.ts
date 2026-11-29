@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { writeFileSync } from 'node:fs';
+import { prepareSourceDelivery } from '../src/source-staging.ts';
+import { platformSource } from './helpers/platform-source.ts';
+const unguardedWrite = writeFileSync.bind(null);
 import { test, type TestContext } from 'node:test';
 import { buildDelivery } from '../src/build-pipeline.ts';
 import { discoverPackagers } from '../src/packagers.ts';
@@ -72,6 +76,41 @@ test('discovery accepts both contracts and rejects malformed needs declarations'
   const discovery = await discoverPackagers(core, workspace);
   assert.deepEqual(discovery.found.map(({ packager }) => packager.name).sort(), ['legacy', 'modern']);
   assert.equal(discovery.problems.length, 2);
+});
+
+test('source-requesting targets consume exactly the source-export producer inventory', async t => {
+  const f = await fixture(t), source = await platformSource(f.root);
+  const exported = await prepareSourceDelivery(source, path.join(f.root, 'exported'));
+  await buildDelivery({ name: 'dual', needs: { built: true, source: true }, async build(o) {
+    assert.deepEqual(o.source!.files, exported.files); assert.equal(o.source!.fingerprint, exported.fingerprint);
+    assert.equal('sourceDir' in o.source!, false);
+    assert.equal(await fs.readFile(path.join(o.source!.root, 'src/main.js'), 'utf8'), 'export const value = 42;');
+    assert.equal(await fs.readFile(path.join(o.built.root, 'app/index.html'), 'utf8'), '<html>Station</html>');
+    return { file: '', sizeBytes: 0 };
+  } }, { ...f.options, source }, path.join(f.root, 'staged'));
+});
+
+test('both trees are read-only, original source is inaccessible, and outputs cannot alias source', async t => {
+  const f = await fixture(t), source = await platformSource(f.root);
+  for (const [index, attack] of ['built', 'source', 'author'].entries()) {
+    await assert.rejects(buildDelivery({ name: 'dual', needs: { built: true, source: true }, async build(o) {
+      if (attack === 'author') await fs.readFile(path.join(source.sourceDir, 'src/main.js'));
+      else await fs.writeFile(path.join(attack === 'built' ? o.built.root : o.source!.root, attack === 'built' ? 'app/index.html' : 'src/main.js'), 'changed');
+      return { file: '', sizeBytes: 0 };
+    } }, { ...f.options, source }, path.join(f.root, `stage-${index}`)), /Target dual:.*refused/);
+  }
+  await assert.rejects(buildDelivery({ name: 'dual', needs: { built: true, source: true }, async build() { assert.fail(); } },
+    { ...f.options, source, out: source.sourceDir }, path.join(f.root, 'alias')), /overlap|destination/i);
+});
+
+test('both fingerprints are checked even when the target throws after an unguarded change', async t => {
+  const f = await fixture(t), source = await platformSource(f.root);
+  for (const [index, tree] of ['built', 'source'].entries()) {
+    await assert.rejects(buildDelivery({ name: 'dual', needs: { built: true, source: true }, async build(o) {
+      unguardedWrite(path.join(tree === 'built' ? o.built.root : o.source!.root, tree === 'built' ? 'app/index.html' : 'src/main.js'), 'changed');
+      throw new Error('target failure');
+    } }, { ...f.options, source }, path.join(f.root, `fingerprint-${index}`)), new RegExp(`changed the verified ${tree} tree`));
+  }
 });
 
 test('a missing requested source tree fails closed before the target or output is written', async t => {

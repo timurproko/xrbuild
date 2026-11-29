@@ -9,7 +9,7 @@ import threads from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-interface Access { name: string; read: string; write: string[]; violations: string[]; descriptors: Map<number, string> }
+interface Access { name: string; read: string[]; write: string[]; violations: string[]; descriptors: Map<number, string> }
 const context = new AsyncLocalStorage<Access>();
 const lstat = nodeFs.lstatSync, realpath = nodeFs.realpathSync.native;
 const inside = (root: string, file: string) => { const rel = path.relative(root, file); return !rel || rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
@@ -45,8 +45,8 @@ function check(file: unknown, write: boolean, metadata = false) {
   let canonical: string;
   try { canonical = canonicalAccessPath(absolute); }
   catch { refuse(access, absolute, 'linked or inaccessible path'); }
-  if (write && inside(access.read, canonical)) refuse(access, absolute, 'write to verified tree');
-  const roots = write ? access.write : [access.read, ...access.write];
+  if (write && access.read.some(root => inside(root, canonical))) refuse(access, absolute, 'write to verified tree');
+  const roots = write ? access.write : [...access.read, ...access.write];
   if (!roots.some(root => inside(root, canonical) || metadata && inside(canonical, root))) refuse(access, absolute, write ? 'write' : 'read');
 }
 function writing(flags: unknown = 'r') {
@@ -112,9 +112,11 @@ function install() {
   syncBuiltinESMExports();
 }
 
-export async function withTargetAccess<T>(name: string, root: string, outputs: string[], run: () => Promise<T>): Promise<T> {
+export async function withTargetAccess<T>(name: string, roots: string | readonly string[], outputs: string[], run: () => Promise<T>): Promise<T> {
   install();
-  const access: Access = { name, read: canonicalAccessPath(root), write: outputs.map(canonicalAccessPath), violations: [], descriptors: new Map() };
+  const read = (typeof roots === 'string' ? [roots] : roots).map(canonicalAccessPath), write = outputs.map(canonicalAccessPath);
+  if (read.some(input => write.some(output => inside(input, output) || inside(output, input)))) throw new Error(`Target ${name}: output overlaps a verified tree`);
+  const access: Access = { name, read, write, violations: [], descriptors: new Map() };
   const result = await context.run(access, run);
   if (access.violations.length) throw new Error(access.violations.join('\n'));
   return result;

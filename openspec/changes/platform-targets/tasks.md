@@ -7,7 +7,7 @@
 
 ## 2. Targets can consume the staged source tree
 
-- [ ] 2.1 Stage the source tree on request and pass it read-only; cover it with a fixture target.
+- [x] 2.1 Stage the source tree on request and pass it read-only; cover it with a fixture target.
 
 ## 3. The headset target embeds the app source
 

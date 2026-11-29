@@ -86,6 +86,8 @@ export interface LegacyTarget {
 export type DeliveryTarget = PipelineTarget | LegacyTarget;
 
 export interface PackagerBuildOptions {
+  /** Resolve-time only: shared source-export producer options. Never forwarded to targets. */
+  source?: import('./source-staging.ts').SourceDeliveryOptions;
   /** Pipeline-owned neutral tree. Targets must treat it as read-only. */
   stagedTree?: Readonly<{ root: string; fingerprint: string; files: Readonly<Record<string, string>> }>;
   /** built web app (index.html at its root) */
