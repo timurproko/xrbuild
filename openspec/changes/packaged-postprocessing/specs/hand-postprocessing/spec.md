@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Supervised local desktop lifecycle
-Explicit Hands sessions, panel-managed desktop runs consuming Hand and hosted offline Hand packages SHALL own optional mesh processing. Requests/results SHALL be authenticated and consumer-epoch bound. The owner SHALL contain its processor tree from birth and use bounded preparation and verified stop/crash cleanup. Optional startup or compatibility failure SHALL preserve skeleton input with a visible reason. Mesh SHALL never acquire a camera lease. Unverified cleanup SHALL not be reported as Stopped. Packaged runs SHALL use their frozen selection and package-relative runtime, without installation or following later preset edits.
+Only Hands sessions, panel-managed desktop Hand runs and hosted offline Hand packages SHALL own optional mesh processing with authenticated, consumer-epoch-bound traffic, containment from birth, bounded preparation and verified stop/crash cleanup. Mesh SHALL never acquire a camera lease. Optional startup or compatibility failures SHALL preserve skeleton input with a visible reason. Unverified cleanup SHALL not be reported as Stopped.
 
 #### Scenario: Sidecar crashes or owner exits
 - **WHEN** the mesh child crashes or its owning panel/run exits
@@ -30,6 +30,7 @@ Explicit Hands sessions, panel-managed desktop runs consuming Hand and hosted of
 - **WHEN** a hosted Hand package starts with a frozen mesh selection
 - **THEN** the host starts its contained supervisor and creates an ephemeral app-only runtime handle while validating and preparing the runtime independently of skeleton acquisition
 - **AND** missing or modified runtime files produce skeleton fallback without installation or choosing another layer
+- **AND** the package uses only its frozen selection and package-relative runtime, without installation or following later preset edits
 
 ### Requirement: Excluded contexts remain skeleton-only
 Browser previews, published web builds and unmanaged launches SHALL not use the optional mesh sidecar. Offline packages SHALL include the committed post-processing selection, its runtime and its supervisor through the build pipeline, with package-relative paths only. The global mesh selection SHALL not block excluded operations or be implicitly erased. Credentials and machine-local paths SHALL not enter portable output. Hands SHALL disclose the remaining limitation in one line.
