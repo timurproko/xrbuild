@@ -27,9 +27,13 @@
           <h2>Presets</h2>
           <div id="debug-presets" class="xrb-stack"></div>
         </section>
-        <section class="xrb-card xrb-stack" aria-label="Library">
-          <h2>Library</h2>
-          <div id="debug-library" class="debug-library"></div>
+        <section class="xrb-card xrb-stack" aria-label="Preset options">
+          <div class="xrb-tabs" role="tablist" aria-label="Preset options">
+            <button type="button" id="debug-library-tab" role="tab" aria-selected="true" aria-controls="debug-library">Library</button>
+            <button type="button" id="debug-overlay-tab" role="tab" aria-selected="false" aria-controls="debug-overlay" tabindex="-1">Overlay</button>
+          </div>
+          <div id="debug-library" class="debug-library" role="tabpanel" aria-labelledby="debug-library-tab"></div>
+          <div id="debug-overlay" class="xrb-stack" role="tabpanel" aria-labelledby="debug-overlay-tab" hidden></div>
         </section>
       </aside>
     </div>

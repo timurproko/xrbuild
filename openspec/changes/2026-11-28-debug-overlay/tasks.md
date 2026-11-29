@@ -13,8 +13,8 @@
 
 ## 3. Overlay options per preset
 
-- [ ] 3.1 Add `overlay` position, opacity and size to presets with defaults on read; test older preset files.
-- [ ] 3.2 Add the Overlay tab to the Debug page side panel with position, opacity, size and the current shortcut.
+- [x] 3.1 Add `overlay` position, opacity and size to presets with defaults on read; test older preset files.
+- [x] 3.2 Add the Overlay tab to the Debug page side panel with position, opacity, size and the current shortcut.
 
 ## 4. Shortcut setting
 
