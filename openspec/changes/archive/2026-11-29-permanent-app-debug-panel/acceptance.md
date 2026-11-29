@@ -4,10 +4,12 @@ Verdict: accepted only when an authorized human directly merges the containing e
 
 The maintainer integration decision accepts these scenarios:
 - Supported apps retain their Debug card across workflow tabs, stopped runs and None selections; unavailable Debug blocks stay hidden without suppressing run warnings.
-- A right-aligned accessible dropdown replaces the Develop control without a visible Profile label or Open Debug link.
+- A right-aligned accessible dropdown replaces the Develop control without a tooltip, visible Profile label or Open Debug link.
 - Profile choices persist per app, deleted choices fall back to Default, and running overlay snapshots stay unchanged.
 - Debug cards connect only to the selected app's running host and disconnect when off or another app is selected.
 - Widget headers omit repeated source subtitles while the Debug library retains its source grouping.
+- App and Debug pages use the same responsive grid, gap and preset order, fitting wide and narrow containers without app-page editing controls.
+- Idle widgets keep empty layouts without repeated no-app-running notes, while actionable source diagnostics remain visible.
 
 ```openspec-delivery
 {
@@ -21,14 +23,16 @@ The maintainer integration decision accepts these scenarios:
   "specBaseSha": "32b4b44f164023e148835ac9ce0de32be1281062",
   "acceptanceScenarios": [
     "Supported apps retain their Debug card across workflow tabs, stopped runs and None selections; unavailable Debug blocks stay hidden without suppressing run warnings.",
-    "A right-aligned accessible dropdown replaces the Develop control without a visible Profile label or Open Debug link.",
+    "A right-aligned accessible dropdown replaces the Develop control without a tooltip, visible Profile label or Open Debug link.",
     "Profile choices persist per app, deleted choices fall back to Default, and running overlay snapshots stay unchanged.",
     "Debug cards connect only to the selected app's running host and disconnect when off or another app is selected.",
-    "Widget headers omit repeated source subtitles while the Debug library retains its source grouping."
+    "Widget headers omit repeated source subtitles while the Debug library retains its source grouping.",
+    "App and Debug pages use the same responsive grid, gap and preset order, fitting wide and narrow containers without app-page editing controls.",
+    "Idle widgets keep empty layouts without repeated no-app-running notes, while actionable source diagnostics remain visible."
   ],
-  "archiveDigest": "c09eb67e783edece0866cad482781f063be8b95fe51420cf0e6a6bcd1bb0832d",
-  "specDigest": "5fa21b86035ca584be974b0d781d79818ca05fe97196370b090e347f3f66f78a",
-  "tasksDigest": "68b5d4d8f7d83b1d1a9f2e66d04c798b4267cdb322150ec15e13c448e305ecf9",
+  "archiveDigest": "b09a51ccbc7301642f42774537631c4cd934769f4d669fc5eb6fffacf98008d3",
+  "specDigest": "05e80a8a8f6312e17ffd46f7ab40d52688b4f1f666157124b916c9d52ac83381",
+  "tasksDigest": "5d882454fe0dc5cde4a5865ea219a0b4152988a0ba060a623bbaa87882a9565c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
