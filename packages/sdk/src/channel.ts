@@ -12,6 +12,8 @@ import {
   encodeSetView,
   HEADER_BYTES,
   MSG_DEBUG,
+  MSG_DEBUG_OVERLAY,
+  type DebugOverlayMessage,
   MSG_EYES,
   MSG_HANDS,
   MSG_PLATFORM,
@@ -76,6 +78,9 @@ export class HostChannel {
   readonly counts = { eyes: 0, hands: 0, status: 0, view: 0, platform: 0, projection: 0, debug: 0 };
   /** debug topics some client watches (the host's `watched` state); empty while disconnected */
   debugWatched: ReadonlySet<string> = new Set<string>();
+
+  private overlayListeners = new Set<Listener<DebugOverlayMessage>>();
+  onDebugOverlay(fn: Listener<DebugOverlayMessage>): () => void { this.overlayListeners.add(fn); return () => this.overlayListeners.delete(fn); }
 
   private profileListeners = new Set<Listener<unknown>>();
   onHandProfile(fn: Listener<unknown>): () => void { this.profileListeners.add(fn); return () => this.profileListeners.delete(fn); }
@@ -222,7 +227,9 @@ export class HostChannel {
     }
     const msg = decodeMessage(data);
     if (!msg) return;
-    if (msg.type === MSG_EYES) {
+    if (msg.type === MSG_DEBUG_OVERLAY) {
+      for (const fn of this.overlayListeners) fn(msg as DebugOverlayMessage);
+    } else if (msg.type === MSG_EYES) {
       this.eyes = msg as EyesMessage;
       this.counts.eyes++;
       for (const fn of this.listeners.eyes) fn(this.eyes);

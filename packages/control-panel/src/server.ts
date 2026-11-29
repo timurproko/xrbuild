@@ -47,7 +47,6 @@ import { ManagedTools } from './managed-tools.ts';
 import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { CalibrationTools } from './calibration-tools.ts';
-import { DebugTools } from './debug-tools.ts';
 import { readHandPresetsState, handPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { listMonitors } from './monitors.ts';
@@ -301,7 +300,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   panel.onPluginSourcesChanged = async (restartRequired) => { if (restartRequired) managedTools.invalidatePluginRuntimes(); await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
   const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
-  const debugTools = new DebugTools(core, workspace);
+  const debugTools = panel.debugTools;
   const autoRoute = opts.autoRoute;
   let autoRouteWork: Promise<string | null> | null = null;
 
@@ -341,6 +340,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     if (url.pathname === '/api/debug' && method === 'GET') return sendJson(res, 200, await debugTools.status());
     if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
+      if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
       if (await debugTools.handle(req, res)) return;
       throw new HttpError(404, 'not found');
@@ -348,7 +348,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'GET' && url.pathname === '/charts/index.js') {
       // The shared chart library: dependency-free browser modules, served as they are.
       const source = await fs.readFile(path.join(core, 'packages', 'charts', 'src', 'index.js'));
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'Access-Control-Allow-Origin': '*' });
       res.end(source);
       return;
     }

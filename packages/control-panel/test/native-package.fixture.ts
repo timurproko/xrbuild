@@ -8,6 +8,7 @@ import { REPO } from '../src/env.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { buildDelivery } from '../src/build-pipeline.ts';
+import { DebugTools } from '../src/debug-tools.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
@@ -15,7 +16,8 @@ const enabled = process.platform === 'win32' && !!(workspace || process.env.XRB_
 test('real compiled host, CEF resources and a bundled provider pass the desktop delivery gates', { skip: !enabled, timeout: 360000 }, async t => {
   const scratch = process.env.XRB_TEST_ROOT ?? os.tmpdir(); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'native-package-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const debugTools = new DebugTools(REPO, path.join(root, 'workspace'));
+  t.after(async () => { await debugTools.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
   let runtimeDir = process.env.XRB_TEST_HOST_RUNTIME, binaryRoot = process.env.XRB_TEST_HAND_BIN, runtimeName = 'hand-tracking';
   if (workspace) {
     runtimeDir = (await resolvedHostPaths(REPO, workspace)).releaseDir;
@@ -33,9 +35,11 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
     await fs.writeFile(path.join(app, 'index.html'), '<!doctype html><html><head></head><body><script type="module" src="app.js"></script></body></html>');
     await fs.writeFile(path.join(app, 'app.js'), 'document.body.dataset.ready="true";');
   }
+  const debug = await debugTools.packageSnapshot('cameras');
+  assert.ok(debug, 'native package must exercise the bundled overlay closure');
   const selection = { input: runtimeName, inputs: [runtimeName], display: 'desktop', platform: '' };
   const staged = path.join(root, 'verified'), messages: string[] = [], title = process.env.XRB_TEST_PACKAGE_TITLE ?? 'Native smoke';
-  const result = await buildDelivery(packager, { app, runtimeDir, pluginDirs: { [runtimeName]: binaryRoot }, plugins: [runtimeName], selection,
+  const result = await buildDelivery(packager, { app, runtimeDir, pluginDirs: { [runtimeName]: binaryRoot }, plugins: [runtimeName], selection, debug,
     config: { ...selection, plugins: {} }, projectName: title, identity: { id: title, title, version: '1.0.0' },
     out: path.join(root, 'output'), workDir: path.join(root, 'work'), log: message => { messages.push(message); t.diagnostic(message); },
   }, staged);
@@ -51,6 +55,10 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
   if (process.env.XRB_TEST_PACKAGE_ARTIFACT) await fs.copyFile(result.file, process.env.XRB_TEST_PACKAGE_ARTIFACT);
   t.diagnostic(`Desktop ZIP: ${path.basename(result.file)} (${result.sizeBytes} bytes)`);
   for (const relative of ['runtime/xrb-host.exe', 'runtime/libcef.dll', 'runtime/chrome_elf.dll', 'runtime/resources.pak']) assert.ok((await fs.stat(path.join(staged, relative))).size > 0);
+  const config = JSON.parse(await fs.readFile(path.join(staged, 'config.json'), 'utf8'));
+  assert.equal(config.debug.module, './app-debug/cards.mjs');
+  assert.equal(config.debug.charts, './app-debug/charts/index.js');
+  for (const file of ['cards.mjs', 'client.mjs', 'charts/index.js']) assert.ok((await fs.stat(path.join(staged, 'app/app-debug', file))).size > 0);
   const providers = await fs.readdir(path.join(staged, 'plugins', runtimeName));
   assert.ok(providers.some(file => /^xrb_.*\.dll$/.test(file)));
 });

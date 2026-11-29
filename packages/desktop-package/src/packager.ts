@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PackagerBuildOptions } from '../../control-panel/src/packagers.ts';
-import { copyContent, plainPath, assertPackageDestination, stagedContentFingerprint, type ContentPlan } from '../../control-panel/src/package-content.ts';
+import { copyContent, plainPath, assertDebugAssets, assertPackageDestination, stagedContentFingerprint, type ContentPlan } from '../../control-panel/src/package-content.ts';
 import { buildDelivery } from '../../control-panel/src/build-pipeline.ts';
 import { archiveVerifiedFolder } from '../../control-panel/src/target-access.ts';
 
@@ -14,7 +14,7 @@ const safeName = (value: string) => {
 
 async function inputFolder(o: PackagerBuildOptions) {
   const root = path.join(path.dirname(o.workDir), 'package-inputs');
-  await assertPackageDestination(root, [o.app, o.runtimeDir, ...Object.values(o.pluginDirs ?? {}), ...(o.icon ? [o.icon] : [])].filter(Boolean));
+  await assertPackageDestination(root, [o.app, o.runtimeDir, ...Object.values(o.pluginDirs ?? {}), ...(o.icon ? [o.icon] : []), ...(o.debug ? [o.debug.cardsDir, o.debug.chartsDir] : [])].filter(Boolean));
   await fs.mkdir(root, { recursive: true });
   return path.join(await fs.mkdtemp(path.join(root, 'desktop-')), 'inputs');
 }
@@ -41,6 +41,7 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   const version = o.identity.version || '0.1.0';
   if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Package version must be dotted numbers');
   const runtime = stagedContent(o, 'runtime'), app = stagedContent(o, 'app');
+  assertDebugAssets(app, config.debug);
   const plugins = o.plugins.map(name => ({ name, content: stagedContent(o, `plugins/${name}`) }));
   const sources = [o.runtimeDir, o.app, ...plugins.map(plugin => plugin.content.root), ...(o.icon ? [o.icon] : [])];
   await assertPackageDestination(folder, sources);

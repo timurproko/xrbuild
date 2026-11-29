@@ -144,8 +144,10 @@ retain the declaring plugin's configuration/identity. Containment is not a sandb
 The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The
 selected enabled plugin that exports `debug-module` (the embedded Debug plugin) owns the card library, the board and
 the preset store; the panel resolves it like `camera-calibration`. Its module exports `createDebugTools(context)`
-returning `{ handle(req, res), status?(), close?() }`; it serves its browser modules under `/debug/tools/` and the
-preset API under `/api/debug/presets` (`GET` → `{ revision, document, problem? }`, `PUT { revision, document }`,
+returning `{ handle(req, res), status?(), close?(), resolvePreset?(choice), overlayDirectory?() }`; the last two
+provide a resolved preset (or null for None) and the directory containing standalone `cards.mjs` and `client.mjs`.
+These files and core's shared chart entry are checked and frozen for hosted packagers. The instance serves its
+browser modules under `/debug/tools/` and the preset API under `/api/debug/presets` (`GET` → `{ revision, document, problem? }`, `PUT { revision, document }`,
 `POST /api/debug/presets/reset { revision }`; a stale revision is a 409). `GET /api/debug` reports availability and
 the module URLs. With no owner, or more than one, the page, menu entry, app page card and preset API are unavailable.
 
@@ -155,7 +157,7 @@ so another surface can load them without the board. Every card follows one read-
 `mount(element, declaration)`, `update(values)`, `dispose()`; cards draw charts only through `/charts/index.js`.
 
 Presets: `<workspace>/config/plugins/debug/presets.json` holds
-`{ version: 1, defaultPreset, presets: [{ id, name, cards: [topic, ...] }] }`, written atomically (staged file, flush,
+`{ version: 1, defaultPreset, presets: [{ id, name, cards: [topic, ...], overlay: { position, opacity, size } }] }`, written atomically (staged file, flush,
 rename). A preset may list a topic nothing publishes; its card stays in place, marked unavailable.
 
 Topics travel on the host channel (16-byte header, version 2):
@@ -174,6 +176,16 @@ once. Topic names are `core.*` (core), `app.*` (the app page); a later change ad
 only watched topics. Core topics: `core.frame` (SDK, four times a second), `core.session` (host, once a second) and
 `core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
 streams on, no watcher turns them off).
+
+Hosted overlay configuration is `debug: { shortcut, module, charts, preset }`. The host injects its JSON as
+`__XRB_HOST__.debugJson`; channel type `18` carries the retained one-byte visibility state (0/1), initially 0.
+The SDK imports the module, its sibling `client.mjs` and the chart entry only when first shown. Packaged module
+paths are `./app-debug/cards.mjs` and `./app-debug/charts/index.js`, relative to the app document, in verified pipeline
+output; legacy publication staging keeps the compatible `./xrb-debug/` prefix. All three overlay files belong to the
+hashed declared app closure; only generated paths are normalized and non-app leak checks stay blocking. None omits the
+configuration and library inventory entirely. Plugin settings support `type: "shortcut"`: the canonical grammar
+is ordered `Ctrl+`, `Alt+`, `Shift+`, then a DOM key code (letters, digits, punctuation, navigation, numpad or `F1`–`F24`); Ctrl or Alt is required
+except for function keys. Escape and modifier/OS keys are not allowed. Settings captures keys and validates the same grammar on the server.
 
 ## Toasts
 

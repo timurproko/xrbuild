@@ -169,6 +169,28 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.deepEqual(m.plugins.fake, { code: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'version raised after the package');
 });
 
+test('the package job forwards the chosen debug snapshot through the verified pipeline', async t => {
+  const { repo, core, panel, projects } = await fixture(true);
+  t.after(async () => { await panel.debugTools.close(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const cardsDir = path.join(repo, 'overlay-cards'), chartsDir = path.join(repo, 'overlay-charts');
+  await fs.mkdir(cardsDir); await fs.mkdir(chartsDir);
+  await fs.writeFile(path.join(cardsDir, 'cards.mjs'), 'export const cardClass="xrb-debug-card";');
+  await fs.writeFile(path.join(cardsDir, 'client.mjs'), 'export const client=true;');
+  await fs.writeFile(path.join(chartsDir, 'index.js'), 'export const chart=true;');
+  t.mock.method(panel.debugTools, 'packageSnapshot', async (choice?: string) => {
+    assert.equal(choice, 'cameras');
+    return { config: { shortcut: 'Ctrl+KeyD', module: './xrb-debug/cards.mjs', charts: './xrb-debug/charts/index.js', preset: { id: 'cameras', name: 'Cameras', cards: ['core.cameras'] } }, cardsDir, chartsDir };
+  });
+  const job = await panel.packageBuild(projects.demo, { debugPreset: 'cameras' });
+  const done = await panel.jobs.wait(panel.jobs.get(job.id)!);
+  assert.equal(done.state, 'done', done.error ?? done.lines.join('\n'));
+  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds/fake/D1.pkg'), 'utf8'));
+  assert.equal(out.config.debug.module, './app-debug/cards.mjs');
+  assert.equal(out.config.debug.charts, './app-debug/charts/index.js');
+  assert.deepEqual(out.config.debug.preset.cards, ['core.cameras']);
+  assert.ok(done.lines.some(line => line.includes('warning: app/app-debug/cards.mjs:')));
+});
+
 test('a package resolves old multiple input names to only the global Hand source alongside the platform', async () => {
   const { repo, panel, projects } = await fixture(true);
   projects.demo.manifest!.inputs = ['mouse', 'tracker-a', 'simulated', 'tracker-b'];

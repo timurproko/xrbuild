@@ -47,7 +47,36 @@ browsers editing at once never overwrite each other: the later save reloads the 
 The app page's run controls have a **Debug** choice: **Default** (the global default preset), any preset, or
 **None**. None hides the app page's Debug card and nothing watches debug topics for that app. If the chosen
 preset is deleted, the app uses the global default and the choice says so. The choice is a personal run choice,
-kept with the other run toggles and sent with Run (`debugPreset`).
+kept with the other run toggles and sent with Run and Build package (`debugPreset`). The running state retains
+that launch choice; changing the selector after launch does not change the frozen overlay.
+
+## In-app overlay
+
+In a hosted app, press **Ctrl+D** to show or hide its debug preset. It starts hidden on every launch. The host
+handles the shortcut even without Keyboard input and does not forward the matching key to the app. None removes
+the shortcut and overlay. Browser-only previews do not have an overlay.
+
+The Debug page's **Overlay** tab edits the selected preset's **Position** (top, bottom, left, right or fill),
+**Background opacity** (0–1) and **Size** (small, medium or large). Old presets use top, 0.7 and medium. Cards keep
+the board order; top and bottom share the available width, left and right form a column. Cards are read-only and
+pointer/hand input passes through to the app. In 3D, identical sheets appear in both eye halves at screen depth;
+switching to 2D leaves one sheet. Both eye mounts share a single topic connection.
+
+**Settings → Debug → Overlay shortcut** records keys when the field is focused. Use Ctrl or Alt with a key
+(including navigation or punctuation keys), or a function key alone (Shift is optional). Escape, bare letters and OS-key combinations
+are rejected without replacing the previous value. Canonical values look like `Ctrl+KeyD` or `F12`. The Debug
+page shows the current shortcut. Preset and shortcut edits apply on the next app start or package build.
+
+## Packages
+
+Build package freezes the app's selected preset, its overlay options and the current shortcut into `xrb-app.json`.
+Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs` and `charts/index.js` files;
+legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all three files and normalizes
+only their generated config paths, without relaxing non-app leak checks or rewriting library source bytes;
+no panel, workspace paths, preset editor or dependency installation is needed on the destination machine.
+The overlay loads these libraries only on first show and watches topics only while visible. A package built
+with None contains neither debug configuration nor those library files. WebXR packages contain no native overlay.
+Existing packages remain unchanged until rebuilt.
 
 ## For developers
 
