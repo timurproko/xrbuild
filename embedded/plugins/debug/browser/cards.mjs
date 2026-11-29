@@ -21,6 +21,21 @@ export const CORE_TOPICS = Object.freeze({
     { key: 'handsHz', label: 'Tracking rate', unit: 'Hz' }, { key: 'hands', label: 'Hands' }, { key: 'eyeSize', label: 'Per eye' },
     { key: 'latencyMs', label: 'Latency', unit: 'ms' },
   ] },
+  'core.machine': { op: 'declare', topic: 'core.machine', title: 'Machine', group: 'Performance', kind: 'metrics', fields: [
+    { key: 'cpu', label: 'CPU', unit: '%', good: 70, warn: 90, max: 100 }, { key: 'gpu', label: 'GPU', unit: '%', good: 70, warn: 90, max: 100 },
+    { key: 'memoryUsed', label: 'Memory', unit: 'B' }, { key: 'memoryTotal', label: 'Memory total', unit: 'B' },
+    { key: 'videoMemoryUsed', label: 'Video memory', unit: 'B' }, { key: 'videoMemoryTotal', label: 'Video memory total', unit: 'B' },
+  ] },
+  'core.renderer': { op: 'declare', topic: 'core.renderer', title: 'Renderer', group: 'Performance', kind: 'metrics', fields: [
+    { key: 'calls', label: 'Draw calls' }, { key: 'triangles', label: 'Triangles' }, { key: 'geometries', label: 'Geometries' },
+    { key: 'textures', label: 'Textures' }, { key: 'programs', label: 'Shader programs' },
+    { key: 'eyeWidth', label: 'Eye width', unit: 'px' }, { key: 'eyeHeight', label: 'Eye height', unit: 'px' },
+  ] },
+  'core.system': { op: 'declare', topic: 'core.system', title: 'System', group: 'Performance', kind: 'record', fields: [
+    { key: 'screen', label: 'Screen' }, { key: 'window', label: 'Window' }, { key: 'gpu', label: 'GPU' }, { key: 'cpu', label: 'CPU' },
+    { key: 'cores', label: 'Cores' }, { key: 'memory', label: 'Memory' }, { key: 'os', label: 'System' },
+    { key: 'display', label: 'Display' }, { key: 'view', label: 'View' }, { key: 'input', label: 'Input' },
+  ] },
   'core.cameras': { op: 'declare', topic: 'core.cameras', title: 'Cameras', group: 'Input', kind: 'images', fields: [] },
 });
 
@@ -42,6 +57,8 @@ const STYLE = `
 .xrb-debug-metric{display:grid;grid-template-columns:minmax(80px,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;gap:8px}
 .xrb-debug-metric-label{color:var(--muted,#5b6677)}
 .xrb-debug-record{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}.xrb-debug-record dt{color:var(--muted,#5b6677)}.xrb-debug-record dd{margin:0;text-align:right}
+.xrb-debug-machine{display:grid;gap:8px}.xrb-debug-machine-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 14px}
+.xrb-debug-machine-meter{display:grid;gap:2px}.xrb-debug-machine-na{font-size:.7rem;color:var(--warn,#9a6200)}
 .xrb-debug-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .xrb-debug-image{position:relative;display:grid;gap:2px}.xrb-debug-image canvas{width:100%;height:auto;border-radius:4px;background:#000}
 .xrb-debug-image span{font-size:.7rem;color:var(--muted,#5b6677)}
@@ -67,6 +84,13 @@ export function formatValue(value, unit = '') {
   return unit ? `${text} ${unit}` : text;
 }
 
+/** Bytes as binary gigabytes (or megabytes below one), as the operating system shows memory. */
+export function formatBytes(bytes) {
+  if (!finite(bytes)) return '–';
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
 function el(doc, tag, className, text) {
   const e = doc.createElement(tag);
   if (className) e.className = className;
@@ -77,7 +101,7 @@ const clear = (element) => { while (element.firstChild) element.removeChild(elem
 
 /** createCards(charts) -> the library bound to the shared chart primitives ({ graph, bars, meter, tone }). */
 export function createCards(charts) {
-  const { graph, bars, tone } = charts;
+  const { graph, bars, meter, tone } = charts;
   const toneClass = (field, value) => { const t = tone(value, field?.good, field?.warn); return t ? ` xrb-debug-${t}` : ''; };
 
   /** Generic metrics: each field's value with unit, coloured by thresholds, and its recent history. */
@@ -212,8 +236,56 @@ export function createCards(charts) {
     };
   }
 
+  /**
+   * The machine card: CPU, GPU, memory and video memory as meters with their totals, and a shared short history of
+   * the four loads. A field the host could not measure shows as unavailable while the others keep updating.
+   */
+  function machineCard() {
+    let root = null, parts = null;
+    const percent = (v) => `${Math.round(v)}%`;
+    const METERS = [
+      { key: 'cpu', label: 'CPU', series: 'cpu', format: percent, showTotal: false, total: () => 100 },
+      { key: 'gpu', label: 'GPU', series: 'gpu', format: percent, showTotal: false, total: () => 100 },
+      { key: 'memoryUsed', label: 'Memory', series: 'memory', format: formatBytes, total: (v) => v.memoryTotal },
+      { key: 'videoMemoryUsed', label: 'Video memory', series: 'video', format: formatBytes, total: (v) => v.videoMemoryTotal },
+    ];
+    return {
+      mount(element, declaration) {
+        const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.machine'].fields.find(f => f.key === key);
+        root = el(doc, 'div', 'xrb-debug-machine');
+        const grid = el(doc, 'div', 'xrb-debug-machine-meters'), chart = el(doc, 'div', 'xrb-debug-machine-chart');
+        root.append(grid, chart, el(doc, 'p', 'xrb-debug-card-note', 'Whole machine; GPU and video memory are the whole adapter, not only this app.'));
+        element.appendChild(root);
+        const meters = METERS.map((m) => {
+          const cell = el(doc, 'div', 'xrb-debug-machine-meter'), na = el(doc, 'span', 'xrb-debug-machine-na', 'unavailable');
+          na.hidden = true;
+          grid.appendChild(cell);
+          const f = field(m.key);
+          const chartMeter = meter(cell, { label: f?.label ?? m.label, good: f?.good, warn: f?.warn, format: m.format, showTotal: m.showTotal });
+          cell.appendChild(na);
+          return { ...m, meter: chartMeter, na };
+        });
+        const history = graph(chart, { height: 36, capacity: 60, min: 0, max: 100, series: METERS.map(m => ({ key: m.series, label: m.label })) });
+        parts = { meters, history };
+      },
+      update(values) {
+        if (!parts) return;
+        const v = values ?? {}, points = {};
+        for (const m of parts.meters) {
+          const value = finite(v[m.key]) ? v[m.key] : null, total = m.total(v);
+          m.meter.update(finite(total) ? { value, total } : value);
+          // Only a received sample without the field means unavailable; no data yet is just empty.
+          m.na.hidden = !values || value !== null;
+          points[m.series] = value !== null && finite(total) && total > 0 ? Math.min(100, value * 100 / total) : null;
+        }
+        if (values) parts.history.update(points);
+      },
+      dispose() { for (const m of parts?.meters ?? []) m.meter.dispose(); parts?.history.dispose(); parts = null; root?.remove(); root = null; },
+    };
+  }
+
   const KINDS = { metrics: metricsCard, record: recordCard, images: imagesCard };
-  const SPECIALISED = { 'core.frame': frameCard };
+  const SPECIALISED = { 'core.frame': frameCard, 'core.machine': machineCard };
   /** The card factory for a topic: a specialised card when one is registered, else the kind's generic card. */
   const cardFor = (topic, kind) => SPECIALISED[topic] ?? KINDS[kind] ?? null;
 
@@ -270,7 +342,7 @@ export function createCards(charts) {
     return { cards, dispose() { for (const card of cards) card.dispose(); } };
   }
 
-  return { cardFor, mountTopicCard, mountCards, KINDS, SPECIALISED, CORE_TOPICS, formatValue };
+  return { cardFor, mountTopicCard, mountCards, KINDS, SPECIALISED, CORE_TOPICS, formatValue, formatBytes };
 }
 
 /** Why a topic shows no live data. */

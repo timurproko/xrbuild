@@ -30,6 +30,8 @@ set(HOST_SOURCES
   src/app_scheme.cpp
   src/host_channel.cpp
   src/debug_topics.cpp
+  src/machine_topics.cpp
+  src/machine_counters_win.cpp
   src/host_info.cpp
   src/app_icon.cpp
   src/status_report.cpp
@@ -49,7 +51,7 @@ target_include_directories(xrb-host PRIVATE src "${XRB_PLUGIN_SDK}/include" "${T
 add_dependencies(xrb-host libcef_dll_wrapper)
 target_link_libraries(xrb-host PRIVATE
   libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS}
-  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32)
+  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh)
 add_dependencies(xrb-host xrb-acquisition xrb-provider-session xrb-provider-supervisor xrb-mesh-supervisor)
 # GUI subsystem (entry still main()): a console exe opens a terminal window for itself and for
 # every CEF sub-process (same exe) when a station agent starts it. Logs go to the log file.
@@ -78,7 +80,7 @@ add_custom_command(TARGET xrb-host POST_BUILD
   VERBATIM)
 
 # Unit tests for the host's pure functions (path mapping, coordinate frames).
-add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/status_report.cpp src/plugins.cpp
+add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/machine_topics.cpp src/status_report.cpp src/plugins.cpp
   src/providers.cpp src/builtin_providers.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp
   "${XRB_PLUGIN_SDK}/tests/abi_check.c")
 # The ABI check is plain C11: it proves xrb_plugin.h compiles as C.
