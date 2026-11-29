@@ -43,9 +43,9 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 
 /** Which provider runs each role (the project's selection). */
 export interface RoleSelection {
-  debug?: import('../../sdk/src/debug-overlay.ts').DebugOverlayConfig;
-  handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile;
-  handProfileRun?: import('../../sdk/src/hand-profile-control.ts').HandProfileEnvelope;
+  debug?: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig;
+  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
+  handProfileRun?: import('../../runtime/src/hand-profile-control.ts').HandProfileEnvelope;
   /** Legacy first host input; packaged hosts use inputs when present. */
   input: string;
   inputs?: string[];
@@ -73,9 +73,9 @@ export interface PackagerBuildOptions {
   selection: RoleSelection;
   /** Resolved SDK source policy frozen into the staged web output. */
   handPolicy?: 'off' | 'native' | 'webxr';
-  handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile;
+  handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */
-  debug?: { config: import('../../sdk/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
+  debug?: { config: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig; cardsDir: string; chartsDir: string };
   /** Project display name, available for package metadata defaults. */
   projectName: string;
   /** the manifest's `plugins.<platform>` section: the declared identity fields, version included */

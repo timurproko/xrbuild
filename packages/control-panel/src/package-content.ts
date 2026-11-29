@@ -1,7 +1,7 @@
 // Operational runtime inventories. These checks are not a redistribution audit or a build-code sandbox.
-import type { DebugOverlayConfig } from '../../sdk/src/debug-overlay.ts';
+import type { DebugOverlayConfig } from '../../runtime/src/debug-overlay.ts';
 import { validShortcut } from '../ui/shortcut.js';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '../../runtime/src/hand-profile.ts';
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -189,7 +189,7 @@ export async function stagedContentFingerprint(root: string): Promise<string> {
 }
 
 /** Only selected provider configuration; do not ship incidental project state. */
-export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; debug?: DebugOverlayConfig } }) {
+export function portableHostConfig(o: { handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; debug?: DebugOverlayConfig } }) {
   if (!o.config) throw new Error('the desktop package needs the effective host configuration');
   const selection = o.selection, selected = new Set([selection.input, ...(selection.inputs ?? []), selection.display, selection.platform].filter(Boolean));
   for (const id of selected) if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error('Invalid package provider identity');

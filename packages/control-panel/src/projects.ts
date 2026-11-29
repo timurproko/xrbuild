@@ -8,7 +8,7 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validHandPresetId } from './hand-preset-id.ts';
-import { componentMetadataErrors, type ComponentMetadata } from '../../sdk/src/component-settings.ts';
+import { componentMetadataErrors, type ComponentMetadata } from '../../runtime/src/component-settings.ts';
 
 export const MANIFEST = 'xrb-project.json';
 export type ProjectKind = 'app' | 'test';

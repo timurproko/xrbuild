@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, copyContent, verifyContent, RUNTIME_MANIFEST } from './package-content.ts';

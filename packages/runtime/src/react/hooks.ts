@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame as useFiberFrame } from '@react-three/fiber';
 import type * as THREE from 'three';
 import type { AnyTarget, TargetEvent, AppFrame, ComponentPointerHandlers, ComponentPointerOptions } from '../index.ts';
 import { RuntimeContext } from './runtime.tsx';
@@ -18,7 +18,7 @@ export function useFrame(callback: (frame: AppFrame) => void): void {
   const context = useContextValue();
   const current = useRef(callback);
   useLayoutEffect(() => { current.current = callback; });
-  useFrame(() => { if (context.frame) current.current(context.frame); });
+  useFiberFrame(() => { if (context.frame) current.current(context.frame); });
 }
 
 /** New: frame-readable getters, not a second hand pipeline or per-frame React render. */

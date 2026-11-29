@@ -12,7 +12,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { LineSplitter, stripAnsi } from './jobs.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
-import type { CursorStyle } from '../../sdk/src/cursor-style.ts';
+import type { CursorStyle } from '../../runtime/src/cursor-style.ts';
 
 export type RunMode = 'built' | 'dev';
 

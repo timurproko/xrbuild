@@ -8,7 +8,7 @@
 
 ## 2. Core consumes the runtime through deprecated aliases
 
-- [ ] 2.1 Turn the previous packages into deprecated re-exports used only by core.
+- [x] 2.1 Turn the previous packages into deprecated re-exports used only by core.
 
 ## 3. Apps use a neutral project file and Vite config
 

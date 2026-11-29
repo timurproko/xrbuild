@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { HandMeshProcess } from './hand-mesh-process.ts';
 import { meshPacket, readMeshPacket, decodeMeshResult, encodeMeshResult, validMeshFrame, validMeshCapabilities, meshMaxAge, MESH_CAPABILITIES, MESH_PREPARATION_STEPS, MESH_MAX_BYTES, MESH_MAX_SOURCE_AGE_MS,
-  type MeshFrame, type MeshRuntime, type MeshState } from '../../sdk/src/hand-mesh-protocol.ts';
+  type MeshFrame, type MeshRuntime, type MeshState } from '../../runtime/src/hand-mesh-protocol.ts';
 import type { HandMeshPlugin } from './hand-mesh-plugins.ts';
 import { handMeshSettings, handMeshAppliedSettings, meshPreparationAllowance } from './hand-mesh-contract.ts';
 

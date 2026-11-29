@@ -31,6 +31,10 @@ importers:
   packages/desktop-package: {}
 
   packages/react:
+    dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../runtime
     devDependencies:
       '@react-three/fiber':
         specifier: 9.8.2
@@ -83,6 +87,10 @@ importers:
         version: 4.20.6
 
   packages/sdk:
+    dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../runtime
     devDependencies:
       three:
         specifier: 0.170.0
@@ -90,6 +98,9 @@ importers:
 
   packages/ui-kit:
     dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       '@xr-build/sdk':
         specifier: workspace:*
         version: link:../sdk

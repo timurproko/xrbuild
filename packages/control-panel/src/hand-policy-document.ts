@@ -1,4 +1,4 @@
-import { handProfile, type HandProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile, type HandProfile } from '../../runtime/src/hand-profile.ts';
 export type HandPolicy = 'off' | 'native' | 'webxr';
 /** Bounded deployment metadata, not executable plugin code or an ABI change. Only checked output copies are stamped. */
 export function handPolicyDocument(html: string, policy: HandPolicy, profile?: HandProfile, frozen = true, neutral = false): string {
