@@ -90,15 +90,19 @@ test('regression: stale or unavailable plugin services cannot veto independent G
 test('regression: reserving Update before status yields excludes real launches and a second Update', { timeout: 90000 }, async t => {
   const f = await serverFixture(t), entered = gate(), scan = gate(); f.onCleanup(scan.release);
   await f.core.publish();
-  let blocked = false;
+  const scanning = new Set<string>();
   f.server.panel.updateDeps.git = async (args, cwd, opts) => {
-    if (!blocked && args[0] === 'rev-parse' && args[1] === '--show-toplevel') {
-      blocked = true; entered.release(); await scan.wait;
+    if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') {
+      // updateStatus starts both repository probes in parallel. Park both, otherwise the unblocked
+      // probe can advance the shared call counter during the admission assertions below.
+      scanning.add(cwd); if (scanning.size === 2) entered.release();
+      await scan.wait;
     }
     return f.runner(args, cwd, opts);
   };
   // A GET that began first must drain, but Update must already own maintenance admission while it waits.
   const status = f.request('GET'); await entered.wait;
+  assert.equal(scanning.size, 2); assert.equal(f.calls.length, 0, 'both original status probes are paused before counting new Git');
   const started = await f.request('POST'); assert.equal(started.status, 202);
   assert.equal(f.server.panel.jobs.active()[0]!.kind, 'update');
   const before = f.calls.length;

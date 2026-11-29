@@ -47,6 +47,7 @@ import { ManagedTools } from './managed-tools.ts';
 import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { CalibrationTools } from './calibration-tools.ts';
+import { readHandPresetsState, handPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { listMonitors } from './monitors.ts';
 import { applyLayout, readLayout, validateLayout, type Layout } from './layout.ts';
@@ -251,6 +252,7 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     section: p.section,
     dir: path.relative(await fs.realpath(p.readOnly ? panel.repo : projects), p.dir).split(path.sep).join('/'),
     manifest: m,
+    handPresets: await readHandPresetsState(panel.repo, panel.workspace).then(s => handPresetsList(s).presets, () => [{ id: 'default', name: 'Default' }]),
     componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
     errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
     manifestMtimeMs: p.manifestMtimeMs,
@@ -407,7 +409,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url), false)); return;
+        res.end(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false)); return;
       }
       return serveStatic(res, entry, file);
     }
