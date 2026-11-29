@@ -140,9 +140,12 @@ export async function saveProjectRunSettings(core: string, workspace: string, p:
   const file = projectRunSettingsFile(core, workspace, p), dir = path.dirname(file), lock = path.join(dir, 'run.lock');
   const serialized = JSON.stringify({ version: 1, scope: scopeOf(core, p), overrides: valid }, null, 2) + '\n';
   if (Buffer.byteLength(serialized) > MAX_BYTES) throw new HttpError(400, 'Run-settings record exceeds 8 KiB');
-  assertWritablePath(core, workspace, lock);
+  // Validate the parent, not the volatile leaf: on Windows a competing writer's
+  // lock deletion can make realpath(lock) fail with EPERM. Exclusive creation
+  // below refuses every existing leaf (including links) without following it.
+  assertWritablePath(core, workspace, dir);
   await fs.mkdir(dir, { recursive: true });
-  assertWritablePath(core, workspace, lock);
+  assertWritablePath(core, workspace, dir);
   let handle;
   try { handle = await fs.open(lock, 'wx', 0o600); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, 'Run settings are being saved, or a previous writer left a lock; retry after verifying that writer stopped'); throw error; }

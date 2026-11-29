@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -498,6 +499,47 @@ test('independent settings writers cannot lose an update and leave no temporary 
   const current = await readProjectRunSettings(f.core, f.workspace, p);
   assert.ok(current.values.monitor >= 1 && current.values.monitor <= 4);
   assert.deepEqual(await fs.readdir(path.dirname(projectRunSettingsFile(f.core, f.workspace, p))), ['run.json']);
+});
+
+test('settings writers acquire volatile locks exclusively without canonicalizing their leaf', async t => {
+  const f = await fixture(t); await f.project(f.embedded, 'core', 'demo');
+  const p = await f.bundled('demo'), initial = await readProjectRunSettings(f.core, f.workspace, p);
+  const file = projectRunSettingsFile(f.core, f.workspace, p), lock = path.join(path.dirname(file), 'run.lock');
+  const nativeRealpath = realpathSync.native;
+  let refused = 0;
+  const mock = t.mock.method(realpathSync, 'native', (...args: Parameters<typeof nativeRealpath>) => {
+    if (String(args[0]) === lock) {
+      refused++;
+      throw Object.assign(new Error('competing Windows lock disappeared during realpath'), { code: 'EPERM', syscall: 'realpath', path: lock });
+    }
+    return nativeRealpath(...args);
+  });
+  try {
+    const saved = await saveProjectRunSettings(f.core, f.workspace, p, { monitor: 2 }, initial.revision);
+    assert.equal(saved.values.monitor, 2);
+  } finally { mock.mock.restore(); }
+  assert.equal(refused, 0, 'only the lock parent should be canonicalized; wx owns leaf creation atomically');
+  await assert.rejects(fs.access(lock));
+  assert.deepEqual(await fs.readdir(path.dirname(file)), ['run.json']);
+});
+
+test('exclusive settings locks refuse hardlinked and junction leaves without touching their targets', async t => {
+  const f = await fixture(t); await f.project(f.embedded, 'core', 'demo');
+  const p = await f.bundled('demo'), initial = await readProjectRunSettings(f.core, f.workspace, p);
+  const file = projectRunSettingsFile(f.core, f.workspace, p), lock = path.join(path.dirname(file), 'run.lock');
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const outside = await f.write(f.root, 'foreign-lock.txt', 'foreign lock');
+  await fs.link(outside, lock);
+  await assert.rejects(saveProjectRunSettings(f.core, f.workspace, p, {}, initial.revision), (error: any) => error.status === 409);
+  assert.equal(await fs.readFile(outside, 'utf8'), 'foreign lock');
+  assert.equal((await fs.stat(outside)).nlink, 2, 'another owner must never remove this lock');
+  await fs.unlink(lock);
+  const directory = path.join(f.root, 'foreign-directory'); await fs.mkdir(directory);
+  await fs.symlink(directory, lock, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(saveProjectRunSettings(f.core, f.workspace, p, {}, initial.revision), (error: any) => error.status === 409);
+  assert.ok((await fs.lstat(lock)).isSymbolicLink());
+  assert.deepEqual(await fs.readdir(directory), []);
+  await assert.rejects(fs.access(file));
 });
 
 test('personal settings isolate core/source/workspace identities and reject a foreign copied record', async t => {

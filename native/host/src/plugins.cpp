@@ -22,6 +22,14 @@ HMODULE loadWithOwnDir(const std::wstring& path) {
   return LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 }
 
+FARPROC providerCreateExport(HMODULE module, int role) {
+  const char* neutral[] = {nullptr, "app_input_create", "app_display_create", "app_platform_create"};
+  const char* legacy[] = {nullptr, "xrb_input_create", "xrb_display_create", "xrb_platform_create"};
+  if (role < XRB_ROLE_INPUT || role > XRB_ROLE_PLATFORM) return nullptr;
+  FARPROC fn = GetProcAddress(module, neutral[role]);
+  return fn ? fn : GetProcAddress(module, legacy[role]);
+}
+
 static std::string lastErrorText() {
   const DWORD e = GetLastError();
   char buf[256] = {};
@@ -40,7 +48,7 @@ void Catalog::unload() {
 void Catalog::scan(const std::vector<std::wstring>& roots) {
   for (const std::wstring& root : roots) {
     if (root.empty()) continue;
-    scanDir(root);  // xrb_*.dll directly in the root
+    scanDir(root);  // Provider DLLs directly in the root, then one folder per provider.
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) continue;
@@ -53,13 +61,16 @@ void Catalog::scan(const std::vector<std::wstring>& roots) {
 }
 
 void Catalog::scanDir(const std::wstring& dir) {
-  WIN32_FIND_DATAW fd;
-  HANDLE h = FindFirstFileW((dir + L"\\xrb_*.dll").c_str(), &fd);
-  if (h == INVALID_HANDLE_VALUE) return;
-  do {
-    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) tryDll(dir + L"\\" + fd.cFileName);
-  } while (FindNextFileW(h, &fd));
-  FindClose(h);
+  // Keep legacy-first discovery deterministic when both conventions name the same provider.
+  for (const wchar_t* pattern : {L"\\xrb_*.dll", L"\\app_*.dll"}) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + pattern).c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) continue;
+    do {
+      if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) tryDll(dir + L"\\" + fd.cFileName);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+  }
 }
 
 void Catalog::tryDll(const std::wstring& path) {
@@ -69,17 +80,18 @@ void Catalog::tryDll(const std::wstring& path) {
   };
   HMODULE m = loadWithOwnDir(path);
   if (!m) return reject("cannot load: " + lastErrorText());
-  auto query = (XrbPluginQueryFn)GetProcAddress(m, "xrb_plugin_query");
+  auto query = (XrbPluginQueryFn)GetProcAddress(m, "app_plugin_query");
+  if (!query) query = (XrbPluginQueryFn)GetProcAddress(m, "xrb_plugin_query");
   if (!query) {
     FreeLibrary(m);
-    return reject("no xrb_plugin_query export");
+    return reject("no app_plugin_query or legacy query export");
   }
   XrbPluginInfo info{};
   info.size = sizeof(info);
   const int32_t rc = query(&info);
   FreeLibrary(m);  // loaded again when selected; an unselected plugin stays out of the process
   info.name[sizeof(info.name) - 1] = info.version[sizeof(info.version) - 1] = info.description[sizeof(info.description) - 1] = 0;
-  if (rc != 0) return reject("xrb_plugin_query failed (" + std::to_string(rc) + ")");
+  if (rc != 0) return reject("plugin query failed (" + std::to_string(rc) + ")");
   if (info.abi_major != XRB_ABI_MAJOR)
     return reject("plugin ABI " + std::to_string(info.abi_major) + "." + std::to_string(info.abi_minor) + ", host ABI " +
                   std::to_string(XRB_ABI_MAJOR) + "." + std::to_string(XRB_ABI_MINOR));

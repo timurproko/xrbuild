@@ -57,8 +57,6 @@ int32_t XRB_CALL Bridge::debugWatched(void* ctx, const char* topic) {
   return b->sink_->debugWatched && b->sink_->debugWatched(b->source_, topic) ? 1 : 0;
 }
 
-const char* const kCreateExport[] = {nullptr, "xrb_input_create", "xrb_display_create", "xrb_platform_create"};
-
 template <class Api>
 static bool create(int role, const std::string& name, plugins::Catalog& catalog, const std::string& configJson, Sink* sink,
                    Handle<Api>* out, std::string* error) {
@@ -80,9 +78,9 @@ static bool create(int role, const std::string& name, plugins::Catalog& catalog,
     }
     HMODULE m = catalog.load(*p, error);
     if (!m) return false;
-    createFn = (void*)GetProcAddress(m, kCreateExport[role]);
+    createFn = (void*)plugins::providerCreateExport(m, role);
     if (!createFn) {
-      *error = "plugin " + name + " has no " + kCreateExport[role] + " export";
+      *error = "plugin " + name + " has no " + plugins::roleName(role) + " create export";
       return false;
     }
   }

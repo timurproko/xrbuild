@@ -600,15 +600,23 @@ Only known generated favicon/card/description tags are translated to `app-icon.p
 copy; authored bundles remain checked under the explicit policy above.
 Source/browser previews use neutral launch keys and generated metadata. Publishers expose `.app-publications.json` alongside the historical inventory endpoint; existing release storage and history stay unchanged.
 
-Targets retain `name`, `target`, `validate`, `build` and optional setup hooks. `build` receives only staged input paths,
-portable metadata and a frozen `stagedTree` inventory/fingerprint, never plugin source/dependency roots. Async-local
-filesystem guards refuse reads outside the verified tree and owned output/work folders, input writes, linked escapes,
-unbounded globs, unknown descriptors and arbitrary subprocesses, naming the target/path even if the target catches
-the error. Only the reviewed desktop archive capability can spawn its fixed system archiver command. Fingerprints
-also detect changed staged bytes/membership after formatting. This is an operational contract for trusted JavaScript
-adapters, not a hostile-code/native-addon sandbox; future targets must use reviewed capabilities for external tools.
-Desktop formats the supplied inventory without rediscovering app or plugin content. Its direct compatibility API also
-enters the pipeline; packaging never depends on provider compiled-in development dependency paths.
+Targets retain `name`, `target`, `validate`, `build` and optional setup hooks. New targets declare
+`needs: {built:true, source?:true}` and receive `{built, source?, project, out, log, tools?}`. Both input trees contain
+only frozen `{root,files,fingerprint}` snapshots, never plugin source/dependency roots. Source is prepared by the
+same producer as source export. Async-local guards protect both trees, refuse original workspace reads, input writes,
+linked escapes, unknown descriptors and arbitrary subprocesses, even if caught by target code. New targets write
+only under `out`; the one-release previous-contract shim retains staged legacy paths and `workDir`, with a warning.
+Both fingerprints are checked after preparation and on success or failure. Desktop formats only its supplied inventory;
+its direct compatibility API also enters the pipeline, never using compiled-in development dependency paths.
+
+The fixed archive capability accepts checked paths, not commands. Optional trusted `prepare` hooks can bind reviewed,
+zero-argument external-tool operations with explicit read resources and exact lock-file grants. Only those operations
+may start native tools; they do not grant ordinary build code subprocess or machine-file access. The bundled headset
+operation embeds the built app and the shared staged source into generated assets before signing, without reading
+plugin folders or include files. See the [target and capability contract](packager-setup.md#pipeline-target-contract).
+Preparation/tool libraries/native processes are trusted installed code, not a hostile-code or OS filesystem sandbox;
+reviewed operations must bind commands, output paths and credentials, preserve user state and never activate devices
+implicitly.
 
 The generated host configuration includes only selected providers; unselected plugin configuration is omitted. Raw host
 arguments, recording state, sensitive configuration keys and machine-local paths are refused. Legitimate settings that

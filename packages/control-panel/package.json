@@ -6,7 +6,7 @@
   "type": "module",
   "dependencies": {
     "typescript": "5.9.3",
-    "yaml": "2.9.1"
+    "yaml": "2.8.3"
   },
   "scripts": {
     "start": "node src/server.ts --open",

@@ -627,3 +627,11 @@ Shared preset menus SHALL open synchronously with cached choices or an initial l
 #### Scenario: Slow preset refresh
 - **WHEN** a person opens or dismisses Presets while a read is pending
 - **THEN** feedback is immediate and a late response never reopens the menu or overwrites a completed mutation
+
+### Requirement: Project header gear menu
+
+The project header SHALL show a gear icon on the right that opens a menu with Export and Open JSON. Open JSON SHALL keep the previous manifest action. Export SHALL run as a background job and open the output folder when it succeeds.
+
+#### Scenario: Export from the header
+- **WHEN** an app is selected and the person chooses Export in the gear menu
+- **THEN** an export job starts, its log is shown, and the output folder opens on success

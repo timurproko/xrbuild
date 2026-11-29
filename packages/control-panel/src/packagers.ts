@@ -55,7 +55,42 @@ export interface RoleSelection {
   platform: string;
 }
 
+/** A pipeline-owned immutable inventory. Filesystem access is read-only during target execution. */
+export interface StagedTree {
+  readonly root: string;
+  readonly fingerprint: string;
+  readonly files: Readonly<Record<string, string>>;
+}
+
+/** No workspace, plugin source, dependency store or second writable working folder. */
+export interface TargetBuildOptions {
+  readonly built: StagedTree;
+  readonly source?: StagedTree;
+  readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'launchUrl' | 'iconColor'>>;
+  readonly out: string;
+  readonly tools?: import('./target-access.ts').TargetTools;
+  log(msg: string): void;
+}
+
+export interface PipelineTarget {
+  name: string;
+  needs: { built: true; source?: boolean };
+  /** Resolve reviewed machine resources before entering the target boundary; setup hooks are unchanged. */
+  prepare?(o: TargetBuildOptions): Promise<Readonly<Record<string, import('./target-access.ts').PreparedTargetTool>>>;
+  build(o: TargetBuildOptions): Promise<PackagerBuildResult>;
+}
+
+export interface LegacyTarget {
+  name: string;
+  needs?: undefined;
+  build(o: PackagerBuildOptions): Promise<PackagerBuildResult>;
+}
+
+export type DeliveryTarget = PipelineTarget | LegacyTarget;
+
 export interface PackagerBuildOptions {
+  /** Resolve-time only: shared source-export producer options. Never forwarded to targets. */
+  source?: import('./source-staging.ts').SourceDeliveryOptions;
   /** Pipeline-owned neutral tree. Targets must treat it as read-only. */
   stagedTree?: Readonly<{ root: string; fingerprint: string; files: Readonly<Record<string, string>> }>;
   /** built web app (index.html at its root) */
@@ -126,7 +161,7 @@ export interface PackagerBuildResult {
   sizeBytes: number;
 }
 
-export interface Packager {
+export interface PackagerMetadata {
   /** platform name, as projects select it (e.g. "station") */
   name: string;
   /** Optional display-only plugin label; never persisted as a project/platform identity. */
@@ -137,7 +172,6 @@ export interface Packager {
   standalone?: boolean;
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
-  build(o: PackagerBuildOptions): Promise<PackagerBuildResult>;
   /** Read-only check; never installs tools or generates signing keys. Required when setup is exposed. */
   setupStatus?(): Promise<PackagerSetupStatus>;
   /** Explicit opt-in tool installation. Must be idempotent and keep secrets out of log output. */
@@ -145,6 +179,9 @@ export interface Packager {
   /** reproduces the station's install in a folder, for local testing */
   install?(file: string, dir: string): Promise<{ files: number }>;
 }
+
+/** Absence of needs selects the previous-contract shim for one release only. */
+export type Packager = PackagerMetadata & DeliveryTarget;
 
 export interface FoundPackager {
   packager: Packager;
@@ -168,6 +205,10 @@ function isPackager(p: unknown): p is Packager {
   const o = p as Partial<Packager> | null;
   return !!o && typeof o.name === 'string' && !!o.name && (o.label === undefined || (typeof o.label === 'string' && !!o.label.trim() && o.label.length <= 80))
     && Array.isArray(o.identityFields) && typeof o.validate === 'function' && typeof o.build === 'function'
+    && (o.needs === undefined || !!o.needs && typeof o.needs === 'object' && !Array.isArray(o.needs)
+      && Object.keys(o.needs).every(key => key === 'built' || key === 'source') && o.needs.built === true
+      && (o.needs.source === undefined || typeof o.needs.source === 'boolean'))
+    && (!('prepare' in o) || o.needs !== undefined && typeof o.prepare === 'function')
     && (o.target === undefined || BUILD_TARGETS.includes(o.target)) && (o.standalone === undefined || typeof o.standalone === 'boolean')
     && ((o.setup === undefined && o.setupStatus === undefined) || (typeof o.setup === 'function' && typeof o.setupStatus === 'function'));
 }

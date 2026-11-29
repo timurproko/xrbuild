@@ -9,7 +9,20 @@ import threads from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-interface Access { name: string; read: string; write: string[]; violations: string[]; descriptors: Map<number, string> }
+interface Access { name: string; read: string[]; write: string[]; violations: string[]; descriptors: Map<number, string>; toolProcesses?: boolean; toolActive?: boolean; toolOwner?: symbol; locks?: string[] }
+
+/** Reviewed, pre-bound operations from trusted packager preparation, never target-supplied commands.
+ * Native tools remain trusted same-user code, not an OS security sandbox.
+ */
+export interface PreparedTargetTool {
+  readonly reads?: readonly string[];
+  /** Exact resource-lock filenames only, not extra writable resource directories. */
+  readonly locks?: readonly string[];
+  readonly subprocesses?: boolean;
+  run(): Promise<unknown>;
+}
+export type TargetTools = Readonly<Record<string, () => Promise<unknown>>>;
+const toolOwners = new WeakMap<TargetTools, symbol>();
 const context = new AsyncLocalStorage<Access>();
 const lstat = nodeFs.lstatSync, realpath = nodeFs.realpathSync.native;
 const inside = (root: string, file: string) => { const rel = path.relative(root, file); return !rel || rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
@@ -45,9 +58,9 @@ function check(file: unknown, write: boolean, metadata = false) {
   let canonical: string;
   try { canonical = canonicalAccessPath(absolute); }
   catch { refuse(access, absolute, 'linked or inaccessible path'); }
-  if (write && inside(access.read, canonical)) refuse(access, absolute, 'write to verified tree');
-  const roots = write ? access.write : [access.read, ...access.write];
-  if (!roots.some(root => inside(root, canonical) || metadata && inside(canonical, root))) refuse(access, absolute, write ? 'write' : 'read');
+  if (write && access.read.some(root => inside(root, canonical))) refuse(access, absolute, 'write to verified tree');
+  const roots = write ? access.write : [...access.read, ...access.write];
+  if (!access.locks?.includes(canonical) && !roots.some(root => inside(root, canonical) || metadata && inside(canonical, root))) refuse(access, absolute, write ? 'write' : 'read');
 }
 function writing(flags: unknown = 'r') {
   return typeof flags === 'number' ? (flags & (nodeFs.constants.O_WRONLY | nodeFs.constants.O_RDWR | nodeFs.constants.O_CREAT | nodeFs.constants.O_TRUNC | nodeFs.constants.O_APPEND)) !== 0 : typeof flags !== 'string' || !['r', 'rs', 'sr'].includes(flags);
@@ -94,7 +107,7 @@ function install() {
   for (const name of ['write', 'writeSync', 'writev', 'writevSync', 'fchmod', 'fchmodSync', 'fchown', 'fchownSync', 'ftruncate', 'ftruncateSync', 'futimes', 'futimesSync']) wrap(nodeFs, name, args => check(args[0], true));
   wrap(nodeFs, 'createReadStream', args => { check(args[0], writing(args[1]?.flags)); if (args[1]?.fd !== undefined) check(args[1].fd, false); });
   wrap(nodeFs, 'createWriteStream', args => { check(args[0], true); if (args[1]?.fd !== undefined) check(args[1].fd, true); });
-  for (const name of ['exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync', 'fork']) wrap(childProcess, name, args => { const access = context.getStore(); if (access) refuse(access, args[0], 'subprocess'); });
+  for (const name of ['exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync', 'fork']) wrap(childProcess, name, args => { const access = context.getStore(); if (access && !access.toolProcesses) refuse(access, args[0], 'subprocess'); });
   const Worker = threads.Worker;
   threads.Worker = new Proxy(Worker, { construct(target, args, newTarget) {
     const access = context.getStore(); if (access) refuse(access, args[0], 'worker');
@@ -112,19 +125,52 @@ function install() {
   syncBuiltinESMExports();
 }
 
-export async function withTargetAccess<T>(name: string, root: string, outputs: string[], run: () => Promise<T>): Promise<T> {
+export async function withTargetAccess<T>(name: string, roots: string | readonly string[], outputs: string[], run: () => Promise<T>, tools?: TargetTools): Promise<T> {
+  const active = context.getStore(); if (active) refuse(active, name, 'nested target boundary');
   install();
-  const access: Access = { name, read: canonicalAccessPath(root), write: outputs.map(canonicalAccessPath), violations: [], descriptors: new Map() };
+  const read = (typeof roots === 'string' ? [roots] : roots).map(canonicalAccessPath), write = outputs.map(canonicalAccessPath);
+  if (read.some(input => write.some(output => inside(input, output) || inside(output, input)))) throw new Error(`Target ${name}: output overlaps a verified tree`);
+  const access: Access = { name, read, write, violations: [], descriptors: new Map(), toolOwner: tools && toolOwners.get(tools) };
   const result = await context.run(access, run);
   if (access.violations.length) throw new Error(access.violations.join('\n'));
   return result;
 }
 
-/** The one reviewed process capability: archive already staged bytes, never a target-supplied command. */
+/** Bind once before target execution. Each zero-argument operation gets only its reviewed resources.
+ * Preparers are trusted installed code just like setup hooks; review their resource paths and native
+ * invocation before shipping them. A target cannot register operations or pass a command/callback.
+ */
+export function bindTargetTools(name: string, definitions: Readonly<Record<string, PreparedTargetTool>>): TargetTools {
+  if (context.getStore()) throw new Error('Cannot register tool capabilities during target execution');
+  const tools: Record<string, () => Promise<unknown>> = Object.create(null), owner = Symbol(name);
+  for (const [key, definition] of Object.entries(definitions)) {
+    if (!/^[a-z][a-zA-Z0-9]{0,63}$/.test(key) || typeof definition.run !== 'function') throw new Error('Invalid prepared target tool');
+    const run = definition.run.bind(definition), subprocesses = definition.subprocesses === true;
+    const reads = (definition.reads ?? []).map(canonicalAccessPath), locks = (definition.locks ?? []).map(canonicalAccessPath);
+    if ([...reads, ...locks].some(root => path.dirname(root) === root)) throw new Error('Tool capability cannot grant a volume root');
+    tools[key] = async (...args: unknown[]) => {
+      const access = context.getStore();
+      if (!access || access.name !== name || access.toolOwner !== owner || access.toolActive) throw new Error(`Tool ${key} is outside its target invocation`);
+      if (args.length) refuse(access, key, 'tool arguments');
+      for (const resource of [...reads, ...locks]) if ([...access.read, ...access.write].some(root => inside(root, resource) || inside(resource, root))) refuse(access, resource, 'tool resource overlaps target trees');
+      for (const lock of locks) if (lstatIfPresent(lock)?.isDirectory()) refuse(access, lock, 'tool lock directory');
+      return context.run({ ...access, read: [...access.read, ...reads], locks: [...access.locks ?? [], ...locks], toolProcesses: subprocesses, toolActive: true }, run);
+    };
+  }
+  toolOwners.set(tools, owner);
+  return Object.freeze(tools);
+}
+function lstatIfPresent(file: string) {
+  try { return lstat(file); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; return undefined; }
+}
+
+/** Reviewed ZIP capability: archive already staged bytes, never a target-supplied command. */
 export function archiveVerifiedFolder(folder: string, file: string): Promise<void> {
   check(folder, false); check(file, true);
   const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  const command = `$ErrorActionPreference='Stop'; Compress-Archive -Path (Join-Path ${quote(folder)} '*') -DestinationPath ${quote(file)} -CompressionLevel Optimal`;
+  // Compress-Archive silently omits Hidden-attribute files. Archive the verified directory itself,
+  // including every planned dot/hidden file, rather than applying a second shell/provider filter.
+  const command = `$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory(${quote(folder)}, ${quote(file)}, [System.IO.Compression.CompressionLevel]::Optimal, $false)`;
   return context.exit(() => new Promise((resolve, reject) => {
     const executable = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
     childProcess.execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true }, (error, _stdout, stderr) => error ? reject(new Error(`could not create package archive: ${stderr.trim() || error.message}`)) : resolve());

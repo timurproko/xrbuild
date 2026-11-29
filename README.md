@@ -289,9 +289,11 @@ selected app/runtime/plugin closure enters a fresh neutral tree, and missing dep
 build-tool leaks stop delivery before output. App branding is blocking too; the real built Launcher passes with zero branding warnings and its authored scripts unchanged. Plugins declare runtime libraries, models and configuration in a
 [version 2 payload manifest](docs/embedded-extensions.md#desktop-package-content-boundary); older inventories warn.
 Desktop uses the built-in portable Windows packager;
-other targets use the packager of the project's platform plugin. A host package holds the built app,
+other targets use the packager of the project's platform plugin. [Platform targets](docs/packager-setup.md#pipeline-target-contract) receive only verified read-only trees and one output folder; a target may request the same staged source as Export. The headset target embeds that source before signing, using an explicitly provisioned toolchain and existing identity through its reviewed tool operation. A host package holds the built app,
 `xrb-host.exe`, the selected plugins (from their `bin/`) and `xrb-app.json` with the providers and settings
 it starts with. Extract a Desktop package and run `xrb-host.exe`. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.
+
+The project header's **gear → Export…** creates a [source ZIP](docs/source-export.md) in `builds/source/` and opens that folder after a successful job. It includes the app's frozen dependency closure, vendored neutral runtime and root `start.cmd`/`start.sh` launchers. Native input/display exports also include their checked runtime payloads under neutral filenames; any remaining build-tool marker blocks the ZIP, including markers inside binaries. **Open JSON** remains in the same menu.
 
 Render an app's icon (`icon.png` in the app's folder) with the app itself:
 
@@ -361,7 +363,12 @@ pnpm worktree enter fix/hand-jitter    # the same, or re-enter it and repair a f
 How a change is delivered is defined by the shared workflow of `timurproko/MyWorkflows`;
 `.github/workflows/delivery.yml` only forwards events to it. Ready PRs keep the name guard, OpenSpec and relevant Node/workspace checks, but **do not
 build or test the native host**, even when host code changes. A skipped host check is not a successful native build.
-Pushes to `main` also omit that several-minute lane. The full Windows host build and native tests run on the scheduled
+The **Public build targets and leak gates** Windows job runs on every PR, including drafts and docs-only changes,
+and on main pushes. It builds Desktop and Source ZIPs for the canonical template and an embedded app, using declared
+fixture-native payloads, and rebuilds extracted source exports with frozen dependencies. It starts no host or device;
+it is not a real native build. Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md)
+for coverage, the focused command and timing.
+Pushes to `main` also omit the several-minute host lane. The full Windows host build and native tests run on the scheduled
 nightly CI for `main`, or when CI is manually dispatched from Actions for a chosen ref before merging a sensitive
 change. A nightly failure opens a draft `fix/nightly-<date>` PR; it cannot retroactively block an earlier merge.
 
