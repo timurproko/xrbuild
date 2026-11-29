@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -97,6 +98,26 @@ test('file-package locks convert to portable workspace links and install frozen'
   pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], tree.root);
 });
 
+test('canonical new app source installs frozen and builds outside its author workspace', { skip: !process.env.XRB_TEST_SOURCE_INSTALL || process.platform !== 'win32', timeout: 120000 }, async t => {
+  const f = await sourceFixture(t), repo = path.resolve(import.meta.dirname, '../../..');
+  await fs.cp(path.join(repo, 'templates/app'), f.source, { recursive: true });
+  await fs.rm(path.join(f.source, 'runtime'), { recursive: true });
+  await fs.mkdir(path.join(f.source, 'runtime'));
+  await fs.cp(path.join(repo, 'packages/runtime/src'), path.join(f.source, 'runtime/src'), { recursive: true });
+  for (const name of ['package.json', 'README.md']) await fs.copyFile(path.join(repo, 'packages/runtime', name), path.join(f.source, 'runtime', name));
+  await fs.writeFile(path.join(f.source, 'package.json'), (await fs.readFile(path.join(f.source, 'package.json'), 'utf8')).replace('__PACKAGE__', 'sample'));
+  const pnpm = (args: string[], cwd: string) => {
+    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  };
+  pnpm(['install', '--lockfile-only', '--ignore-scripts'], f.source);
+  const tree = await prepareSourceDelivery(f.options, f.folder);
+  const unpacked = path.join(f.root, 'unpacked app'); await fs.cp(tree.root, unpacked, { recursive: true });
+  pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], unpacked);
+  pnpm(['run', 'build'], unpacked);
+  assert.ok((await fs.stat(path.join(unpacked, 'dist/index.html'))).size > 0);
+});
+
 test('source producer includes only selected native payloads and refuses binary branding', async t => {
   const f = await sourceFixture(t), runtimeDir = path.join(f.root, 'runtime'), plugin = path.join(f.root, 'provider');
   await fs.mkdir(runtimeDir); await fs.mkdir(plugin);
@@ -117,6 +138,19 @@ test('source producer includes only selected native payloads and refuses binary 
   await fs.writeFile(path.join(plugin, 'xrb_tracker.dll'), peFixture([], [], 'xrb_tracker.dll'));
   await fs.writeFile(path.join(plugin, 'xrb-runtime.json'), JSON.stringify({ version: 1, files: ['xrb_tracker.dll'] }));
   await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected-plugin')), /native\/plugins\/tracker\/app_tracker.dll: build-tool marker/);
+});
+
+test('source declaration rejects injected files, linked inputs and overlapping output', async t => {
+  const f = await sourceFixture(t);
+  await assert.rejects(prepareSourceDelivery({ ...f.options, log: line => {
+    if (line === 'pipeline: verify source') writeFileSync(path.join(f.folder, 'surprise.json'), '{}');
+  } }, f.folder), /surprise.json: undeclared file/);
+  await assert.rejects(exportSource(f.options, path.join(f.root, 'overlap'), f.source, path.join(f.root, 'work')), /overlap|source/i);
+  const linked = await sourceFixture(t);
+  await fs.link(path.join(linked.source, 'src/main.js'), path.join(linked.source, 'src/linked.js'));
+  await assert.rejects(prepareSourceDelivery(linked.options, linked.folder), /link/i);
+  const configured = await sourceFixture(t); await configured.put('.npmrc', 'registry=https://example.invalid/');
+  await assert.rejects(prepareSourceDelivery(configured.options, configured.folder), /custom package-manager configuration/);
 });
 
 test('source gates reject branding, author paths, links and stale locks before writing a zip', async t => {

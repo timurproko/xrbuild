@@ -25,6 +25,6 @@ export async function archiveSourceDelivery(tree: StagedSourceTree, out: string,
 }
 
 export async function exportSource(options: SourceDeliveryOptions, folder: string, out: string, workDir: string) {
-  const tree = await prepareSourceDelivery(options, folder);
+  const tree = await prepareSourceDelivery({ ...options, outputFolders: [...options.outputFolders ?? [], out, workDir] }, folder);
   return archiveSourceDelivery(tree, out, workDir, options.log);
 }

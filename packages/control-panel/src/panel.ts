@@ -20,6 +20,7 @@ import { metadataText } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
 import { stagePackagerInputs } from './package-staging.ts';
 import { buildDelivery } from './build-pipeline.ts';
+import { exportSource } from './source-export.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness } from './service-artifacts.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
@@ -615,6 +616,7 @@ export class Panel {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
+    if (kind === 'source-export' && (this.runner.busy || this.preparingNativeRun || this.preparingPreview)) throw new HttpError(409, 'Stop the running or starting app before exporting source');
     if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup', 'service-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
     const originalWork = args[3];
     const work: typeof originalWork = async ctx => {
@@ -1538,6 +1540,49 @@ export class Panel {
     });
   }
 
+  /** Source delivery is independent of any platform packager or publication identity. */
+  async sourceExport(p: Project): Promise<Job> {
+    this.refuseIfBusy(p.id);
+    return this.withPluginServices(async () => {
+      p = await this.prepareProject(p);
+      const m = this.editableManifest(p);
+      if (m.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
+      return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
+        await this.checkEffectiveManifest(p);
+        const selection = await this.effectiveSelection(m, buildTargetOf(m) === 'webxr' ? 'webxr' : 'native');
+        const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
+        let native: import('./packagers.ts').PackagerBuildOptions | undefined;
+        const out = path.join(this.workspace, 'builds', 'source'), workDir = path.join(this.workspace, 'build', 'source');
+        if (hosted) {
+          const fresh = await resolvedHostFreshness(this.repo, this.workspace);
+          if (!fresh.exists || fresh.outdated) throw new HttpError(409, 'Rebuild the host and selected providers before exporting native source');
+          const built = await this.pluginDirs();
+          const plugins = [...new Set([...(selection.inputs ?? [selection.input]), selection.display, selection.platform].filter(name => name && !BUILTIN_PROVIDERS.has(name)))];
+          if (plugins.some(name => !built[name])) throw new HttpError(409, 'A selected provider is not built; rebuild the host first');
+          const pluginDirs = Object.fromEntries(plugins.map(name => [name, built[name]]));
+          const catalog = await resolvePluginCatalog(this.workspace, this.repo);
+          const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string }> = {};
+          for (const name of plugins) {
+            const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
+            if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
+          }
+          await this.ensureBrowserBuild(p, m, ctx);
+          const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
+          native = { app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
+            handPolicy: selection.handPolicy, config: await this.runtimeConfig(m, selection),
+            mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
+            projectName: m.name, identity: {}, out, workDir, log: ctx.line };
+        }
+        const inputRoot = path.join(this.workspace, 'build', 'source-inputs');
+        assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
+        const generation = await fs.mkdtemp(path.join(inputRoot, 's-'));
+        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
+        this.openInShell(out);
+        return { zip: result.file, sizeBytes: result.sizeBytes };
+      });
+    });
+  }
+
   async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
     validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
@@ -2038,6 +2083,9 @@ export class Panel {
         return true;
       case 'rebuild-app':
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
+        return true;
+      case 'export-source':
+        sendJson(res, 202, jobSummary(await this.sourceExport(p)));
         return true;
       case 'package':
         sendJson(res, 202, jobSummary(await this.packageBuild(p, await readJson(req))));

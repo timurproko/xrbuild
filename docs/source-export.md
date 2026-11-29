@@ -1,0 +1,40 @@
+# Source export
+
+Select an app, then choose **gear → Export…** at the right of its workflow header. Export runs as a background job with resolve, stage, verify and target logs. On success the panel opens `builds/source/` in the integration workspace. Each ZIP has a unique generation name; older exports are not replaced. **Open JSON** keeps the existing manifest action.
+
+Extract the entire ZIP into a writable folder. Install Node.js 22+ and Corepack, then run `start.cmd` on Windows or `sh start.sh` on macOS/Linux. The scripts use the exported exact pnpm 9 version and frozen lockfile, with dependency lifecycle hooks disabled. The first installation requires registry access. Authored dev/build scripts still run: review untrusted app source before starting it.
+
+Browser mode opens the app's development server. A Windows app requiring native input, display or platform automatically builds its web output and runs `native/app-host.exe` with its frozen `config.json`. `start.cmd --browser` explicitly chooses a browser-only preview; `--native` explicitly chooses an included native runtime. The shell launcher is browser-only. No panel, core checkout, native compiler or device SDK is needed on the receiving machine.
+
+## Portable boundary
+
+The ZIP root contains the app source, generated launchers/README, `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml`. The app's original README is retained as `README.app.md`. Local runtime/package dependencies are relocated under `vendor/`; package and lock metadata are updated together without changing authored JavaScript/TypeScript. Only the selected importers and their pinned registry closure remain in the lock. Hand delivery policy/profile metadata is frozen in the staged HTML, not in author source. Native files, when required, live in `native/`, with selected providers in `native/plugins/`.
+
+Export requires a current pnpm 9 lockfile, an exact pnpm 9 `packageManager`, a local neutral `@app/runtime` dependency, and package `dev`/`build` scripts. Workspace links and local file packages must remain inside the owning project workspace. Legacy core-dependent apps should first use **Migrate app runtime**, then refresh their dependency lock. Custom package-manager hooks/configuration, patches, catalogs, overrides and non-registry remote dependency protocols are refused rather than guessed.
+
+Git/private-workspace internals, dependency installations, generated build output, caches, recordings, logs and environment/key files are excluded. Credential-named material, links, missing/stale locks, unresolved native imports, author-machine paths and build-tool markers fail export with the affected path. Source branding has **no host/ABI exception**: renaming a host or DLL does not sanitize its strings or PE imports/exports. Current branded native binaries must be rebuilt/provided as genuinely neutral payloads; otherwise the export intentionally writes no ZIP. No binary string replacement or redistribution-consent bypass is performed. Existing packages/author sources are untouched on failure.
+
+## Reusable staged-source API
+
+Platform targets can consume source independently of the ZIP target:
+
+```ts
+import { prepareSourceDelivery, type StagedSourceTree } from '../src/source-staging.ts';
+
+const source: Readonly<StagedSourceTree> = await prepareSourceDelivery({
+  sourceDir, dependencyRoot, native, handPolicy, handProfile, log,
+}, freshSourceFolder);
+```
+
+`sourceDir` is the selected effective app source, and `dependencyRoot` is its owning workspace (the effective `workingRoot` for a managed embedded project). `native` is optional, resolved `PackagerBuildOptions`; browser exports omit it. The producer stages exclusively into a fresh destination and runs completeness plus strict source leak verification. It returns only frozen `{ root, files, fingerprint }`, never author/core paths or resolve options. `files` maps staged relative filenames to SHA-256 hashes; `fingerprint` binds both file membership and contents.
+
+Treat this tree as a **second read-only target input**, alongside the normal built-app tree. Author source must never be forwarded to a target. Include both roots in the target's access boundary and verify both fingerprints after execution. `archiveSourceDelivery(tree, out, workDir, log)` in `source-export.ts` is the format-only ZIP consumer; `exportSource(...)` composes producer and ZIP target. The producer starts no app/server and runs no app/install commands.
+
+## Focused checks
+
+- `node --test packages/control-panel/test/source-export.test.ts`
+- `node --test packages/control-panel/test/source-export-ui-browser.test.ts` (set `XRB_TEST_BROWSER` to Chrome for the browser case)
+- `XRB_TEST_SOURCE_INSTALL=1 node --test --test-name-pattern='canonical new app' packages/control-panel/test/source-export.test.ts` exercises real frozen installation/build in a relocated folder on Windows.
+- Configure/build `native/source-export-tests` with Visual Studio CMake, then run `source-export-tests.exe <build>/Release/plugins` for real DLL discovery/query/create compatibility, without CEF or devices.
+
+Use `XRB_TEST_ROOT` for disposable test output. These checks start no native app or device; browser/server fixtures close their own processes.

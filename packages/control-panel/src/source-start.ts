@@ -1,6 +1,7 @@
 // Generated portable launchers: no panel, core paths or implicit native toolchain.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { outputDirectory } from './embedded-inputs.ts';
 
 export async function writeSourceStart(root: string, nativeRequired: boolean, hasNative: boolean) {
@@ -36,8 +37,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try { runStart(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 `.replace('NATIVE_REQUIRED', String(nativeRequired)).replace('HAS_NATIVE', String(hasNative)).replace('OUTPUT_DIRECTORY', JSON.stringify(entry));
-  await fs.writeFile(path.join(root, 'start.mjs'), helper, { flag: 'wx' });
-  await fs.writeFile(path.join(root, 'start.cmd'), '@echo off\r\nsetlocal\r\nwhere node >nul 2>nul\r\nif errorlevel 1 (\r\n  echo Install Node.js 22 or newer and Corepack, then try again.\r\n  exit /b 1\r\n)\r\nnode "%~dp0start.mjs" %*\r\nexit /b %errorlevel%\r\n', { flag: 'wx' });
-  await fs.writeFile(path.join(root, 'start.sh'), '#!/bin/sh\nset -eu\ncommand -v node >/dev/null 2>&1 || { echo "Install Node.js 22 or newer and Corepack." >&2; exit 1; }\ncd -- "$(dirname -- "$0")"\nexec node ./start.mjs --browser "$@"\n', { flag: 'wx', mode: 0o755 });
-  await fs.writeFile(path.join(root, 'README.md'), '# App source\n\nInstall Node.js 22 or newer and Corepack. Extract the entire archive into a writable folder.\nRun `start.cmd` on Windows, or `sh start.sh` on macOS/Linux, to install the locked dependencies and start the app. The first install needs registry access.\n\nWindows uses the bundled native host automatically when native input or display is required. Use `start.cmd --native` to select it explicitly, or `start.cmd --browser` for a browser preview without native devices. The shell script is browser-only.\n\nDependencies install with a frozen lockfile and lifecycle hooks disabled. Authored dev/build scripts run when starting the app; review source before running an untrusted app. No native SDK or compiler is required.\n', { flag: 'wx' });
+  const files: Record<string, string> = {};
+  const write = async (name: string, content: string, options: { flag: string; mode?: number }) => {
+    await fs.writeFile(path.join(root, name), content, options);
+    files[name] = createHash('sha256').update(content).digest('hex');
+  };
+  await write('start.mjs', helper, { flag: 'wx' });
+  await write('start.cmd', '@echo off\r\nsetlocal\r\nwhere node >nul 2>nul\r\nif errorlevel 1 (\r\n  echo Install Node.js 22 or newer and Corepack, then try again.\r\n  exit /b 1\r\n)\r\nnode "%~dp0start.mjs" %*\r\nexit /b %errorlevel%\r\n', { flag: 'wx' });
+  await write('start.sh', '#!/bin/sh\nset -eu\ncommand -v node >/dev/null 2>&1 || { echo "Install Node.js 22 or newer and Corepack." >&2; exit 1; }\ncd -- "$(dirname -- "$0")"\nexec node ./start.mjs --browser "$@"\n', { flag: 'wx', mode: 0o755 });
+  await write('README.md', '# App source\n\nInstall Node.js 22 or newer and Corepack. Extract the entire archive into a writable folder.\nRun `start.cmd` on Windows, or `sh start.sh` on macOS/Linux, to install the locked dependencies and start the app. The first install needs registry access.\n\nWindows uses the bundled native host automatically when native input or display is required. Use `start.cmd --native` to select it explicitly, or `start.cmd --browser` for a browser preview without native devices. The shell script is browser-only.\n\nDependencies install with a frozen lockfile and lifecycle hooks disabled. Authored dev/build scripts run when starting the app; review source before running an untrusted app. No native SDK or compiler is required.\n', { flag: 'wx' });
+  return files;
 }

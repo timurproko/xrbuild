@@ -17,5 +17,5 @@
 
 ## 4. A gear menu in the project header offers Export and Open JSON
 
-- [ ] 4.1 Replace the `{}` icon with a gear menu using the anchored menu pattern.
-- [ ] 4.2 Run Export as a job that opens the output folder; cover the menu in a browser test.
+- [x] 4.1 Replace the `{}` icon with a gear menu using the anchored menu pattern.
+- [x] 4.2 Run Export as a job that opens the output folder; cover the menu in a browser test.
