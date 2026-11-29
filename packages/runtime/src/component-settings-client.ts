@@ -1,17 +1,18 @@
+import { launchParameters } from './launch-parameters.ts';
 import { componentSceneProps, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
 const loopback = (url: URL) => url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 
 /** Only an existing managed launch supplies read authority. Standalone apps need no panel. */
 export function componentSettingsEndpoint(href: string): URL | null {
   try {
-    const app = new URL(href), panel = new URL(app.searchParams.get('app-panel') ?? '');
+    const app = new URL(href), parameters = launchParameters(app.searchParams), panel = new URL(parameters.get('app-panel') ?? '');
     if (!loopback(panel) || panel.pathname !== '/' || panel.search || panel.hash) return null;
-    const project = app.searchParams.get('app-project');
+    const project = parameters.get('app-project');
     if (!project || project.length > 160) return null;
     const endpoint = new URL('/api/component-settings', panel);
     endpoint.searchParams.set('project', project);
-    const token = app.searchParams.get('app-preview-token'), session = app.searchParams.get('app-preview-session'), route = app.searchParams.get('app-preview-route');
-    const run = app.searchParams.get('app-hand-profile-run');
+    const token = parameters.get('app-preview-token'), session = parameters.get('app-preview-session'), route = parameters.get('app-preview-route');
+    const run = parameters.get('app-hand-profile-run');
     if (token && session && route?.startsWith('/preview/')) {
       endpoint.searchParams.set('token', token); endpoint.searchParams.set('session', session); endpoint.searchParams.set('route', route);
     } else if (run && (app.origin === 'https://app.local' || loopback(app))) endpoint.searchParams.set('run', run);

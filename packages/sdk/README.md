@@ -15,7 +15,7 @@ reports.
 
 Apps use the standalone [runtime package](../runtime/README.md): `@app/runtime`, with optional `/react`, `/ui` and `/ui/react` entries. New projects contain a local `runtime/` dependency and need no core path or environment variable. Vite compiles the package's TypeScript source, including JSX for React consumers. Keep one instance of three.js and React using ordinary Vite deduplication.
 
-Legacy `@xr-build/sdk`, `@xr-build/react` and `@xr-build/ui-kit` are deprecated core-only aliases. The panel still reads older projects without rewriting them. Choose **Migrate app runtime** from an older workspace app's menu to review its job diff and explicitly migrate imports, Vite configuration and the project filename. Unknown custom Vite aliases are refused before writes; migrate those configurations explicitly instead. Run `pnpm install` afterwards to refresh the owning dependency lock.
+Legacy `@xr-build/sdk`, `@xr-build/react` and `@xr-build/ui-kit` are deprecated core-only aliases. The panel still reads older projects without rewriting them. Choose **Migrate app runtime** from an older workspace app's menu to review its job diff and explicitly migrate imports, Vite configuration and the project filename. Unknown custom Vite aliases are refused before writes; migrate those configurations explicitly instead. Run `pnpm install` afterwards to refresh the owning dependency lock. Migration edits API tokens, exact runtime package imports and references to the renamed root manifest; it does not guess file/asset renames or alter author CSS selectors and string data. Inline runtime imports in HTML require explicit migration and are refused before writes.
 
 ## Global Hands adjustments
 

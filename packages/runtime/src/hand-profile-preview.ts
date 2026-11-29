@@ -1,8 +1,9 @@
+import { launchParameters } from './launch-parameters.ts';
 import type { HandProfileAck } from './hand-profile-control.ts';
 /** Authenticated managed-preview transport. Deployment metadata never enables this subscription. */
 export function previewHandScope(search: string): { runId: string; endpoint: URL } | null {
   try {
-    const q = new URLSearchParams(search), panel = new URL(q.get('app-preview-panel') ?? '');
+    const q = launchParameters(new URLSearchParams(search)), panel = new URL(q.get('app-preview-panel') ?? '');
     const token = q.get('app-preview-token'), session = q.get('app-preview-session'), route = q.get('app-preview-route'), project = q.get('app-hand-project') ?? q.get('app-project');
     if (panel.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(panel.hostname) || panel.username || panel.password
       || !/^[a-zA-Z0-9-]{16,80}$/.test(token ?? '') || !/^[a-zA-Z0-9-]{16,80}$/.test(session ?? '') || !route?.startsWith('/preview/') || !project) return null;

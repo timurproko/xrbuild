@@ -237,6 +237,11 @@ test('managed runtime follows matching preview projection live and disposes the 
     listeners.get('message')?.({ origin: 'http://127.0.0.1:5191', data: { route: '/preview/apps/demo/', projection: 'orthographic', token: 'preview-token' } } as unknown as Event);
     assert.equal(app.projection, 'orthographic', 'a bounded loopback dev preview accepts its panel signal');
     assert.equal(app.camera, identity);
+    assert.equal(FakeBroadcastChannel.all[1].name, 'xrb-preview-projection');
+    FakeBroadcastChannel.all[1].onmessage?.({ data: { route: '/preview/apps/demo/', projection: 'perspective' } });
+    assert.equal(app.projection, 'perspective', 'a retained older panel can still change the projection');
+    FakeBroadcastChannel.all[1].onmessage?.({ data: { route: '/preview/apps/demo/', projection: 'orthographic' } });
+    assert.equal(app.projection, 'orthographic');
 
     polledProjection = 'perspective';
     await new Promise((resolve) => setTimeout(resolve, 280));
@@ -252,6 +257,7 @@ test('managed runtime follows matching preview projection live and disposes the 
     assert.equal(loop, null);
     assert.equal(listeners.has('resize'), false);
     assert.equal(FakeBroadcastChannel.all[0].closed, true);
+    assert.equal(FakeBroadcastChannel.all[1].closed, true);
   } finally {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete g[key]; else g[key] = value;

@@ -5,6 +5,7 @@
 // session); a forced end is the last resort after 20 s, because it can leave a 3D display in 3D or
 // its device in a bad state.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { compatibleLaunchUrl } from '../../runtime/src/launch-parameters.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -412,13 +413,13 @@ export class HostRunner extends EventEmitter {
         if (req.cursor) devUrl.searchParams.set('app-cursor', req.cursor);
         if (req.handPolicy) devUrl.searchParams.set('app-hand', req.handPolicy);
         if (req.handProfileRunId) devUrl.searchParams.set('app-hand-profile-run', req.handProfileRunId);
-        args.push(`--url=${devUrl.href}`);
+        args.push(`--url=${compatibleLaunchUrl(devUrl).href}`);
       } else {
         await fs.access(path.join(req.entryDir, 'index.html')).catch(() => {
           throw new Error(`${req.entryDir} has no index.html: run Build first`);
         });
         args.push(`--app-dir=${req.entryDir}`);
-        if (req.builtUrl) args.push(`--url=${req.builtUrl}`);
+        if (req.builtUrl) args.push(`--url=${compatibleLaunchUrl(req.builtUrl).href}`);
       }
       current();
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);

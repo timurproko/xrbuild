@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import ts from 'typescript';
 import { copyAppRuntime } from './app-runtime.ts';
 import { projectFile } from './embedded-projects.ts';
 import { assertEditableProject } from './project-access.ts';
@@ -24,11 +25,46 @@ const names: Record<string, string> = {
   createXrb: 'createRuntime', XrbOptions: 'RuntimeOptions', XrbView: 'RuntimeView', Xrb: 'Runtime',
   useXrb: 'useRuntime', useXrbFrame: 'useFrame', useXrbHands: 'useHands', useXrbPointer: 'usePointer', useXrbTarget: 'useTarget', xrb: 'runtime',
 };
-export function neutralAppSource(text: string): string {
-  return text.replaceAll('@xr-build/ui-kit/react', '@app/runtime/ui/react')
-    .replaceAll('@xr-build/ui-kit', '@app/runtime/ui').replaceAll('@xr-build/react', '@app/runtime/react').replaceAll('@xr-build/sdk', '@app/runtime')
-    .replaceAll('xrb-project.json', MANIFEST).replaceAll('__XRB_', '__APP_').replaceAll('xrb-', 'app-').replaceAll('xrb_', 'app_')
-    .replaceAll('[xrb]', '[runtime]').replaceAll('XR Build', 'App runtime').replaceAll('VITE_XRB_', 'VITE_APP_').replace(/\b(?:mountXrbApp|MountXrbAppOptions|XrbAppMount|createXrbApp|XrbAppRuntime|XrbAppFrame|XrbAppOptions|createXrb|XrbOptions|XrbView|Xrb|useXrbFrame|useXrbHands|useXrbPointer|useXrbTarget|useXrb|xrb)\b/g, name => names[name]);
+const packages = new Map([
+  ['@xr-build/sdk', '@app/runtime'], ['@xr-build/react', '@app/runtime/react'],
+  ['@xr-build/ui-kit', '@app/runtime/ui'], ['@xr-build/ui-kit/react', '@app/runtime/ui/react'],
+  ['@xr-build/ui-kit/theme-choices', '@app/runtime/ui/theme-choices'],
+]);
+/** Edit code tokens and exact dependency/manifest references, never author paths, selectors or string data. */
+export function neutralAppSource(text: string, fileName = 'source.ts', projectDir?: string, renameIdentifiers = true): string {
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+  const replacements: Array<{ start: number; end: number; value: string }> = [];
+  const bindings = new Map<string, Set<string>>();
+  const visit = (node: ts.Node) => {
+    if (renameIdentifiers && ts.isIdentifier(node)) {
+      const parent = node.parent;
+      if ((ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isFunctionDeclaration(parent) || ts.isClassDeclaration(parent) || ts.isBindingElement(parent)) && parent.name === node) {
+        const target = Object.hasOwn(names, node.text) ? names[node.text] : node.text;
+        const originals = bindings.get(target) ?? new Set<string>(); originals.add(node.text); bindings.set(target, originals);
+        if (originals.size > 1) throw new Error(`Migration would collide with identifier ${target}; migrate this source explicitly`);
+      }
+    }
+    if (renameIdentifiers && ts.isIdentifier(node) && Object.hasOwn(names, node.text)) {
+      replacements.push({ start: node.getStart(source), end: node.end, value: names[node.text] });
+    } else if (ts.isStringLiteralLike(node)) {
+      const parent = node.parent;
+      const call = ts.isCallExpression(parent) || ts.isNewExpression(parent) ? parent : null;
+      const callName = call && (ts.isIdentifier(call.expression) ? call.expression.text : ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : '');
+      const moduleReference = (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) && parent.moduleSpecifier === node
+        || ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent) && parent.parent.argument === parent
+        || !!call && call.arguments?.[0] === node && (call.expression.kind === ts.SyntaxKind.ImportKeyword || callName === 'require'
+          || ts.isPropertyAccessExpression(call.expression) && ts.isIdentifier(call.expression.expression) && call.expression.expression.text === 'require' && callName === 'resolve');
+      let value = moduleReference ? packages.get(node.text) : undefined;
+      const fileReference = moduleReference || !!call && call.arguments?.[0] === node && ['readFile', 'readFileSync', 'open', 'openSync', 'fetch', 'URL'].includes(callName || '');
+      if (fileReference && projectDir && (node.text.startsWith('.') && path.resolve(path.dirname(fileName), node.text) === path.join(projectDir, LEGACY_MANIFEST)
+        || node.text === LEGACY_MANIFEST && (path.dirname(fileName) === projectDir || callName === 'fetch'))) value = node.text.replace(/xrb-project\.json$/, MANIFEST);
+      if (value !== undefined) replacements.push({ start: node.getStart(source) + 1, end: node.end - 1, value });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  for (const edit of replacements.sort((a, b) => b.start - a.start)) text = text.slice(0, edit.start) + edit.value + text.slice(edit.end);
+  return text;
 }
 function removeObject(text: string, start: number): string {
   let depth = 0, quote = '', escaped = false;
@@ -41,7 +77,7 @@ function removeObject(text: string, start: number): string {
   }
   throw new Error('Unsupported Vite alias object; migrate this config explicitly');
 }
-export function neutralViteConfig(text: string): string {
+export function neutralViteConfig(text: string, fileName = 'vite.config.js', projectDir?: string): string {
   // Only documented source-alias configurations are handled. Unknown forms fail before any write.
   text = text.replace(/^\s*\/\/.*(?:XR Build|XRB_CORE|SDK comes|app's scripts|stored here|stored in|this app's scripts|core repo|No path to the core).*\r?\n/gm, '');
   text = text.replace(/^const core = process\.env\.XRB_CORE;\r?\n/m, '')
@@ -59,7 +95,8 @@ export function neutralViteConfig(text: string): string {
   }
   text = text.replace(/\[searchForWorkspaceRoot\(process\.cwd\(\)\),\s*core\]/g, '[searchForWorkspaceRoot(process.cwd())]');
   if (!/\bpath\./.test(text)) text = text.replace(/^import path from 'node:path';\r?\n/m, '');
-  text = neutralAppSource(text);
+  if (/(?:from\s*|import\s*\()['"]@xr-build\//.test(text)) throw new Error('Runtime imports in Vite config require explicit migration');
+  text = neutralAppSource(text, fileName, projectDir, false);
   if (/XRB_CORE|@xr-build|\bcore\b/.test(text.replace(/\/\/[^\n]*/g, ''))) throw new Error('Unsupported core-dependent Vite config; no files were changed');
   return text;
 }
@@ -82,10 +119,12 @@ export async function migrateApp(core: string, workspace: string, p: Project, ct
         if (!stat.isFile() || !/\.(?:[cm]?js|jsx|ts|tsx|json|html)$/.test(name) || name === LEGACY_MANIFEST) continue;
         if (stat.size > 2 * 1024 * 1024) throw new Error(`Source too large to migrate: ${next}`);
         const before = await fs.readFile(await projectFile(p, next), 'utf8');
-        let after = /^vite\.config\./.test(name) ? neutralViteConfig(before) : neutralAppSource(before);
+        if (name.endsWith('.html') && /@xr-build\/(?:sdk|react|ui-kit)/.test(before)) throw new Error(`Inline runtime source requires explicit migration: ${next}`);
+        let after = /^vite\.config\./.test(name) ? neutralViteConfig(before, file, p.dir)
+          : /\.(?:[cm]?js|jsx|ts|tsx)$/.test(name) ? neutralAppSource(before, file, p.dir) : before;
         if (next === 'package.json') {
           const pkg = JSON.parse(after);
-          for (const group of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) if (pkg[group]) for (const name of Object.keys(pkg[group])) if (['@app/runtime', '@app/runtime/react', '@app/runtime/ui'].includes(name)) delete pkg[group][name];
+          for (const group of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) if (pkg[group]) for (const name of Object.keys(pkg[group])) if (packages.has(name) || ['@app/runtime', '@app/runtime/react', '@app/runtime/ui'].includes(name)) delete pkg[group][name];
           (pkg.dependencies ??= {})['@app/runtime'] = 'file:./runtime';
           after = JSON.stringify(pkg, null, 2) + '\n';
         }

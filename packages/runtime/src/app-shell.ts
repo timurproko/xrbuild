@@ -1,3 +1,4 @@
+import { launchParameters } from './launch-parameters.ts';
 import { appResumeUrl, type CameraProjection } from './launch-context.ts';
 import { returnTargetFromLaunch } from './return-overlay.ts';
 import type { HostInfo } from './host.ts';
@@ -10,7 +11,7 @@ export function escapeAction(returnUrl: string | null, _fullscreen: boolean): Es
 /** Only a bounded panel-owned preview can request window closure. */
 export function previewCloseContext(href: string) {
   try {
-    const page = new URL(href), q = page.searchParams;
+    const page = new URL(href), q = launchParameters(page.searchParams);
     const panel = new URL(q.get('app-preview-panel') ?? '');
     const route = q.get('app-preview-route'), token = q.get('app-preview-token'), session = q.get('app-preview-session');
     if (panel.protocol !== 'http:' || !['127.0.0.1', 'localhost', '::1', '[::1]'].includes(panel.hostname.toLowerCase())

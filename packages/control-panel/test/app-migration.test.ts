@@ -7,7 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { assertAppRuntime, copyAppRuntime } from '../src/app-runtime.ts';
-import { migrateApp, needsAppMigration, neutralViteConfig } from '../src/app-migration.ts';
+import { migrateApp, needsAppMigration, neutralAppSource, neutralViteConfig } from '../src/app-migration.ts';
 import { readProject } from '../src/projects.ts';
 import { createProject } from '../src/workspace.ts';
 import { copyBundledProject } from '../src/embedded-projects.ts';
@@ -66,6 +66,33 @@ test('explicit migration logs a diff, preserves settings and builds outside core
   }
   for (const file of await fs.readdir(path.join(dir, 'dist'), { recursive: true })) if (/\.(js|html)$/.test(file)) assert.doesNotMatch(await fs.readFile(path.join(dir, 'dist', file), 'utf8'), /xr[ -]?build|xrb[-_]/i);
 });
+test('migration preserves relative file references, Vite entries and external CSS selectors', { timeout: 90000 }, async t => {
+  const workspace = await root(t); await createProject(REPO, workspace, 'example');
+  const dir = path.join(workspace, 'projects/unsorted/example');
+  await fs.rm(path.join(dir, 'runtime'), { recursive: true });
+  await fs.rename(path.join(dir, 'app.json'), path.join(dir, 'xrb-project.json'));
+  await fs.rename(path.join(dir, 'src/icon.js'), path.join(dir, 'src/xrb-icon.js'));
+  await fs.writeFile(path.join(dir, 'src/xrb_colors.js'), 'export const colour="red";');
+  const main = path.join(dir, 'src/main.tsx');
+  const source = (await fs.readFile(main, 'utf8')).replaceAll('mountApp', 'mountXrbApp').replaceAll('@app/runtime/react', '@xr-build/react').replace("'./icon.js'", "'./xrb-icon.js'") + '\nimport {colour} from "./xrb_colors.js";document.body.classList.add("xrb-card");document.body.dataset.colour=colour;\n';
+  await fs.writeFile(main, source);
+  const vite = oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{main:'index.html',icon:'src/xrb-icon.js'}}}");
+  await fs.writeFile(path.join(dir, 'vite.config.js'), vite);
+  await fs.mkdir(path.join(dir, 'styles'));
+  const css = '.xrb-card { color: rgb(255, 0, 0); }'; await fs.writeFile(path.join(dir, 'styles/xrb-theme.css'), css);
+  await fs.writeFile(path.join(dir, 'index.html'), (await fs.readFile(path.join(dir, 'index.html'), 'utf8')).replace('</head>', '<link rel="stylesheet" href="./styles/xrb-theme.css"></head>'));
+  await migrateApp(REPO, workspace, (await readProject(dir, 'example', 'unsorted'))!, { line() {} });
+  const migrated = await fs.readFile(main, 'utf8');
+  assert.match(migrated, /mountApp/); assert.match(migrated, /\.\/xrb-icon\.js/); assert.match(migrated, /\.\/xrb_colors\.js/); assert.match(migrated, /classList.add\("xrb-card"\)/);
+  assert.match(await fs.readFile(path.join(dir, 'vite.config.js'), 'utf8'), /src\/xrb-icon\.js/);
+  assert.equal(await fs.readFile(path.join(dir, 'styles/xrb-theme.css'), 'utf8'), css);
+  const env = { ...process.env }; delete env.XRB_CORE;
+  const run = (args: string[]) => process.platform === 'win32' ? exec('cmd.exe', ['/d','/s','/c',`corepack pnpm ${args.join(' ')}`], { cwd: dir, env }) : exec('corepack', ['pnpm', ...args], { cwd: dir, env });
+  await run(['install', '--ignore-scripts', '--config.package-import-method=copy']); await run(['run', 'build']);
+  assert.ok((await fs.stat(path.join(dir, 'dist/index.html'))).size > 0);
+  assert.match((await fs.readFile(path.join(dir, 'index.html'), 'utf8')), /styles\/xrb-theme\.css/);
+});
+
 test('an independent Launcher copy vendors runtime and component dependencies and builds without core', { timeout: 90000 }, async t => {
   const workspace = await root(t);
   const source = (await readProject(path.join(REPO, 'embedded/projects/core/launcher'), 'bundled:launcher', 'core'))!;
@@ -79,6 +106,32 @@ test('an independent Launcher copy vendors runtime and component dependencies an
   const run = (command: string) => process.platform === 'win32' ? exec('cmd.exe', ['/d','/s','/c', `corepack pnpm ${command}`], { cwd: dir, env }) : exec('corepack', ['pnpm', ...command.split(' ')], { cwd: dir, env });
   await run('install --ignore-scripts --config.package-import-method=copy'); await run('run build');
   assert.ok((await fs.stat(path.join(dir, 'dist/index.html'))).size > 0);
+});
+
+test('only runtime module references and API tokens change, not authored string data or Vite entry labels', () => {
+  const source = `import { createXrb } from '@xr-build/sdk';\nconst label='@xr-build/sdk';const filename='./xrb-icon.js';const selector='xrb-card';\n`;
+  const result = neutralAppSource(source);
+  assert.equal(neutralAppSource(`type T=import('@xr-build/sdk').Xrb;`), `type T=import('@app/runtime').Runtime;`);
+  assert.equal(neutralAppSource(`const entry=require.resolve('@xr-build/sdk');`), `const entry=require.resolve('@app/runtime');`);
+  assert.match(result, /import \{ createRuntime \} from '@app\/runtime'/);
+  assert.match(result, /label='@xr-build\/sdk'/); assert.match(result, /filename='\.\/xrb-icon\.js'/); assert.match(result, /selector='xrb-card'/);
+  const config = neutralViteConfig(oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{xrb:'src/xrb-icon.js'}}}"));
+  assert.match(config, /input:\{xrb:'src\/xrb-icon\.js'\}/);
+  assert.throws(() => neutralAppSource('const xrb=1;const runtime=2;'), /collide with identifier runtime/);
+});
+
+test('unsupported inline runtime source refuses the entire migration before any app write', async t => {
+  const workspace = await root(t); await createProject(REPO, workspace, 'example');
+  const dir = path.join(workspace, 'projects/unsorted/example');
+  await fs.rm(path.join(dir, 'runtime'), { recursive: true });
+  await fs.rename(path.join(dir, 'app.json'), path.join(dir, 'xrb-project.json'));
+  const html = '<script type="module">import {createXrb} from "@xr-build/sdk";</script>';
+  await fs.writeFile(path.join(dir, 'index.html'), html);
+  const before = await fs.readFile(path.join(dir, 'package.json'), 'utf8');
+  await assert.rejects(migrateApp(REPO, workspace, (await readProject(dir, 'example', 'unsorted'))!, { line() {} }), /Inline runtime source/);
+  assert.equal(await fs.readFile(path.join(dir, 'index.html'), 'utf8'), html);
+  assert.equal(await fs.readFile(path.join(dir, 'package.json'), 'utf8'), before);
+  await assert.rejects(fs.access(path.join(dir, 'app.json'))); await assert.rejects(fs.access(path.join(dir, 'runtime')));
 });
 
 test('managed runtime bytes and membership cannot silently drift from the selected core package', async t => {

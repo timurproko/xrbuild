@@ -4,6 +4,7 @@
 // conversion and the controls' physical sizes mean the same as on a 3D display.
 // Only the WebXR calls the SDK uses are typed here (no dependency on the WebXR type package).
 import * as THREE from 'three';
+import { launchParameters } from './launch-parameters.ts';
 import type { DisplayInfo } from './host.ts';
 import { MSG_HANDS, NUM_KEYPOINTS, PROTOCOL_VERSION, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
 
@@ -97,7 +98,7 @@ export async function detectXrMode(xr: XrSystemLike | null | undefined, preferre
 
 /** Whether a page address asks to enter the headset session at once (`?app-xr=enter`). */
 export function wantsAutoEnter(search: string): boolean {
-  return new URLSearchParams(search).get('app-xr') === 'enter';
+  return launchParameters(new URLSearchParams(search)).get('app-xr') === 'enter';
 }
 
 /** The size of the virtual panel as the display the SDK renders for. */

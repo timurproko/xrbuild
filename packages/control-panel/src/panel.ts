@@ -44,6 +44,7 @@ import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { PackageList } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
+import { compatibleLaunchUrl, launchParameters } from '../../runtime/src/launch-parameters.ts';
 import { isNativeLauncherDocument } from '../../runtime/src/launch-context.ts';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
 import { HAND_APPEARANCE_DEFAULTS, type HandProfile } from '../../runtime/src/hand-profile.ts';
@@ -823,7 +824,7 @@ export class Panel {
 
   /** Managed documents keep their launch decision; unscoped previews use effective personal inputs. */
   async previewHandPolicy(p: Project, url: URL): Promise<'off' | 'native' | 'webxr'> {
-    const scope = url.searchParams, active = this.previewProjection;
+    const scope = launchParameters(url.searchParams), active = this.previewProjection;
     if (active && (active.projectId === p.id || scope.get('app-hand-project') === active.projectId) && active.handPolicy !== undefined
       && scope.get('app-preview-token') === active.token && scope.get('app-preview-session') === active.session
       && scope.get('app-preview-route') === active.route) {
@@ -847,7 +848,7 @@ export class Panel {
   }
 
   async previewHandProfile(url: URL, project?: Project): Promise<HandProfile> {
-    const q = url.searchParams, active = this.previewProjection;
+    const q = launchParameters(url.searchParams), active = this.previewProjection;
     if (this.liveHands && (this.nativeHandPolicy !== null && isNativeLauncherDocument(url.href, new URL(this.panelUrl ?? url.origin).origin, this.runner.busy)
       || active && q.get('app-preview-token') === active.token && q.get('app-preview-session') === active.session && q.get('app-preview-route') === active.route)) return this.liveHands.envelope.profile;
     const effective = project?.readOnly ? withRunSettings(project, await readProjectRunSettings(this.repo, this.workspace, project)) : project;
@@ -1804,7 +1805,7 @@ export class Panel {
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
-        href = url.href;
+        href = compatibleLaunchUrl(url).href;
         if (!devUrl) return this.launchBrowser(href, browser.clientPort, browser.monitor, browser.fullscreen);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
         wrapper.searchParams.set('target', href);
@@ -1902,7 +1903,7 @@ export class Panel {
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
-          ? `https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}` : undefined,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],

@@ -1270,8 +1270,12 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     assert.ok(started?.hostExe.endsWith('xrb-host.exe'));
     assert.ok(started?.hostArgs.includes('--title=native-run'));
     assert.match(started?.handProfileRunId, /^[a-zA-Z0-9-]{16,80}$/);
-    assert.equal(started?.builtUrl, `https://app.local/index.html?app-panel=${encodeURIComponent(`http://127.0.0.1:${port}/`)}&app-project=native-run&app-mouse=1&app-cursor=ring-dot&app-hand=off&app-hand-profile-run=${started.handProfileRunId}`,
-      'panel native runs carry workspace, Mouse selection and profile-run binding while still serving the built app at app.local');
+    const built = new URL(started!.builtUrl!);
+    assert.equal(built.href.split('?')[0], 'https://app.local/index.html');
+    const expected = new URLSearchParams({ panel: `http://127.0.0.1:${port}/`, project: 'native-run', mouse: '1', cursor: 'ring-dot', hand: 'off', 'hand-profile-run': started!.handProfileRunId! });
+    assert.equal(built.searchParams.size, 12);
+    for (const [key, value] of expected) for (const namespace of ['app', 'xrb']) assert.equal(built.searchParams.get(`${namespace}-${key}`), value,
+      `native runs carry workspace, input selection and profile binding for ${namespace} bundles`);
     const config = JSON.parse(await fs.readFile(started.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice(9), 'utf8'));
     assert.equal(config.handProfileRun.runId, started.handProfileRunId);
     assert.deepEqual(config.handProfileRun.profile, { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} });

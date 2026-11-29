@@ -11,6 +11,7 @@
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
+import { launchParameters, launchParameterNames } from './launch-parameters.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
@@ -212,7 +213,7 @@ export class Runtime {
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
     this.host = getHostInfo();
-    const launch = new URLSearchParams(globalThis.location?.search ?? '');
+    const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
     this.mouseEnabled = options.mouse !== false && this.host?.mouseEnabled !== false && launch.get('app-mouse') !== '0';
     this.cursorStyle = resolveCursorStyle(launch.get('app-cursor') ?? options.cursor);
@@ -309,7 +310,7 @@ export class Runtime {
   private configureHandProfile(): void {
     const g = globalThis as { __APP_HAND_PROFILE__?: unknown; __APP_HAND_PROFILE_FROZEN__?: boolean };
     const scope = !this.host && !g.__APP_HAND_PROFILE_FROZEN__ ? previewHandScope(globalThis.location?.search ?? '') : null;
-    const expectedNative = this.host && new URLSearchParams(globalThis.location?.search ?? '').has('app-hand-profile-run');
+    const expectedNative = this.host && launchParameters(new URLSearchParams(globalThis.location?.search ?? '')).has('app-hand-profile-run');
     if (expectedNative && !this.host?.handProfileRunId) {
       this.handIngress.ready = false; this.showHandProblem('Rebuild the host and relaunch to use Hands adjustments.', true); return;
     }
@@ -919,7 +920,7 @@ export function panelPreviewRoute(location = (globalThis as { location?: LaunchL
   const hostname = location?.hostname?.toLowerCase() ?? '';
   const pathname = location?.pathname ?? '';
   if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname)) return null;
-  const explicit = new URLSearchParams(location?.search ?? '').get('app-preview-route');
+  const explicit = launchParameters(new URLSearchParams(location?.search ?? '')).get('app-preview-route');
   const route = explicit?.startsWith('/preview/') ? explicit : pathname.startsWith('/preview/') ? pathname : null;
   return route ? (route.endsWith('/') ? route : `${route}/`) : null;
 }
@@ -933,7 +934,7 @@ export function cameraProjectionFromLaunch(
   const resumed = appResumeProjectionFromLocation(search, location);
   if (resumed) return resumed;
   if (!panelPreviewRoute(location)) return null;
-  const value = new URLSearchParams(search).get('app-camera');
+  const value = launchParameters(new URLSearchParams(search)).get('app-camera');
   return value === 'perspective' || value === 'orthographic' ? value : null;
 }
 
@@ -950,10 +951,10 @@ function subscribePreviewProjection(fn: (projection: CameraProjection) => void):
     if (message?.route === route && (message.projection === 'perspective' || message.projection === 'orthographic')) fn(message.projection);
   };
   const runtime = globalThis as typeof globalThis & { BroadcastChannel?: new (name: string) => BroadcastChannelLike };
-  const params = new URLSearchParams(runtime.location?.search ?? '');
+  const params = launchParameters(new URLSearchParams(runtime.location?.search ?? ''));
   const token = params.get('app-preview-token');
-  const channel = runtime.BroadcastChannel ? new runtime.BroadcastChannel(PREVIEW_PROJECTION_CHANNEL) : null;
-  if (channel) channel.onmessage = (event) => apply(event.data);
+  const channels = runtime.BroadcastChannel ? launchParameterNames(PREVIEW_PROJECTION_CHANNEL).map(name => new runtime.BroadcastChannel!(name)) : [];
+  for (const channel of channels) channel.onmessage = (event) => apply(event.data);
   let timer: ReturnType<typeof setTimeout> | null = null, disposed = false;
   try {
     const panel = new URL(params.get('app-preview-panel') ?? '');
@@ -984,7 +985,7 @@ function subscribePreviewProjection(fn: (projection: CameraProjection) => void):
   return () => {
     disposed = true;
     if (timer !== null) clearTimeout(timer);
-    channel?.close();
+    for (const channel of channels) channel.close();
     runtime.removeEventListener?.('message', onMessage);
   };
 }

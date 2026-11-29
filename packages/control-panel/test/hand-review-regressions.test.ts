@@ -53,6 +53,9 @@ test('preview stamps effective bundled inputs in both directions and retains the
     const foreign = new URL(handRun); foreign.searchParams.set('app-preview-token', 'wrong-token');
     assert.match(await document(foreign.href), /__APP_HAND_POLICY__="off"/, 'a foreign token cannot borrow the launch snapshot');
     const offRun = await launch();
+    const retainedUrl = new URL(offRun);
+    for (const field of ['panel', 'project', 'hand-project', 'camera', 'mouse', 'hand', 'cursor', 'preview-token', 'preview-panel', 'preview-session', 'preview-fullscreen', 'preview-route']) assert.equal(retainedUrl.searchParams.get(`xrb-${field}`), retainedUrl.searchParams.get(`app-${field}`), `panel emits both ${field} versions`);
+    assert.equal(retainedUrl.searchParams.get('xrb-hand'), 'off');
     await setInputs(['hand']); await f.choose({ owner: 'core', id: 'webxr' });
     assert.match(await document(offRun), /__APP_HAND_POLICY__="off"/, 'the off snapshot cannot be enabled by later settings either');
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'xrb-project.json'), 'utf8')), original);

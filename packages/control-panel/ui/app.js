@@ -1814,9 +1814,11 @@ const fullscreenMode = (p) => appRunOption('fullscreen', p);
 const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
 const previewTokenKey = (p) => `panel.previewToken.${p.id}`;
 const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');
+const legacyPreviewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('xrb-preview-projection');
 function signalPreviewProjection(p, flat) {
   const route = previewPath(p), projection = flat ? 'orthographic' : 'perspective';
   previewProjectionChannel?.postMessage({ route, projection });
+  legacyPreviewProjectionChannel?.postMessage({ route, projection });
   const token = sessionStorage.getItem(previewTokenKey(p));
   if (token) void api('POST', '/api/preview/projection', { route, token, projection }).catch(report);
 }
@@ -1925,7 +1927,7 @@ function renderDetail(force = false) {
     </div>` : '';
   const manifestButton = m && p.origin === 'bundled'
     ? `<button type="button" class="xrb-icon-button" id="open-manifest" aria-label="Open JSON">${iconSvg('code')}</button>`
-    : m ? `<a href="${esc(vscodeLink(`${p.dir}/xrb-project.json`))}" class="xrb-icon-button" id="open-manifest" title="Open ${esc(p.dir)}/xrb-project.json in VS Code" aria-label="Open JSON">${iconSvg('code')}</a>`
+    : m ? `<a href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}" class="xrb-icon-button" id="open-manifest" title="Open ${esc(p.dir)}/${esc(p.manifestFile ?? 'app.json')} in VS Code" aria-label="Open JSON">${iconSvg('code')}</a>`
     : '';
   // One click to the version chosen in Live version: an inspected release opens its archive, published or not;
   // otherwise the selected destination's live app, whenever it is published and reachable.

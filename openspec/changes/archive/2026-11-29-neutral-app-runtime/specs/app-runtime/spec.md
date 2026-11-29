@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Defines the standalone neutral app runtime, its package entries and dependency boundary, and explicit migration of legacy app sources and manifests without automatic rewrites.
+
 ## ADDED Requirements
 
 ### Requirement: Neutral standalone runtime package

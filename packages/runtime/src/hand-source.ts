@@ -1,10 +1,11 @@
+import { launchParameters } from './launch-parameters.ts';
 import { HandInput } from './hands.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
 import { ALL_CAPABILITIES, type Vec3, type HandCapabilities, type HandsMessage } from './protocol.ts';
 
 export type HandSourcePolicy = 'off' | 'native' | 'webxr';
 export function handSourcePolicy(hosted: boolean, search = '', bundled?: unknown): HandSourcePolicy {
-  const query = new URLSearchParams(search).get('app-hand');
+  const query = launchParameters(new URLSearchParams(search)).get('app-hand');
   const value = bundled ?? query;
   return value === 'off' || value === 'native' || value === 'webxr' ? value : hosted ? 'native' : 'webxr';
 }

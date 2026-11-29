@@ -1,3 +1,5 @@
+import { launchParameters, compatibleLaunchUrl } from './launch-parameters.ts';
+const params = (url: URL) => launchParameters(url.searchParams);
 export type CameraProjection = 'perspective' | 'orthographic';
 
 export interface AppLaunchContext {
@@ -19,18 +21,18 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const PREVIEW_TOKEN = /^[a-zA-Z0-9-]{16,80}$/;
 
 function copyPreviewScope(launch: URL, target: URL): void {
-  launch.searchParams.delete('app-preview-route');
-  launch.searchParams.delete('app-preview-token');
-  launch.searchParams.delete('app-preview-panel');
+  params(launch).delete('app-preview-route');
+  params(launch).delete('app-preview-token');
+  params(launch).delete('app-preview-panel');
   if (!LOOPBACK.has(launch.hostname.toLowerCase()) || !LOOPBACK.has(target.hostname.toLowerCase())) return;
-  const route = target.searchParams.get('app-preview-route');
+  const route = params(target).get('app-preview-route');
   if (!route?.startsWith('/preview/')) return;
-  launch.searchParams.set('app-preview-route', route.endsWith('/') ? route : `${route}/`);
-  const token = target.searchParams.get('app-preview-token');
-  if (token && PREVIEW_TOKEN.test(token)) launch.searchParams.set('app-preview-token', token);
+  params(launch).set('app-preview-route', route.endsWith('/') ? route : `${route}/`);
+  const token = params(target).get('app-preview-token');
+  if (token && PREVIEW_TOKEN.test(token)) params(launch).set('app-preview-token', token);
   try {
-    const panel = new URL(target.searchParams.get('app-preview-panel') ?? '');
-    if (panel.protocol === 'http:' && LOOPBACK.has(panel.hostname.toLowerCase())) launch.searchParams.set('app-preview-panel', panel.origin);
+    const panel = new URL(params(target).get('app-preview-panel') ?? '');
+    if (panel.protocol === 'http:' && LOOPBACK.has(panel.hostname.toLowerCase())) params(launch).set('app-preview-panel', panel.origin);
   } catch { /* no bounded panel origin */ }
 }
 
@@ -65,13 +67,13 @@ function trustedReturnOrigin(target: URL, page: URL): boolean {
 }
 
 function nativeRootMatches(root: URL, panelOrigin: string, allowDev: boolean): boolean {
-  const source = root.searchParams.get('app-hand'), panel = root.searchParams.get('app-panel');
+  const source = params(root).get('app-hand'), panel = params(root).get('app-panel');
   if (root.href.length > 8192 || !panel || !['native', 'off'].includes(source ?? '')) return false;
   const local = new URL(panel);
   if (local.origin !== panelOrigin || local.protocol !== 'http:' || !LOOPBACK.has(local.hostname.toLowerCase()) || !local.port
     || local.username || local.password || local.pathname !== '/' || local.search || local.hash) return false;
   return root.origin === NATIVE_APP_ORIGIN || allowDev && HTTP.has(root.protocol) && LOOPBACK.has(root.hostname.toLowerCase())
-    && !root.searchParams.has('app-launch') && !root.searchParams.has('app-preview-token');
+    && !params(root).has('app-launch') && !params(root).has('app-preview-token');
 }
 /** Validates native Launcher metadata for a local document, not permission to start capture or mutate state.
  * Dev roots require an active native run; return-chain traversal supports previously built SDK callers.
@@ -80,9 +82,9 @@ export function isNativeLauncherDocument(href: string, panelOrigin: string, nati
   try {
     let page = new URL(href);
     if (page.origin !== panelOrigin || !page.pathname.startsWith('/preview/')) return false;
-    const root = page.searchParams.get('app-native-root');
+    const root = params(page).get('app-native-root');
     if (root !== null) {
-      if (root.length > 8192 || !(appLaunchContext(page.href) || page.searchParams.get('app-resume') === '1')) return false;
+      if (root.length > 8192 || !(appLaunchContext(page.href) || params(page).get('app-resume') === '1')) return false;
       return nativeRootMatches(new URL(root), panelOrigin, nativeDevActive);
     }
     for (let depth = 0; depth < 8; depth++) {
@@ -101,12 +103,13 @@ export function isNativeLauncherDocument(href: string, panelOrigin: string, nati
 export function appLaunchContext(href = typeof location === 'undefined' ? '' : location.href): AppLaunchContext | null {
   try {
     const page = new URL(href);
-    if (page.searchParams.get('app-launch') !== '1') return null;
-    const rawReturn = page.searchParams.get('app-return');
+    if (params(page).get('app-launch') !== '1') return null;
+    const legacy = !page.searchParams.has('app-launch');
+    const rawReturn = legacy ? params(page).getLegacy('app-return') : params(page).get('app-return');
     if (!rawReturn) return null;
     const target = new URL(rawReturn, page);
     if (!trustedReturnOrigin(target, page)) return null;
-    const value = page.searchParams.get('app-camera');
+    const value = legacy ? params(page).getLegacy('app-camera') : params(page).get('app-camera');
     const projection = value === 'perspective' || value === 'orthographic' ? value : undefined;
     return { returnUrl: target.href, ...(projection ? { projection } : {}) };
   } catch {
@@ -122,8 +125,9 @@ export function appLaunchContextFromLocation(search: string, location?: LaunchLo
 /** Reads projection carried by a destination returning to its launcher, without creating another return control. */
 export function appResumeProjectionFromLocation(search: string, location?: LaunchLocationLike): CameraProjection | null {
   const page = pageUrl(location, search);
-  if (!page || page.searchParams.get('app-resume') !== '1') return null;
-  const value = page.searchParams.get('app-camera');
+  if (!page || params(page).get('app-resume') !== '1') return null;
+  // A retained older destination updates only the historical return fields.
+  const value = params(page).getLegacy('app-resume') === '1' ? params(page).getLegacy('app-camera') ?? params(page).get('app-camera') : params(page).get('app-camera');
   return value === 'perspective' || value === 'orthographic' ? value : null;
 }
 
@@ -131,11 +135,11 @@ export function appResumeProjectionFromLocation(search: string, location?: Launc
 export function appResumeUrl(returnHref: string | URL, projection: CameraProjection): string {
   const target = new URL(returnHref);
   if (!HTTP.has(target.protocol)) throw new Error('launcher return URL must use HTTP(S)');
-  target.searchParams.delete('app-launch');
-  target.searchParams.delete('app-return');
-  target.searchParams.set('app-resume', '1');
-  target.searchParams.set('app-camera', projection);
-  return target.href;
+  params(target).delete('app-launch');
+  params(target).delete('app-return');
+  params(target).set('app-resume', '1');
+  params(target).set('app-camera', projection);
+  return compatibleLaunchUrl(target).href;
 }
 
 /** Applies one provider-neutral launcher context. Legacy bounded fields remain for older managed app bundles. */
@@ -143,32 +147,32 @@ export function appLaunchUrl(launchHref: string | URL, context: AppLaunchContext
   const launch = new URL(launchHref);
   const target = new URL(context.returnUrl, launch);
   if (!HTTP.has(target.protocol)) throw new Error('launcher return URL must use HTTP(S)');
-  launch.searchParams.set('app-launch', '1');
-  launch.searchParams.set('app-return', target.href);
+  params(launch).set('app-launch', '1');
+  params(launch).set('app-return', target.href);
   copyPreviewScope(launch, target);
-  launch.searchParams.delete('app-native-root');
-  launch.searchParams.delete('app-hand-profile-run');
+  params(launch).delete('app-native-root');
+  params(launch).delete('app-hand-profile-run');
   try {
-    const root = new URL(target.searchParams.get('app-native-root') ?? target.href);
-    const panel = new URL(root.searchParams.get('app-panel') ?? '');
+    const root = new URL(params(target).get('app-native-root') ?? target.href);
+    const panel = new URL(params(root).get('app-panel') ?? '');
     if (launch.origin === panel.origin && launch.pathname.startsWith('/preview/') && root.href.length <= 8192
       && nativeRootMatches(root, panel.origin, true)) {
-      launch.searchParams.set('app-native-root', root.href);
-      const runId = root.searchParams.get('app-hand-profile-run');
-      if (runId && PREVIEW_TOKEN.test(runId)) launch.searchParams.set('app-hand-profile-run', runId);
+      params(launch).set('app-native-root', root.href);
+      const runId = params(root).get('app-hand-profile-run');
+      if (runId && PREVIEW_TOKEN.test(runId)) params(launch).set('app-hand-profile-run', runId);
     }
   } catch { /* Only same-panel previews receive the native execution marker. */ }
   for (const key of ['app-preview-session', 'app-preview-fullscreen', 'app-hand-project']) {
-    launch.searchParams.delete(key);
-    if (launch.searchParams.has('app-preview-token') && target.searchParams.has(key)) launch.searchParams.set(key, target.searchParams.get(key)!);
+    params(launch).delete(key);
+    if (params(launch).has('app-preview-token') && params(target).has(key)) params(launch).set(key, params(target).get(key)!);
   }
-  const cursor = target.searchParams.get('app-cursor');
-  if (cursor === 'system' || cursor === 'ring' || cursor === 'ring-dot') launch.searchParams.set('app-cursor', cursor);
-  const hand = target.searchParams.get('app-hand');
-  if (!launch.searchParams.has('app-hand') && (hand === 'off' || hand === 'native' || hand === 'webxr')) launch.searchParams.set('app-hand', hand);
-  const mouse = target.searchParams.get('app-mouse');
-  if (mouse === '0' || mouse === '1') launch.searchParams.set('app-mouse', mouse);
-  if (context.projection === 'perspective' || context.projection === 'orthographic') launch.searchParams.set('app-camera', context.projection);
-  else launch.searchParams.delete('app-camera');
-  return launch.href;
+  const cursor = params(target).get('app-cursor');
+  if (cursor === 'system' || cursor === 'ring' || cursor === 'ring-dot') params(launch).set('app-cursor', cursor);
+  const hand = params(target).get('app-hand');
+  if (!params(launch).has('app-hand') && (hand === 'off' || hand === 'native' || hand === 'webxr')) params(launch).set('app-hand', hand);
+  const mouse = params(target).get('app-mouse');
+  if (mouse === '0' || mouse === '1') params(launch).set('app-mouse', mouse);
+  if (context.projection === 'perspective' || context.projection === 'orthographic') params(launch).set('app-camera', context.projection);
+  else params(launch).delete('app-camera');
+  return compatibleLaunchUrl(launch).href;
 }

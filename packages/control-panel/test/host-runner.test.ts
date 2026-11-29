@@ -71,6 +71,7 @@ test('Desktop dev URL carries selected-panel and logical project context without
   assert.equal(url.searchParams.get('existing'), '1');
   assert.equal(url.searchParams.get('app-mouse'), '1');
   assert.equal(url.searchParams.get('app-hand'), 'native');
+  for (const field of ['panel', 'project', 'mouse', 'hand', 'cursor']) assert.equal(url.searchParams.get(`xrb-${field}`), url.searchParams.get(`app-${field}`), `retained bundles receive ${field}`);
   assert.equal(url.searchParams.get('app-cursor'), 'system');
 });
 
