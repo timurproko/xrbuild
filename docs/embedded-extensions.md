@@ -143,7 +143,11 @@ retain the declaring plugin's configuration/identity. Containment is not a sandb
 
 The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The
 selected enabled plugin that exports `debug-module` (the embedded Debug plugin) owns the card library, the board and
-the preset store; the panel resolves it like `camera-calibration`. Its module exports `createDebugTools(context)`
+the preset store. Unlike installed `camera-calibration` services, this self-contained component resolves directly
+from checked current owner sources: it must not need package installation or generated server modules. Source
+resolution retains declared aliases, enabled-owner selection and containment checks, but does not consult shared
+service receipts or fall back to stale installed output. Debug browser assets therefore need no rebuild; ordinary
+installed service resolution remains unchanged. Its module exports `createDebugTools(context)`
 returning `{ handle(req, res), status?(), close?(), resolvePreset?(choice), overlayDirectory?() }`; the last two
 provide a resolved preset (or null for None) and the directory containing standalone `cards.mjs` and `client.mjs`.
 These files and core's shared chart entry are checked and frozen for hosted packagers. The instance serves its

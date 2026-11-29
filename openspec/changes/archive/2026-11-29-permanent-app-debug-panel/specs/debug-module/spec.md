@@ -78,6 +78,22 @@ The Debug page SHALL place Presets, Library and Overlay in one right-hand sideba
 - **WHEN** the viewport is wider than 1000px or narrowed to 1000px or less
 - **THEN** the sidebar is beside the board on desktop and below it on narrow screens without horizontal overflow
 
+### Requirement: Debug workspace supports app control and adjustable panels
+
+The Debug page SHALL frame its widget grid like the app's Debug card, omit idle library-checkbox notices, and offer a centered Play/Stop control for the app selected on Apps. Starts SHALL preserve remembered launch choices and use managed jobs; Stop SHALL control the current run. Its right sidebar SHALL support bounded pointer and keyboard resizing, a reset action and independently persisted width.
+
+#### Scenario: Start and stop
+- **WHEN** a person presses Play with an eligible app selected or Stop during a managed run
+- **THEN** the existing managed launch or stop runs, pending states disable repeated actions, failures remain visible and widgets follow the run
+
+#### Scenario: No eligible app selected
+- **WHEN** no runnable app is selected and no app is running
+- **THEN** Play is disabled rather than starting a fallback app or device
+
+#### Scenario: Adjustable sidebar
+- **WHEN** a person drags the divider, uses arrow keys or double-clicks to reset its width
+- **THEN** the sidebar stays within bounds, restores its own saved width on reload and retains the narrow-screen stacking behavior
+
 ### Requirement: Debug loads independently of built application components
 
 The self-contained Debug module and its browser assets SHALL load from checked current selected-owner sources without requiring an app, native host or shared service snapshot rebuild. This source-only resolution SHALL preserve owner selection, aliases and containment. Other components SHALL retain their installed-runtime safety checks.

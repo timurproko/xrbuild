@@ -14,6 +14,8 @@ The app's Debug card can disappear when debugging is off, and its profile select
 - Combine Debug's Presets, Library and Overlay into one right sidebar with shared tabs and hide the idle page status.
 - Load the self-contained Debug module from checked source without requiring installed application-component rebuilds, while retaining installed-runtime checks for other modules.
 
+- Give Debug a framed widget area, quiet library checkboxes, a centered selected-app Play/Stop control and a resizable right sidebar matching Hands.
+
 ## Capabilities
 
 ### New Capabilities

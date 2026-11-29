@@ -9,6 +9,10 @@ that app runs and empty values while stopped, without repeated “No app is runn
 Debug comes from the embedded **Debug** plugin. When Debug is unavailable, the app page hides the entire Debug
 block instead of showing an unavailable selector or rebuild/enable explanation. Disabled or absent plugins and
 unsupported headset apps also hide it. Supported apps still keep it while stopped or set to None.
+Debug's dependency-free module and browser assets load directly from the selected plugin's checked source,
+independently of the shared application-component cache. Opening Debug and changing its browser UI need no app,
+native or service rebuild. Server-side module changes may require a panel restart, not a rebuild. Other installed
+components still enforce their own cache/readiness checks, so an unrelated Rebuild notice may remain.
 Opening the Debug page starts nothing and writes nothing.
 
 ## The board

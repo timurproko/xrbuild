@@ -10,5 +10,11 @@
 
 ## 2. Debug without application-component rebuilds
 
-- [ ] 2.1 Resolve the self-contained Debug module from checked current owner sources independently of installed service state, preserving default installed resolution and containment checks for other modules.
-- [ ] 2.2 Cover missing, stale, failed, malformed and locked service caches with Debug API/source tests and retain strict rejection for ordinary installed modules; document the independent source-only contract.
+- [x] 2.1 Resolve the self-contained Debug module from checked current owner sources independently of installed service state, preserving default installed resolution and containment checks for other modules.
+- [x] 2.2 Cover missing, stale, failed, malformed and locked service caches with Debug API/source tests and retain strict rejection for ordinary installed modules; document the independent source-only contract.
+
+## 3. Debug workspace controls and consistent framing
+
+- [ ] 3.1 Remove idle no-app-running notes from library checkboxes without dropping actionable diagnostics, frame the widget board like the app's Debug card, and cover quiet library and framing in browser tests.
+- [ ] 3.2 Add a centered header Play/Stop control for the app selected on Apps, preserve launch choices and managed job lifecycle, and cover disabled, starting, running, stopping and failed actions in focused tests.
+- [ ] 3.3 Share Hands' right-panel resizing behavior with Debug, preserve independent saved widths, support pointer, keyboard and reset, and cover resizing, reload and narrow layout in browser tests.

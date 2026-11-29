@@ -30,7 +30,9 @@ export class DebugTools {
     const catalog = await resolvePluginCatalog(this.workspace, this.core);
     const owners = catalog.selected.filter(plugin => plugin.meta.exports?.[DEBUG_EXPORT]);
     if (owners.length !== 1) throw Object.assign(new Error(owners.length ? 'Debug plugin owners conflict; select one in Plugins.' : 'The Debug plugin is not installed or is disabled; enable it in Plugins.'), { code: 'plugin-unavailable' });
-    const owner = owners[0], resolved = await resolvePluginModule(owner, owner.sourceRoot, owner.meta.exports![DEBUG_EXPORT], this.workspace, this.core, catalog);
+    // Debug is a self-contained source component, not an installed application service. UI assets must
+    // remain available even when another component's immutable build generation needs preparation.
+    const owner = owners[0], resolved = await resolvePluginModule(owner, owner.sourceRoot, owner.meta.exports![DEBUG_EXPORT], this.workspace, this.core, catalog, { runtime: 'source' });
     const stat = await fs.stat(resolved.file), identity = JSON.stringify([owner.key, resolved.file, stat.mtimeMs, stat.size]);
     if (this.identity && this.identity !== identity) { await this.instance?.close?.(); this.instance = null; this.identity = ''; }
     if (this.instance) return this.instance;
