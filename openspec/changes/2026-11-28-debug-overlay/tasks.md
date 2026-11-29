@@ -2,8 +2,8 @@
 
 ## 1. Host shortcut
 
-- [ ] 1.1 Parse `debug.shortcut` from the host config and match it in window key handling beside Escape, swallowing the combination; cover matching, modifiers and the absent-config case in host tests.
-- [ ] 1.2 Send the overlay toggle to the page on the host channel and add it to the SDK protocol; cover with protocol tests.
+- [x] 1.1 Parse `debug.shortcut` from the host config and match it in window key handling beside Escape, swallowing the combination; cover matching, modifiers and the absent-config case in host tests.
+- [x] 1.2 Send the overlay toggle to the page on the host channel and add it to the SDK protocol; cover with protocol tests.
 
 ## 2. SDK overlay
 

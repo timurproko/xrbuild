@@ -15,6 +15,7 @@ export const MSG_PROJECTION = 6;
 /** Debug images: MSG_DEBUG_IMAGE + stream (0..7) */
 export const MSG_DEBUG_IMAGE = 10;
 export const DEBUG_STREAMS = 8;
+export const MSG_DEBUG_OVERLAY = 18;
 export const MSG_PAGE_FRAME = 100;
 export const MSG_SET_VIEW = 101;
 export const MSG_SET_PROJECTION = 103;
@@ -139,7 +140,9 @@ export interface DebugImageMessage extends Header {
   pixels: Uint8Array;
 }
 
-export type HostMessage = EyesMessage | HandsMessage | StatusMessage | ViewMessage | ProjectionMessage | DebugImageMessage | PlatformMessage;
+export interface DebugOverlayMessage extends Header { visible: boolean }
+
+export type HostMessage = DebugOverlayMessage | EyesMessage | HandsMessage | StatusMessage | ViewMessage | ProjectionMessage | DebugImageMessage | PlatformMessage;
 
 function header(v: DataView): Header {
   return { type: v.getUint8(0), version: v.getUint8(1), seq: v.getUint32(4, true), hostTimeMs: v.getFloat64(8, true) };
@@ -155,6 +158,10 @@ export function decodeMessage(buffer: ArrayBuffer): HostMessage | null {
   const v = new DataView(buffer);
   const h = header(v);
   const p = HEADER_BYTES;
+  if (h.type === MSG_DEBUG_OVERLAY) {
+    if (buffer.byteLength !== p + 1 || v.getUint8(p) > 1) return null;
+    return { ...h, visible: v.getUint8(p) === 1 };
+  }
   if (h.type === MSG_EYES) {
     if (buffer.byteLength < p + 28) return null;
     return { ...h, left: vec3(v, p), right: vec3(v, p + 12), stale: v.getUint8(p + 24) === 1 };
