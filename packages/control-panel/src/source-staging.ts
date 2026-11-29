@@ -8,6 +8,7 @@ import { prepareDelivery } from './build-pipeline.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
+import { sourceInputs, assertSourceEntries } from './source-inputs.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 
 export interface StagedSourceTree {
@@ -59,11 +60,13 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   if (Object.keys(lock).some(key => !['lockfileVersion', 'settings', 'importers', 'packages', 'snapshots'].includes(key))) throw new Error('Custom lockfile configuration is not portable');
   const packages: Array<{ from: string; to: string; pkg: any; importer: any; exclusions: string[]; inventory: Awaited<ReturnType<typeof buildInventory>> }> = [];
   const bySource = new Map<string, string>(), importers: Record<string, any> = {};
-  const add = async (from: string, to: string, lockedVersion?: string): Promise<string> => {
+  const inputsReader = sourceInputs(source, owner);
+  const add = async (from: string, to: string, lockedVersion?: string, packageName = ''): Promise<string> => {
     const previous = bySource.get(from); if (previous) return previous;
     if (!inside(owner, from)) throw new Error('Local source dependency escapes its owning workspace');
     await plainPath(from);
-    const pkg = await readJson(path.join(from, 'package.json'));
+    await inputsReader.registerPackage(from, packageName, lockedVersion);
+    const pkg = await inputsReader.readJson(path.join(from, 'package.json'));
     const key = slash(path.relative(lockRoot, from)) || '.';
     let original = lock.importers?.[key];
     if (!original && lockedVersion?.startsWith('file:')) {
@@ -93,7 +96,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
         const dependency = path.resolve(from, reference);
         if (inside(from, dependency) && dependency !== from) local.push(slash(path.relative(from, dependency)));
         const destination = name === '@app/runtime' ? 'vendor/runtime' : `vendor/package-${packages.length}-${bySource.size}`;
-        const target = await add(dependency, destination, version);
+        const target = await add(dependency, destination, version, name);
         const relative = slash(path.posix.relative(to, target)) || '.';
         pkg[group][name] = `workspace:*`;
         entry.specifier = 'workspace:*'; entry.version = `link:${relative}`;
@@ -109,7 +112,8 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     if (pkg.pnpm || pkg.workspaces) throw new Error(`${key}: custom package-manager configuration requires migration`);
     if (to === '.') pkg.packageManager = manager;
     if (pkg.name === '@app/runtime') local.push('test');
-    const inventory = await buildInventory(from, true, local);
+    const inventory = await inputsReader.inventory(from, local);
+    if (to !== '.') assertSourceEntries(pkg, inventory.files);
     packages.push({ from, to, pkg, importer, exclusions: local, inventory }); importers[to] = importer;
     return to;
   };
@@ -172,7 +176,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     const document = handPolicyDocument(await fs.readFile(index, 'utf8'), policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile);
     await fs.writeFile(index, document); declared['index.html'] = inputHash(document);
   }
-  for (const item of packages) if ((await buildInventory(item.from, true, item.exclusions)).fingerprint !== item.inventory.fingerprint) throw new Error('App sources changed during staging; retry');
+  for (const item of packages) if ((await inputsReader.inventory(item.from, item.exclusions)).fingerprint !== item.inventory.fingerprint) throw new Error('App sources changed during staging; retry');
   if (await digest(lockFile) !== lockHash) throw new Error('Lockfile changed during staging; retry');
   const nativeRequired = !!options.native && (options.native.handPolicy === 'native' || options.native.selection.display !== 'desktop' || !!options.native.selection.platform || (options.native.selection.inputs ?? [options.native.selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
   Object.assign(declared, await writeSourceStart(folder, nativeRequired, !!options.native));

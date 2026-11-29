@@ -11,6 +11,7 @@ import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { exportSource, archiveSourceDelivery } from '../src/source-export.ts';
 import { readZipEntry } from '../src/packages.ts';
 import { peFixture } from './pe.fixture.ts';
+import { buildInventory } from '../src/embedded-inputs.ts';
 
 export async function sourceFixture(t: { after(fn: () => Promise<void>): void }) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts');
@@ -86,16 +87,20 @@ test('generated Windows launcher installs frozen dependencies and selects browse
   assert.deepEqual(calls.at(-1), { command: 'corepack', args: ['pnpm', 'run', 'dev', '--open'] });
 });
 
-test('file-package locks convert to portable workspace links and install frozen', { skip: process.platform !== 'win32' }, async t => {
+test('installed file packages export as independent workspace links and install frozen', { skip: process.platform !== 'win32' }, async t => {
   const f = await sourceFixture(t);
-  await f.put('app/package.json', JSON.stringify({ name: 'sample', private: true, packageManager: 'pnpm@9.15.9', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
+  await f.put('app/package.json', JSON.stringify({ name: 'sample', private: true, packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
   const pnpm = (args: string[], cwd: string) => {
     const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, encoding: 'utf8', windowsHide: true });
     assert.equal(result.status, 0, result.stdout + result.stderr);
   };
-  pnpm(['install', '--lockfile-only', '--ignore-scripts'], f.source);
+  pnpm(['install', '--ignore-scripts'], f.source);
+  pnpm(['run', 'build'], f.source);
+  assert.ok((await fs.stat(path.join(f.source, 'runtime/package.json'))).nlink > 1);
+  await assert.rejects(buildInventory(path.join(f.source, 'runtime'), true), /link/, 'ordinary inventory still refuses every hardlink');
   const tree = await prepareSourceDelivery(f.options, f.folder);
   pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], tree.root);
+  pnpm(['run', 'build'], tree.root);
 });
 
 test('canonical new app source installs frozen and builds outside its author workspace', { skip: !process.env.XRB_TEST_SOURCE_INSTALL || process.platform !== 'win32', timeout: 120000 }, async t => {
@@ -110,12 +115,33 @@ test('canonical new app source installs frozen and builds outside its author wor
     const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
     assert.equal(result.status, 0, result.stdout + result.stderr);
   };
-  pnpm(['install', '--lockfile-only', '--ignore-scripts'], f.source);
+  pnpm(['install', '--ignore-scripts'], f.source);
+  pnpm(['run', 'build'], f.source);
+  assert.ok((await fs.stat(path.join(f.source, 'runtime/package.json'))).nlink > 1, 'normal pnpm file installation exercises managed hardlinks');
   const tree = await prepareSourceDelivery(f.options, f.folder);
+  assert.equal((await fs.stat(path.join(tree.root, 'vendor/runtime/package.json'))).nlink, 1, 'export copies are independent');
   const unpacked = path.join(f.root, 'unpacked app'); await fs.cp(tree.root, unpacked, { recursive: true });
   pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile'], unpacked);
   pnpm(['run', 'build'], unpacked);
   assert.ok((await fs.stat(path.join(unpacked, 'dist/index.html'))).size > 0);
+  // An extra alias outside the install is not a pnpm-managed link and must still fail closed.
+  await fs.link(path.join(f.source, 'runtime/package.json'), path.join(f.root, 'unaccounted-package.json'));
+  await assert.rejects(prepareSourceDelivery(f.options, path.join(f.root, 'unsafe')), /hard link is not fully accounted for/);
+});
+
+test('compiled local dependency entries are rejected before a verified tree or ZIP is returned', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
+  const f = await sourceFixture(t);
+  await f.put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime', helper: 'file:../helper' } }));
+  await f.put('app/src/main.js', "import { value } from 'helper'; if (value !== 42) throw Error('bad helper');");
+  await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module', exports: './dist/index.js' }));
+  await f.put('helper/dist/index.js', 'export const value = 42;');
+  for (const args of [['install', '--ignore-scripts'], ['run', 'build']]) {
+    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd: f.source, encoding: 'utf8', timeout: 30000, windowsHide: true });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  }
+  const out = path.join(f.root, 'out');
+  await assert.rejects(exportSource(f.options, f.folder, out, path.join(f.root, 'work')), /helper: local package entry \.\/dist\/index.js is missing from source payload/);
+  await assert.rejects(fs.access(out)); await assert.rejects(fs.access(f.folder));
 });
 
 test('source producer includes only selected native payloads and refuses binary branding', async t => {

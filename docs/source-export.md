@@ -12,7 +12,11 @@ The ZIP root contains the app source, generated launchers/README, `package.json`
 
 Export requires a current pnpm 9 lockfile, an exact pnpm 9 `packageManager`, a local neutral `@app/runtime` dependency, and package `dev`/`build` scripts. Workspace links and local file packages must remain inside the owning project workspace. Legacy core-dependent apps should first use **Migrate app runtime**, then refresh their dependency lock. Custom package-manager hooks/configuration, patches, catalogs, overrides and non-registry remote dependency protocols are refused rather than guessed.
 
-Git/private-workspace internals, dependency installations, generated build output, caches, recordings, logs and environment/key files are excluded. Credential-named material, links, missing/stale locks, unresolved native imports, author-machine paths and build-tool markers fail export with the affected path. Source branding has **no host/ABI exception**: renaming a host or DLL does not sanitize its strings or PE imports/exports. Current branded native binaries must be rebuilt/provided as genuinely neutral payloads; otherwise the export intentionally writes no ZIP. No binary string replacement or redistribution-consent bypass is performed. Existing packages/author sources are untouched on failure.
+Git/private-workspace internals, dependency installations, generated build output, caches, recordings, logs and environment/key files are excluded. Local dependency manifests are checked against that source inventory: an export/main/module/type/browser entry that would be omitted (for example `./dist/index.js`) blocks export before a verified tree or ZIP is returned. Such compiled local packages must first expose portable source entries; the exporter does not guess a compiler or run dependency build hooks.
+
+Normal pnpm `file:` installations may hard-link source-package files into their own virtual-store mirrors. Source export accepts these read-only inputs only when device/inode identity and the OS link count account for **every** alias through regular, owned `node_modules/.pnpm/<local-package>/node_modules/<name>/` files. It never follows installation symlinks or accepts an additional/unaccounted source or external hardlink. Exported copies are independent, single-link files. Other inventory/package consumers retain their strict no-hardlink policy.
+
+Credential-named material, symbolic or unaccounted hardlinks, missing/stale locks, unresolved native imports, author-machine paths and build-tool markers fail export with the affected path. Source branding has **no host/ABI exception**: renaming a host or DLL does not sanitize its strings or PE imports/exports. Current branded native binaries must be rebuilt/provided as genuinely neutral payloads; otherwise the export intentionally writes no ZIP. No binary string replacement or redistribution-consent bypass is performed. Existing packages/author sources are untouched on failure.
 
 ## Reusable staged-source API
 
@@ -34,7 +38,7 @@ Treat this tree as a **second read-only target input**, alongside the normal bui
 
 - `node --test packages/control-panel/test/source-export.test.ts`
 - `node --test packages/control-panel/test/source-export-ui-browser.test.ts` (set `XRB_TEST_BROWSER` to Chrome for the browser case)
-- `XRB_TEST_SOURCE_INSTALL=1 node --test --test-name-pattern='canonical new app' packages/control-panel/test/source-export.test.ts` exercises real frozen installation/build in a relocated folder on Windows.
+- `XRB_TEST_SOURCE_INSTALL=1 node --test --test-name-pattern='canonical new app' packages/control-panel/test/source-export.test.ts` installs and builds the canonical author app first (including real pnpm hardlinks), then exports it and exercises a frozen installation/build in a relocated folder on Windows. It also refuses an additional, unaccounted hardlink.
 - Configure/build `native/source-export-tests` with Visual Studio CMake, then run `source-export-tests.exe <build>/Release/plugins` for real DLL discovery/query/create compatibility, without CEF or devices.
 
 Use `XRB_TEST_ROOT` for disposable test output. These checks start no native app or device; browser/server fixtures close their own processes.

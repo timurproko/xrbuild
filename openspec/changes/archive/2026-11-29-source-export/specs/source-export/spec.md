@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Defines portable app-source exports, their verified dependency boundary and standalone browser/native launchers.
+
 ## ADDED Requirements
 
 ### Requirement: Source export through the pipeline

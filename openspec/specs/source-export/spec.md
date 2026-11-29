@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change source-export. Update Purpose after archive.
+Defines portable app-source exports, their verified dependency boundary and standalone browser/native launchers.
 
 ## Requirements
 
