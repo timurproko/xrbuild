@@ -97,7 +97,12 @@ export async function updatePluginPrefs(workspace: string, change: (prefs: Plugi
   await fs.mkdir(workspace, { recursive: true });
   // The checked preference path shares the lock's parent. Exclusive creation refuses any existing
   // lock leaf (including links); do not realpath a competing writer's transient/deleting lock.
-  const lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => { if (error.code === 'EEXIST') throw new Error('Plugin preference lock exists; verify the previous writer stopped before recovery'); throw error; });
+  const lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+    // Windows can report a competing delete-pending lock as EPERM, not EEXIST.
+    // Refuse acquisition without inspecting/removing the transient leaf or running the mutation.
+    if (error.code === 'EEXIST' || process.platform === 'win32' && error.code === 'EPERM') throw new Error('Plugin preference lock exists or is unavailable; verify the previous writer stopped before recovery', { cause: error });
+    throw error;
+  });
   try {
     await lock.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
     const before = await pluginPrefsRevision(workspace), raw = parsePreferences(await preferenceBytes(workspace)), prefs = await readPluginPrefs(workspace);

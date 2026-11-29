@@ -191,6 +191,11 @@ jobs:
       # Same user-cache path as installed-product consumers; no source-local host build or private workspace.
       - run: pnpm host --workspace=.artifacts/native-ci --core-only --tests
       - run: pnpm host --workspace=.artifacts/native-ci --plugins-only
+      - name: Package the compiled host and bundled provider
+        run: node --test packages/control-panel/test/native-package.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/native-package-checks
 
   required:
     name: CI required

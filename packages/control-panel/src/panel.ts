@@ -19,6 +19,7 @@ import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutp
 import { metadataText } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
 import { stagePackagerInputs } from './package-staging.ts';
+import { buildDelivery } from './build-pipeline.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness } from './service-artifacts.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
@@ -1573,6 +1574,7 @@ export class Panel {
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
     let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];
+    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string }> = {};
     const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
     if (!headset) {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
@@ -1585,6 +1587,11 @@ export class Panel {
       const missing = plugins.filter((n) => !built[n]);
       if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
       pluginDirs = Object.fromEntries(plugins.map((n) => [n, built[n]]));
+      const catalog = await resolvePluginCatalog(this.workspace, this.repo);
+      for (const name of plugins) {
+        const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
+        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
+      }
     }
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
@@ -1608,12 +1615,11 @@ export class Panel {
       const inputRoot = path.join(this.workspace, 'build', 'package-inputs');
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
-      const staged = await stagePackagerInputs({
-        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs }), plugins, selection, handPolicy: selection.handPolicy, debug, projectName: m.name, identity, config, launchUrl,
+      const r = await buildDelivery(packager, {
+        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, debug, projectName: m.name, identity, config, launchUrl,
         icon: packageIcon, iconColor: m.iconColor,
         out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       }, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
-      const r = await packager.build(staged);
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
       return { zip: r.file, sizeBytes: r.sizeBytes, version };

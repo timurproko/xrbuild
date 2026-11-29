@@ -111,7 +111,7 @@ export function pluginProjects(workspace: string, repo: string) {
         dir: d,
         sourceDir: dir,
         buildDir: path.join(dir, 'build'),
-        sources: [path.join(dir, 'src'), path.join(dir, 'CMakeLists.txt'), path.join(dir, 'config'), path.join(repo, 'native', 'plugin-sdk', 'include')],
+        sources: [path.join(dir, 'src'), path.join(dir, 'CMakeLists.txt'), path.join(dir, 'config'), ...['xrb-runtime.json', 'xrb-runtime.cmake', 'deps.json', 'deps.lock.json'].map(file => path.join(dir, file)), path.join(repo, 'native', 'plugin-sdk', 'include')],
       };
     });
 }
@@ -213,7 +213,7 @@ export async function nativePluginPlan(repo: string, workspace: string, includeD
         await nativeDirectory(workspace, buildDir);
         await nativeDirectory(workspace, outputDir);
         own.push({ plugin, dir: `${plugin.id}${sub ? `/${sub}` : ''}`, sourceDir, buildDir, outputDir,
-          sources: [path.join(sourceDir, 'src'), file, path.join(sourceDir, 'config'), path.join(plugin.sourceRoot, 'xrb-plugin.json'), path.join(repo, 'native/plugin-sdk/include')] });
+          sources: [path.join(sourceDir, 'src'), file, path.join(sourceDir, 'config'), path.join(plugin.sourceRoot, 'xrb-plugin.json'), ...['xrb-runtime.json', 'xrb-runtime.cmake', 'deps.json', 'deps.lock.json'].map(name => path.join(plugin.sourceRoot, name)), path.join(repo, 'native/plugin-sdk/include')] });
       }
       projects.push(...own);
     } catch (error) { problems.push(`${plugin.key}: ${(error as Error).message}`); }

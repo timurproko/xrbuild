@@ -3,17 +3,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
+import { peFixture } from './pe.fixture.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/adapter-staging-'));
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'adapter-staging-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const write = async (file: string, value: unknown) => { const target = path.join(root, file); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' ? value : JSON.stringify(value)); return target; };
+  const write = async (file: string, value: unknown) => { const target = path.join(root, file); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return target; };
   for (const file of ['xrb-host.exe', 'libcef.dll', 'testpages/test.html', 'test-plugins/test.dll', 'host-tests.exe', '.env', '.git/config', 'plugins/unused/unused.dll']) await write(`runtime/${file}`, file);
   await write('app/index.html', '<html>Public app</html>');
-  await write('plugin/tracker.dll', 'DLL'); await write('plugin/data/model.bin', 'MODEL'); await write('plugin/secret.key', 'DO NOT SHIP');
+  await write('plugin/tracker.dll', peFixture()); await write('plugin/data/model.bin', 'MODEL'); await write('plugin/secret.key', 'DO NOT SHIP');
   await write('plugin/xrb-runtime.json', { version: 1, files: ['tracker.dll', 'data/model.bin'] });
   const selection = { input: 'tracker', inputs: ['tracker'], display: 'desktop', platform: '' };
   const options = { app: path.join(root, 'app'), runtimeDir: path.join(root, 'runtime'), pluginDirs: { tracker: path.join(root, 'plugin') }, plugins: ['tracker'], selection,

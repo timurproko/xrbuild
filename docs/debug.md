@@ -70,7 +70,9 @@ page shows the current shortcut. Preset and shortcut edits apply on the next app
 ## Packages
 
 Build package freezes the app's selected preset, its overlay options and the current shortcut into `xrb-app.json`.
-Hosted packagers receive checked standalone `app/xrb-debug/cards.mjs`, `client.mjs` and `charts/index.js` files;
+Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs` and `charts/index.js` files;
+legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all three files and normalizes
+only their generated config paths, without relaxing non-app leak checks or rewriting library source bytes;
 no panel, workspace paths, preset editor or dependency installation is needed on the destination machine.
 The overlay loads these libraries only on first show and watches topics only while visible. A package built
 with None contains neither debug configuration nor those library files. WebXR packages contain no native overlay.

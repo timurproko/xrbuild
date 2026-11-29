@@ -180,7 +180,9 @@ streams on, no watcher turns them off).
 Hosted overlay configuration is `debug: { shortcut, module, charts, preset }`. The host injects its JSON as
 `__XRB_HOST__.debugJson`; channel type `18` carries the retained one-byte visibility state (0/1), initially 0.
 The SDK imports the module, its sibling `client.mjs` and the chart entry only when first shown. Packaged module
-paths are `./xrb-debug/cards.mjs` and `./xrb-debug/charts/index.js`, relative to the app document. None omits the
+paths are `./app-debug/cards.mjs` and `./app-debug/charts/index.js`, relative to the app document, in verified pipeline
+output; legacy publication staging keeps the compatible `./xrb-debug/` prefix. All three overlay files belong to the
+hashed declared app closure; only generated paths are normalized and non-app leak checks stay blocking. None omits the
 configuration and library inventory entirely. Plugin settings support `type: "shortcut"`: the canonical grammar
 is ordered `Ctrl+`, `Alt+`, `Shift+`, then a DOM key code (letters, digits, punctuation, navigation, numpad or `F1`–`F24`); Ctrl or Alt is required
 except for function keys. Escape and modifier/OS keys are not allowed. Settings captures keys and validates the same grammar on the server.
@@ -456,24 +458,84 @@ are not adopted for cleanup. Another writer/source change invalidates review and
 All panel packagers first receive isolated checked app/runtime/selected-plugin snapshots, not source/build trees, plus
 portable selected-provider configuration and bounded identity. Static app-root packaging explicitly omits only root
 project/package manifests; other prohibited content fails. WebXR adapters receive app/icon/identity only. The neutral
-stager preserves explicit extra-asset inventories when a desktop adapter stages again. This constrains supplied inputs,
-not what trusted adapter code can access independently.
+pipeline resolves the closure, stages fresh `app/`, `runtime/`, `plugins/<name>/` and `config.json`, verifies it, then
+invokes the target. The frozen in-memory inventory contains staged names/hashes, never source/dependency paths;
+plugin build manifests are consumed during resolve, not copied into the neutral tree. The older publication adapter
+preparation remains separate and retains its existing browser metadata; publisher migration is not a package target.
 
 The built-in desktop packager no longer recursively copies the whole host build directory. Its fixed Windows host/CEF
 runtime allowlist includes runtime files, locale packs and license/notice text; tests, debug symbols/maps, old plugins,
 packaged configuration and adjacent source/state do not enter the package. Only explicitly selected provider directories
 are staged. By default those contribute root DLLs and license/notice text, not arbitrary neighboring files.
 
-A plugin requiring additional distributable assets provides a bounded `xrb-runtime.json` beside its binaries:
+Native plugins provide one bounded `xrb-runtime.json` beside their binaries (install it with the DLL):
 
 ```json
-{ "version": 1, "files": ["example.dll", "dependency.dll", "models/runtime.bin", "LICENSE.txt"] }
+{
+  "version": 2,
+  "files": [
+    { "from": "bin", "include": ["example.dll", "LICENSE.txt"] },
+    { "from": "dependency:tracker-runtime", "include": ["**/*"], "to": "." }
+  ]
+}
 ```
+
+`from` is relative to the selected plugin source; `bin` always means its resolved binary directory, including cached
+embedded builds. `dependency:<id>` selects a directory/archive source in that plugin's `deps.json`, with its relative
+`dest` below the resolved third-party root and pins in its own `deps.lock.json`. Directory files must match their
+per-file SHA-256 pins; archives must have the matching prepared archive marker. Every include pattern must match
+at least one file; `*`, `?` and recursive `**` are supported. `to` defaults to `.` and preserves matched subpaths.
+Absolute paths, variables, traversal, links, duplicate destinations and unpinned/changed directory files fail closed.
+`redistributable: false` refuses delivery until the owner approves redistribution and updates the manifest; there is
+no implicit licensing consent. The bundled native provider installs this manifest; JS-only service plugins have no
+native payload and do not ship with host apps.
+
+Migration: version 1 string-file inventories still work with a build warning. A missing manifest reads the literal
+`set(XRB_RUNTIME_FILES "example.dll" "models/runtime.bin")` in `xrb-runtime.cmake` at the plugin root, also with a
+warning; CMake is never executed and variables/commands are refused. The old implicit root-DLL/license inventory
+is a final warned compatibility path. Replace these with version 2 entries and install the manifest beside the DLL.
 
 Inventory paths must be portable, relative, unique and regular/unlinked. Source, history, generated/debug artifacts,
 common credential state and escaped paths are refused even when declared. The built web tree is independently checked
 for prohibited source/state/credential names and supported asset extensions. This is an operational package inventory,
 **not** a confidentiality/license/export audit: reviewed content can still require separate redistribution approval.
+
+Before a target runs, completeness checks every declared file and parses normal and delay PE imports of every plugin
+DLL. Imports must resolve beside that DLL, in `runtime/`, or in the bounded Windows system-library list; compiler/device
+redistributables are not assumed installed. The leak gate checks names and streamed text/UTF-16/binary strings for
+build-tool markers and absolute author paths, plus exact declared membership and content hashes. Findings name the
+staged path and reason; no target/output write occurs on gate failure. The temporary reviewed branding exception is
+`runtime/xrb-host.exe`; provider `xrb_*.dll` filenames, their identical PE export-directory module name and the four C ABI
+exports are narrowly retained for current host compatibility. Author-path detection uses printable binary-string context,
+not incidental drive-prefix bytes or bare `file://` protocol constants; named pipes are operating-system endpoints, not
+machine-local source files. The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES`
+retain reviewed upstream filesystem/build constants; any replacement bytes receive the full path check. These are not
+exceptions for an author's host/provider paths or unrelated dependency libraries; author paths in app code, maps and
+model data also remain blocking.
+Rebuild the host after this change: deterministic source-path mapping for the host/CEF wrapper and a relative PE PDB
+reference remove local checkout/cache paths without deleting field-debug symbols from the user build store. The manual/
+nightly native lane packages the actual compiled host, CEF resources and bundled synthetic provider, without launching
+an app or device; ordinary PR CI does not substitute synthetic fixtures for that native package check.
+App-file branding under `app/` is explicitly **warning-only in this PR**, so current SDK apps, including Launcher,
+package successfully. Warnings name each staged file and reason in the package job output; authored bundles are not
+silently scrubbed. Roadmap step 2 (`neutral-app-runtime`, PR #79) must migrate the apps and restore blocking app-branding
+checks. Completeness, author paths in any file, undeclared/changed files, non-app build-tool markers and all other
+non-app leak checks stay blocking. The native fixture accepts `XRB_TEST_PACKAGE_APP` to package a real built app;
+`XRB_TEST_EXPECT_APP_WARNINGS=1` also requires visible migration warnings in that run.
+Package deployment stamping uses neutral `__APP_HAND_*` globals, read by the SDK alongside its legacy in-panel aliases.
+Only known generated favicon/card/description tags are translated to `app-icon.png`, `app-card` and `data-app-*` on the
+copy; authored bundles remain checked under the explicit policy above.
+Source/browser preview and existing publication metadata are unchanged.
+
+Targets retain `name`, `target`, `validate`, `build` and optional setup hooks. `build` receives only staged input paths,
+portable metadata and a frozen `stagedTree` inventory/fingerprint, never plugin source/dependency roots. Async-local
+filesystem guards refuse reads outside the verified tree and owned output/work folders, input writes, linked escapes,
+unbounded globs, unknown descriptors and arbitrary subprocesses, naming the target/path even if the target catches
+the error. Only the reviewed desktop archive capability can spawn its fixed system archiver command. Fingerprints
+also detect changed staged bytes/membership after formatting. This is an operational contract for trusted JavaScript
+adapters, not a hostile-code/native-addon sandbox; future targets must use reviewed capabilities for external tools.
+Desktop formats the supplied inventory without rediscovering app or plugin content. Its direct compatibility API also
+enters the pipeline; packaging never depends on provider compiled-in development dependency paths.
 
 The generated host configuration includes only selected providers; unselected plugin configuration is omitted. Raw host
 arguments, recording state, sensitive configuration keys and machine-local paths are refused. Legitimate settings that

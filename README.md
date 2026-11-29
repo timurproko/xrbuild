@@ -283,7 +283,12 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs`.
 
 ## Package
 
-Build a package from the panel (Build package). Desktop uses the built-in portable Windows packager;
+Build a package from the panel (Build package). Every package runs **resolve → stage → verify → target**: only the
+selected app/runtime/plugin closure enters a fresh neutral tree, and missing dependencies, author paths or non-app
+build-tool leaks stop delivery before output. App-file SDK branding temporarily emits visible job warnings until the
+neutral-app-runtime migration (roadmap step 2, PR #79) restores blocking app-branding checks; no other gate is relaxed. Plugins declare runtime libraries, models and configuration in a
+[version 2 payload manifest](docs/embedded-extensions.md#desktop-package-content-boundary); older inventories warn.
+Desktop uses the built-in portable Windows packager;
 other targets use the packager of the project's platform plugin. A host package holds the built app,
 `xrb-host.exe`, the selected plugins (from their `bin/`) and `xrb-app.json` with the providers and settings
 it starts with. Extract a Desktop package and run `xrb-host.exe`. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.

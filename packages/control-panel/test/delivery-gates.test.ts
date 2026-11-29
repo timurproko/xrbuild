@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { digest } from '../src/package-content.ts';
+import { deliveryFindings, verifyDelivery } from '../src/delivery-gates.ts';
+import { peImports } from '../src/pe-imports.ts';
+import { peFixture } from './pe.fixture.ts';
+
+async function fixture(t: TestContext) {
+  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'gates-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const declared: Record<string, string> = {};
+  const write = async (file: string, data: string | Buffer, declare = true) => {
+    const destination = path.join(root, file); await fs.mkdir(path.dirname(destination), { recursive: true }); await fs.writeFile(destination, data);
+    if (declare) declared[file] = await digest(destination);
+  };
+  return { root, declared, write };
+}
+
+test('PE normal and delay imports resolve only in own folder, runtime or the OS', async t => {
+  const f = await fixture(t);
+  await f.write('plugins/tracker/tracker.dll', peFixture(['kernel32.dll', 'runtime.dll'], ['model.dll']));
+  await f.write('plugins/tracker/runtime.dll', peFixture());
+  await f.write('runtime/model.dll', peFixture());
+  await verifyDelivery(f.root, f.declared);
+  await f.write('plugins/tracker/tracker.dll', peFixture(['absent.dll', 'vcruntime140.dll']));
+  const findings = await deliveryFindings(f.root, f.declared);
+  assert.equal(findings.length, 2); assert.ok(findings.every(f => f.path === 'plugins/tracker/tracker.dll' && /unresolved library/.test(f.reason)));
+  await f.write('plugins/tracker/tracker.dll', peFixture(['../outside.dll']));
+  await assert.rejects(verifyDelivery(f.root, f.declared), /nonportable PE/);
+});
+
+test('malformed PE import directories fail closed', () => {
+  assert.throws(() => peImports(Buffer.from('not a DLL')), /PE/);
+  const bad = peFixture(['dependency.dll']); bad.writeUInt32LE(0xfffffff0, 512 + 12);
+  assert.throws(() => peImports(bad), /outside/);
+  const truncated = peFixture(['dependency.dll']).subarray(0, 530);
+  assert.throws(() => peImports(truncated), /malformed/);
+});
+
+test('gates name missing, undeclared, modified, text, map and binary leaks', async t => {
+  const f = await fixture(t);
+  await f.write('app/index.html', 'safe'); await fs.unlink(path.join(f.root, 'app/index.html'));
+  await f.write('app/extra.txt', 'safe', false);
+  await f.write('app/change.txt', 'old'); await fs.writeFile(path.join(f.root, 'app/change.txt'), 'new');
+  await f.write('app/main.js', 'import "@xr-build/sdk"');
+  await f.write('app/main.js.map', '{"sources":["C:/Users/author/source.ts"]}');
+  await f.write('app/data.bin', Buffer.from('prefix\0XRBuild\0suffix', 'utf16le'));
+  await f.write('app/xrb-brand.txt', 'neutral');
+  const findings = await deliveryFindings(f.root, f.declared);
+  for (const file of ['app/index.html', 'app/extra.txt', 'app/change.txt', 'app/main.js', 'app/main.js.map', 'app/data.bin', 'app/xrb-brand.txt']) assert.ok(findings.some(f => f.path === file), file);
+});
+
+test('app filename, text and binary branding produce visible warnings until step 2', async t => {
+  const f = await fixture(t), log: string[] = [];
+  await f.write('app/xrb-brand.txt', 'XRBuild');
+  await f.write('app/data.bin', Buffer.from('prefix\0XRBuild\0suffix', 'utf16le'));
+  const findings = await deliveryFindings(f.root, f.declared);
+  assert.equal(findings.length, 2); assert.ok(findings.every(finding => finding.severity === 'warning'));
+  await verifyDelivery(f.root, f.declared, message => log.push(message));
+  for (const file of ['app/xrb-brand.txt', 'app/data.bin']) assert.ok(log.some(message => message.startsWith(`warning: ${file}:`) && message.includes('neutral-app-runtime')));
+});
+
+test('binary string context distinguishes protocol/random prefixes from real author paths', async t => {
+  const f = await fixture(t);
+  await f.write('runtime/resources.pak', Buffer.from([0xff, 0, 71, 58, 92, 0, 97, 58, 47, 0, 72, 58, 47, 0]));
+  await f.write('runtime/chrome_elf.dll', Buffer.from('file://\0file:///\0H:\\o\\o.\0', 'latin1'));
+  await f.write('runtime/platform.dat', Buffer.from('\\\\.\\pipe\\capture\0/tmp/__runtime_flag__\0'));
+  await verifyDelivery(f.root, f.declared);
+  for (const file of ['runtime/libcef.dll', 'runtime/dxil.dll']) {
+    await f.write(file, 'C:\\Users\\author\\build\\compiler.cpp\0');
+    assert.ok((await deliveryFindings(f.root, f.declared)).some(f => f.path === file && f.reason === 'absolute author path'), 'reviewed runtime names never exempt replacement bytes');
+    await fs.unlink(path.join(f.root, file)); delete f.declared[file];
+  }
+  await f.write('runtime/chrome_elf.dll', Buffer.concat([Buffer.from('RSDS'), Buffer.alloc(20), Buffer.from('C:\\Users\\author\\build\\runtime.pdb\0')]));
+  await assert.rejects(verifyDelivery(f.root, f.declared), /runtime\/chrome_elf.dll: absolute author path/);
+  for (const source of ['C:\\Users\\author\\source.cpp', '\\\\?\\C:\\Users\\author\\source.cpp', '\\\\?\\UNC\\server\\share\\source.cpp']) {
+    await f.write('runtime/chrome_elf.dll', Buffer.from(source + '\0', 'utf16le'));
+    await assert.rejects(verifyDelivery(f.root, f.declared), /absolute author path/);
+  }
+  await f.write('app/path.js', 'const source="file:///C:/Users/author/source.js";');
+  assert.ok((await deliveryFindings(f.root, f.declared)).some(f => f.path === 'app/path.js' && /author path/.test(f.reason)));
+});
+
+test('large odd-offset UTF-16 resource strings are scanned without unaligned decoding', async t => {
+  const f = await fixture(t), bytes = Buffer.alloc(1043706);
+  Buffer.from('C:\\Users\\author\\private\\resource.bin\0', 'utf16le').copy(bytes, 1);
+  await f.write('runtime/resources.pak', bytes);
+  await assert.rejects(verifyDelivery(f.root, f.declared), /absolute author path/);
+});
+
+test('provider PE export-directory module names are reviewed ABI metadata, not arbitrary branding', async t => {
+  const f = await fixture(t), name = 'xrb_input_tracker.dll';
+  const provider = peFixture(['KERNEL32.dll'], [], name);
+  provider.write('xrb_plugin_query\0xrb_input_create\0', 3000);
+  await f.write(`plugins/tracker/${name}`, provider);
+  await verifyDelivery(f.root, f.declared);
+  provider.write('xrb_unrelated_private_tool\0', 3100);
+  await f.write(`plugins/tracker/${name}`, provider);
+  await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
+  await f.write(`plugins/tracker/${name}`, peFixture([], [], 'xrb_input_other.dll'));
+  await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
+});
+
+test('reviewed host branding and ABI exceptions never exempt author paths or other libraries', async t => {
+  const f = await fixture(t);
+  await f.write('runtime/xrb-host.exe', 'XR Build host');
+  const provider = peFixture(); provider.write('xrb_plugin_query\0xrb_input_create', 3000);
+  await f.write('plugins/tracker/xrb_input_tracker.dll', provider);
+  await verifyDelivery(f.root, f.declared);
+  await f.write('runtime/other.dll', 'XRBuild');
+  await f.write('runtime/xrb-host.exe', 'C:\\Users\\author\\host.cpp');
+  const findings = await deliveryFindings(f.root, f.declared);
+  assert.ok(findings.some(f => f.path === 'runtime/other.dll' && /marker/.test(f.reason)));
+  assert.ok(findings.some(f => f.path === 'runtime/xrb-host.exe' && /author path/.test(f.reason)));
+});

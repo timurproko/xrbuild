@@ -238,14 +238,20 @@ export async function withEmbeddedProjectLock<T>(core: string, projects: string,
   const root = embeddedProjectRoot(core, p.integrationWorkspace, projects, p);
   const file = path.join(projects, '.xrb', 'embedded-locks', `${path.basename(root)}.lock`);
   if (operationContext.getStore()?.has(file)) return work();
-  assertWritablePath(core, projects, file);
+  // The parent owns the boundary. Canonicalizing a competing/deleting Windows lock leaf can
+  // throw EPERM even after its owner released it; exclusive creation must decide admission.
+  assertWritablePath(core, projects, path.dirname(file));
   await fs.mkdir(path.dirname(file), { recursive: true });
   const open = () => fs.open(file, 'wx');
+  const busy = () => new HttpError(409, 'Embedded project is busy or has an interrupted operation; inspect its operation lock');
   const handle = await open().catch(async (e: NodeJS.ErrnoException) => {
+    if (process.platform === 'win32' && e.code === 'EPERM') throw busy();
     if (e.code !== 'EEXIST') throw e;
-    // A lock whose owning panel process no longer exists (for example after a restart during a run) is stale: clear it once.
-    if (await staleLock(file)) { await fs.unlink(file).catch(() => {}); return open().catch(() => { throw new HttpError(409, 'Embedded project is busy or has an interrupted operation; inspect its operation lock'); }); }
-    throw new HttpError(409, 'Embedded project is busy or has an interrupted operation; inspect its operation lock');
+    const stat = await fs.lstat(file).catch(() => null);
+    if (!stat?.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw busy();
+    // Only an ordinary lock whose owning panel is gone can be cleared once; links stay untouched.
+    if (await staleLock(file)) { await fs.unlink(file).catch(() => {}); return open().catch(() => { throw busy(); }); }
+    throw busy();
   });
   let succeeded = false, released = false;
   const release = async () => { if (!released) { released = true; await handle.close(); await fs.unlink(file); } };

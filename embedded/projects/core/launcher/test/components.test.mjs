@@ -4,7 +4,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 import React from 'react';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const {componentApp}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
+const {componentApp,componentReact}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
 const href='http://127.0.0.1:5398/?xrb-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&xrb-project=launcher';
 const fetchCatalog=async()=>Response.json({projects:Array.from({length:5},(_,i)=>({id:`scene-${i+1}`,entryExists:true,manifest:{kind:'app',name:`Scene ${i+1}`,description:'A component app.'}}))});
 function objects(state,fn){const found=[];state.app.scene.traverse(o=>{if(fn(o))found.push(o);});return found;}
@@ -34,6 +34,21 @@ test('Launcher declares transparent composition without freezing theme-owned opa
  }finally{await state.dispose();}
 });
 
+test('virtual release timers wait for a time-sliced React commit, not a wall-clock sleep', {timeout:15000}, async()=>{
+ const state=await componentApp(root,{href,fetch:fetchCatalog});
+ const commits=[];let update,ready;const mounted=new Promise(resolve=>{ready=resolve;});
+ function SlowLeaf(){const end=performance.now()+2;while(performance.now()<end){}return componentReact.createElement('group');}
+ function Probe(){const[expanded,setExpanded]=componentReact.useState(false);update=setExpanded;componentReact.useLayoutEffect(()=>{commits.push(expanded);if(!expanded)ready();},[expanded]);return componentReact.createElement('group',null,expanded?Array.from({length:80},(_,key)=>componentReact.createElement(SlowLeaf,{key})):null);}
+ try{
+  state.handle.update(React.createElement(Probe));await mounted;
+  state.pending.set('time-sliced-release',{delay:60,repeat:false,fn:()=>componentReact.startTransition(()=>update(true))});
+  const actEnvironment=Object.getOwnPropertyDescriptor(globalThis,'IS_REACT_ACT_ENVIRONMENT');
+  await state.fire(60);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis,'IS_REACT_ACT_ENVIRONMENT'),actEnvironment,'act environment is restored after the flush');
+  assert.deepEqual([...commits],[false,true],'the timer helper must finish the scheduled commit before returning');
+ }finally{await state.dispose();}
+});
+
 for(const theme of ['default','accent'])for(const mode of ['perspective','orthographic','stereo'])for(const input of ['mouse','hand'])test(`Launcher ${theme} paging/release/cancellation: ${mode}, ${input}`,async()=>{
  const state=await componentApp(root,{href,fetch:fetchCatalog,input:{mouse:input==='mouse'}});state.canvas.clientWidth=800;
  try{
@@ -46,6 +61,7 @@ for(const theme of ['default','accent'])for(const mode of ['perspective','orthog
     mousePress(state,next);assert.equal(state.pending.size,1,'native Mouse-off must not schedule a release action (only catalog polling exists)');assert.equal(state.app.xrb.interaction.pointer,null);
     handPress(state,next,1100);
   }else mousePress(state,next);
+  assert.ok([...state.pending.values()].some(timer=>timer.delay===60),'the input gesture schedules the release action');
   assert.equal(cards(state).length,3,'navigation waits for release delay');await state.fire(60);
   assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 4','Scene 5']);assert.equal(controls(state).find(c=>c.title.text==='Next page').enabled,false);
   const previous=controls(state).find(c=>c.title.text==='Previous page');state.tick(1500);for(let n=1;n<=60;n++)state.tick(1500+n*16);
