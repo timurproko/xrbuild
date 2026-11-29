@@ -81,10 +81,13 @@ stacks below it on narrow screens.
 Drag its divider to resize it, use Left/Right arrows (Shift for larger steps), or double-click to reset. Debug and
 Hands remember their widths independently in this browser. Idle library checkboxes show no repeated run-state messages.
 
-The header's centered **Play/Stop** starts the app selected on **Apps**, using its saved launch choices and the
-active Debug preset. No eligible selection means Play is disabled. Stop controls the current managed run, even
-if the Apps selection changed. Starting/stopping disables repeated clicks; preparation uses the existing job dialog.
-Opening Debug never launches anything. Native metrics still require a running hosted app that publishes them.
+The header's centered **Play/Stop** controls a dedicated empty background diagnostic app, not the selection on
+**Apps**. Its tooltips are exactly Start and Stop. The host stays hidden, uses only the desktop renderer, and starts
+no hand provider, camera or platform. Real frame/renderer measurements come from an empty three.js scene; machine,
+session and system values come from the native host. No user project is created or changed. A normal app already
+running must be stopped explicitly; Debug never replaces or stops it. Pending actions disable repeated clicks.
+Opening Debug never launches anything. The explicit first Start may prepare an outdated native host only, through
+the normal job dialog, without building apps or refreshing unrelated service caches.
 
 The built-in **Performance** preset shows Frame, Session, Machine, Renderer and System; **Everything** adds Cameras.
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**

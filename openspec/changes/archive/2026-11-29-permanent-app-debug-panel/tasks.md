@@ -27,6 +27,6 @@
 
 ## 5. Dedicated background diagnostic session
 
-- [ ] 5.1 Add an input-free hidden host mode and an empty background renderer using the existing SDK debug publishers; cover argument parsing and forced device-free provider selection in native tests.
-- [ ] 5.2 Add explicit background-session status/start/stop endpoints using the managed runner, core-only host preparation, conflict checks and cleanup; cover that no selected or user app is launched or modified.
-- [ ] 5.3 Replace selected-app header actions with dedicated session actions and exact Start/Stop tooltips; test lifecycle and conflict UI, document behavior and smoke-test real native metrics when the toolchain permits.
+- [x] 5.1 Add an input-free hidden host mode and an empty background renderer using the existing SDK debug publishers; cover argument parsing and forced device-free provider selection in native tests.
+- [x] 5.2 Add explicit background-session status/start/stop endpoints using the managed runner, core-only host preparation, conflict checks and cleanup; cover that no selected or user app is launched or modified.
+- [x] 5.3 Replace selected-app header actions with dedicated session actions and exact Start/Stop tooltips; test lifecycle and conflict UI, document behavior and smoke-test real native metrics when the toolchain permits.

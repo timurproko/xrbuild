@@ -28,6 +28,7 @@ bool loadFile(const std::wstring& path, nlohmann::json* out, std::string* error)
 static std::string stringAt(const nlohmann::json& j, const char* key) { return jsonOr(j, key, ""); }
 
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args) {
+  if (args.background) return {"none", "desktop", "", "", {}, false, false};
   Selection s;
   s.input = !args.input.empty() ? args.input : stringAt(file, "input");
   s.display = !args.display.empty() ? args.display : stringAt(file, "display");

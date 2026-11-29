@@ -263,16 +263,15 @@ test('Debug sidebar resizes like Hands with independent saved width, keyboard an
   });
 });
 
-test('Debug centered Start/Stop follows the selected app and managed lifecycle without automatic launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug Start/Stop owns only its background session and uses exact tooltips', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
-  const appDir = path.join(server.panel.workspace, 'projects/unsorted/sample/dist');
-  await fs.mkdir(appDir, { recursive: true }); await fs.writeFile(path.join(appDir, 'index.html'), '<html></html>');
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-      globalThis.__requests=[];const nativeFetch=fetch;
+      globalThis.__requests=[];globalThis.__diagnostic={owned:false,blocked:false,state:{phase:'idle',projectId:null}};const nativeFetch=fetch;
       globalThis.fetch=async(url,options={})=>{
-        if(options.method==='POST'&&['/api/projects/sample/run','/api/run/stop'].includes(String(url))){
+        if(String(url)==='/api/debug/session')return new Response(JSON.stringify(__diagnostic),{headers:{'content-type':'application/json'}});
+        if(options.method==='POST'&&['/api/debug/session/start','/api/debug/session/stop'].includes(String(url))){
           __requests.push({url:String(url),body:JSON.parse(options.body)});
           return new Promise(resolve=>{globalThis.__finishAction=fail=>resolve(new Response(JSON.stringify(fail?{error:'Fixture launch/stop failed'}:{ok:true}),{status:fail?500:200,headers:{'content-type':'application/json'}}))});
         }
@@ -280,7 +279,8 @@ test('Debug centered Start/Stop follows the selected app and managed lifecycle w
       };` });
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await navigate(server.url + 'debug/', `!!document.querySelector('#debug-start-stop svg') && !document.querySelector('#debug-root').hidden`);
-    assert.equal(await evaluate(`document.querySelector('#debug-start-stop').disabled`), true, 'no selected app means no fallback launch');
+    await wait(`!document.querySelector('#debug-start-stop').disabled`);
+    assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start', 'background Start is independent of Apps selection');
     assert.deepEqual(await evaluate(`__requests`), []);
     await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.flat.sample','1');localStorage.setItem('panel.fullscreen.sample','1');dispatchEvent(new StorageEvent('storage',{key:'panel.selected'}));`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
@@ -288,25 +288,37 @@ test('Debug centered Start/Stop follows the selected app and managed lifecycle w
     await evaluate(`document.querySelector('#debug-start-stop').click()`);
     await wait(`__requests.length===1`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').disabled`), true);
-    assert.deepEqual(await evaluate(`__requests[0].body`), { mode: 'built', flat: true, fullscreen: true, monitor: 0, debugPreset: 'performance' });
-    const run = { ...server.panel.runner.state(), phase: 'starting', projectId: 'sample' };
-    (server.panel.runner as any).s = run; server.hub.send('run', run);
+    assert.deepEqual(await evaluate(`__requests[0]`), { url: '/api/debug/session/start', body: {} }, 'no app selection, provider or launch options are sent');
+    const run = { ...server.panel.runner.state(), phase: 'starting', projectId: 'debug:background' };
+    await evaluate(`__diagnostic=${JSON.stringify({ owned: true, blocked: false, state: run })}`);
+    server.hub.send('debug-session', { owned: true, blocked: false, state: run });
     await wait(`document.querySelector('#debug-start-stop').getAttribute('aria-label')==='Stop'`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').disabled`), true);
-    (server.panel.runner as any).s = { ...run, phase: 'running' }; server.hub.send('run', server.panel.runner.state());
+    const running = { ...run, phase: 'running' };
+    await evaluate(`__diagnostic=${JSON.stringify({ owned: true, blocked: false, state: running })}`);
+    server.hub.send('debug-session', { owned: true, blocked: false, state: running });
     await evaluate(`__finishAction(false)`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
     await evaluate(`localStorage.removeItem('panel.selected');dispatchEvent(new StorageEvent('storage',{key:'panel.selected'}));document.querySelector('#debug-start-stop').click()`);
     await wait(`__requests.length===2`);
-    assert.equal(await evaluate(`__requests[1].url`), '/api/run/stop');
+    assert.equal(await evaluate(`__requests[1].url`), '/api/debug/session/stop');
+    assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Stop');
     await evaluate(`__finishAction(true)`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
     assert.match(await evaluate(`document.body.textContent`), /Fixture launch\/stop failed/);
     await evaluate(`document.querySelector('#debug-start-stop').click()`);
     await wait(`__requests.length===3`);
-    (server.panel.runner as any).s = { ...run, phase: 'idle' }; server.hub.send('run', server.panel.runner.state());
+    const idle = { ...run, phase: 'idle' };
+    await evaluate(`__diagnostic=${JSON.stringify({ owned: true, blocked: false, state: idle })}`);
+    server.hub.send('debug-session', { owned: true, blocked: false, state: idle });
     await evaluate(`__finishAction(false)`);
-    await wait(`document.querySelector('#debug-start-stop').getAttribute('aria-label')==='Start' && document.querySelector('#debug-start-stop').disabled`);
+    await wait(`document.querySelector('#debug-start-stop').getAttribute('aria-label')==='Start' && !document.querySelector('#debug-start-stop').disabled`);
+    const occupied = { owned: false, blocked: true, state: { ...run, phase: 'running', projectId: 'ordinary-app' } };
+    await evaluate(`__diagnostic=${JSON.stringify(occupied)}`); server.hub.send('debug-session', occupied);
+    await wait(`document.querySelector('#debug-start-stop').disabled`);
+    assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start');
+    await evaluate(`document.querySelector('#debug-start-stop').click()`);
+    assert.equal(await evaluate(`__requests.length`), 3, 'Debug never stops an ordinary app');
   });
   assert.equal(server.panel.jobs.list().length, 0, 'browser fixture intercepted explicit actions; opening Debug performed no work');
 });

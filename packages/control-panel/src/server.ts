@@ -47,6 +47,7 @@ import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
+import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, handPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
@@ -57,8 +58,8 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
-/** SDK modules the icon preview page loads (`/sdk/<name>`); they import only `three`. */
-const SDK_MODULES = new Set(['icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
+/** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
+const SDK_MODULES = new Set(['host.js', 'channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
 
 export type WorkspaceKind = 'user' | 'repository' | 'explicit';
 
@@ -304,6 +305,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const handsTools = new HandsTools(core, workspace);
   const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
   const debugTools = panel.debugTools;
+  const debugSession = new DebugSession(core, workspace, url, { runner: panel.runner, jobs: panel.jobs,
+    acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => hub.send('debug-session', status) });
   const autoRoute = opts.autoRoute;
   let autoRouteWork: Promise<string | null> | null = null;
 
@@ -340,6 +343,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname.startsWith('/calibration/tools/') || url.pathname.startsWith('/api/calibration/')) {
       if (await calibrationTools.handle(req, res)) return;
       throw new HttpError(404, 'not found');
+    }
+    if (url.pathname === '/api/debug/session' || url.pathname.startsWith('/api/debug/session/')) {
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      await debugSession.handle(req, res); return;
     }
     if (url.pathname === '/api/debug' && method === 'GET') return sendJson(res, 200, await debugTools.status());
     if (url.pathname === '/api/debug/topics' && method === 'GET') {
@@ -817,6 +824,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await managedTools.close();
       await handsTools.close();
       await calibrationTools.close();
+      await debugSession.close();
       await debugTools.close();
       await panel.dispose();
       server.closeIdleConnections();

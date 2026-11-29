@@ -318,7 +318,7 @@ int main() {
     bool sceneCursor = true;
     presenter.hideCursor = !sel.mouse || sceneCursor;
     presenter.leftHalf = dinfo.mono_left_half && !stereo;  // see Presenter::leftHalf
-    presenter.hidden = iconRender;
+    presenter.hidden = iconRender || args.background;
     presenter.createWindow(monitor, fullscreen, args.title.c_str(), display.name == "desktop",
                            display.name == "desktop" ? args.windowW : 0,
                            display.name == "desktop" ? args.windowH : 0);
