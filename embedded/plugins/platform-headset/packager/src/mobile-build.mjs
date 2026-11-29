@@ -4,6 +4,20 @@ import {spawn} from 'node:child_process';
 import {redacting} from './signing.mjs';
 import {plain,read} from './ownership.mjs';
 import {createHash} from 'node:crypto';
+import {verifyApkAssets} from './apk-assets.mjs';
+
+// Nonempty so the Gradle asset merger does not restore its default dot/underscore filters.
+// This pattern matches only '.', which cannot be an inventoried filename.
+export const ASSET_IGNORE_PATTERN='!.';
+export async function configureAssetPackaging(projectDir){
+ const candidates=[];
+ for(const name of ['build.gradle','build.gradle.kts']){
+  const file=path.join(projectDir,'app',name);
+  try{await read(file,1024*1024);candidates.push(file);}catch(e){if(e.code!=='ENOENT')throw e;}
+ }
+ if(candidates.length!==1)throw Error('Headset generated project needs exactly one app Gradle build file');
+ await fs.appendFile(candidates[0],`\n// Preserve the complete verified app/source inventories, including dot and underscore paths.\nandroid {\n    aaptOptions {\n        ignoreAssetsPattern = "${ASSET_IGNORE_PATTERN}"\n    }\n}\n`);
+}
 
 /** Copy exactly the verified inventories before native signing; never scan author/plugin folders. */
 export async function embedAssets(projectDir,assets){
@@ -37,6 +51,7 @@ export async function buildApk(o,toolchain,runGradle=gradle){
  const c=toolchain.library,env={};for(const key of ['SystemRoot','SYSTEMROOT','WINDIR','TEMP','TMP','ComSpec'])if(process.env[key])env[key]=process.env[key];
  env.PATH=[path.join(toolchain.jdkPath,'bin'),path.join(env.SystemRoot??env.SYSTEMROOT??env.WINDIR??'C:/Windows','System32')].join(path.delimiter);
  env.JAVA_HOME=toolchain.jdkPath;env.ANDROID_HOME=toolchain.sdkPath;env.GRADLE_USER_HOME=o.cacheDir??path.join(path.dirname(o.projectDir),'gradle');
+ env.ANDROID_AAPT_IGNORE=ASSET_IGNORE_PATTERN;
  const temp=path.join(path.dirname(o.projectDir),'temp');await plain(temp,true);await fs.mkdir(temp,{recursive:true});env.TEMP=temp;env.TMP=temp;
  await plain(env.GRADLE_USER_HOME,true);await fs.mkdir(env.GRADLE_USER_HOME,{recursive:true});
  const proc=Object.create(process);Object.defineProperty(proc,'env',{value:env});
@@ -49,9 +64,11 @@ export async function buildApk(o,toolchain,runGradle=gradle){
   await fs.writeFile(path.join(o.projectDir,'twa-manifest.json'),JSON.stringify(manifest.toJson(),null,2)+'\n',{flag:'wx'});
   await new c.TwaGenerator().createTwaProject(o.projectDir,manifest,log);
   await embedAssets(o.projectDir,o.assets);
+  await configureAssetPackaging(o.projectDir);
   await runGradle(toolchain.gradleCommand,o.projectDir,env,m=>log.info(m));
   const unsigned=path.join(o.projectDir,'app/build/outputs/apk/release/app-release-unsigned.apk'),aligned=path.join(o.projectDir,'app-release-unsigned-aligned.apk'),signed=path.join(o.projectDir,'app-release-signed.apk');
   await read(unsigned,256*1024*1024);await sdk.zipalign(`"${unsigned}"`,`"${aligned}"`);
-  await sdk.apksigner(o.keystore,o.password,o.alias,o.password,aligned,signed);await plain(signed);return signed;
+  await sdk.apksigner(o.keystore,o.password,o.alias,o.password,aligned,signed);await plain(signed);
+  verifyApkAssets(await read(signed,256*1024*1024),o.assets);return signed;
  });
 }

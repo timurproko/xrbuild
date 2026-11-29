@@ -8,6 +8,7 @@ import {identityErrors,versionCode} from './identity.mjs';
 import {signingDir,signingKey,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor} from './toolchain.mjs';
 import {buildApk} from './mobile-build.mjs';
+import {verifyApkAssets} from './apk-assets.mjs';
 export function launcherRoute(value){
  if(typeof value!=='string'||!value)throw Error('Publish the WebXR app or select a publisher before building its headset package');
  if(/[%\\\s]/.test(value))throw Error('The WebXR launch URL must be a clean HTTPS route');
@@ -52,6 +53,7 @@ export async function createPackager(context,dependencies={}){
       try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),assets:{built:o.built,source:o.source},...key,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
       if(!inside(work,path.resolve(apk)))throw Error('Headset toolchain output escaped its generation');
       const bytes=await read(apk,256*1024*1024);if(!bytes.length)throw Error('Headset toolchain produced an empty package');
+      verifyApkAssets(bytes,{built:o.built,source:o.source});
       if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secretFile)).equals(secretBefore))throw Error('Headset signing identity changed during build');
       await fs.mkdir(out,{recursive:true});const file=path.join(out,`${id}-${version}.apk`);await fs.writeFile(file,bytes,{flag:'wx'});
       await fs.writeFile(receipt,JSON.stringify({state:'complete',id,version,file,sizeBytes:bytes.length}));o.log(`Headset package ready; canonical route: ${launch.url}`);return{file,sizeBytes:bytes.length};
