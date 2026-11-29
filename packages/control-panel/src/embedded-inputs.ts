@@ -53,7 +53,7 @@ export async function embeddedDeclaration(core: string, workspaceRoot?: string) 
 }
 
 /** Length-delimited digest. No symlinks; hardlinks require an explicit closed-link auditor (source export only). */
-export async function buildInventory(root: string, filtered = false, excluded: string | string[] = [], validateLinkedFile?: (file: string) => Promise<void>) {
+export async function buildInventory(root: string, filtered = false, excluded: string | string[] = [], validateLinkedFile?: (file: string) => Promise<void>, includePath?: (relative: string) => boolean) {
   const exclusions = typeof excluded === 'string' ? [excluded] : excluded;
   const rootStat = await fs.lstat(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Build tree root must be a plain directory');
@@ -62,7 +62,7 @@ export async function buildInventory(root: string, filtered = false, excluded: s
     const dir = await containedPath(root, relative || '.');
     for (const name of (await fs.readdir(dir)).sort()) {
       const next = relative ? `${relative}/${name}` : name;
-      if (filtered && (omit(name) || exclusions.some(value => value && (next === value || next.startsWith(`${value}/`))))) continue;
+      if (filtered && ((includePath ? !includePath(next) : omit(name)) || exclusions.some(value => value && (next === value || next.startsWith(`${value}/`))))) continue;
       if (filtered && ['.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs'].includes(name.toLowerCase())) throw new Error('Custom package-manager configuration requires an editable copy');
       const file = await containedPath(root, next), stat = await fs.lstat(file);
       if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink !== 1 && !validateLinkedFile) || (!stat.isFile() && !stat.isDirectory())) throw new Error('Build tree contains a link or unsupported entry');

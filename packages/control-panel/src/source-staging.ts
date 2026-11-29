@@ -9,6 +9,7 @@ import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { sourceInputs, assertSourceEntries } from './source-inputs.ts';
+import { planSourcePayload, packagePayloadPaths } from './source-payload.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 
 export interface StagedSourceTree {
@@ -94,8 +95,10 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
         const reference = version.startsWith('link:') ? version.slice(5) : specifier.startsWith('file:') ? specifier.slice(5) : '';
         if (!reference || /[?#]/.test(reference)) throw new Error(`${name}: unsupported local dependency`);
         const dependency = path.resolve(from, reference);
-        if (inside(from, dependency) && dependency !== from) local.push(slash(path.relative(from, dependency)));
-        const destination = name === '@app/runtime' ? 'vendor/runtime' : `vendor/package-${packages.length}-${bySource.size}`;
+        // Keep a nested selected package in its parent's payload so its own workspace-installed
+        // dependencies remain available when a parent entry points directly into that subtree.
+        const nested = to !== '.' && dependency !== from && inside(from, dependency);
+        const destination = nested ? `${to}/${slash(path.relative(from, dependency))}` : name === '@app/runtime' ? 'vendor/runtime' : `vendor/package-${packages.length}-${bySource.size}`;
         const target = await add(dependency, destination, version, name);
         const relative = slash(path.posix.relative(to, target)) || '.';
         pkg[group][name] = `workspace:*`;
@@ -106,19 +109,20 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     for (const group of groups) for (const [name, entry] of Object.entries(importer[group] ?? {})) if (specs[name] !== (entry as any).specifier) throw new Error(`${key}: lockfile is stale for ${name}`);
     if (from === source) {
       const manifest = await fs.readFile(path.join(from, 'app.json'), 'utf8').then(JSON.parse, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return {}; throw error; });
-      if (typeof manifest.entry === 'string' && manifest.entry !== '.') local.push(manifest.entry);
+      const entry = manifest.entry ?? 'dist';
+      if (typeof entry === 'string' && entry !== '.') local.push(entry);
     }
     // No ambient install hooks/configuration or exports of unrelated generated state.
     if (pkg.pnpm || pkg.workspaces) throw new Error(`${key}: custom package-manager configuration requires migration`);
     if (to === '.') pkg.packageManager = manager;
-    if (pkg.name === '@app/runtime') local.push('test');
     const inventory = await inputsReader.inventory(from, local);
-    await assertSourceEntries(pkg, inventory.files, from);
     packages.push({ from, to, pkg, importer, exclusions: local, inventory }); importers[to] = importer;
     return to;
   };
   await add(source, '.');
   if (!packages.some(item => item.pkg.name === '@app/runtime')) throw new Error('Migrate the app to a local @app/runtime dependency before exporting');
+  const payload = planSourcePayload(packages);
+  for (const item of packages) await assertSourceEntries(item.pkg, packagePayloadPaths(payload.paths, item.to), item.from);
   // Prune unrelated workspace packages and their resolved registry closure, without re-resolving versions.
   const snapshots: Record<string, any> = {}, resolutions: Record<string, any> = {};
   const resolve = (name: string, version: unknown) => {
@@ -140,21 +144,13 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     await fs.mkdir(path.dirname(path.join(folder, name)), { recursive: true });
     await fs.writeFile(path.join(folder, name), content, { flag: 'wx' }); declared[name] = inputHash(content);
   };
-  for (const item of packages) {
-    for (const name of item.inventory.files) {
-      if (['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'].includes(name)) continue;
-      if (name.split('/').some(segment => segment.startsWith('.'))) continue;
-      if (name.split('/').some(segment => /^(?:secrets?|credentials?|id_rsa|id_ed25519)(?:\.|$)/i.test(segment))) throw new Error(`${name}: credential material is not source payload`);
-      if (item.to === '.' && /^(?:vendor|native)(?:\/|$)|^(?:config\.json|start\.(?:cmd|sh|mjs))$/i.test(name)) throw new Error(`${name}: reserved export destination`);
-      const relative = item.to === '.' && name === 'README.md' ? 'README.app.md' : name;
-      const target = path.join(folder, item.to, relative);
-      await fs.mkdir(path.dirname(target), { recursive: true }); await fs.copyFile(path.join(item.from, name), target, fs.constants.COPYFILE_EXCL);
-      if (await digest(target) !== item.inventory.hashes[name]) throw new Error(`${name}: source changed during staging`);
-      declared[slash(path.relative(folder, target))] = item.inventory.hashes[name];
-    }
-    await fs.mkdir(path.join(folder, item.to), { recursive: true });
-    await write(item.to === '.' ? 'package.json' : `${item.to}/package.json`, JSON.stringify(item.pkg, null, 2) + '\n');
+  for (const file of payload.copies) {
+    const target = path.join(folder, file.relative);
+    await fs.mkdir(path.dirname(target), { recursive: true }); await fs.copyFile(file.source, target, fs.constants.COPYFILE_EXCL);
+    if (await digest(target) !== file.hash) throw new Error(`${file.relative}: source changed during staging`);
+    declared[file.relative] = file.hash;
   }
+  for (const item of packages) await write(item.to === '.' ? 'package.json' : `${item.to}/package.json`, JSON.stringify(item.pkg, null, 2) + '\n');
   await write('pnpm-workspace.yaml', stringify({ packages: packages.filter(item => item.to !== '.').map(item => item.to) }));
   await write('pnpm-lock.yaml', stringify({ lockfileVersion: '9.0', settings: lock.settings, importers, packages: resolutions, snapshots }));
   if (options.native) {
@@ -178,11 +174,12 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   }
   for (const item of packages) {
     if ((await inputsReader.inventory(item.from, item.exclusions)).fingerprint !== item.inventory.fingerprint) throw new Error('App sources changed during staging; retry');
-    await assertSourceEntries(item.pkg, item.inventory.files, item.from);
   }
   if (await digest(lockFile) !== lockHash) throw new Error('Lockfile changed during staging; retry');
   const nativeRequired = !!options.native && (options.native.handPolicy === 'native' || options.native.selection.display !== 'desktop' || !!options.native.selection.platform || (options.native.selection.inputs ?? [options.native.selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
   Object.assign(declared, await writeSourceStart(folder, nativeRequired, !!options.native));
+  // Audit the paths actually materialized, not a pre-transform inventory or a second filter.
+  for (const item of packages) await assertSourceEntries(item.pkg, packagePayloadPaths(Object.keys(declared), item.to), item.from);
   return verifySourceTree(folder, declared, options.log);
 }
 

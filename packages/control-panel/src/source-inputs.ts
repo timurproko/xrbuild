@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { plainPath } from './package-content.ts';
 import { buildInventory } from './embedded-inputs.ts';
+import { sourcePayloadPath } from './source-payload.ts';
 
 export { assertSourceEntries } from './source-entries.ts';
 
@@ -34,11 +35,10 @@ export function sourceInputs(source: string, owner: string) {
     const stat = await fs.lstat(file, { bigint: true });
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`${file}: source input must be a regular file`);
     if (stat.nlink === 1n) return;
-    let matched = false;
+    const names = new Set([canonical(await fs.realpath(file))]);
     for (const [root, mirrors] of packages) {
       const relative = path.relative(root, file);
       if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) continue;
-      const names = new Set([canonical(await fs.realpath(file))]);
       for (const mirror of mirrors) {
         const candidate = path.join(mirror, relative);
         const copy = await fs.lstat(candidate, { bigint: true }).catch(missing);
@@ -47,10 +47,9 @@ export function sourceInputs(source: string, owner: string) {
         if (copy.isSymbolicLink() || !copy.isFile()) throw new Error('Installed source package mirror contains a symbolic link');
         if (copy.ino === stat.ino && copy.dev === stat.dev) names.add(canonical(await fs.realpath(candidate)));
       }
-      // The OS link count proves there are no additional, unaccounted-for aliases (inside or outside owner).
-      if (BigInt(names.size) === stat.nlink) matched = true;
     }
-    if (!matched) throw new Error(`${file}: source hard link is not fully accounted for by installed pnpm file-package mirrors`);
+    // Count the union of mirrors for nested selected packages, never unknown aliases.
+    if (BigInt(names.size) !== stat.nlink) throw new Error(`${file}: source hard link is not fully accounted for by installed pnpm file-package mirrors`);
   };
   const readJson = async (file: string) => {
     await validateLinkedFile(file);
@@ -64,5 +63,5 @@ export function sourceInputs(source: string, owner: string) {
       return JSON.parse(text);
     } finally { await handle.close(); }
   };
-  return { registerPackage, readJson, inventory: (root: string, excluded: string[]) => buildInventory(root, true, excluded, validateLinkedFile) };
+  return { registerPackage, readJson, inventory: (root: string, excluded: string[]) => buildInventory(root, true, excluded, validateLinkedFile, sourcePayloadPath) };
 }

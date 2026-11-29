@@ -13,6 +13,14 @@ import { readZipEntry } from '../src/packages.ts';
 import { peFixture } from './pe.fixture.ts';
 import { buildInventory } from '../src/embedded-inputs.ts';
 
+function fixturePnpm(args: string[], cwd: string, overrides: NodeJS.ProcessEnv = {}) {
+  // Fixture authors initialize their own lock; exported clients must retain frozen installation.
+  const command = args[0] === 'install' && !args.includes('--frozen-lockfile') ? [...args, '--no-frozen-lockfile'] : args;
+  const env = Object.fromEntries(Object.entries({ ...process.env, ...overrides }).filter(([key]) => !/^(?:npm_|pnpm_|node_(?:options|path)$|init_cwd$)/i.test(key)));
+  const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${command.join(' ')}`], { cwd, env: { ...env, INIT_CWD: cwd }, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+}
+
 export async function sourceFixture(t: { after(fn: () => Promise<void>): void }) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts');
   await fs.mkdir(scratch, { recursive: true });
@@ -23,6 +31,8 @@ export async function sourceFixture(t: { after(fn: () => Promise<void>): void })
   const put = async (name: string, content: string) => { const file = path.join(owner, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); };
   await put('package.json', JSON.stringify({ private: true, packageManager: 'pnpm@9.15.9' }));
   await put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
+  // A fixture inside this repository must not inherit its enclosing pnpm workspace in CI.
+  await put('app/pnpm-workspace.yaml', 'packages: []\n');
   await put('app/index.html', '<html><script type="module" src="/src/main.js"></script></html>');
   await put('app/src/main.js', 'export const value = 42;');
   await put('app/runtime/package.json', JSON.stringify({ name: '@app/runtime', version: '1.0.0', type: 'module', exports: './src/index.js' }));
@@ -90,10 +100,9 @@ test('generated Windows launcher installs frozen dependencies and selects browse
 test('installed file packages export as independent workspace links and install frozen', { skip: process.platform !== 'win32' }, async t => {
   const f = await sourceFixture(t);
   await f.put('app/package.json', JSON.stringify({ name: 'sample', private: true, packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
-  const pnpm = (args: string[], cwd: string) => {
-    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, encoding: 'utf8', windowsHide: true });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-  };
+  await fs.writeFile(path.join(f.root, 'package.json'), JSON.stringify({ private: true, packageManager: 'pnpm@9.15.9' }));
+  await fs.writeFile(path.join(f.root, 'pnpm-workspace.yaml'), 'packages: ["unrelated/*"]\n');
+  const pnpm = (args: string[], cwd: string) => fixturePnpm(args, cwd, { CI: 'true', npm_config_workspace_dir: f.root });
   pnpm(['install', '--ignore-scripts'], f.source);
   pnpm(['run', 'build'], f.source);
   assert.ok((await fs.stat(path.join(f.source, 'runtime/package.json'))).nlink > 1);
@@ -101,6 +110,7 @@ test('installed file packages export as independent workspace links and install 
   const tree = await prepareSourceDelivery(f.options, f.folder);
   pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], tree.root);
   pnpm(['run', 'build'], tree.root);
+  await assert.rejects(fs.access(path.join(f.root, 'node_modules')), 'the ambient workspace was never installed');
 });
 
 test('canonical new app source installs frozen and builds outside its author workspace', { skip: !process.env.XRB_TEST_SOURCE_INSTALL || process.platform !== 'win32', timeout: 120000 }, async t => {
@@ -111,10 +121,7 @@ test('canonical new app source installs frozen and builds outside its author wor
   await fs.cp(path.join(repo, 'packages/runtime/src'), path.join(f.source, 'runtime/src'), { recursive: true });
   for (const name of ['package.json', 'README.md']) await fs.copyFile(path.join(repo, 'packages/runtime', name), path.join(f.source, 'runtime', name));
   await fs.writeFile(path.join(f.source, 'package.json'), (await fs.readFile(path.join(f.source, 'package.json'), 'utf8')).replace('__PACKAGE__', 'sample'));
-  const pnpm = (args: string[], cwd: string) => {
-    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, encoding: 'utf8', timeout: 60000, windowsHide: true });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-  };
+  const pnpm = fixturePnpm;
   pnpm(['install', '--ignore-scripts'], f.source);
   pnpm(['run', 'build'], f.source);
   assert.ok((await fs.stat(path.join(f.source, 'runtime/package.json'))).nlink > 1, 'normal pnpm file installation exercises managed hardlinks');
@@ -129,7 +136,7 @@ test('canonical new app source installs frozen and builds outside its author wor
   await assert.rejects(prepareSourceDelivery(f.options, path.join(f.root, 'unsafe')), /hard link is not fully accounted for/);
 });
 
-test('direct and mixed wildcard compiled entries are rejected before staging or ZIP output', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
+test('direct and mixed wildcard compiled dependency entries install and build after export', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
   for (const wildcard of [false, true]) {
     const f = await sourceFixture(t);
     await f.put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime', helper: 'file:../helper' } }));
@@ -137,14 +144,80 @@ test('direct and mixed wildcard compiled entries are rejected before staging or 
     await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module', exports: wildcard ? { './*': './*/index.js' } : './dist/index.js' }));
     await f.put('helper/src/index.js', 'export const value = 1;');
     await f.put('helper/dist/index.js', 'export const value = 42;');
-    for (const args of [['install', '--ignore-scripts'], ['run', 'build']]) {
-      const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd: f.source, encoding: 'utf8', timeout: 30000, windowsHide: true });
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-    }
-    const out = path.join(f.root, 'out');
-    await assert.rejects(exportSource(f.options, f.folder, out, path.join(f.root, 'work')), /helper: exports.*dist\/index.js, excluded from source payload/);
-    await assert.rejects(fs.access(out)); await assert.rejects(fs.access(f.folder));
+    for (const args of [['install', '--ignore-scripts'], ['run', 'build']]) fixturePnpm(args, f.source);
+    const tree = await prepareSourceDelivery(f.options, f.folder);
+    assert.ok(Object.keys(tree.files).some(name => name.endsWith('/dist/index.js')));
+    const unpacked = path.join(f.root, 'relocated'); await fs.cp(tree.root, unpacked, { recursive: true });
+    for (const args of [['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], ['run', 'build']]) fixturePnpm(args, unpacked);
   }
+});
+
+test('hidden concrete and wildcard entries survive ZIP extraction, frozen install and build', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
+  for (const wildcard of [false, true]) {
+    const f = await sourceFixture(t);
+    await f.put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime', helper: 'file:../helper' } }));
+    await f.put('app/.app/ready.js', 'export const ready = true;');
+    await f.put('app/src/main.js', `import { value, asset } from 'helper'; import { ready } from '../.app/ready.js'; ${wildcard ? "import { value as other } from 'helper/value'; if (other !== 42) throw Error('bad wildcard');" : ''} if (value !== 42 || asset !== 'retained' || !ready) throw Error('bad hidden helper');`);
+    await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module',
+      main: './.hidden/index.js', module: './.hidden/index.js', types: './.hidden/index.d.ts', bin: { helper: './.hidden/cli.cjs' },
+      exports: wildcard ? { '.': { import: './.hidden/index.js' }, './*': './.hidden/*.js' } : './.hidden/index.js',
+      imports: { '#value': './.hidden/value.js' }, typesVersions: { '*': { '*': ['./.hidden/*.d.ts'] } },
+    }));
+    await f.put('helper/.hidden/index.js', "import { readFileSync } from 'node:fs'; export { value } from '#value'; export const asset = JSON.parse(readFileSync(new URL('./asset.json', import.meta.url), 'utf8')).text;");
+    await f.put('helper/.hidden/value.js', 'export const value = 42;');
+    await f.put('helper/.hidden/asset.json', '{"text":"retained"}');
+    await f.put('helper/.hidden/index.d.ts', 'export declare const value: number; export declare const asset: string;');
+    await f.put('helper/.hidden/cli.cjs', '#!/usr/bin/env node\nconsole.log(42);');
+    await f.put('helper/.hidden/.env', 'NOT_FOR_EXPORT=xrb-secret');
+    const pnpm = fixturePnpm;
+    pnpm(['install', '--ignore-scripts'], f.source); pnpm(['run', 'build'], f.source);
+    // Windows Hidden attributes, not just dot names, must not create a second ZIP-only omission.
+    const hidden = spawnSync(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32/attrib.exe'), ['+H', path.join(f.owner, 'helper/.hidden/index.js')], { encoding: 'utf8', windowsHide: true });
+    assert.equal(hidden.status, 0, hidden.stderr);
+    const tree = await prepareSourceDelivery(f.options, f.folder);
+    assert.ok(tree.files['.app/ready.js']);
+    assert.ok(!Object.keys(tree.files).some(name => name.split('/').includes('.env')));
+    const entries = Object.keys(tree.files).filter(name => name.includes('/.hidden/'));
+    for (const name of ['index.js', 'value.js', 'asset.json', 'index.d.ts', 'cli.cjs']) assert.ok(entries.some(entry => entry.endsWith(`/.hidden/${name}`)), name);
+    const zip = await archiveSourceDelivery(tree, path.join(f.root, 'out'), path.join(f.root, 'work'), () => {});
+    assert.match(await readZipEntry(zip.file, entries.find(name => name.endsWith('/index.js'))!), /#value/);
+    const unpacked = path.join(f.root, 'unpacked app'); await fs.mkdir(unpacked);
+    const extract = spawnSync(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32/tar.exe'), ['-xf', zip.file, '-C', unpacked], { encoding: 'utf8', windowsHide: true });
+    assert.equal(extract.status, 0, extract.stderr);
+    pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], unpacked); pnpm(['run', 'build'], unpacked); pnpm(['exec', 'helper'], unpacked);
+  }
+});
+
+test('a dependency entry inside a selected nested dot-folder package is preserved', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
+  const f = await sourceFixture(t);
+  await f.put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime', helper: 'file:../helper' } }));
+  await f.put('app/src/main.js', "import { value } from 'helper'; if (value !== 42) throw Error('bad nested entry');");
+  await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module', exports: './.hidden/child/index.js', dependencies: { child: 'file:./.hidden/child' } }));
+  await f.put('helper/.hidden/child/package.json', JSON.stringify({ name: 'child', version: '1.0.0', type: 'module', exports: './index.js', dependencies: { value: 'file:../../../value' } }));
+  await f.put('helper/.hidden/child/index.js', "export { value } from 'value';");
+  await f.put('value/package.json', JSON.stringify({ name: 'value', version: '1.0.0', type: 'module', exports: './index.js' }));
+  await f.put('value/index.js', 'export const value = 42;');
+  const pnpm = fixturePnpm;
+  pnpm(['install', '--ignore-scripts'], f.source); pnpm(['run', 'build'], f.source);
+  const tree = await prepareSourceDelivery(f.options, f.folder);
+  assert.ok(Object.keys(tree.files).some(name => name.endsWith('/.hidden/child/index.js')));
+  const unpacked = path.join(f.root, 'relocated'); await fs.cp(tree.root, unpacked, { recursive: true });
+  pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], unpacked); pnpm(['run', 'build'], unpacked);
+});
+
+test('entries into excluded Git, cache, installation and secret paths fail with package/field diagnostics', async t => {
+  for (const [field, target] of [['exports', './.env/index.js'], ['main', './.git/index.js'], ['module', './.cache/index.js'], ['bin', './secrets/index.js'], ['types', './credentials/index.d.ts'], ['imports', './node_modules/helper/index.js']]) {
+    const f = await sourceFixture(t);
+    const value = field === 'bin' ? { helper: target } : field === 'imports' ? { '#helper': target } : target;
+    await f.put('app/runtime/package.json', JSON.stringify({ name: '@app/runtime', version: '1.0.0', type: 'module', [field]: value }));
+    await f.put(`app/runtime/${target.slice(2)}`, 'do not export');
+    await assert.rejects(prepareSourceDelivery(f.options, f.folder), /@app\/runtime: (?:exports|main|module|bin|types|imports).*?(?:excluded from source payload|unsupported target)/);
+    await assert.rejects(fs.access(f.folder));
+  }
+  const f = await sourceFixture(t);
+  await f.put('app/runtime/package.json', JSON.stringify({ name: '@app/runtime', version: '1.0.0', exports: { './*': './.hidden/*.js' } }));
+  await f.put('app/runtime/.hidden/ok.js', 'export {};'); await f.put('app/runtime/.hidden/.env.js', 'secret');
+  await assert.rejects(prepareSourceDelivery(f.options, f.folder), /@app\/runtime: exports.*\.hidden\/\.env.js, excluded from source payload/);
 });
 
 test('entry completeness is rechecked when an omitted wildcard target appears during staging', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
@@ -152,13 +225,12 @@ test('entry completeness is rechecked when an omitted wildcard target appears du
   await f.put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime', helper: 'file:../helper' } }));
   await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module', exports: { './*': './*/index.js' } }));
   await f.put('helper/src/index.js', 'export const value = 42;');
-  await f.put('helper/dist/.keep', '');
-  const install = spawnSync('cmd.exe', ['/d', '/s', '/c', 'corepack pnpm install --ignore-scripts'], { cwd: f.source, encoding: 'utf8', timeout: 30000, windowsHide: true });
-  assert.equal(install.status, 0, install.stdout + install.stderr);
+  await f.put('helper/.cache/.keep', '');
+  fixturePnpm(['install', '--ignore-scripts'], f.source);
   const out = path.join(f.root, 'out');
   await assert.rejects(exportSource({ ...f.options, log: line => {
-    if (line === 'pipeline: stage source') writeFileSync(path.join(f.owner, 'helper/dist/index.js'), 'export const value = 1;');
-  } }, f.folder, out, path.join(f.root, 'work')), /helper: exports.*dist\/index.js, excluded from source payload/);
+    if (line === 'pipeline: stage source') writeFileSync(path.join(f.owner, 'helper/.cache/index.js'), 'export const value = 1;');
+  } }, f.folder, out, path.join(f.root, 'work')), /helper: exports.*\.cache\/index.js, excluded from source payload/);
   await assert.rejects(fs.access(out));
 });
 

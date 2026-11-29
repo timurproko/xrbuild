@@ -14,6 +14,18 @@ The panel SHALL export an app as a zip produced by the source target from the ve
 - **WHEN** the person exports an app that uses hands
 - **THEN** the zip contains the app, the runtime package, the bundled host and the selected provider's payload under neutral names
 
+#### Scenario: Hidden and compiled dependency payloads
+- **WHEN** a selected local dependency needs concrete or wildcard entries and sibling assets under a dot-prefixed folder or a compiled output folder
+- **THEN** those payload files are present in the staged tree and ZIP and the exported app installs and builds with its frozen dependency closure
+
+#### Scenario: Entry into excluded state
+- **WHEN** a declared entry points into Git metadata, installed dependencies, caches or secret files
+- **THEN** export fails with the package, manifest field and target before returning a verified tree or ZIP
+
+#### Scenario: One materialization plan
+- **WHEN** the pipeline verifies local package entry completeness
+- **THEN** it checks the same planned destinations used for copying and checks the actual materialized declaration before verification, with no additional dot-file exclusion
+
 #### Scenario: Leak finding
 - **WHEN** a staged file contains a build-tool marker
 - **THEN** the export fails, names the file and writes no zip

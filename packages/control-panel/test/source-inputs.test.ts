@@ -79,6 +79,23 @@ test('only fully accounted local-package mirror hardlinks receive the source-onl
   await assert.rejects(reader.inventory(helper, []), /hard link is not fully accounted for/, 'equal bytes are not identity proof');
 });
 
+test('nested selected package mirrors are counted together without permitting unknown aliases', async t => {
+  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
+  const owner = await fs.mkdtemp(path.join(scratch, 'source-nested-'));
+  t.after(() => fs.rm(owner, { recursive: true, force: true }));
+  const source = path.join(owner, 'app'), helper = path.join(owner, 'helper'), child = path.join(helper, '.hidden/child');
+  const parentMirror = path.join(source, 'node_modules/.pnpm/helper@file+..+helper/node_modules/helper/.hidden/child');
+  const childMirror = path.join(source, 'node_modules/.pnpm/child@file+..+helper+.hidden+child/node_modules/child');
+  for (const directory of [child, parentMirror, childMirror]) await fs.mkdir(directory, { recursive: true });
+  const file = path.join(child, 'index.js'); await fs.writeFile(file, 'export {};');
+  await fs.link(file, path.join(parentMirror, 'index.js')); await fs.link(file, path.join(childMirror, 'index.js'));
+  const reader = sourceInputs(source, owner);
+  await reader.registerPackage(helper, 'helper', 'file:../helper'); await reader.registerPackage(child, 'child', 'file:../helper/.hidden/child');
+  assert.deepEqual((await reader.inventory(helper, [])).files, ['.hidden/child/index.js']);
+  await fs.link(file, path.join(owner, 'unknown-alias.js'));
+  await assert.rejects(reader.inventory(helper, []), /hard link is not fully accounted for/);
+});
+
 test('a mirror-shaped location without a locked file dependency cannot authorize links', async t => {
   const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const owner = await fs.mkdtemp(path.join(scratch, 'source-unproven-'));
