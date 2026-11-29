@@ -7,8 +7,8 @@
 
 ## 2. The packaged host runs the mesh supervisor
 
-- [ ] 2.1 Start and stop the supervisor from the packaged host using the frozen selection and pass the runtime handle to the app.
-- [ ] 2.2 Cover start, stop and a missing runtime in host tests.
+- [x] 2.1 Start and stop the supervisor from the packaged host using the frozen selection and pass the runtime handle to the app.
+- [x] 2.2 Cover start, stop and a missing runtime in host tests.
 
 ## 3. Specs and Hands reflect packaged post-processing
 

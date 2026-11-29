@@ -39,7 +39,7 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const supervisorContent: ContentPlan = { root: runtimeDir, files: [{ relative: 'mesh-supervisor.exe', hash: await digest(supervisor) }] };
   const manifest = JSON.stringify({ version: 1, owner: owner.key, id: declaration.id, protocolVersion: declaration.version,
     program: program.relative, cwd: declaration.runtime ? '.' : path.posix.dirname(program.relative), args: declaration.args,
-    settingsVersion: declaration.settingsVersion, settings, capabilities: declaration.capabilities ?? [], preparationTimeoutMs: declaration.preparationTimeoutMs ?? 10000,
+    settingsVersion: declaration.settingsVersion, settings, supervisorSha256: supervisorContent.files[0].hash, capabilities: declaration.capabilities ?? [], preparationTimeoutMs: declaration.preparationTimeoutMs ?? 10000,
     files: content.files.map(item => ({ file: item.relative, sha256: item.hash })) }, null, 2) + '\n';
   return { content, supervisor: supervisorContent, manifest };
 }

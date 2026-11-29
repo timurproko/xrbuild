@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { REPO } from '../src/env.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
@@ -9,8 +10,7 @@ import type { MeshPackageInput } from '../src/hand-mesh-package.ts';
 import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
 
 async function fixture(t: TestContext) {
-  const scratch = process.env.XRB_TEST_ROOT!;
-  assert.ok(scratch, 'Set XRB_TEST_ROOT to disposable output storage');
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'mesh-package-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
