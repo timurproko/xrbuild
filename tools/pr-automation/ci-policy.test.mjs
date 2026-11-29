@@ -117,6 +117,10 @@ test('public targets run even on drafts and docs-only PRs and cannot silently sk
   assert.doesNotMatch(build, /^    (?:if|needs):/m, 'no readiness or path filter');
   assert.match(build, /runs-on: windows-latest/);
   assert.match(build, /timeout-minutes: 12/);
+  // runner is available to step env, not jobs.<job_id>.env; GitHub rejects the whole workflow otherwise.
+  const jobSettings = build.split(/^    steps:/m)[0];
+  assert.doesNotMatch(jobSettings, /\$\{\{\s*runner\./);
+  assert.match(build, /- run: node --test --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts\r?\n        env:\r?\n          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/public-build-gate/);
   assert.match(build, /pnpm install --frozen-lockfile --ignore-scripts/);
   assert.match(build, /corepack install/);
   assert.match(build, /node --test --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts/);

@@ -146,7 +146,6 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 12
     env:
-      XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate
       XRB_BUILD_GATE_REPORTS: ${{ github.workspace }}/.artifacts/public-build-reports
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,6 +157,8 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: corepack install
       - run: node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate
       - name: Upload gate diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
