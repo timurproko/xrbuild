@@ -2,8 +2,8 @@
 
 ## 1. A source target writes the exported zip
 
-- [ ] 1.1 Add the source target that stages app source, vendored runtime, lockfile and native payloads in the exported layout and writes a zip.
-- [ ] 1.2 Cover the layout on a fixture app with and without native plugins.
+- [x] 1.1 Add the source target that stages app source, vendored runtime, lockfile and native payloads in the exported layout and writes a zip.
+- [x] 1.2 Cover the layout on a fixture app with and without native plugins.
 
 ## 2. Root start scripts run the export anywhere
 

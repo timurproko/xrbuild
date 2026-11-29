@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { parse } from 'yaml';
+import { prepareSourceDelivery } from '../src/source-staging.ts';
+import { exportSource, archiveSourceDelivery } from '../src/source-export.ts';
+import { readZipEntry } from '../src/packages.ts';
+import { peFixture } from './pe.fixture.ts';
+
+export async function sourceFixture(t: { after(fn: () => Promise<void>): void }) {
+  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'source-export-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const owner = path.join(root, 'owner'), source = path.join(owner, 'app');
+  await fs.mkdir(path.join(root, 'core'));
+  const put = async (name: string, content: string) => { const file = path.join(owner, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); };
+  await put('package.json', JSON.stringify({ private: true, packageManager: 'pnpm@9.15.9' }));
+  await put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
+  await put('app/index.html', '<html><script type="module" src="/src/main.js"></script></html>');
+  await put('app/src/main.js', 'export const value = 42;');
+  await put('app/runtime/package.json', JSON.stringify({ name: '@app/runtime', version: '1.0.0', type: 'module', exports: './src/index.js' }));
+  await put('app/runtime/src/index.js', 'export const createApp = () => {};');
+  await put('pnpm-lock.yaml', `lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  app:\n    dependencies:\n      '@app/runtime':\n        specifier: file:./runtime\n        version: link:runtime\n  app/runtime: {}\n  unrelated:\n    dependencies:\n      build-tool:\n        specifier: 1.0.0\n        version: 1.0.0\npackages:\n  build-tool@1.0.0: {}\nsnapshots:\n  build-tool@1.0.0: {}\n`);
+  return { root, owner, source, put, options: { sourceDir: source, dependencyRoot: owner, core: path.join(root, 'core'), log: (_line: string) => {} }, folder: path.join(root, 'stage') };
+}
+
+test('source producer vendors only the frozen app closure and does not change sources', async t => {
+  const f = await sourceFixture(t);
+  await f.put('app/.env', 'TOKEN=not-for-export');
+  await f.put('app/dist/generated.js', 'old generated output');
+  await f.put('app/node_modules/extra.js', 'not source');
+  const original = await fs.readFile(path.join(f.source, 'package.json'), 'utf8');
+  const tree = await prepareSourceDelivery(f.options, f.folder);
+  assert.ok(Object.isFrozen(tree)); assert.ok(Object.isFrozen(tree.files));
+  assert.ok(tree.files['src/main.js']); assert.ok(tree.files['vendor/runtime/src/index.js']);
+  assert.ok(!Object.keys(tree.files).some(name => /node_modules|dist|\.env/.test(name)));
+  const lock = parse(await fs.readFile(path.join(tree.root, 'pnpm-lock.yaml'), 'utf8'));
+  assert.deepEqual(Object.keys(lock.importers).sort(), ['.', 'vendor/runtime']);
+  assert.deepEqual(lock.packages, {});
+  assert.equal(lock.importers['.'].dependencies['@app/runtime'].version, 'link:vendor/runtime');
+  assert.equal(await fs.readFile(path.join(f.source, 'package.json'), 'utf8'), original);
+  await assert.rejects(prepareSourceDelivery(f.options, f.folder), /EEXIST/);
+});
+
+test('source target archives verified input and refuses changed trees', { skip: process.platform !== 'win32' }, async t => {
+  const f = await sourceFixture(t);
+  const tree = await prepareSourceDelivery(f.options, f.folder);
+  const out = path.join(f.root, 'out'), work = path.join(f.root, 'work');
+  const zip = await archiveSourceDelivery(tree, out, work, () => {});
+  assert.ok(zip.sizeBytes > 0);
+  assert.match(await readZipEntry(zip.file, 'vendor/runtime/package.json'), /@app\/runtime/);
+  await fs.writeFile(path.join(tree.root, 'src/main.js'), 'changed');
+  await assert.rejects(archiveSourceDelivery(tree, out, work, () => {}), /changed/);
+});
+
+test('source producer includes only selected native payloads and refuses binary branding', async t => {
+  const f = await sourceFixture(t), runtimeDir = path.join(f.root, 'runtime'), plugin = path.join(f.root, 'provider');
+  await fs.mkdir(runtimeDir); await fs.mkdir(plugin);
+  await fs.writeFile(path.join(runtimeDir, 'xrb-host.exe'), peFixture());
+  await fs.writeFile(path.join(runtimeDir, 'host.pdb'), 'not a payload');
+  await fs.writeFile(path.join(plugin, 'app_tracker.dll'), peFixture(['KERNEL32.dll']));
+  await fs.writeFile(path.join(plugin, 'xrb-runtime.json'), JSON.stringify({ version: 1, files: ['app_tracker.dll'] }));
+  const selection = { input: 'tracker', display: 'desktop', platform: '' };
+  const native = { app: f.source, runtimeDir, pluginDirs: { tracker: plugin }, plugins: ['tracker'], selection, config: { ...selection, plugins: {} }, projectName: 'Sample', identity: {}, out: path.join(f.root, 'out'), workDir: path.join(f.root, 'work'), log: () => {} };
+  // The normal pipeline takes built web output, not app source.
+  native.app = path.join(f.root, 'built'); await fs.mkdir(native.app); await fs.writeFile(path.join(native.app, 'index.html'), '<html></html>');
+  const tree = await prepareSourceDelivery({ ...f.options, native }, f.folder);
+  assert.ok(tree.files['native/app-host.exe']); assert.ok(tree.files['native/plugins/tracker/app_tracker.dll']);
+  assert.ok(!Object.keys(tree.files).some(name => /pdb|runtime.json|^app\//.test(name)));
+  await fs.writeFile(path.join(runtimeDir, 'xrb-host.exe'), 'binary containing xrb-marker');
+  await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected')), /native\/app-host.exe: build-tool marker/);
+});
+
+test('source gates reject branding, author paths, links and stale locks before writing a zip', async t => {
+  for (const [name, content] of [['src/bad.js', 'const brand = "xrb-marker";'], ['src/bad.ts', 'const location = "C:\\Users\\author\\app";']]) {
+    const f = await sourceFixture(t); await f.put(`app/${name}`, content);
+    await assert.rejects(exportSource(f.options, f.folder, path.join(f.root, 'out'), path.join(f.root, 'work')), /build-tool marker|author path/);
+    await assert.rejects(fs.access(path.join(f.root, 'out')));
+  }
+  const f = await sourceFixture(t);
+  await f.put('app/package.json', JSON.stringify({ dependencies: { '@app/runtime': 'file:./changed' } }));
+  await assert.rejects(prepareSourceDelivery(f.options, f.folder), /stale/);
+});
