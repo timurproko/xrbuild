@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change platform-targets. Update Purpose after archive.
+Defines how platform packagers consume verified read-only built and optional source trees through the shared delivery pipeline, keeping package content independent of author and plugin source folders.
 
 ## Requirements
 

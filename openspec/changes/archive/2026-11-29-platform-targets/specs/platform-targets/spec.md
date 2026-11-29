@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Defines how platform packagers consume verified read-only built and optional source trees through the shared delivery pipeline, keeping package content independent of author and plugin source folders.
+
 ## ADDED Requirements
 
 ### Requirement: Platform packagers are pipeline targets
