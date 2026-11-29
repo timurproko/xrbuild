@@ -143,7 +143,7 @@ export function createLog(file, env = process.env) {
 export async function portHolder(port) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid panel port');
   if (process.platform !== 'win32') return null;
-  const script = `$ErrorActionPreference='Stop'; $ids=@(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::','::ffff:127.0.0.1') } | Select-Object -ExpandProperty OwningProcess -Unique); if ($ids.Count -eq 1) { $p=Get-CimInstance Win32_Process -Filter (\"ProcessId = \" + $ids[0]); if ($p) { @{pid=[int]$p.ProcessId; name=$p.Name; started=$p.CreationDate.ToUniversalTime().ToString('o')} | ConvertTo-Json -Compress } }`;
+  const script = `$ErrorActionPreference='Stop'; $ids=@(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::','::ffff:127.0.0.1') } | Select-Object -ExpandProperty OwningProcess -Unique); if ($ids.Count -eq 1) { try { $p=[Diagnostics.Process]::GetProcessById($ids[0]); if (!$p.HasExited) { @{pid=[int]$p.Id; name=($p.ProcessName + '.exe'); started=$p.StartTime.ToUniversalTime().ToString('o')} | ConvertTo-Json -Compress } } catch [ArgumentException] {} }`;
   return new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {windowsHide:true, timeout:10000}, (error, stdout) => {
     if (error) return reject(Error('Cannot identify the program holding the panel port. No process was stopped.'));
     try {
@@ -213,7 +213,7 @@ export async function stopPortHolder(port, expected) {
       || typeof expected.started !== 'string' || !/^[\dT:.+Z-]+$/.test(expected.started)) throw Error('Cannot verify the port holder. No process was stopped.');
   if (process.platform !== 'win32') throw Error('Stopping a port holder is only supported on Windows.');
   // Recheck ownership AND process creation time in the same OS invocation that stops it.
-  const script = `$ErrorActionPreference='Stop'; $ids=@(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::','::ffff:127.0.0.1') } | Select-Object -ExpandProperty OwningProcess -Unique); if ($ids.Count -ne 1 -or $ids[0] -ne ${expected.pid}) { exit 3 }; $p=Get-CimInstance Win32_Process -Filter 'ProcessId = ${expected.pid}'; if (!$p -or $p.CreationDate.ToUniversalTime().ToString('o') -ne '${expected.started}') { exit 3 }; Stop-Process -Id ${expected.pid} -Force`;
+  const script = `$ErrorActionPreference='Stop'; $ids=@(Get-NetTCPConnection -State Listen -LocalPort ${port} -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -in @('127.0.0.1','0.0.0.0','::','::ffff:127.0.0.1') } | Select-Object -ExpandProperty OwningProcess -Unique); if ($ids.Count -ne 1 -or $ids[0] -ne ${expected.pid}) { exit 3 }; $p=[Diagnostics.Process]::GetProcessById(${expected.pid}); if ($p.HasExited -or $p.StartTime.ToUniversalTime().ToString('o') -ne '${expected.started}') { exit 3 }; Stop-Process -Id ${expected.pid} -Force`;
   await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile','-NonInteractive','-Command',script], {windowsHide:true, timeout:10000}, error => {
     if (error) reject(Error('The port holder changed or could not be stopped. No replacement panel was started; Retry to check again.'));
     else resolve();

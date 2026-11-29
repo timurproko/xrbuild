@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PackagerBuildOptions } from '../../control-panel/src/packagers.ts';
-import { appContent, hostContent, pluginContent, copyContent, verifyContent, iconContent, plainPath, portableHostConfig, assertPackageDestination, stagedContentFingerprint } from '../../control-panel/src/package-content.ts';
+import { appContent, hostContent, pluginContent, copyContent, verifyContent, iconContent, plainPath, portableHostConfig, assertDebugAssets, assertPackageDestination, stagedContentFingerprint } from '../../control-panel/src/package-content.ts';
 
 const invalidFile = /[\\/:*?"<>|\x00-\x1f]/g;
 const safeName = (value: string) => {
@@ -31,6 +31,7 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   const version = o.identity.version || '0.1.0';
   if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Package version must be dotted numbers');
   const runtime = await hostContent(o.runtimeDir), app = await appContent(o.app);
+  assertDebugAssets(app, config.debug);
   const plugins = await Promise.all(o.plugins.map(async name => ({ name, content: await pluginContent(o.pluginDirs?.[name] ?? path.join(o.runtimeDir, 'plugins', name)) })));
   const sources = [o.runtimeDir, o.app, ...plugins.map(plugin => plugin.content.root), ...(o.icon ? [o.icon] : [])];
   const iconHash = o.icon ? await iconContent(o.icon) : null;
