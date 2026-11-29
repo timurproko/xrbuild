@@ -1,5 +1,6 @@
+import { pageLoading } from './page-loading.js';
 import { mountToolNavigation, rebuildHostInPlace } from './navigation.js';
-import { enhanceSelects, installDropdowns, installTooltips, installOverlayScrollbars } from './design-system.js';
+import { enhanceSelects, installDropdowns, installTooltips, installOverlayScrollbars, installRanges } from './design-system.js';
 import { toast, closeToast } from './toast.js';
 const disposers = [mountToolNavigation(document.getElementById('calibration-menu-button'), document.getElementById('calibration-menu'), { origin: location.origin, current: 'calibration' }), installDropdowns(), installTooltips(), installOverlayScrollbars(document)];
 let disposed = false;
@@ -28,9 +29,9 @@ try {
       disposers.push(dispose);
       document.getElementById('calibration-root').hidden = false;
       notice(value.capture);
-      disposers.push(enhanceSelects());
+      disposers.push(enhanceSelects(), installRanges());
     }
   }
   }
 } catch (error) { if (!disposed) notice({ available: false, reason: error.message }); }
-finally { document.getElementById('calibration-loading').hidden = true; }
+finally { void pageLoading.finish(); }

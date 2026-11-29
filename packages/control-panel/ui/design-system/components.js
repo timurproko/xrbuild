@@ -1,11 +1,12 @@
-import {enhanceSelects, enhanceHelpText, installDropdowns, installNumberSteppers, installTabs, installTooltips, installIcons, openFloating, setRevealed} from '/design-system.js';
+import {enhanceSelects, enhanceHelpText, installDropdowns, installNumberSteppers, installRanges, installTabs, installTooltips, installIcons, openFloating, setRevealed} from '/design-system.js';
 import {menuKeyboard} from '/navigation.js';
 import {rebuildProgressDialog} from '/rebuild-dialog.js';
+import {mountPresetMenu} from '/preset-menu.js';
 const documents = new WeakMap();
 export function initializeComponentDocument(doc = document) {
   if (documents.has(doc)) return;
   documents.set(doc, true);
-  enhanceSelects(doc);installDropdowns(doc);installNumberSteppers(doc);installTabs(doc);installTooltips(doc);installIcons(doc);enhanceHelpText(doc);
+  enhanceSelects(doc);installDropdowns(doc);installNumberSteppers(doc);installRanges(doc);installTabs(doc);installTooltips(doc);installIcons(doc);enhanceHelpText(doc);
 }
 
 /** The same component examples mount inline in Main or in the standalone isolated document. */
@@ -14,7 +15,17 @@ export function mountComponentCatalog(root) {
   initializeComponentDocument(doc);
   const query = selector => root.querySelector(selector), all = selector => root.querySelectorAll(selector);
   const on = (element, type, callback) => element.addEventListener(type, callback, {signal});
-  const icons = ['folder','settings','rewind','open','play','pause','stop','search','close','code','copy','trash','camera','reset','fullscreen','exit-fullscreen','check-circle','error-circle'];
+  let demoPresets=[{id:'default',name:'Default'},{id:'example',name:'Example'}],demoSelected='default',demoNext=1;
+  const presetDemo=mountPresetMenu(query('#example-preset-menu'),{protectedId:'default',load:async()=>({presets:demoPresets,selected:demoSelected}),mutate:async(operation,args)=>{
+    if(operation==='reorder'){const [moved]=demoPresets.splice(demoPresets.findIndex(p=>p.id===args.id),1);demoPresets.splice(args.index,0,moved);}
+    else if(operation==='select')demoSelected=args.id;
+    else if(operation==='rename')demoPresets=demoPresets.map(p=>p.id===args.id?{...p,name:args.name}:p);
+    else if(operation==='delete'){demoPresets=demoPresets.filter(p=>p.id!==args.id);if(demoSelected===args.id)demoSelected='default';}
+    else {demoSelected=`example-${demoNext++}`;demoPresets=[...demoPresets,{id:demoSelected,name:args.name}];}
+    return {presets:demoPresets,selected:demoSelected};
+  },reset:async()=>{demoPresets=[{id:'default',name:'Default'},{id:'example',name:'Example'}];demoSelected='default';}});
+  signal.addEventListener('abort',()=>presetDemo.dispose(),{once:true});
+  const icons = ['folder','settings','transform','eye','hand','terminal','presets','rewind','open','play','pause','stop','search','close','code','copy','trash','camera','reset','fullscreen','exit-fullscreen','check-circle','error-circle'];
   for (const name of icons) {
     const button = doc.createElement('button');button.type = 'button';button.className = 'xrb-icon-button';button.dataset.appIcon = name;button.setAttribute('aria-label', name);query('#icon-samples').append(button);
   }
@@ -26,14 +37,23 @@ export function mountComponentCatalog(root) {
     group.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   });
   for (const button of all('.xrb-filter-chip')) on(button, 'click', () => button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')));
-  const range = query('#example-range'), rangeValue = () => range.style.setProperty('--range-progress', `${range.value}%`);
-  on(range, 'input', rangeValue);rangeValue();
-  const tabs = query('[role=tablist]');
-  on(tabs, 'click', event => {
-    const selected = event.target.closest('[role=tab]');if (!selected) return;
-    tabs.querySelectorAll('[role=tab]').forEach(tab => {tab.setAttribute('aria-selected', String(tab === selected));tab.tabIndex = tab === selected ? 0 : -1;});
-    const panel = query('#example-panel');panel.textContent = selected.id === 'example-tab-one' ? 'Overview panel' : 'Details panel';panel.setAttribute('aria-labelledby', selected.id);
-  });
+
+  for (const tabs of all('[role=tablist]')) {
+    const items = [...tabs.querySelectorAll('[role=tab]')];
+    const select = selected => {
+      if (!items.includes(selected) || selected.disabled) return;
+      const panel = doc.getElementById(selected.getAttribute('aria-controls'));
+      items.forEach(tab => { tab.setAttribute('aria-selected', String(tab === selected));tab.tabIndex = tab === selected ? 0 : -1;const target=doc.getElementById(tab.getAttribute('aria-controls'));if(target)target.hidden=target!==panel; });
+      if(panel){panel.hidden=false;panel.setAttribute('aria-labelledby',selected.id);if(panel.id==='example-panel')panel.textContent=selected.id==='example-tab-one'?'Overview panel':'Details panel';}
+    };
+    on(tabs, 'click', event => select(event.target.closest('[role=tab]')));
+    on(tabs, 'keydown', event => {
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      const enabled=items.filter(tab=>!tab.disabled&&!tab.hidden),index=enabled.indexOf(doc.activeElement);if(index<0)return;
+      event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?enabled.length-1:(index+(event.key==='ArrowRight'?1:-1)+enabled.length)%enabled.length;
+      select(enabled[next]);enabled[next].focus();
+    });
+  }
   const menu = query('#example-menu'), menuButton = query('#example-menu-button');
   const closeMenu = () => {menu.hidden = true;menuButton.setAttribute('aria-expanded', 'false');};
   on(menuButton, 'click', () => {if (!menu.hidden) return closeMenu();openFloating(menu, {anchor:menuButton});menuButton.setAttribute('aria-expanded', 'true');});

@@ -38,12 +38,74 @@ An app launch rejected because Hands lacks a provider choice SHALL show the shar
 
 ### Requirement: Consistent header and action geometry
 
-Design maintenance badges SHALL follow the title before its right-hand case picker. Hands' preset gear SHALL share the trailing edge inset used by shared header action icons. Circled check/error icons SHALL share frames, ring dimensions and stroke weights with optically balanced inner glyphs. Shared add actions SHALL use solid borders at rest and on hover or keyboard focus.
+Design maintenance badges SHALL follow the title before its right-hand case picker. Hands' preset icon SHALL share the trailing edge inset used by shared header action icons. Circled check/error icons SHALL share frames, ring dimensions and stroke weights with optically balanced inner glyphs. Shared add actions SHALL use solid borders at rest and on hover or keyboard focus.
 
 #### Scenario: Shared header icons and maintenance
 - **WHEN** Design or Hands headers are displayed
-- **THEN** maintenance stays beside the page title and the gear's trailing inset matches standard header actions
+- **THEN** maintenance stays beside the page title and the preset icon's trailing inset matches standard header actions
 
 #### Scenario: Solid add actions
 - **WHEN** a New project add action is idle, hovered or keyboard-focused
-- **THEN** its border remains solid without changing the button's dimensions or disabled semantics
+- **THEN** its border remains solid and its hover uses the same surface, neutral border and foreground as ordinary sidebar items, without changing dimensions, keyboard focus or disabled semantics
+
+### Requirement: Shared thin tab and search indicators
+
+All text, activity, compact, icon and legacy tabs SHALL use one design-system indicator with a 1-pixel rounded accent underline aligned to the divider. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
+
+#### Scenario: Consistent underline geometry
+- **WHEN** tabs or search render on any core page
+- **THEN** their indicator has the same 1-pixel height, colour, edge shape and divider alignment
+
+#### Scenario: Compact icon edges
+- **WHEN** tabs switch to icons or the visible overflow selection changes
+- **THEN** leading and trailing icon frames remain equally inset using shared component geometry
+
+### Requirement: Shared tab-block motion and bright selection
+
+Selected tab text/icons and sidebar choice-list text SHALL use the theme foreground, white in dark mode, instead of muted or accent-blue text. Tab selection by pointer or keyboard SHALL reuse the shared 220-millisecond containing-card/sidebar height transition for growth and shrinkage. Rapid switches SHALL retarget from the current height; reduced motion SHALL skip interpolation. Completion and disposal SHALL restore natural sizing and scrolling. Temporary transition overflow SHALL not flash native or overlay scrollbars, and thin tab underlines SHALL remain visible.
+
+#### Scenario: Compact sidebar tab change
+- **WHEN** the person switches Hands, Debug or another tabbed block between different content heights
+- **THEN** its container animates to the new height without transient scrollbars or losing the selected underline
+
+### Requirement: Immediate shared preset menus
+
+Preset icons SHALL open their menu synchronously with cached choices or an initial loading row, without disabling the trigger for read requests. Background reads SHALL be deduplicated, preserve revision-protected mutations and never reopen dismissed menus. Hands legacy import SHALL be deduplicated and retryable.
+
+#### Scenario: Slow preset read
+- **WHEN** a cached or initial preset read is delayed
+- **THEN** clicking the icon immediately opens or closes the menu, cached choices remain usable, and late responses cannot undo dismissal or overwrite completed edits
+
+### Requirement: Matched run controls and FPS badges
+
+Shared Play/Stop buttons SHALL be square and use the same 34-pixel height token as header FPS badges, without changing accessible Start/Stop labels, tooltips or focus behavior.
+
+#### Scenario: Header consistency in either run state
+- **WHEN** a header displays Play or Stop beside an FPS badge
+- **THEN** the button width and height equal the badge height
+
+### Requirement: Shared sidebar sizing and balanced footers
+
+Hands and Debug SHALL share the 340-pixel tool sidebar default, independent of initial stacked layouts. All resizable sidebars SHALL clamp to the shared 270-pixel compact minimum while preserving independent tool widths. Sidebar footers SHALL use the same 16-pixel bottom inset as other cards without an extra trailing add-action margin.
+
+#### Scenario: Minimum width and footer
+- **WHEN** the Apps sidebar is resized smaller or ends with New project
+- **THEN** it clamps at 270 pixels and its last button ends 16 pixels above the inside bottom edge
+
+## MODIFIED Requirements
+
+### Requirement: Module navigation paints its shell independently
+
+Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL use one shared Loading lifecycle, suppressed for loads below 400 milliseconds. Once shown, Loading SHALL remain until critical view initialization, required document resources, non-lazy images and fonts settle. Pending content SHALL retain layout measurements while hidden and inert; the shared header SHALL remain visible and usable with fallback fonts, and independent background status scans SHALL not gate Apps. Errors, overlapping view loads and page exit SHALL not leave stale loading feedback. Pending headers SHALL show only the title and usable page menu; labels, badges, FPS, Play/Stop and case pickers SHALL return only after readiness.
+
+#### Scenario: Fast content
+- **WHEN** content and resources become ready before the threshold
+- **THEN** Loading never appears
+
+#### Scenario: Slow content or resources
+- **WHEN** either content initialization or required resources remain pending beyond the threshold
+- **THEN** Loading appears and remains until both are ready, rather than using a fixed display timeout
+
+#### Scenario: Overlapping views and exit
+- **WHEN** a newer view begins before an older one settles, or the page exits
+- **THEN** older completion cannot clear newer loading and exit cancels delayed feedback

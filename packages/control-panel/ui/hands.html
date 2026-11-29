@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/hands.css">
   <script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/controls/OrbitControls.js":"/vendor/OrbitControls.js"}}</script>
 </head>
-<body class="hands-page">
+<body class="hands-page" data-page-shell-pending>
   <header class="xrb-app-bar xrb-app-bar--wrap">
     <h1 class="xrb-brand">XR Build <button id="hands-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
     <span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>restart</span>
@@ -27,7 +27,7 @@
       <span class="stat" data-tooltip="Hand tracking&#10;No live session"><span id="hands-tracking-fps">—</span><small>Hz</small></span>
     </div>
   </header>
-  <main id="hands-workspace" class="xrb-workspace-layout" aria-label="Hands workspace">
+  <main id="hands-workspace" class="xrb-workspace-layout" data-page-content data-page-pending aria-label="Hands workspace">
     <section id="hands-viewport" class="xrb-card hands-viewport" aria-label="3D hand view">
       <canvas id="hands-canvas" aria-label="Shared SDK hand view"></canvas>
       <div class="hands-view-tools xrb-controls-small">
@@ -59,7 +59,7 @@
         <button type="button" class="xrb-tab" role="tab" data-tab="appearance" aria-selected="false" tabindex="-1">Display</button>
         <button type="button" class="xrb-tab" role="tab" data-tab="post" aria-selected="false" tabindex="-1">Mesh</button>
         <button type="button" class="xrb-tab" role="tab" data-tab="log" aria-selected="false" tabindex="-1">Log</button>
-        <span class="hands-tab-action" data-tab-action="log" hidden><button type="button" class="xrb-icon-button" id="hands-log-clear" aria-label="Clear log" data-app-icon="close" data-no-tooltip></button></span>
+        <span class="hands-tab-action xrb-tab-action" data-tab-action="log" hidden><button type="button" class="xrb-icon-button" id="hands-log-clear" aria-label="Clear log" data-app-icon="close" data-no-tooltip></button></span>
       </div>
       <div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source">
         <form id="hands-form" class="xrb-stack">

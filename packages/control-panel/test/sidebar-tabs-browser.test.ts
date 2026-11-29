@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { once } from 'node:events';
+import test from 'node:test';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+test('shared sidebar defaults, compact minimum, icon-first Hands tabs and balanced footer padding',{skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const root=await fs.mkdtemp(path.join(REPO,'.artifacts/sidebar-tabs-')),app=createServer({repo:REPO,workspace:root,port:await freePort()});
+  const project=path.join(root,'projects/unsorted/sample');await fs.mkdir(project,{recursive:true});await fs.writeFile(path.join(project,'app.json'),JSON.stringify({name:'Sample',entry:'dist',inputs:['mouse']}));
+  app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
+  t.after(async()=>{await app.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5});});
+  await withBrowser(async({send,navigate,evaluate})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
+    await navigate(app.url+'hands/',`document.querySelector('[data-field="sizeFactor"]')&&!document.querySelector('[data-page-pending]')`);
+    assert.equal(await evaluate(`Math.round(document.querySelector('.hands-panel').getBoundingClientRect().width)`),340);
+    const heightChange=async(card:string,tab:string)=>evaluate(`new Promise(resolve=>{const card=document.querySelector(${JSON.stringify(card)}),tab=document.querySelector(${JSON.stringify(tab)}),before=card.getBoundingClientRect().height,samples=[],start=performance.now();tab.click();function sample(){const ids=new Set([...card.querySelectorAll('[id]')].map(node=>node.id));samples.push({height:card.getBoundingClientRect().height,animating:card.hasAttribute('data-xrb-height-animating'),bars:[...document.querySelectorAll('.xrb-scrollbar:not([hidden])')].filter(bar=>ids.has(bar.getAttribute('aria-controls'))).length});if(performance.now()-start<360)requestAnimationFrame(sample);else resolve({before,after:card.getBoundingClientRect().height,samples,height:card.style.height});}requestAnimationFrame(sample);})`);
+    const handsMotion=await heightChange('.hands-panel','[data-tab="geometry"]');
+    assert.ok(handsMotion.samples.some((sample:any)=>sample.animating),'Hands card uses shared height motion');
+    assert.ok(handsMotion.samples.filter((sample:any)=>sample.animating).every((sample:any)=>sample.bars===0),'transient Hands overflow does not flash a scrollbar');assert.equal(handsMotion.height,'');
+    await heightChange('.hands-panel','[data-tab="setup"]');
+    await evaluate(`{const bar=document.querySelector('.hands-adjustment-tabs');bar.style.width='550px';bar.style.maxWidth='none';}`);await sleep(60);
+    assert.equal(await evaluate(`document.querySelector('.hands-adjustment-tabs').hasAttribute('data-icon-tabs')`),false);
+    await evaluate(`document.querySelector('.hands-adjustment-tabs').style.width='270px'`);await sleep(60);
+    assert.deepEqual(await evaluate(`{const b=document.querySelector('.hands-adjustment-tabs');[b.hasAttribute('data-icon-tabs'),b.querySelector('.hands-tab-more').hidden,[...b.querySelectorAll('[role=tab]')].every(t=>!t.hidden),[...b.querySelectorAll('[role=tab]')].map(t=>t.getAttribute('aria-label'))]}`),[true,true,true,['Setup','Transform','Display','Mesh','Log']]);
+    assert.equal(await evaluate(`document.querySelectorAll('[role=tab] .xrb-tab-icon svg').length`),5);
+    assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.hands-adjustment-tabs'),line=bar.querySelector('.xrb-tab-indicator'),r=line.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.height===1&&!!hit&&!!hit.closest('.hands-panel')&&getComputedStyle(bar).overflowY==='visible'})()`),'the thin icon-tab underline is not clipped away');
+    const insets=()=>evaluate(`(()=>{const bar=document.querySelector('.hands-adjustment-tabs'),r=bar.getBoundingClientRect(),first=bar.querySelector('[role=tab]:not([hidden]) svg').getBoundingClientRect(),last=bar.querySelector('.hands-tab-action:not([hidden]) button svg').getBoundingClientRect();return[first.left-r.left,r.right-last.right]})()`);
+    let inset=await insets();assert.ok(Math.abs(inset[0]-inset[1])<.5,`icon edges use equal insets: ${inset}`);
+    await evaluate(`document.querySelector('.hands-adjustment-tabs').style.width='140px'`);await sleep(60);
+    assert.deepEqual(await evaluate(`{const b=document.querySelector('.hands-adjustment-tabs');[b.hasAttribute('data-icon-tabs'),b.querySelector('.hands-tab-more').hidden,b.querySelector('[aria-selected=true]').hidden]}`),[true,false,false]);
+    await evaluate(`document.querySelector('.hands-tab-more > button').click()`);
+    assert.ok(await evaluate(`document.querySelectorAll('.hands-tab-more [role=menuitem]').length>0`));
+    await evaluate(`document.querySelector('.hands-tab-more [role=menuitem]:last-child').click()`);await sleep(60);
+    assert.equal(await evaluate(`document.querySelector('.hands-adjustment-tabs [aria-selected=true]').hidden`),false);
+    inset=await insets();assert.ok(Math.abs(inset[0]-inset[1])<.5,`overflow retains equal icon insets: ${inset}`);
+    await navigate(app.url+'debug/',`document.querySelector('#debug-sidebar')&&!document.querySelector('[data-page-pending]')`);
+    assert.equal(await evaluate(`Math.round(document.querySelector('#debug-sidebar').getBoundingClientRect().width)`),340);
+    const debugMotion=await heightChange('#debug-sidebar','#debug-overlay-tab');assert.ok(debugMotion.samples.some((sample:any)=>sample.animating),'Debug sidebar uses shared height motion');assert.equal(debugMotion.height,'');
+    await evaluate(`{const s=document.getElementById('debug-splitter');for(let i=0;i<12;i++)s.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));}`);
+    assert.equal(await evaluate(`Math.round(document.querySelector('#debug-sidebar').getBoundingClientRect().width)`),270);
+    await navigate(app.url+'hands/',`document.querySelector('[data-field="sizeFactor"]')&&!document.querySelector('[data-page-pending]')`);
+    assert.equal(await evaluate(`Math.round(document.querySelector('.hands-panel').getBoundingClientRect().width)`),340,'Debug resizing does not alter Hands preferences');
+    await navigate(app.url,`document.getElementById('new-project')&&!document.querySelector('[data-page-pending]')`);
+    await evaluate(`{const s=document.querySelector('#dashboard > .xrb-sidebar-splitter');for(let i=0;i<12;i++)s.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));}`);
+    assert.equal(await evaluate(`Math.round(document.getElementById('projects').getBoundingClientRect().width)`),270);
+    assert.deepEqual(await evaluate(`{const n=document.getElementById('projects'),b=document.getElementById('new-project'),s=getComputedStyle(n);[parseFloat(s.paddingBottom),Math.round(n.getBoundingClientRect().bottom-b.getBoundingClientRect().bottom-parseFloat(s.borderBottomWidth)),parseFloat(getComputedStyle(b).marginBottom)]}`),[16,16,0]);
+    // Opening in stacked mode must not become an oversized default when widened later.
+    await send('Emulation.setDeviceMetricsOverride',{width:480,height:1000,deviceScaleFactor:1,mobile:false});
+    await navigate(app.url+'hands/',`document.querySelector('[data-field="sizeFactor"]')&&!document.querySelector('[data-page-pending]')`);
+    await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});await sleep(60);
+    assert.equal(await evaluate(`Math.round(document.querySelector('.hands-panel').getBoundingClientRect().width)`),340);
+  });
+});

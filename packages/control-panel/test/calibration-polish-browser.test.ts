@@ -22,12 +22,14 @@ test('Calibration uses shared loading, aligned controls and no purpose copy', { 
     };
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=window.fetch; window.fetch=(url,...args)=>url==='/api/calibration'?new Promise(resolve=>{window.releaseCalibration=()=>resolve(originalFetch(url,...args));}):originalFetch(url,...args);` });
     await browser.navigate(`http://127.0.0.1:${port}/calibration/`, 'typeof releaseCalibration === "function"');
+    // Loading is delayed now; hold initialization past the shared threshold before checking it.
+    for(let i=0;i<40&&await browser.evaluate("document.getElementById('calibration-loading').hidden");i++) await new Promise(resolve=>setTimeout(resolve,25));
     assert.equal(await browser.evaluate("document.getElementById('calibration-loading').hidden"), false);
     assert.equal(await browser.evaluate("/Checking calibration plugin|Camera B → A transform/.test(document.body.innerText)"), false);
     await shot('loading');
     await browser.evaluate('releaseCalibration()');
     for (let i = 0; i < 100; i++) {
-      if (await browser.evaluate("!document.getElementById('calibration-root').hidden")) break;
+      if (await browser.evaluate("!document.getElementById('calibration-root').hidden && !document.querySelector('[data-page-pending]')")) break;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     assert.equal(await browser.evaluate("document.getElementById('calibration-loading').hidden"), true);

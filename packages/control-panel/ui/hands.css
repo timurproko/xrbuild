@@ -2,7 +2,7 @@
 .hands-page { min-height: 100dvh; display: flex; flex-direction: column; }
 /* Hands stacks on narrow viewports; do not inherit the desktop Apps header minimum. */
 .hands-page > .xrb-app-bar { min-width: 0; }
-#hands-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w), 340px); flex: 1; min-height: 0; }
+#hands-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w), var(--xrb-tool-sidebar-w, 340px)); flex: 1; min-height: 0; }
 /* The frame-rate dock shows only while a hand session runs, like the Apps dock while an app runs. */
 body:not([data-hands-session="live"]) #hands-stats { display: none; }
 .hands-panel { align-self: start; height: auto; max-height: 100%; min-width: 0; min-height: 0; margin: 0; display: flex; flex-direction: column; }
@@ -20,15 +20,7 @@ body:not([data-hands-session="live"]) #hands-stats { display: none; }
 .hands-adjustment-tabs { flex: none; margin-bottom: var(--xrb-space-stack); }
 /* Four tabs and the reset gear fit the narrow panel: compact tab gap, gear pushed to the end without a spacer gap. */
 .hands-adjustment-tabs { gap: 18px; }
-.hands-adjustment-tabs > .hands-tab-action { display: flex; align-items: center; margin-left: auto; margin-inline-end: -6px; }
-.hands-adjustment-tabs > .hands-tab-action[hidden] { display: none; }
-/* Presets menu: right-aligned checks match shared dropdowns; actions stay below their own dividers. */
-.hands-presets-menu { min-width: 220px; }
-.hands-presets-menu [data-preset-name] { display: flex; align-items: center; gap: 8px; }
-.hands-preset-check { display: inline-grid; place-items: center; margin-left: auto; width: 16px; height: 16px; flex: none; color: var(--accent); }
-.hands-presets-menu [aria-checked="true"] { color: var(--accent); }
-.hands-preset-edit { padding: 4px 6px; }
-.hands-preset-edit input { width: 100%; box-sizing: border-box; }
+/* Preset menu presentation is shared with Debug in the design system. */
 .hands-presets-empty { margin: 0; padding: 6px 10px; color: var(--muted); font-size: .82rem; }
 .hands-postprocessing .hands-mesh-delivery { display: flex; align-items: center; flex-wrap: wrap; gap: var(--xrb-space-field); }
 .hands-postprocessing .hands-mesh-delivery > p { min-width: 0; overflow-wrap: anywhere; }
@@ -82,7 +74,7 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
   /* The viewer fills the window; the side panel fits its active tab's content. */
   #hands-workspace { padding-bottom: var(--xrb-workspace-inline); }
   /* The splitter fills the gap between the viewer and the side panel; drag it to resize. */
-  #hands-workspace { grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-gap) var(--hands-panel-w, 340px); column-gap: 0; }
+  #hands-workspace { grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-gap) var(--hands-panel-w, var(--xrb-tool-sidebar-w, 340px)); column-gap: 0; }
 }
 @media (max-width: 1000px) {
   #hands-workspace { grid-template-columns: minmax(0, 1fr); }
@@ -133,7 +125,7 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 .hands-resizing, .hands-resizing * { cursor: col-resize !important; user-select: none; }
 .hands-resizing canvas { pointer-events: none; }
 /* Tabs that do not fit collapse into the more menu. */
-.hands-adjustment-tabs { min-width: 0; overflow: hidden; }
+.hands-adjustment-tabs { min-width: 0; }
 .hands-adjustment-tabs > .xrb-tab { flex: none; white-space: nowrap; }
 .hands-adjustment-tabs > .hands-tab-more { display: flex; align-items: center; flex: none; }
 .hands-adjustment-tabs > .hands-tab-more[hidden], .hands-adjustment-tabs > .xrb-tab[hidden] { display: none; }

@@ -17,10 +17,9 @@ Opening the Debug page starts nothing and writes nothing.
 
 ## The board
 
-- **Library** tab (right sidebar): every card that can be shown, grouped by source (Performance, Input, the running app). Tick
-  a card to add it at the end of the board; untick it to remove it. Disabled plugins and their empty groups are omitted; re-enabling restores their saved checkbox states. Plugin changes refresh the Library without changing presets.
-  Widget cards show actionable reasons such as an unpublished topic or missing camera images while an app runs.
-- **Board** (left): the active preset's cards. A six-dot grip at each card's top center indicates dragging. The full destination slot is highlighted with a filled placeholder, not a line or outline. The grid stays steady until drop, which moves the widget to that slot; cancelling changes nothing. Arrow keys on a focused grip move the card one position; **×** removes it using the standard shared icon and hover target. Every edit saves at once into the active preset.
+- **Widgets** tab (right sidebar): available cards, with Performance first, Capture (Cameras) second, then other sources. Synthetic hand sample widgets are omitted without altering saved presets. Group headings use the shared section-heading typography and spacing, matching app Settings. Drag a palette item onto the board, or activate it with a pointer or keyboard, to add an independent widget instance. Add the same widget repeatedly, reorder or remove instances individually, and configure each Camera instance through the gear before its close button. Disabled plugins and their empty groups are omitted without changing saved instances. Plugin changes refresh Widgets without changing presets.
+  Source reasons remain available in Widgets and accessible card metadata, without yellow notices inside cards.
+- **Board** (left): the active preset's cards. A six-dot grip at each card's top center indicates dragging. The full destination slot is highlighted with a filled placeholder, not a line or outline. The grid stays steady until drop, which moves the widget to that slot; cancelling changes nothing. Arrow keys on a focused grip move the card one position; **×** removes it using the standard shared icon and hover target. Every edit saves at once into the active preset. Each widget's bottom-right resize handle snaps between **One block** and **Two blocks**: drag right to widen to two grid blocks, drag left to return to one block, or focus it and press Enter/Space to toggle. Escape/pointer cancellation restores the starting width without saving. Width is stored per instance and honored by read-only app cards and overlays. Overlay columns stay consistent for sparse presets: two Camera instances each use one block, while a widened System occupies two blocks rather than stretching across the viewport. A narrow one-column layout clamps widened widgets to one visible column; there are no custom pixel widths. Resizing keeps live widget nodes and chart history intact.
 - With no app running the board keeps its cards with empty values and stays editable. When an app starts, the
   cards fill in without reloading the page. The board repeats neither the Debug heading nor a running-status line; status lives in the header.
 
@@ -36,16 +35,18 @@ page's library still groups available cards by source. Open that page from the a
 | Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
 | System | the host | screen and refresh rate, window, GPU, CPU and cores, memory, operating system, display provider and its current view (2D or 3D), input providers |
-| Cameras | the input provider | its camera images with detections; "No stream" until a stream sends an image |
-| Synthetic samples | the optional synthetic Hand provider | generated sample rate and scenario step; requires explicitly selecting this provider |
+| Camera | the input provider | a black preview tile with detections and centered neutral "No stream" text when the configured source is missing; configure Camera and IR/RGB using the instance's gear on Debug only |
+Camera settings are saved per widget instance in the preset, preserved across duplication/reload, and applied by read-only app cards and overlays. Two Camera instances can display separate devices or IR/RGB modes. Packages retain frozen snapshots; explicit choices in an authenticated running app may change its own overlay. Camera source captions sit inside the preview, so the bottom padding matches the other cards. Empty app profiles read **No widgets added.**; the empty editable board reads **Drag widgets here.** using the shared centered empty-note style.
 
-Values are coloured by the thresholds their source declares (green, amber, red). Machine uses distinct series colors for its bars and matching graph traces; CPU/GPU warning and error colors remain on their numeric values. Machine history normalizes values to percentages and fits the recorded range to the full graph height; meter fills retain their absolute percentage scale. The lows are the average fps of
+Camera choices come from published stream labels, not automatic device discovery. Providers should give each camera a stable shared name with IR/RGB (or colour) suffixes; ambiguous unlabeled streams stay separate rather than guessing which device they belong to. IR/RGB switching filters actual image formats and never substitutes another camera or mode. Each tile retains its dimensions; streams expire after two seconds without a frame, and disconnecting clears cached images and camera choices. These controls select a preview only and do not activate hardware.
+
+Values are coloured by the thresholds their source declares (green, amber, red). Machine uses distinct series colors for its bars and matching graph traces; CPU/GPU threshold colors remain on measured numeric values; missing measurements never add an unavailable row. Machine history normalizes values to percentages and fits the recorded range to the full graph height; meter fills retain their absolute percentage scale. The lows are the average fps of
 the slowest 1% and 0.1% of the last 1024 frames (at least one frame each). The Cameras card turns the input's
 image streams on while it is shown and off when no card shows it; the app does not restart. There is no separate
 Cameras toggle any more.
 
 Installed plugins may declare additional data-only cards, listed under their plugin title even before an app
-runs, but disabled plugins are hidden from the Library. Already saved board cards remain and explain when their plugin is disabled, not selected for the running app, or has not published yet.
+runs, but disabled plugins are hidden from Widgets. A plugin declaring a Capture topic appears beside Cameras, while other plugin topics retain their source grouping. Already saved board cards remain dimmed when unavailable. Reasons stay in Widgets and accessible card metadata, never in yellow widget footers. Missing measurements use dashes; stopping/disconnecting clears plotted history and camera pixels without collapsing their space.
 Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
 grouped under the running app's name. Presets keep unavailable topics rather than removing them.
 
@@ -56,8 +57,7 @@ Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem
 
 - **Machine** figures are system-wide, as Task Manager shows them, not only this app. GPU load is the busiest engine
   of the adapter the host renders on, and video memory is that adapter's dedicated memory. CPU and GPU load need two
-  samples, so they appear one second after the card is shown. A figure this machine cannot measure shows as
-  *unavailable* (logged once in the app's log) while the others keep updating. Packaged apps measure it too.
+  samples, so they appear one second after the card is shown. A figure this machine cannot measure stays dimmed with a dash (logged once in the app's log) while the others keep updating. Packaged apps measure it too.
 - **Renderer** counts every eye pass, so a 3D frame of 100 draw calls per eye shows 200. The SDK reads the
   renderer's counters and never changes its settings: an app that turned off three.js automatic counter reset keeps
   its own counters, and the card shows the per-frame difference.
@@ -68,13 +68,11 @@ Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem
 ## Presets
 
 Presets live in the selected workspace, `config/plugins/debug/presets.json`, so every browser sees the same presets
-and card order. The **Presets** tab selects, adds, renames, duplicates and deletes presets, sets the global
-default, and **Reset to defaults** restores the built-ins (Performance, Cameras, Everything) while keeping your
-own presets. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
+and card order. The sliders-style Presets icon opens the same shared menu as Hands. Choose a preset, use Add preset, or right-click a row to rename, duplicate or delete. Drag rows (or use Alt+Up/Down) to reorder them: the first is the default, without a suffix or separate default action. **Reset to defaults** restores the built-ins (Performance, Cameras, Everything) while keeping your own presets and order. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
 shows the built-ins with a notice; the next save keeps a copy as `presets.corrupt.json` and replaces it. Two
 browsers editing at once never overwrite each other: the later save reloads the current presets instead.
 
-The right-hand sidebar has **Presets**, **Library** and **Overlay** tabs using the shared design-system tab bar.
+The right-hand sidebar has **Widgets** and **Overlay** tabs, plus the shared preset-menu icon at the right edge. Inline naming retains the menu's dimensions and has Apply/Cancel icons, Enter and Escape.
 It fits the active tab's content beside the framed widget area on desktop, with a viewport cap and internal scrolling for long content, and
 stacks below it on narrow screens.
 Drag its divider to resize it, use Left/Right arrows (Shift for larger steps), or double-click to reset. Debug and
@@ -84,8 +82,10 @@ The header's centered **Play/Stop** controls a dedicated background diagnostic a
 **Apps**. Its tooltips are exactly Start and Stop. The host stays hidden, uses only the desktop renderer, and starts
 no hand provider, camera or platform. A small animated three.js scene cycles real visible meshes, varying draw calls and triangles while reusing bounded geometry, texture and shader resources. Measurements are never fabricated; machine, session and system values come from the native host. Stop closes the hidden host through normal window shutdown rather than waiting for forced termination. No user project is created or changed. A normal app already
 running must be stopped explicitly; Debug never replaces or stops it. Pending actions disable repeated clicks.
-Opening Debug never launches anything. The explicit first Start may prepare an outdated native host only, through
+Opening Debug never launches anything. Leaving Debug or hiding its browser tab stops the graph-preview session, including pending preparation, without stopping ordinary app runs. The explicit first Start may prepare an outdated native host only, through
 the normal job dialog, without building apps or refreshing unrelated service caches.
+
+Fresh app preferences default Debug to Off. The permanent Debug card header alone exposes the preset and enable switch, preserving explicit choices and the last profile; app Settings does not duplicate these controls. The selected profile (or none) is passed to future launches and packages. Explicit app-header choices also update that same authenticated running app's overlay; unrelated app selections do not retarget it. Offline/packaged snapshots remain independent.
 
 The app header's switch, title and reusable compact profile dropdown share a vertical center with balanced top/bottom spacing; the popup aligns to its right edge. See [shared UI components](ui-components.md).
 
@@ -99,37 +99,35 @@ applies the current built-ins.
 
 ## Per-app preset
 
-The Debug card's compact header dropdown lists the same named profiles as the editor, marking the global default. It reserves the longest option's width so choosing a shorter profile does not move the switch, centers its text and constrains its popup to the viewport. Title-to-widget spacing is balanced with the bottom padding.
+The Debug card's compact header dropdown lists the same named profiles as the editor, in the same order without a default suffix. It reserves the longest option's width so choosing a shorter profile does not move the switch, centers its text and constrains its popup to the viewport. Title-to-widget spacing is balanced with the bottom padding.
 The switch on its left turns debugging off: no widgets are shown, the dropdown is disabled, and the card says
 only **Debug is off.** Turning it back on restores that app's previous profile. Existing saved None choices
 remain off until enabled, and launch/package behavior still uses `debugPreset: none` while off. Pointer toggles have no focus ring; keyboard toggles retain their focus indicator.
 Empty profiles explain how to add cards on the Debug page. If the chosen preset is deleted,
 the app uses the global default and the choice explains the fallback. The choice is saved per app in this browser
 and sent with Run and Build package (`debugPreset`). Changing it updates the page immediately, including while
-running, but does not change the frozen running overlay. Selecting another app shows that app's choice and never
+running. An explicit selection updates that same managed run's overlay, preserving its current visibility; enabling availability never opens it automatically. Selecting another app shows that app's choice and never
 subscribes to the other app's running host.
 
 ## In-app overlay
 
 In a hosted app, press **Ctrl+D** to show or hide its debug preset. It starts hidden on every launch. The host
-handles the shortcut even without Keyboard input and does not forward the matching key to the app. None removes
-the shortcut and overlay. Browser-only previews do not have an overlay.
+handles the shortcut even without Keyboard input and does not forward the matching key to the app. None makes the overlay unavailable and omits it from packages. The managed shell's reserved shortcut has no visible effect while Debug is unavailable. Browser-only previews do not have an overlay.
 
-The Debug page's **Overlay** tab edits the selected preset's **Position** (top, bottom, left, right or fill),
-**Background opacity** (0–1) and **Size** (small, medium or large). Old presets use top, 0.7 and medium. Cards keep
-the board order; top and bottom share the available width, left and right form a column. Cards are read-only and
-pointer/hand input passes through to the app. In 3D, identical sheets appear in both eye halves at screen depth;
+The Debug page's **Overlay** tab edits shared defaults for every preset: **Position**, **Opacity** (a linked 0–100 percent stepper and slider) and **Size** (small, medium or large). Position has independent vertical Top/Center/Bottom and horizontal Left/Center/Right groups separated by a divider; Top + Right is valid. Legacy left/right and fill positions remain readable. Cards keep the board order and stable one-/two-block widths. Widgets are read-only and pass pointer input through to the app; the toolbar alone consumes interaction.
+
+The running overlay toolbar offers **Preset**, **Position**, **Size** and **Opacity**. These controls change only the current run, not workspace defaults or packaged snapshots. Presets are available only through the managed run's authenticated bridge. Dropdowns are rendered in the DOM rather than host OS popups, keep focus moves inside the control from closing options before real mouse clicks, and reserve the longest option's width (including combined Position labels) so selections do not shift the toolbar. Preset names are fetched before initial toolbar sizing. Sliders/steppers reuse portable design-system primitives. Size scales the toolbar as well as the widgets. An isolated shadow root prevents an app's scene-canvas styles from moving charts out of their cards. In 3D, identical sheets appear in both eye halves at screen depth;
 switching to 2D leaves one sheet. Both eye mounts share a single topic connection.
 
-**Settings → Debug → Overlay shortcut** records keys when the field is focused. Use Ctrl or Alt with a key
+**Debug → Overlay → Shortcut** records keys after clicking its button. Use Ctrl or Alt with a key
 (including navigation or punctuation keys), or a function key alone (Shift is optional). Escape, bare letters and OS-key combinations
 are rejected without replacing the previous value. Canonical values look like `Ctrl+KeyD` or `F12`. The Debug
-page shows the current shortcut. Preset and shortcut edits apply on the next app start or package build.
+page displays readable labels such as **Ctrl+D**, while storing canonical key codes. Shortcut defaults apply on the next app start or package build. The Apps Debug switch controls availability, not visibility: the shortcut shows or hides an available overlay. Managed runs keep the shortcut registered so availability can change without enabling Keyboard input.
 
 ## Packages
 
 Build package freezes the app's selected preset, its overlay options and the current shortcut into `xrb-app.json`.
-Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs`, `topic-sources.mjs`
+Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs`, `dom-controls.mjs`, `topic-sources.mjs`
 and `charts/index.js` files; legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all four files and normalizes
 only their generated config paths, without relaxing non-app leak checks or rewriting library source bytes;
 no panel, workspace paths, preset editor or dependency installation is needed on the destination machine.

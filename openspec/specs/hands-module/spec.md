@@ -549,11 +549,11 @@ The Mesh tab SHALL follow Display and offer an Add layer single-choice picker of
 
 ### Requirement: Resizable side panel
 
-A splitter between the viewer and the side panel SHALL resize the panel by pointer drag or arrow keys, remember the width and redraw the viewer without blank frames. Tabs that do not fit SHALL move into a more menu at the end of the tab bar, keeping the selected tab visible.
+A splitter between the viewer and the side panel SHALL resize the panel by pointer drag or arrow keys, remember the width and redraw the viewer without blank frames. Hands and Debug SHALL share a 340-pixel default panel width independent of initial stacked layouts, retain independent saved widths and clamp resizing to the shared compact sidebar minimum of 270 pixels. Tabs SHALL prefer labels, then switch together to Setup gear, Transform 3D axes, Display eye, Mesh hand and Log console icons. Only if the icons cannot fit SHALL tabs move into a more menu, keeping the selected tab visible and retaining accessible names.
 
 #### Scenario: Narrow side panel
 - **WHEN** the person drags the splitter until not every tab fits
-- **THEN** the last tabs move into the more menu, and choosing one there selects it
+- **THEN** all tabs first become icons without an overflow button, and only further narrowing moves the last tabs into the more menu; choosing one there selects it
 
 ### Requirement: Viewer display menu
 

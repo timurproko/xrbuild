@@ -10,7 +10,7 @@ import type { Manifest } from './projects.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 
 export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice }
-export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; revision: string }
+export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; order?: string[]; revision: string }
 import { validHandPresetId } from './hand-preset-id.ts';
 export { validHandPresetId } from './hand-preset-id.ts';
 const FILE = 'config/hands/presets.json', MAX_BYTES = 512 * 1024, MAX_PRESETS = 100;
@@ -31,6 +31,7 @@ function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
     return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing) };
   });
   if (!ids.has(raw.selected)) throw new Error('Selected preset is missing');
+  if (raw.order !== undefined && (!Array.isArray(raw.order) || raw.order.length !== ids.size || new Set(raw.order).size !== ids.size || !raw.order.every(id => typeof id === 'string' && ids.has(id)))) throw new Error('Invalid preset order');
   const { revision: _revision, ...rest } = raw;
   return { ...rest, version: 1, selected: raw.selected, presets };
 }
@@ -81,7 +82,11 @@ export async function readHandPreset(core: string, workspace: string, id: unknow
   return { id: 'default', name: 'Default', provider: state.provider, profile: state.profile, postprocessing: meshChoice(state.raw.postprocessing), missing: !!id && id !== 'default', state };
 }
 export async function resolveAppHandPreset(core: string, workspace: string, manifest: Pick<Manifest, 'handPreset'>) {
-  const preset = await readHandPreset(core, workspace, manifest.handPreset ?? 'default');
+  let first = 'default';
+  try { first = handPresetsList(await readHandPresetsState(core, workspace)).presets[0].id; }
+  catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
+  let preset = await readHandPreset(core, workspace, manifest.handPreset ?? first);
+  if (preset.missing && first !== 'default') preset = { ...await readHandPreset(core, workspace, first), missing: true };
   return { presetId: preset.id, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), missing: preset.missing,
     state: { ...preset.state, exists: preset.provider !== null } };
 }
@@ -106,13 +111,18 @@ export async function writeHandPresetState(core: string, workspace: string, id: 
   const preset = store.presets.find(p => p.id === id)!;
   return { exists: true, provider: preset.provider, profile: preset.profile, revision: store.revision, raw: { ...preset.profile, postprocessing: preset.postprocessing } };
 }
-export const handPresetsList = (state: HandPresetsState) => ({ presets: [{ id: 'default', name: 'Default' }, ...state.presets.map(({ id, name }) => ({ id, name }))], selected: state.selected, revision: state.revision });
+export const handPresetsList = (state: HandPresetsState) => {
+  const presets = [{ id: 'default', name: 'Default' }, ...state.presets.map(({ id, name }) => ({ id, name }))];
+  const byId = new Map(presets.map(p => [p.id, p]));
+  const order = state.order ?? presets.map(p => p.id);
+  return { presets: order.map(id => byId.get(id)!), selected: state.selected, revision: state.revision };
+};
 function uniqueName(state: HandPresetsState, base: string) {
   let name = base, n = 2;
   while (name === 'Default' || state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, 40 - suffix.length) + suffix; }
   return name;
 }
-export async function mutateHandPresets(core: string, workspace: string, action: 'add' | 'rename' | 'delete' | 'select' | 'import', id: string | undefined, body: Record<string, unknown>) {
+export async function mutateHandPresets(core: string, workspace: string, action: 'add' | 'rename' | 'delete' | 'select' | 'import' | 'reorder', id: string | undefined, body: Record<string, unknown>) {
   if (id && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
   if (id === 'default' && (action === 'rename' || action === 'delete')) throw new HttpError(400, 'Default cannot be renamed or deleted');
   const source = action === 'add' ? await readHandPreset(core, workspace, body.from ?? 'default') : null;
@@ -124,6 +134,10 @@ export async function mutateHandPresets(core: string, workspace: string, action:
       if (name === 'Default' || state.presets.some(p => p.name === name)) throw new HttpError(400, 'Preset name is already used');
       const next = { id: `p-${randomUUID()}`, name, provider: source!.provider, profile: source!.profile, postprocessing: source!.postprocessing };
       state.presets.push(next); state.selected = next.id;
+    } else if (action === 'reorder') {
+      const ids = new Set(['default', ...state.presets.map(p => p.id)]);
+      if (!Array.isArray(body.order) || body.order.length !== ids.size || new Set(body.order).size !== ids.size || !body.order.every(id => typeof id === 'string' && ids.has(id))) throw new HttpError(400, 'Order must contain every preset exactly once');
+      state.order = [...body.order] as string[];
     } else if (action === 'select') {
       if (!validHandPresetId(body.id) || body.id !== 'default' && !state.presets.some(p => p.id === body.id)) throw new HttpError(404, 'Preset is missing');
       state.selected = body.id;
@@ -152,7 +166,8 @@ export async function mutateHandPresets(core: string, workspace: string, action:
         const name = nameOf(body.name);
         if (name === 'Default' || state.presets.some(p => p.id !== id && p.name === name)) throw new HttpError(400, 'Preset name is already used');
         preset.name = name;
-      } else { state.presets = state.presets.filter(p => p.id !== id); if (state.selected === id) state.selected = 'default'; }
+      } else { state.presets = state.presets.filter(p => p.id !== id); if (state.order) state.order = state.order.filter(entry => entry !== id); if (state.selected === id) state.selected = state.order?.[0] ?? 'default'; }
     }
+    if (state.order) { const known = new Set(state.order); for (const p of state.presets) if (!known.has(p.id)) state.order.push(p.id); }
   });
 }

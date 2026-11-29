@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/design-system.css">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body class="workspace-pending" data-xrb-scrollbar="none">
+<body class="workspace-pending" data-page-shell-pending data-xrb-scrollbar="none">
   <header class="top xrb-app-bar">
     <h1 class="xrb-brand">XR Build <button id="panel-menu-button" class="panel-menu-button xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Apps</button></h1>
     <span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>restart</span>
@@ -27,7 +27,7 @@
     <div id="run-dock" class="run-dock" hidden><div class="run-project"><button type="button" class="xrb-run-button"></button></div></div>
   </header>
 
-  <main id="dashboard" class="xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--activity" data-loading>
+  <main id="dashboard" class="xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--activity" data-page-content data-page-pending data-loading>
     <nav id="projects" class="xrb-workspace-sidebar" aria-label="Projects"></nav>
 
     <div id="workspace-content" class="xrb-workspace-flow">
@@ -83,12 +83,12 @@
     </div>
   </main>
 
-  <main id="plugins-manager" class="plugins-manager xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" hidden>
+  <main id="plugins-manager" class="plugins-manager xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" data-page-content data-page-pending hidden>
     <nav id="plugin-nav" class="xrb-workspace-sidebar" aria-label="Installed plugins"></nav>
     <section id="plugin-details"><div id="plugin-detail"></div></section>
   </main>
 
-  <main id="global-settings" class="global-settings xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" hidden>
+  <main id="global-settings" class="global-settings xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" data-page-content data-page-pending hidden>
     <nav id="settings-nav" class="xrb-workspace-sidebar" aria-label="Settings filters"></nav>
     <section id="settings-details"><div id="settings-content"></div></section>
   </main>

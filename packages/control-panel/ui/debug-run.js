@@ -4,7 +4,15 @@ import { followStartedJobInPlace } from './rebuild-dialog.js';
 /** Explicit background diagnostics only. Never reads or launches the Apps selection. */
 export function mountDebugRun(root, { notify = () => {}, fetch: request = globalThis.fetch } = {}) {
   const button = document.getElementById('debug-start-stop'), badge = document.getElementById('debug-live-state');
-  let state = null, pending = null, disposed = false, revision = 0;
+  let state = null, pending = null, disposed = false, revision = 0, stopRequested = false;
+  const stopOnLeave = () => {
+    if (stopRequested || !(state?.owned || pending === 'starting')) return;
+    stopRequested = true;
+    // This endpoint owns only debug:background and refuses ordinary runs; keepalive survives navigation.
+    void request('/api/debug/session/stop',{method:'POST',headers:{'content-type':'application/json'},body:'{}',keepalive:true}).catch(()=>{});
+  };
+  const onVisibility=()=>{if(document.visibilityState==='hidden')stopOnLeave();};
+  document.addEventListener('visibilitychange',onVisibility);
   const api = async (method, url) => {
     const response = await request(url, { method, cache: 'no-store', ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}) });
     const value = await response.json();
@@ -29,6 +37,7 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
     if (!disposed && before === revision) { state = result; render(); }
   };
   const start = async () => {
+    stopRequested = false;
     const job = await api('POST', '/api/debug/session/start');
     if (job?.kind === 'run') await followStartedJobInPlace(location.origin, job, { onRetry: start });
   };
@@ -47,5 +56,5 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   const onFocus = () => { void refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); };
   addEventListener('focus', onFocus); button.addEventListener('click', action);
   render(); onFocus();
-  return () => { disposed = true; events.close(); removeEventListener('focus', onFocus); button.removeEventListener('click', action); };
+  return () => { stopOnLeave(); disposed = true; document.removeEventListener('visibilitychange',onVisibility); events.close(); removeEventListener('focus', onFocus); button.removeEventListener('click', action); };
 }

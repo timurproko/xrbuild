@@ -5,7 +5,7 @@
 import { CORE_TOPICS, defaultReason, loadCards } from './cards.mjs';
 import { createDebugClient } from './client.mjs';
 import { pluginTopic, pluginReason } from './topic-sources.mjs';
-import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, setDefaultPreset, setOverlay } from './presets.mjs';
+import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults } from './presets.mjs';
 
 /**
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
@@ -16,19 +16,23 @@ export function libraryGroups({ declarations = new Map(), values = new Map(), pl
   for (const [topic, declaration] of Object.entries(CORE_TOPICS)) topics.set(topic, { declaration, declared: false });
   for (const plugin of plugins) for (const declaration of plugin.topics) topics.set(declaration.topic, { declaration, declared: false });
   for (const [topic, declaration] of declarations) topics.set(topic, { declaration, declared: true });
-  for (const topic of cards) if (!topics.has(topic)) topics.set(topic, { declaration: null, declared: false });
+  for (const card of cards) { const topic = cardTopic(card); if (!topics.has(topic)) topics.set(topic, { declaration: null, declared: false }); }
   const groups = new Map();
   for (const [topic, { declaration, declared }] of topics) {
+    if (topic === 'plugin.input-hands.synthetic') continue;
     const source = pluginTopic(topic, plugins);
     if (source?.plugin.enabled === false) continue;
-    const group = source?.plugin.title || (topic.startsWith('app.') ? (declared ? appName || declaration?.group || 'App' : 'App') : declaration?.group || 'Unknown');
+    const group = topic === 'core.cameras' || source?.declaration?.group === 'Capture' ? 'Capture' : source?.plugin.title || (topic.startsWith('app.') ? (declared ? appName || declaration?.group || 'App' : 'App') : declaration?.group || 'Unknown');
     const reason = source ? pluginReason(topic, { plugins, running, declared, values: values.get(topic) }) : (declared ? null : defaultReason(topic, { running, declared }));
-    const entry = { topic, title: declaration?.title ?? topic, group, kind: declaration?.kind ?? null, checked: cards.includes(topic), available: declared && !reason, reason };
+    const entry = { topic, title: topic === 'core.cameras' ? 'Camera' : declaration?.title ?? topic, group, kind: declaration?.kind ?? null, checked: cards.some(card => cardTopic(card) === topic), available: declared && !reason, reason };
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(entry);
   }
   return [...groups].map(([group, entries]) => ({ group, entries: entries.sort((a, b) => a.title.localeCompare(b.title)) }))
-    .sort((a, b) => a.group.localeCompare(b.group));
+    .sort((a, b) => {
+      const priority = group => group === 'Performance' ? 0 : group === 'Capture' ? 1 : 2;
+      return priority(a.group) - priority(b.group) || a.group.localeCompare(b.group);
+    });
 }
 
 const h = (doc, tag, attrs = {}, ...children) => {
@@ -45,16 +49,16 @@ const h = (doc, tag, attrs = {}, ...children) => {
  * mountDebugBoard(root, { fetch, notify(message, tone) }) -> dispose
  * root: an element containing the page skeleton (#debug-board, #debug-library, #debug-presets).
  */
-export async function mountDebugBoard(root, { fetch: request = globalThis.fetch, notify = () => {}, events = null } = {}) {
+export async function mountDebugBoard(root, { fetch: request = globalThis.fetch, notify = () => {}, events = null, presetMenu, shortcutRecorder, positionPicker } = {}) {
   const doc = root.ownerDocument;
   const cardsLib = await loadCards();
   const client = createDebugClient();
   const board = root.querySelector('#debug-board'), library = root.querySelector('#debug-library'), presetsBox = root.querySelector('#debug-presets');
-  let store = null, active = null, run = null, mounted = [], dragged = null, disposed = false, saving = Promise.resolve();
+  let store = null, active = null, run = null, mounted = [], widthCleanups = [], dragged = null, incoming = null, disposed = false, saving = Promise.resolve();
   const activeKey = 'xrb.debug.activePreset';
-  let shortcut = 'Ctrl+KeyD';
+  let shortcut = 'Ctrl+KeyD', shortcutRevision = null, stopShortcut = () => {}, stopPosition = () => {};
   const overlayBox = root.querySelector('#debug-overlay');
-  const tabIds = ['presets', 'library', 'overlay'];
+  const tabIds = ['library', 'overlay'];
   const tabs = tabIds.map(id => root.querySelector(`#debug-${id}-tab`));
   const chooseTab = (index) => tabs.forEach((tab, i) => {
     if (!tab) return;
@@ -92,111 +96,193 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     render();
   }
   /** Saves a new document; a concurrent change elsewhere reloads instead of overwriting it. */
-  function save(document) {
+  function save(document, redraw = true) {
     saving = saving.then(async () => {
-      try { store = await api('PUT', '/api/debug/presets', { revision: store.revision, document }); }
+      try { store = await api('PUT', '/api/debug/presets', { revision: store.revision, document: typeof document === 'function' ? document(store.document) : document }); }
       catch (error) { notify(error.status === 409 ? 'Presets changed elsewhere; showing the current presets.' : `Could not save presets: ${error.message}`, 'warn'); await load().catch(() => {}); return; }
-      render();
+      if (redraw) render();
     });
     return saving;
   }
   const preset = () => store.document.presets.find(p => p.id === active);
-  const editCards = (fn) => save(setCards(store.document, active, fn(preset().cards)));
+  const editCards = (fn) => { const id = active; return save(document => setCards(document, id, fn(document.presets.find(p => p.id === id).cards))); };
+  const paletteOver = event => { if (incoming) { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; } };
+  const paletteDrop = event => { if (!incoming) return; event.preventDefault(); const topic = incoming; incoming = null; clearDrop(); void editCards(cards => addWidget(cards, topic)); };
+  board.addEventListener('dragover', paletteOver); board.addEventListener('drop', paletteDrop);
   const select = (id) => { active = id; try { localStorage.setItem(activeKey, id); } catch { /* ignore */ } render(); };
 
   const clearDrop = () => board.querySelectorAll('[data-drop-slot]').forEach(element => { delete element.dataset.dropSlot; });
+  function mountWidthControl(card, presetId, instanceId) {
+    const element = card.element;
+    const button = h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-size-handle', 'data-no-tooltip': true });
+    let pointer = null, suppressClick = false;
+    const paint = width => {
+      card.setWidth(width);
+      button.setAttribute('aria-label', width === 'fill' ? 'Use one block' : 'Use two blocks');
+      button.setAttribute('aria-pressed', String(width === 'fill'));
+    };
+    const persist = width => {
+      const restoreFocus = doc.activeElement === button;
+      void save(document => setWidth(document, presetId, instanceId, width), false).then(() => {
+        if (restoreFocus) board.querySelector(`[data-instance="${instanceId}"] .debug-size-handle`)?.focus({ preventScroll: true });
+      });
+    };
+    const detachPointer = () => { doc.removeEventListener('pointermove', pointerMove, true); doc.removeEventListener('pointerup', pointerUp, true); doc.removeEventListener('pointercancel', cancel, true); };
+    const cancel = () => {
+      if (!pointer) return;
+      detachPointer();
+      const state = pointer; pointer = null; paint(state.initial); element.draggable = true;
+      if (button.hasPointerCapture(state.id)) button.releasePointerCapture(state.id);
+      doc.body.classList.remove('debug-widget-resizing');
+    };
+    button.addEventListener('click', event => {
+      if (suppressClick && event.detail !== 0) { suppressClick = false; return; }
+      suppressClick = false; const width = element.dataset.width === 'fill' ? 'block' : 'fill'; paint(width); persist(width);
+    });
+    button.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || pointer) return;
+      event.preventDefault(); event.stopPropagation(); button.focus({ preventScroll: true });
+      pointer = { id: event.pointerId, x: event.clientX, initial: element.dataset.width, moved: false };
+      element.draggable = false; doc.body.classList.add('debug-widget-resizing'); button.setPointerCapture(event.pointerId);
+      doc.addEventListener('pointermove', pointerMove, true); doc.addEventListener('pointerup', pointerUp, true); doc.addEventListener('pointercancel', cancel, true);
+    });
+    const pointerMove = event => {
+      if (!pointer || pointer.id !== event.pointerId) return;
+      const delta = event.clientX - pointer.x;
+      if (Math.abs(delta) > 6) pointer.moved = true;
+      paint(pointer.initial === 'fill' ? delta < -24 ? 'block' : 'fill' : delta > 24 ? 'fill' : 'block');
+    };
+    const pointerUp = event => {
+      if (!pointer || pointer.id !== event.pointerId) return;
+      detachPointer();
+      const state = pointer, width = element.dataset.width; pointer = null; element.draggable = true;
+      doc.body.classList.remove('debug-widget-resizing'); if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
+      if (state.moved) { suppressClick = true; if (width !== state.initial) persist(width); }
+    };
+    button.addEventListener('pointercancel', cancel); button.addEventListener('lostpointercapture', cancel);
+    button.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && pointer) { event.preventDefault(); cancel(); }
+      else if (!pointer && ['Enter', ' '].includes(event.key)) { event.preventDefault(); button.click(); }
+    });
+    paint(element.dataset.width); element.appendChild(button); return cancel;
+  }
   function renderBoard() {
+    for (const cleanup of widthCleanups) cleanup(); widthCleanups = [];
     for (const card of mounted) card.dispose();
     mounted = [];
     board.replaceChildren();
     const cards = preset()?.cards ?? [];
-    if (!cards.length) board.append(h(doc, 'p', { class: 'xrb-help debug-board-empty', text: 'No cards. Tick cards in the library to add them.' }));
-    for (const topic of cards) {
-      const card = cardsLib.mountTopicCard(board, topic, { client, running: () => !!run });
+    if (!cards.length) board.append(h(doc, 'p', { class: 'empty-note debug-board-empty', text: 'Drag widgets here.' }));
+    for (const instance of cards) {
+      const topic = cardTopic(instance), id = cardKey(instance), configuredPreset = active;
+      const card = cardsLib.mountTopicCard(board, topic, { client, running: () => !!run, instanceId: id, width: typeof instance === 'string' ? 'block' : instance.width, cameraSettings: typeof instance === 'string' ? preset().camera : instance.camera,
+        configureCamera: camera => save(document => setCamera(document, configuredPreset, id, camera), false) });
       card.element.draggable = true;
-      card.element.addEventListener('dragstart', (e) => { dragged = topic; clearDrop(); e.dataTransfer?.setData('text/plain', topic); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; card.element.classList.add('dragging'); });
+      card.element.addEventListener('dragstart', (e) => { if (e.target.closest('button,select,input') && !e.target.closest('.debug-drag-handle')) { e.preventDefault(); return; } dragged = id; clearDrop(); e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; card.element.classList.add('dragging'); });
       card.element.addEventListener('dragend', () => { dragged = null; clearDrop(); card.element.classList.remove('dragging'); });
-      card.element.addEventListener('dragover', (e) => { if (dragged && dragged !== topic) { e.preventDefault(); clearDrop(); card.element.dataset.dropSlot = ''; if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; } });
+      card.element.addEventListener('dragover', (e) => { if (incoming || dragged && dragged !== id) { e.preventDefault(); clearDrop(); card.element.dataset.dropSlot = ''; if (e.dataTransfer) e.dataTransfer.dropEffect = incoming ? 'copy' : 'move'; } });
       card.element.addEventListener('dragleave', (e) => { if (!card.element.contains(e.relatedTarget)) delete card.element.dataset.dropSlot; });
       card.element.addEventListener('drop', (e) => {
-        e.preventDefault();
-        const moved = dragged; dragged = null; clearDrop();
-        if (moved && moved !== topic) void editCards(cards => moveCard(cards, moved, topic));
+        e.preventDefault(); e.stopPropagation();
+        const moved = dragged, added = incoming; dragged = null; incoming = null; clearDrop();
+        if (added) void editCards(cards => addWidget(cards, added, cards.findIndex(item => cardKey(item) === id)));
+        else if (moved && moved !== id) void editCards(cards => moveCard(cards, moved, id));
       });
       card.element.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-drag-handle', 'aria-label': `Move ${card.element.querySelector('.app-debug-card-title').textContent}; use arrow keys`, 'data-no-tooltip': true, 'data-app-icon': 'grip', onkeydown: event => {
         const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
         if (!direction) return;
         event.preventDefault();
-        const cards = preset().cards, from = cards.indexOf(topic), to = from + direction;
+        const cards = preset().cards, from = cards.findIndex(item => cardKey(item) === id), to = from + direction;
         if (to < 0 || to >= cards.length) return;
-        void editCards(items => moveCard(items, topic, cards[to])).then(() => board.querySelector(`[data-topic="${topic}"] .debug-drag-handle`)?.focus({ preventScroll: true }));
+        void editCards(items => moveCard(items, id, cardKey(cards[to]))).then(() => board.querySelector(`[data-instance="${id}"] .debug-drag-handle`)?.focus({ preventScroll: true }));
       } }));
-      card.tools.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-remove', 'aria-label': `Remove ${topic}`, 'data-no-tooltip': true, 'data-app-icon': 'close', onclick: () => void editCards(cards => removeCard(cards, topic)) }));
+      card.tools.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-remove', 'aria-label': `Remove ${topic}`, 'data-no-tooltip': true, 'data-app-icon': 'close', onclick: () => void editCards(cards => removeCard(cards, id)) }));
+      widthCleanups.push(mountWidthControl(card, configuredPreset, id));
       mounted.push(card);
     }
   }
   function renderLibrary() {
     library.replaceChildren();
     for (const group of libraryGroups({ declarations: client.declarations, values: client.values, plugins: client.plugins, running: !!run, appName: run?.name, cards: preset()?.cards ?? [] })) {
-      const list = h(doc, 'div', { class: 'debug-library-group' }, h(doc, 'h3', { class: 'xrb-section-label', text: group.group }));
+      const list = h(doc, 'div', { class: 'debug-library-group' }, h(doc, 'h2', { text: group.group }));
       for (const entry of group.entries) {
-        const box = h(doc, 'input', { type: 'checkbox', 'data-topic': entry.topic });
-        box.checked = entry.checked;
-        box.addEventListener('change', () => void editCards(cards => box.checked ? addCard(cards, entry.topic) : removeCard(cards, entry.topic)));
-        list.append(h(doc, 'label', { class: `toggle debug-library-entry${entry.available ? '' : ' unavailable'}` }, box, doc.createTextNode(` ${entry.title}`),
-          entry.reason && entry.reason !== 'No app is running.' ? h(doc, 'span', { class: 'xrb-help debug-library-reason', text: entry.reason }) : null));
+        const item = h(doc, 'button', { type: 'button', draggable: 'true', class: `debug-library-entry debug-widget-item${entry.available ? '' : ' unavailable'}`, 'data-topic': entry.topic, 'aria-label': `Add ${entry.title}`, 'data-no-tooltip': true, onclick: () => void editCards(cards => addWidget(cards, entry.topic)) },
+          h(doc, 'span', { 'data-app-icon': 'grip', 'aria-hidden': 'true' }), h(doc, 'span', { text: entry.title }),
+          entry.reason && entry.reason !== 'No app is running.' ? h(doc, 'span', { class: 'xrb-help debug-library-reason', text: entry.reason }) : null);
+        item.addEventListener('dragstart', event => { incoming = entry.topic; dragged = null; event.dataTransfer?.setData('text/plain', entry.topic); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'; });
+        item.addEventListener('dragend', () => { incoming = null; clearDrop(); });
+        list.append(item);
       }
       library.append(list);
     }
   }
-  function renderPresets() {
-    presetsBox.replaceChildren();
-    const doc0 = store.document;
-    const selectBox = h(doc, 'select', { id: 'debug-preset', 'aria-label': 'Preset' });
-    for (const p of doc0.presets) selectBox.append(h(doc, 'option', { value: p.id, text: p.id === doc0.defaultPreset ? `${p.name} (default)` : p.name }));
-    selectBox.value = active;
-    selectBox.addEventListener('change', () => select(selectBox.value));
-    const name = h(doc, 'input', { id: 'debug-preset-name', maxlength: 60, 'aria-label': 'Preset name' });
-    name.value = preset()?.name ?? '';
-    const guard = (fn) => async () => { try { await fn(); } catch (error) { notify(error.message, 'warn'); } };
-    let confirmDelete = false;
-    const del = h(doc, 'button', { type: 'button', id: 'debug-preset-delete', text: 'Delete', disabled: doc0.presets.length <= 1 });
-    del.addEventListener('click', guard(async () => {
-      if (!confirmDelete) { confirmDelete = true; del.textContent = 'Confirm delete'; del.classList.add('danger'); return; }
-      const next = deletePreset(store.document, active); active = next.defaultPreset; await save(next);
-    }));
-    presetsBox.append(
-      h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Preset'), selectBox),
-      h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Name'), name),
-      h(doc, 'div', { class: 'xrb-button-row debug-preset-actions' },
-        h(doc, 'button', { type: 'button', id: 'debug-preset-rename', text: 'Rename', onclick: guard(() => save(renamePreset(store.document, active, name.value))) }),
-        h(doc, 'button', { type: 'button', id: 'debug-preset-add', text: 'Add', onclick: guard(async () => { const r = addPreset(store.document, 'New preset'); active = r.id; await save(r.document); }) }),
-        h(doc, 'button', { type: 'button', id: 'debug-preset-duplicate', text: 'Duplicate', onclick: guard(async () => { const r = duplicatePreset(store.document, active); active = r.id; await save(r.document); }) }),
-        del),
-      h(doc, 'div', { class: 'xrb-button-row debug-preset-actions' },
-        h(doc, 'button', { type: 'button', id: 'debug-preset-default', text: 'Set as default', disabled: active === doc0.defaultPreset, onclick: guard(() => save(setDefaultPreset(store.document, active))) }),
-        h(doc, 'button', { type: 'button', id: 'debug-preset-reset', text: 'Reset to defaults', 'data-tooltip': 'Restore Performance, Cameras and Everything; your presets stay.', onclick: guard(async () => {
-          store = await api('POST', '/api/debug/presets/reset', { revision: store.revision });
-          if (!store.document.presets.some(p => p.id === active)) active = store.document.defaultPreset;
-          render();
-        }) })));
-  }
+  const menuState = () => ({ presets: store.document.presets, selected: active, defaultId: store.document.defaultPreset });
+  const presetUI = presetMenu(presetsBox, {
+    classPrefix: 'debug', confirmDelete: true, maxName: 60,
+    onError: error => notify(error.message, 'warn'),
+    load: async () => {
+      const next = await api('GET', '/api/debug/presets');
+      const changed = JSON.stringify(next.document) !== JSON.stringify(store.document);
+      store = next;
+      if (!preset()) active = store.document.defaultPreset;
+      if (changed) render();
+      return menuState();
+    },
+    mutate: async (operation, args) => {
+      await saving;
+      if (operation === 'select') select(args.id);
+      else if (operation === 'rename') await save(renamePreset(store.document, args.id, args.name));
+      else if (operation === 'reorder') await save(reorderPreset(store.document, args.id, args.index), false);
+      else if (operation === 'delete') {
+        const next = deletePreset(store.document, args.id);
+        if (active === args.id) active = next.defaultPreset;
+        await save(next); select(active);
+      } else {
+        const result = operation === 'duplicate' ? duplicatePreset(store.document, args.id) : addPreset(store.document, args.name);
+        const document = operation === 'duplicate' ? renamePreset(result.document, result.id, args.name) : result.document;
+        active = result.id; await save(document); select(active);
+      }
+      return menuState();
+    },
+    reset: async () => {
+      await saving;
+      store = await api('POST', '/api/debug/presets/reset', { revision: store.revision });
+      if (!preset()) active = store.document.defaultPreset;
+      select(active);
+    },
+  });
+  function renderPresets() { presetUI.refresh(menuState()); }
   function renderOverlay() {
     if (!overlayBox) return;
-    overlayBox.replaceChildren();
-    const value = preset().overlay;
-    for (const [key, label, choices] of [['position', 'Position', ['top', 'bottom', 'left', 'right', 'fill']], ['size', 'Size', ['small', 'medium', 'large']]]) {
+    stopShortcut(); stopPosition(); overlayBox.replaceChildren();
+    const value = overlayDefaults(store.document);
+    const positionSlot=h(doc,'span',{id:'debug-overlay-position'});
+    const position=positionPicker(positionSlot,value,patch=>void save(document=>setOverlay(document,active,{...overlayDefaults(document),...patch}),false));
+    overlayBox.append(h(doc,'div',{class:'xrb-field-label'},doc.createTextNode('Position'),positionSlot));
+    stopPosition=()=>position.dispose();
+    for (const [key, label, choices] of [['size', 'Size', ['small', 'medium', 'large']]]) {
       const input = h(doc, 'select', { id: `debug-overlay-${key}`, 'aria-label': label });
       for (const choice of choices) input.append(h(doc, 'option', { value: choice, text: choice[0].toUpperCase() + choice.slice(1) }));
       input.value = value[key];
-      input.addEventListener('change', () => void save(setOverlay(store.document, active, { ...preset().overlay, [key]: input.value })));
+      input.addEventListener('change', () => void save(document => setOverlay(document, active, { ...overlayDefaults(document), [key]: input.value }), false));
       overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode(label), input));
     }
-    const opacity = h(doc, 'input', { type: 'range', id: 'debug-overlay-opacity', min: 0, max: 1, step: .05, 'aria-label': 'Background opacity' });
+    const opacity = h(doc, 'input', { type: 'range', class: 'xrb-range', 'data-xrb-range-fill': true, id: 'debug-overlay-opacity', min: 0, max: 1, step: .01, 'aria-label': 'Background opacity' });
     opacity.value = value.opacity;
-    opacity.addEventListener('change', () => void save(setOverlay(store.document, active, { ...preset().overlay, opacity: Number(opacity.value) })));
-    overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Background opacity'), opacity),
-      h(doc, 'p', { class: 'xrb-help', text: `Shortcut: ${shortcut}. Change it in Settings → Debug. Applies on the next app start.` }));
+    const percent = h(doc, 'input', { type: 'number', id: 'debug-overlay-opacity-percent', min: 0, max: 100, step: 1, 'aria-label': 'Background opacity percent' });
+    percent.value = Math.round(value.opacity * 100);
+    opacity.addEventListener('input', () => { percent.value = Math.round(Number(opacity.value) * 100); });
+    percent.addEventListener('input', () => { if (percent.value !== '' && percent.validity.valid) opacity.value = Number(percent.value) / 100; });
+    const saveOpacity = event => { if (event.target === percent && percent.value !== '' && percent.validity.valid) opacity.value = Number(percent.value) / 100; if (percent.value !== '' && percent.validity.valid) void save(document => setOverlay(document, active, { ...overlayDefaults(document), opacity: Number(opacity.value) }), false); };
+    opacity.addEventListener('change', saveOpacity); percent.addEventListener('change', saveOpacity);
+    const recording = h(doc, 'button', { type: 'button', id: 'debug-overlay-shortcut', class: 'debug-shortcut-button', 'aria-label': 'Record overlay shortcut', 'data-no-tooltip': true });
+    const hint = h(doc, 'p', { class: 'xrb-help', role: 'status', text: 'Click the shortcut, then press keys. Escape cancels. Shortcut changes apply on the next app start.' });
+    stopShortcut = shortcutRecorder(recording, { value: shortcut, onError: message => { hint.textContent = message; }, onCommit: async next => {
+      const saved = await api('PUT', '/api/debug/shortcut', { shortcut: next, revision: shortcutRevision }); shortcut = saved.shortcut; shortcutRevision = saved.revision;
+      hint.textContent = 'Shortcut saved. Applies on the next app start.';
+    } });
+    overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Opacity'), h(doc, 'span', { class: 'debug-opacity-controls' }, percent, opacity)),
+      h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Shortcut'), recording), hint);
   }
   function render() {
     if (disposed || !store) return;
@@ -220,14 +306,18 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   doc.defaultView?.addEventListener('focus', onPlugins);
   const status = await api('GET', '/api/debug');
   shortcut = status.shortcut ?? shortcut;
+  const savedShortcut = await api('GET', '/api/debug/shortcut').catch(() => null);
+  if (savedShortcut) { shortcut = savedShortcut.shortcut; shortcutRevision = savedShortcut.revision; }
   await load();
   return () => {
     disposed = true;
+    board.removeEventListener('dragover', paletteOver); board.removeEventListener('drop', paletteDrop);
     source.removeEventListener('run', onRun);
     source.removeEventListener('plugins-changed', onPlugins);
     doc.defaultView?.removeEventListener('focus', onPlugins);
     if (!events) source.close();
-    stopDeclarations();
+    stopDeclarations(); presetUI.dispose(); stopShortcut(); stopPosition();
+    for (const cleanup of widthCleanups) cleanup();
     for (const card of mounted) card.dispose();
     client.close();
   };

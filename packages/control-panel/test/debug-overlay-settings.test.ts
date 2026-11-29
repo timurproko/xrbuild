@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { validShortcut, shortcutFromEvent, installShortcutCapture } from '../ui/shortcut.js';
+import { validShortcut, shortcutFromEvent, installShortcutCapture, formatShortcut, mountShortcutRecorder } from '../ui/shortcut.js';
 import { validateSettings, effectiveSettings, type PluginSetting } from '../src/plugin-manager.ts';
 import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';
+import { FakeDocument } from '../../charts/test/fake-dom.js';
 
 test('debug scratch uses the core artifact root rather than the package cwd', () => {
   assert.equal(debugScratchRoot({}), path.join(REPO, '.artifacts'));
@@ -36,6 +37,18 @@ test('key capture keeps the previous shortcut on rejection and emits changes onl
   press('Escape', 'Escape'); assert.equal(input.value, 'F2'); assert.match(reason, /reserved/); assert.deepEqual(changes, []);
   press('d', 'KeyD', true); assert.equal(input.value, 'Ctrl+KeyD'); assert.equal(reason, ''); assert.deepEqual(changes, ['input', 'change']);
 });
+test('button shortcut capture displays readable keys while retaining canonical saved codes', async () => {
+  assert.equal(formatShortcut('Ctrl+KeyD'),'Ctrl+D');assert.equal(formatShortcut('Alt+Digit1'),'Alt+1');
+  const button=new FakeDocument().createElement('button'),saved:string[]=[],errors:string[]=[];
+  const dispose=mountShortcutRecorder(button,{value:'Ctrl+KeyD',onCommit:async(value:string)=>{saved.push(value)},onError:(message:string)=>errors.push(message)});
+  assert.equal(button.textContent,'Ctrl+D');
+  button.dispatch('click');assert.equal(button.textContent,'Press shortcut…');
+  button.dispatch('keydown',{key:'Escape',code:'Escape'});assert.equal(button.textContent,'Ctrl+D');assert.deepEqual(saved,[]);
+  button.dispatch('click');button.dispatch('keydown',{key:'x',code:'KeyX'});assert.equal(saved.length,0);assert.equal(errors.length,1);
+  button.dispatch('keydown',{key:'x',code:'KeyX',ctrlKey:true});await new Promise(resolve=>setTimeout(resolve,0));
+  assert.deepEqual(saved,['Ctrl+KeyX']);assert.equal(button.textContent,'Ctrl+X');dispose();assert.equal(button.listenerCount(),0);
+});
+
 test('launch resolution freezes the chosen preset, None omits it, and the shortcut is read afresh', async () => {
   const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'overlay-settings-'));
@@ -45,6 +58,8 @@ test('launch resolution freezes the chosen preset, None omits it, and the shortc
     assert.deepEqual(config?.preset.cards, ['core.frame', 'core.cameras']);
     assert.equal(config?.shortcut, 'Ctrl+KeyD'); assert.equal(config?.module, 'http://127.0.0.1:1234/debug/tools/cards.mjs');
     assert.equal(await tools.resolve('none', 'http://127.0.0.1'), undefined);
+    const inactive=await tools.nativeConfig('none','http://127.0.0.1');assert.equal(inactive?.available,false);assert.equal(inactive?.shortcut,'Ctrl+KeyD');assert.deepEqual(inactive?.preset.cards,[],'managed availability keeps only the shell shortcut, not widgets');
+    assert.equal(await tools.packageSnapshot('none'),undefined,'offline packages still omit inactive Debug entirely');
     const dir = path.join(root, 'config/plugins/debug'); await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify({ shortcut: 'Alt+F3' }));
     assert.equal((await tools.status()).shortcut, 'Alt+F3');

@@ -30,5 +30,31 @@ variant; the Fields and controls gallery includes enabled and disabled examples.
 ## Sidebar cards and add actions
 
 Shared workspace sidebars fit their content, capped by available viewport height with internal
-scrolling for longer lists. Hands and Debug use the same content-fit behavior for their right panels.
-Shared add-action buttons retain a solid border in idle, hover and keyboard-focus states.
+scrolling for longer lists. Hands and Debug use the same content-fit behavior and shared 340px default width for their right panels, including when first opened on a narrow viewport. Sidebars clamp to the shared 270px compact minimum; saved widths remain independent. Sidebar add actions use the card's normal 16px bottom inset without an extra trailing margin.
+
+Hands tabs prefer text, then switch together to Setup (gear), Transform (3D axes), Display (eye), Mesh (hand) and Log (console) icons. Only if the icons also cannot fit do tabs enter the more menu; the selected tab stays visible and all tabs retain accessible names.
+Shared add-action buttons retain a solid border in idle, hover and keyboard-focus states. Their hover uses the same surface, neutral border and foreground text as regular sidebar items; keyboard focus keeps the shared focus ring.
+
+Header Play/Stop buttons and FPS badges share `--xrb-header-control-h` (34px). Run buttons stay square with unchanged accessible Start/Stop labels and keyboard focus treatment.
+
+## Tabs and search underline
+
+Text, compact, activity, icon and legacy tabs share the same 1px rounded accent underline, aligned to the divider. Search uses that same thickness across its field. `installTabs()` enhances every ARIA tablist and search bar; selection changes animate, while entry/resize snaps into place and reduced motion disables transitions. Hosts still own selection and panels. Selected text/icons and sidebar choice-list items use the bright theme foreground (white in dark mode), while inactive entries stay muted.
+
+Tab clicks and keyboard selection reuse Apps' shared 220ms card-height transition for both growth and shrinkage. Rapid switches retarget from the current height, reduced motion skips animation, and completion restores natural height and scrolling. Transient overflow is hidden from native and overlay scrollbars until the transition settles; tab-strip underlines are not clipped.
+
+Icon tabs use shared `xrb-tab-icon`, `xrb-tab-label`, `xrb-tab-action` and `data-icon-tabs` primitives. Leading and trailing icon frames have equal optical insets, including after overflow changes which tab is first visible. The Design navigation examples show both text and icon variants.
+
+## Delayed page loading
+
+`ui/page-loading.js` shares Loading across Apps, Plugins, Settings, Hands, Debug, Cameras and Design. It is suppressed for loads below 400ms and stays until critical view initialization, document resources, non-lazy images and fonts settle. During pending loads the header shows only its title and page menu; status/maintenance labels, FPS, run controls and case pickers return after readiness. The menu stays usable; layout measurements are preserved while pending content is inert and hidden. Optional background status scans do not gate Apps. Overlapping view loads share one lifecycle and page exit cancels delayed feedback.
+
+## Names, presets and portable controls
+
+`mountPresetMenu()` opens immediately: it primes a cached read, displays cached choices (or a cold loading row) synchronously, and refreshes in the background without disabling its icon. Writes remain serialized and revision-protected; late reads cannot reopen a dismissed menu or overwrite a completed mutation. Hands legacy preset import is deduplicated and remains retryable.
+
+`mountNameEditor()` in `ui/name-editor.js` is shared by Apps and the Hands/Debug preset menus. It retains the label's font size at regular weight, uses full-width fields and common active outlines, and places Apply before Cancel. Action hover uses the neutral foreground. Apps cancellation is immediate and makes no server refresh request; preset names use normal field padding instead of reserving the drag-grip indent.
+
+`ui/dom-controls.js` contains dependency-free dropdown, grouped-position, number-stepper and drag-range primitives. The panel design system reuses its number controls and grouped picker, and hosted overlays load the same source in an isolated shadow root. Packaging copies it as `app-debug/dom-controls.mjs`; it has no panel, plugin or external stylesheet dependency. Its explicit pointer handling supports native mouse dragging and emulated hand pointers.
+
+Preset rows are draggable, support Alt+Up/Down, and use the first row as the implicit default. Reordering preserves selection and revision protection. Explicit-save settings cards show a right-aligned **Not saved** label only while their values differ from saved values.

@@ -21,7 +21,7 @@ export function installOverlayScrollbars(doc = document) {
     if (records.some(record => !own(record.target) && (record.type === 'attributes'
       || [...record.addedNodes, ...record.removedNodes].some(node => !own(node))))) schedule(true);
   });
-  mutations.observe(doc.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','hidden','open','data-xrb-scrollbar']});
+  mutations.observe(doc.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','hidden','open','data-xrb-scrollbar','data-xrb-height-animating']});
   const setStyle = (element, key, value) => {if (element.style[key] !== value) element.style[key] = value;};
   const idFor = element => {
     if (element.id) return element.id;
@@ -94,7 +94,7 @@ export function installOverlayScrollbars(doc = document) {
     return state;
   }
   function visible(element) {
-    if (!element.isConnected || element.closest('[hidden], [data-xrb-scrollbar="none"]')) return false;
+    if (!element.isConnected || element.closest('[hidden], [data-xrb-scrollbar="none"], [data-xrb-height-animating]')) return false;
     if (typeof element.checkVisibility === 'function' && !element.checkVisibility({visibilityProperty:true, opacityProperty:true, contentVisibilityAuto:true})) return false;
     const box = element.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return false;

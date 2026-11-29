@@ -12,6 +12,28 @@ export function shortcutFromEvent(event) {
   const value = `${event.ctrlKey ? 'Ctrl+' : ''}${event.altKey ? 'Alt+' : ''}${event.shiftKey ? 'Shift+' : ''}${event.code}`;
   return validShortcut(value) ? value : null;
 }
+export function formatShortcut(value) { return String(value).split('+').map(key => key.replace(/^Key(?=[A-Z]$)|^Digit(?=[0-9]$)/, '')).join('+'); }
+/** A button records a chord only after explicit activation; invalid keys never open a native validity bubble. */
+export function mountShortcutRecorder(button, { value, onCommit, onError = () => {} }) {
+  let current = value, recording = false, busy = false, disposed = false;
+  const render = () => { if (disposed) return; button.textContent = recording ? 'Press shortcut…' : formatShortcut(current); button.setAttribute('aria-pressed', String(recording)); button.disabled = busy; };
+  const cancel = () => { recording = false; render(); };
+  const click = () => { if (!busy) { recording = !recording; button.removeAttribute('aria-invalid'); render(); } };
+  const key = async event => {
+    if (!recording || event.key === 'Tab') return;
+    event.preventDefault(); event.stopPropagation();
+    if (event.key === 'Escape') { cancel(); return; }
+    if (event.repeat || /^(Control|Alt|Shift|Meta)$/.test(event.key)) return;
+    const next = shortcutFromEvent(event);
+    if (!next) { button.setAttribute('aria-invalid', 'true'); onError('Use Ctrl or Alt with a key, or a function key. Escape cancels.'); return; }
+    recording = false; busy = true; render();
+    try { await onCommit(next); if (!disposed) { current = next; button.removeAttribute('aria-invalid'); } }
+    catch (error) { if (!disposed) onError(error.message); }
+    finally { busy = false; render(); }
+  };
+  button.addEventListener('click', click); button.addEventListener('keydown', key); button.addEventListener('blur', cancel); render();
+  return () => { disposed = true; button.removeEventListener('click', click); button.removeEventListener('keydown', key); button.removeEventListener('blur', cancel); };
+}
 export function installShortcutCapture(root) {
   const keydown = event => {
     const input = event.target;

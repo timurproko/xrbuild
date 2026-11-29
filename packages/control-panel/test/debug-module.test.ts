@@ -41,8 +41,8 @@ test('built-in presets, validation and reset keep user presets', () => {
   const added = presets.addPreset(edited, 'Mine', ['core.frame']);
   assert.equal(added.id, 'mine-2');
   const reset = presets.resetPresets(presets.setDefaultPreset(added.document, added.id));
-  assert.deepEqual(reset.presets.slice(0, 3), presets.defaultPresets().presets, 'built-ins return to their cards and names');
-  assert.deepEqual(reset.presets[3], { id: 'mine-2', name: 'Mine 2', cards: ['core.frame'], overlay: presets.DEFAULT_OVERLAY }, 'user presets remain');
+  assert.deepEqual(reset.presets.slice(1), presets.defaultPresets().presets, 'built-ins return to their cards and names');
+  assert.deepEqual(reset.presets[0], { id: 'mine-2', name: 'Mine 2', cards: ['core.frame'], overlay: presets.DEFAULT_OVERLAY }, 'user presets remain');
   assert.equal(reset.defaultPreset, 'mine-2');
 });
 
@@ -82,6 +82,16 @@ test('presets menu edits: add, rename, duplicate, delete', () => {
   assert.throws(() => presets.deletePreset(one, 'a'), /at least one/);
 });
 
+test('preset ordering makes the first entry default while preserving widget instances and old explicit defaults',()=>{
+  const before=presets.setWidth(presets.defaultPresets(),'cameras','core.cameras','fill');
+  const after=presets.reorderPreset(before,'cameras',0);
+  assert.equal(after.defaultPreset,'cameras');assert.equal(after.presets[0].id,'cameras');
+  assert.deepEqual(after.presets[0].cards,before.presets[1].cards);assert.equal(presets.resolveAppPreset(after,'').id,'cameras');
+  assert.equal(presets.resolveAppPreset(after,'performance').id,'performance');
+  assert.equal(presets.validatePresets({...before,defaultPreset:'everything'}).presets[0].id,'everything');
+  for(const index of [-1,99,1.5])assert.throws(()=>presets.reorderPreset(before,'cameras',index),/position/);
+});
+
 test('board ordering: add at the end, remove, drag onto another card takes its position', () => {
   let cards = presets.addCard(['core.frame'], 'core.session');
   assert.deepEqual(cards, ['core.frame', 'core.session']);
@@ -117,7 +127,9 @@ test('old presets gain overlay defaults; overlay edits and duplicates survive va
   assert.deepEqual(doc.presets[0].overlay, { position: 'top', opacity: .7, size: 'medium' });
   const options = { position: 'right', opacity: .25, size: 'large' };
   const edited = presets.setOverlay(doc, 'old', options);
-  assert.deepEqual(presets.duplicatePreset(edited, 'old').document.presets.at(-1).overlay, options);
+  const duplicated = presets.duplicatePreset(edited, 'old');
+  assert.deepEqual(duplicated.document.overlay, options);
+  for (const preset of duplicated.document.presets) assert.deepEqual(presets.resolveAppPreset(duplicated.document, preset.id).preset.overlay, options, 'all presets use shared defaults');
   assert.deepEqual(presets.validatePresets(edited), edited);
   for (const overlay of [{ ...options, position: 'float' }, { ...options, opacity: 2 }, { ...options, size: 'huge' }])
     assert.throws(() => presets.setOverlay(doc, 'old', overlay), /overlay/);
@@ -183,9 +195,9 @@ function hostMessage(op: object, type = MSG_DEBUG) {
   return out.buffer;
 }
 const controls = (socket: FakeSocket) => socket.sent.map(b => JSON.parse(new TextDecoder().decode(new Uint8Array(b, 16))));
-function image(stream: number, w: number, h: number, label = 'IR') {
-  const l = new TextEncoder().encode(label), out = new Uint8Array(16 + 12 + l.length + 20 + w * h), v = new DataView(out.buffer);
-  out[0] = 10 + stream; out[1] = 2; out[16] = stream; out[17] = 1; out[18] = 1; out[19] = l.length;
+function image(stream: number, w: number, h: number, label = 'IR', rgb = false) {
+  const l = new TextEncoder().encode(label), out = new Uint8Array(16 + 12 + l.length + 20 + w * h * (rgb ? 3 : 1)), v = new DataView(out.buffer);
+  out[0] = 10 + stream; out[1] = 2; out[16] = stream; out[17] = rgb ? 2 : 1; out[18] = 1; out[19] = l.length;
   v.setUint16(20, w, true); v.setUint16(22, h, true); v.setUint16(24, w * 2, true); v.setUint16(26, h * 2, true);
   out.set(l, 28); v.setFloat32(28 + l.length, 4, true); v.setFloat32(28 + l.length + 16, 0.9, true);
   return out.buffer;
@@ -289,13 +301,88 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   client.emit('core.session', { declaration: CORE_TOPICS['core.session'], values: { uptime: 125, clients: 2, handState: 'running', handsHz: 60, hands: 1, eyeSize: '1920x1080', latencyMs: 31 } });
   assert.match(card('core.session').textContent, /2m 05s/); assert.match(card('core.session').textContent, /1920x1080/);
   client.emit('core.cameras', { declaration: CORE_TOPICS['core.cameras'] });
-  assert.match(card('core.cameras').textContent, /No stream/);
-  client.emit('core.cameras', { declaration: CORE_TOPICS['core.cameras'], image: decodeImage(image(1, 2, 2, 'Colour')) });
-  assert.doesNotMatch(card('core.cameras').textContent, /No stream/);
+  assert.equal(card('core.cameras').byClass('app-debug-image-empty')[0].hidden, false);
+  assert.ok(card('core.cameras').byClass('app-debug-card-note').every((e: any) => e.hidden), 'no warning footer replaces the neutral preview placeholder');
+  client.emit('core.cameras', { declaration: CORE_TOPICS['core.cameras'], image: decodeImage(image(1, 2, 2, 'Colour', true)) });
+  assert.equal(card('core.cameras').byClass('app-debug-image-empty')[0].hidden, true);
   assert.match(card('core.cameras').textContent, /Colour · 1 box/);
   view.dispose();
   assert.equal(root.children.length, 0);
   assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'disposing unsubscribes every card');
+});
+
+test('camera preview keeps camera and image-mode choices separate, never falling back to another stream', () => {
+  const lib = createCards(charts), client = fakeClient(), root = doc();
+  const view = lib.mountCards(root, ['core.cameras'], { client, configureCamera: () => {} });
+  const body = root.ownerDocument.body;
+  const card = root.children[0], camera = body.byClass('app-debug-camera-select')[0], mode = body.byClass('app-debug-camera-mode')[0];
+  const empty = card.byClass('app-debug-image-empty')[0], caption = card.byClass('app-debug-image-caption')[0];
+  const emit = (stream: number, label: string, rgb = false) => client.emit('core.cameras', { declaration: CORE_TOPICS['core.cameras'], image: decodeImage(image(stream, 2, 2, label, rgb)) });
+  assert.equal(mode.value, 'rgb'); assert.equal(camera.disabled, true); assert.equal(empty.hidden, false);
+  emit(0, 'Camera 1 IR'); emit(1, 'Camera 1 RGB', true); emit(2, 'Camera 2 IR');
+  assert.deepEqual(camera.children.map((o: any) => o.textContent), ['Automatic', 'Camera 1', 'Camera 2']);
+  assert.equal(camera.value, ''); assert.match(caption.textContent, /Camera 1 RGB/);
+  camera.value = 'Camera 2'; camera.dispatch('change');
+  assert.equal(empty.hidden, false); assert.equal(caption.textContent, '', 'missing RGB must not show Camera 1 RGB or Camera 2 IR');
+  mode.value = 'ir'; mode.dispatch('change');
+  assert.equal(empty.hidden, true); assert.match(caption.textContent, /Camera 2 IR/);
+  emit(1, 'Camera 1 RGB', true);
+  assert.match(caption.textContent, /Camera 2 IR/, 'other-device packets cannot retarget the selection');
+  mode.value = 'rgb'; mode.dispatch('change'); emit(3, 'Camera 2 colour', true);
+  assert.equal(empty.hidden, true); assert.match(caption.textContent, /Camera 2 colour/);
+  assert.deepEqual(camera.children.map((o: any) => o.textContent), ['Automatic', 'Camera 1', 'Camera 2']);
+  client.emit('core.cameras', {});
+  assert.equal(empty.hidden, false); assert.equal(caption.textContent, ''); assert.equal(camera.value, 'Camera 2', 'disconnection retains configured identity without falling back');
+  assert.equal(mode.value, 'rgb');
+  assert.equal(card.byClass('app-debug-image')[0].children[0].context.calls.at(-1).name, 'clearRect');
+  camera.value = ''; camera.dispatch('change');
+  emit(0, 'IR'); emit(1, 'RGB', true);
+  assert.deepEqual(camera.children.map((o: any) => o.textContent), ['Automatic', 'Stream 1', 'Stream 2'], 'ambiguous labels never fabricate a physical-camera pairing');
+  assert.equal(empty.hidden, false, 'an unidentified IR stream does not silently fall back to another RGB stream');
+  view.dispose(); assert.equal(camera.listenerCount(), 0); assert.equal(mode.listenerCount(), 0);
+});
+
+test('widget widths are binary, survive edits and legacy migration, and reach read-only cards', () => {
+  let document = presets.defaultPresets();
+  document = presets.setWidth(document, 'performance', 'core.system', 'fill');
+  let widget = document.presets[0].cards.at(-1);
+  assert.deepEqual(widget, { id: 'core.system', topic: 'core.system', width: 'fill' });
+  const duplicate = presets.duplicatePreset(document, 'performance');
+  assert.equal(duplicate.document.presets.at(-1).cards.at(-1).width, 'fill');
+  assert.throws(() => presets.setWidth(document, 'performance', 'core.system', '540px'), /valid topics/);
+  document = presets.setWidth(document, 'cameras', 'core.cameras', 'fill');
+  document = presets.setCamera(document, 'cameras', 'core.cameras', { device: 'Camera 2', mode: 'ir' });
+  widget = document.presets[1].cards.at(-1);
+  assert.equal(widget.width, 'fill', 'camera edits must not erase sizing');
+  document = presets.setWidth(document, 'cameras', 'core.cameras', 'block');
+  assert.deepEqual(document.presets[1].cards.at(-1).camera, { device: 'Camera 2', mode: 'ir' });
+  const root = doc(), client = fakeClient(), view = createCards(charts).mountCards(root, document.presets[0].cards, { client });
+  assert.equal(root.children.at(-1).dataset.width, 'fill');
+  assert.equal(root.children[0].dataset.width, 'block');
+  assert.equal(root.byClass('debug-size-handle').length, 0, 'read-only views never expose resizing');
+  view.dispose();
+});
+
+test('independent camera instances preserve options through presets, duplication and read-only mounts', () => {
+  let document = presets.defaultPresets();
+  let cards = presets.addWidget([], 'core.cameras'); cards = presets.addWidget(cards, 'core.cameras');
+  assert.notEqual(cards[0].id, cards[1].id);
+  document = presets.setCards(document, 'cameras', cards);
+  document = presets.setCamera(document, 'cameras', cards[0].id, { device: 'Camera 2', mode: 'rgb' });
+  document = presets.setCamera(document, 'cameras', cards[1].id, { device: 'Camera 2', mode: 'ir' });
+  const saved = presets.validatePresets(JSON.parse(JSON.stringify(document))).presets.find((p: any) => p.id === 'cameras');
+  assert.deepEqual(saved.cards.map((c: any) => c.camera.mode), ['rgb', 'ir']);
+  const duplicate = presets.duplicatePreset(document, 'cameras');
+  assert.deepEqual(duplicate.document.presets.at(-1).cards, saved.cards);
+  assert.equal(presets.removeCard(saved.cards, cards[0].id).length, 1);
+  assert.deepEqual(presets.moveCard(saved.cards, cards[0].id, cards[1].id).map((c: any) => c.id), [cards[1].id, cards[0].id]);
+  const root = doc(), client = fakeClient(), view = createCards(charts).mountCards(root, saved.cards, { client });
+  assert.equal(root.byClass('app-debug-widget-settings-button').length, 0);
+  assert.equal(root.byClass('app-debug-camera-controls').length, 0, 'app/overlay render only configured output');
+  for (const [stream, rgb] of [[0, true], [1, false]] as const) client.emit('core.cameras', { declaration: CORE_TOPICS['core.cameras'], image: decodeImage(image(stream, 2, 2, `Camera 2 ${rgb ? 'RGB' : 'IR'}`, rgb)) });
+  assert.deepEqual(root.byClass('app-debug-image-label').map((e: any) => e.textContent), ['RGB', 'IR']);
+  assert.ok(root.byClass('app-debug-image-empty').every((e: any) => e.hidden));
+  view.dispose();
 });
 
 for (const theme of ['light', 'dark']) {
@@ -323,7 +410,8 @@ for (const theme of ['light', 'dark']) {
     assert.match(gpu, /GPU–/);
     assert.match(memory, /13\.5 GB \/ 63\.4 GB/);
     assert.match(video, /590 MB \/ 23\.6 GB/);
-    assert.equal(na(), 1, 'GPU shows as unavailable, the others keep updating');
+    assert.equal(na(), 0, 'unavailable meters never add warning rows');
+    assert.equal(card.byClass('app-debug-machine-meter')[1].dataset.state, 'unavailable', 'only the missing measurement is dimmed');
     assert.deepEqual(card.byClass('app-chart-meter').map((m: any) => m.children[0].children[0].textContent), ['CPU', 'GPU', 'RAM', 'VRAM']);
     const fills = card.byClass('app-chart-meter').map((m: any) => m.children[1].children[0].style.background);
     assert.equal(fills[0], tokens['--ok'], 'CPU retains its series identity even while under high load');
@@ -366,10 +454,12 @@ test('idle widgets keep empty layouts without repeated no-app notes and retain a
   assert.match(root.children[0].textContent, /1% low/, 'the frame card keeps its layout with empty values');
   idle.plugins[0].enabled = false;
   idle.emit('plugin.fixture.value', {});
-  assert.match(root.children.at(-1).textContent, /This plugin is disabled/);
+  assert.match(root.children.at(-1).dataset.reason, /This plugin is disabled/);
+  assert.equal(root.children.at(-1).children.at(-1).hidden, true, 'source diagnostics never add a widget footer');
   idle.connected = true;
   idle.emit('core.frame', {});
-  assert.match(root.children[0].textContent, /rebuild it with the current SDK/, 'running-app diagnostics remain visible');
+  assert.match(root.children[0].dataset.reason, /rebuild it with the current SDK/, 'running-app diagnostics remain available as metadata');
+  assert.equal(root.children[0].children.at(-1).hidden, true, 'startup never creates a yellow notice or changes layout');
   view.dispose();
   assert.equal(defaultReason('app.gone', { running: true, declared: false }), 'Nothing in the running app publishes this topic.');
   assert.match(defaultReason('core.cameras', { running: true, declared: false }), /camera images/);
@@ -379,12 +469,32 @@ test('idle widgets keep empty layouts without repeated no-app notes and retain a
 test('the library groups cards by source with their board state and reasons', () => {
   const declarations = new Map([['app.temps', { topic: 'app.temps', title: 'Temps', group: 'My app', kind: 'metrics', fields: [] }], ['core.frame', CORE_TOPICS['core.frame']]]);
   const groups = libraryGroups({ declarations, running: true, cards: ['core.frame', 'app.missing'] });
-  assert.deepEqual(groups.map((g: any) => g.group), ['App', 'Input', 'My app', 'Performance']);
+  assert.deepEqual(groups.map((g: any) => g.group), ['Performance', 'Capture', 'App', 'My app']);
   const entries = Object.fromEntries(groups.flatMap((g: any) => g.entries).map((e: any) => [e.topic, e]));
   assert.equal(entries['core.frame'].checked, true); assert.equal(entries['core.frame'].available, true);
   assert.equal(entries['core.session'].checked, false); assert.match(entries['core.session'].reason, /does not publish/);
   assert.equal(entries['app.missing'].checked, true); assert.match(entries['app.missing'].reason, /Nothing in the running app/);
   assert.match(libraryGroups({ running: false, cards: [] }).flatMap((g: any) => g.entries)[0].reason, /No app is running/);
+});
+
+test('Capture groups explicitly categorized plugin telemetry beside Cameras without fabricating availability', () => {
+  const topic = 'plugin.display-fixture.tracking', declaration = { topic, title: 'Tracked panel', group: 'Capture', kind: 'record', fields: [{ key: 'distanceCm', label: 'Distance', unit: 'cm' }] };
+  const plugin = { id: 'display-fixture', title: 'Display fixture', enabled: true, topics: [declaration] };
+  const stopped = libraryGroups({ plugins: [plugin] }).find(g => g.group === 'Capture');
+  assert.deepEqual(stopped.entries.map(e => e.topic), ['core.cameras', topic]);
+  assert.equal(stopped.entries.find(e => e.topic === topic).available, false);
+  const live = libraryGroups({ plugins: [plugin], running: true, declarations: new Map([[topic, declaration]]), values: new Map([[topic, { distanceCm: 80 }]]) }).find(g => g.group === 'Capture');
+  assert.equal(live.entries.find(e => e.topic === topic).available, true);
+  assert.equal(libraryGroups({ plugins: [{ ...plugin, enabled: false }] }).flatMap(g => g.entries).some(e => e.topic === topic), false);
+});
+
+test('the Library hides synthetic hand widgets without rewriting saved presets', () => {
+  const topic = 'plugin.input-hands.synthetic', declaration = { topic, title: 'Synthetic samples', group: 'Input', kind: 'metrics', fields: [] };
+  const cards = [topic, 'core.cameras'];
+  const groups = libraryGroups({ cards, plugins: [{ id: 'input-hands', title: 'Hands', enabled: true, topics: [declaration] }], declarations: new Map([[topic, declaration]]) });
+  assert.deepEqual(groups.map(g => g.group), ['Performance', 'Capture']);
+  assert.equal(groups.flatMap(g => g.entries).some(e => e.topic === topic), false);
+  assert.deepEqual(cards, [topic, 'core.cameras']);
 });
 
 test('the Library omits disabled plugin topics even when saved or still declared, without changing presets', () => {

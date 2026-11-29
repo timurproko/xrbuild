@@ -305,6 +305,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const handsTools = new HandsTools(core, workspace);
   const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
   const debugTools = panel.debugTools;
+  let overlayRevision = 0;
+  let liveDebugOverlay: { projectId: string; channelUrl: string; startedMs: number | null; pid: number | null; revision: number; config: Awaited<ReturnType<typeof debugTools.resolve>> | null } | null = null;
   const debugSession = new DebugSession(core, workspace, url, { runner: panel.runner, jobs: panel.jobs,
     acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => hub.send('debug-session', status) });
   const autoRoute = opts.autoRoute;
@@ -347,6 +349,40 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname === '/api/debug/session' || url.pathname.startsWith('/api/debug/session/')) {
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
       await debugSession.handle(req, res); return;
+    }
+    if (url.pathname === '/api/debug/overlay') {
+      if (!(await debugTools.available())) throw new HttpError(404, 'Debug is unavailable');
+      const current = () => panel.runner.state();
+      const matches = (binding: { projectId: string; channelUrl: string; startedMs: number | null; pid?: number | null }) => {
+        const run = current();
+        return run.phase === 'running' && run.projectId === binding.projectId && run.channelUrl === binding.channelUrl && run.startedMs === binding.startedMs && (binding.pid === undefined || run.pid === binding.pid);
+      };
+      if (method === 'POST') {
+        const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; preset: string }>(req);
+        if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || typeof body.preset !== 'string' || body.preset.length > 48 || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'preset'].includes(key))) throw new HttpError(400, 'Invalid live Debug selection');
+        if (!matches(body)) throw new HttpError(409, 'The selected app run has changed');
+        const binding = { ...body, pid: current().pid };
+        const config = await debugTools.resolve(body.preset, url.origin) ?? null;
+        if (!matches(binding)) throw new HttpError(409, 'The selected app run has changed');
+        liveDebugOverlay = { ...binding, revision: ++overlayRevision, config: config ? structuredClone(config) : null };
+        return sendJson(res, 200, { revision: liveDebugOverlay.revision });
+      }
+      if (method === 'GET') {
+        if (!panel.componentSettingsScope(url.searchParams) || current().channelUrl !== url.searchParams.get('channel')) throw new HttpError(404, 'App run scope is inactive');
+        res.setHeader('cache-control', 'no-store');
+        // Read-only choices for the authenticated app: selecting in its toolbar never rewrites shared state.
+        if (url.searchParams.has('presets') || url.searchParams.has('preset')) {
+          const binding = { projectId: current().projectId!, channelUrl: current().channelUrl!, startedMs: current().startedMs, pid: current().pid };
+          const presets = await debugTools.listPresets();
+          const id = url.searchParams.get('preset');
+          if (id !== null && !presets.some(p => p.id === id)) throw new HttpError(404, 'Debug preset is missing');
+          const config = id !== null ? await debugTools.resolve(id, url.origin) : undefined;
+          if (!matches(binding) || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App run scope is inactive');
+          return sendJson(res, 200, id !== null ? { config } : { presets });
+        }
+        return sendJson(res, 200, liveDebugOverlay && matches(liveDebugOverlay) ? { revision: liveDebugOverlay.revision, config: liveDebugOverlay.config } : { revision: 0 });
+      }
+      throw new HttpError(405, 'method not allowed');
     }
     if (url.pathname === '/api/debug' && method === 'GET') return sendJson(res, 200, await debugTools.status());
     if (url.pathname === '/api/debug/topics' && method === 'GET') {
@@ -790,7 +826,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
     if (mutation) activeMutations++;
-    const localRead = req.url === '/api/projects' || /^\/api\/component-settings(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
+    const localRead = /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/component-settings(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
     let loopbackOrigin = '';

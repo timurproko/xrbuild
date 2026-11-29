@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import ts from 'typescript';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -45,6 +46,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
       if(!localStorage.getItem('panel.selected'))localStorage.setItem('panel.selected','sample');
+      for(const id of ['sample','other'])if(localStorage.getItem('panel.debugPreset.'+id)===null)localStorage.setItem('panel.debugPreset.'+id,'');
       globalThis.__errors=[]; addEventListener('error',e=>__errors.push(e.message)); addEventListener('unhandledrejection',e=>__errors.push(String(e.reason)));
       globalThis.__sockets=[]; const NativeSocket=WebSocket;
       globalThis.WebSocket=class extends NativeSocket {
@@ -59,6 +61,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.equal(await evaluate(`import('/debug/tools/cards.mjs').then(x=>x.loadCards('/charts/index.js')).then(()=>true).catch(e=>String(e))`), true);
     await wait(`${ready} || __errors.length>0`);
     assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]')).map(t=>t.textContent.trim())`), ['Develop','Settings','Publish','Build']);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
     await wait(`document.querySelector('#run-state').textContent==='not started'`);
     assert.equal(await evaluate(`document.querySelectorAll('#detail #act-debug').length`), 0);
@@ -109,7 +112,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.equal(await evaluate(`__sockets[1].closed`), true, 'selecting another app disconnects the running app');
     assert.doesNotMatch(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
     await choose('none');
-    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), null, 'choosing the default keeps following the global default');
+    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), '', 'an explicit empty choice follows the global default without reverting to the fresh-app Off state');
     assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.other')`), 'none');
     await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
     await wait(`document.querySelector('#act-debug').value==='performance' && __sockets.length===3`);
@@ -132,7 +135,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.equal(saved.status, 200);
     await navigate(`${server.url}?project=sample`, `${ready} && !!document.querySelector('#act-debug option[value="empty"]')`);
     await choose('empty');
-    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /no cards/);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`), 'No widgets added.');
     await evaluate(`document.querySelector('#projects [data-id="headset"]').click()`);
     await wait(`document.querySelector('#run-card').hidden`);
     assert.equal(await evaluate(`document.querySelector('#act-debug')`), null);
@@ -148,7 +151,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
 test('app and Debug pages use the same responsive card grid and quiet idle widgets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
     const layouts: unknown[][] = [];
     for (const [route, selector] of [['', '#run-debug'], ['debug/', '#debug-board']]) {
@@ -188,7 +191,7 @@ test('app and Debug pages use the same responsive card grid and quiet idle widge
   });
 });
 
-test('Debug uses one right sidebar with shared Presets, Library and Overlay tabs', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug uses one right sidebar with shared Library/Overlay tabs and an icon-triggered preset menu', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -203,9 +206,12 @@ test('Debug uses one right sidebar with shared Presets, Library and Overlay tabs
       assert.equal(await evaluate(`document.querySelector('#debug-${id}-tab').tabIndex`), 0);
       assert.ok(await evaluate(`(()=>{const el=document.querySelector('#debug-sidebar'),s=el.getBoundingClientRect(),p=el.querySelector('[role="tabpanel"]:not([hidden])'),r=p.getBoundingClientRect(),padding=parseFloat(getComputedStyle(el).paddingBottom),gap=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-workspace-block-end'));return s.bottom<=innerHeight-gap+2&&Math.abs(s.bottom-r.bottom-padding-1)<2})()`), 'every tab fits its content or viewport cap without a stretched empty region');
       assert.equal(await evaluate(`getComputedStyle(document.querySelector('#debug-${id}-tab')).borderRadius`), '0px');
+      if (id === 'library') {
+        assert.ok(await evaluate(`(()=>{const sample=document.createElement('h2');document.body.append(sample);const reference=getComputedStyle(sample),panel=document.querySelector('#debug-library'),headings=Array.from(panel.querySelectorAll('h2'));return headings.length>0&&headings.every(h=>{const s=getComputedStyle(h);return ['fontSize','fontWeight','color','lineHeight','letterSpacing','textTransform'].every(key=>s[key]===reference[key])})&&Math.abs(headings[0].getBoundingClientRect().top-panel.getBoundingClientRect().top)<1})()`), 'Widgets groups use shared section-heading typography without fixed-height heading space');
+      }
       await wait(`(()=>{const i=document.querySelector('.debug-panel-tabs .xrb-tab-indicator').getBoundingClientRect(),t=document.querySelector('#debug-${id}-tab').getBoundingClientRect();return Math.abs(i.left-t.left)<1&&Math.abs(i.width-t.width)<1})()`);
     };
-    await selected('presets');
+    await selected('library');
     await wait(`document.querySelectorAll('#debug-board .debug-remove svg').length===5`);
     assert.equal(await evaluate(`document.querySelectorAll('#debug-board .debug-remove[data-no-tooltip]:not([data-tooltip]):not([title])').length`), 5);
     await evaluate(`import('/design-system.js').then(({iconSvg})=>{const b=document.createElement('button');b.id='reference-icon';b.className='xrb-icon-button';b.dataset.noTooltip='';b.style.cssText='position:fixed;right:8px;top:8px;z-index:100';b.innerHTML=iconSvg('folder');document.body.append(b)})`);
@@ -219,28 +225,28 @@ test('Debug uses one right sidebar with shared Presets, Library and Overlay tabs
     };
     assert.deepEqual(await hover('#debug-board .debug-remove'), await hover('#reference-icon'), 'hover sizing, shape and colors match the shared icon button');
     await evaluate(`document.querySelector('#reference-icon').remove()`);
-    for (const id of ['library', 'overlay', 'presets']) { await evaluate(`document.querySelector('#debug-${id}-tab').click()`); await selected(id); }
-    await evaluate(`document.querySelector('#debug-presets-tab').focus()`);
-    for (const [key, id] of [['ArrowRight', 'library'], ['ArrowRight', 'overlay'], ['ArrowRight', 'presets'], ['ArrowLeft', 'overlay'], ['Home', 'presets'], ['End', 'overlay']]) {
+    for (const id of ['overlay', 'library']) { await evaluate(`document.querySelector('#debug-${id}-tab').click()`); await selected(id); }
+    await evaluate(`document.querySelector('#debug-library-tab').focus()`);
+    for (const [key, id] of [['ArrowRight', 'overlay'], ['ArrowRight', 'library'], ['ArrowLeft', 'overlay'], ['Home', 'library'], ['End', 'overlay']]) {
       await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true}))`);
       await selected(id);
       assert.equal(await evaluate(`document.activeElement.id`), `debug-${id}-tab`);
     }
-    await evaluate(`{const s=document.querySelector('#debug-overlay-position');s.value='bottom';s.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await evaluate(`document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="vertical:bottom"]').click()`);
     for (let i = 0; i < 100; i++) {
       const state = await fetch(server.url + 'api/debug/presets').then(r => r.json());
-      if (state.document.presets[0].overlay.position === 'bottom') break;
+      if (state.document.overlay.position === 'bottom') break;
       await sleep(30);
     }
-    assert.equal((await fetch(server.url + 'api/debug/presets').then(r => r.json())).document.presets[0].overlay.position, 'bottom');
+    assert.equal((await fetch(server.url + 'api/debug/presets').then(r => r.json())).document.overlay.position, 'bottom');
     await selected('overlay');
     await evaluate(`document.querySelector('#debug-library-tab').click()`);
     await selected('library');
-    await evaluate(`document.querySelector('#debug-library input[data-topic="core.cameras"]').click()`);
+    await evaluate(`document.querySelector('#debug-library button[data-topic="core.cameras"]').click()`);
     await wait(`document.querySelectorAll('#debug-board .app-debug-card').length===6`);
     await selected('library');
     await evaluate(`document.querySelector('#debug-board .debug-remove').click()`);
-    await wait(`document.querySelectorAll('#debug-board .app-debug-card').length===5 && !document.querySelector('#debug-library input[data-topic="core.frame"]').checked`);
+    await wait(`document.querySelectorAll('#debug-board .app-debug-card').length===5 && !document.querySelector('#debug-board [data-topic="core.frame"]')`);
     for (const width of [900, 420]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
       assert.ok(await evaluate(`(()=>{const b=document.querySelector('#debug-board').getBoundingClientRect(),s=document.querySelector('#debug-sidebar').getBoundingClientRect();return s.top>=b.bottom&&s.right<=innerWidth&&document.documentElement.scrollWidth<=innerWidth})()`), `sidebar stacks without overflow at ${width}px`);
@@ -358,6 +364,7 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
 test('app Debug switch preserves legacy off choices and uses the editor profile list', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async expression => { for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('fixture-seeded')){localStorage.setItem('fixture-seeded','1');localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','none');}` });
     const ready = `!!document.querySelector('#act-debug-enabled') && !!document.querySelector('#run-debug-profile .dropdown-btn')`;
     await navigate(server.url, ready);
@@ -398,9 +405,11 @@ test('app Debug switch preserves legacy off choices and uses the editor profile 
     const appOptions = await evaluate(`Array.from(document.querySelector('#act-debug').options).map(o=>[o.value,o.textContent])`);
     const bounds = await evaluate(`(()=>{const t=document.querySelector('#act-debug-enabled').getBoundingClientRect(),d=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();return t.right<=d.left})()`);
     assert.equal(bounds, true, 'the enable switch sits to the left of the dropdown');
-    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-preset') && !document.querySelector('#debug-root').hidden`);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelector('#debug-preset').options).map(o=>[o.value,o.textContent])`), appOptions);
-    assert.equal(await evaluate(`!!document.querySelector('#debug-preset').closest('.xrb-select')`), true, 'both pages use shared dropdowns');
+    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-presets [data-presets-button]') && !document.querySelector('#debug-root').hidden`);
+    await evaluate(`document.querySelector('#debug-presets [data-presets-button]').click()`);
+    await wait(`!document.querySelector('.debug-presets-menu').hidden && document.querySelectorAll('.debug-presets-menu [data-preset-id]').length>0`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.debug-presets-menu [data-preset-id]')).map(o=>[o.dataset.presetId,o.querySelector('.xrb-preset-label').textContent])`), appOptions);
+    assert.equal(await evaluate(`!!document.querySelector('.debug-presets-menu.xrb-preset-menu')`), true, 'Debug manages the same profiles through the shared icon menu');
   });
 });
 
@@ -417,17 +426,17 @@ test('Debug Library refreshes disabled plugin visibility without rewriting saved
     const entry = '#debug-library [data-topic="plugin.topic-fixture.counter"]';
     await navigate(server.url + 'debug/', `!!document.querySelector('${entry}') && !document.querySelector('#debug-root').hidden`);
     await evaluate(`document.querySelector('#debug-library-tab').click()`);
-    assert.equal(await evaluate(`document.querySelector('${entry}').checked`), true);
+    assert.equal(await evaluate(`!!document.querySelector('#debug-board [data-topic="plugin.topic-fixture.counter"]')`), true);
     await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['topic-fixture'], settings: {} }));
     server.hub.send('plugins-changed', {});
     await wait(`!document.querySelector('${entry}')`);
-    assert.equal(await evaluate(`Array.from(document.querySelectorAll('#debug-library h3')).some(h=>h.textContent==='Fixture meters')`), false);
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('#debug-library h2')).some(h=>h.textContent==='Fixture meters')`), false);
     assert.ok(await evaluate(`!!document.querySelector('#debug-library [data-topic="core.frame"]')`), 'stopped supported sources remain in Library');
     assert.ok(await evaluate(`!!document.querySelector('#debug-board [data-topic="plugin.topic-fixture.counter"]')`), 'the saved board card stays intact');
     await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: [], settings: {} }));
     await evaluate(`dispatchEvent(new Event('focus'))`);
     await wait(`!!document.querySelector('${entry}')`);
-    assert.equal(await evaluate(`document.querySelector('${entry}').checked`), true);
+    assert.equal(await evaluate(`!!document.querySelector('#debug-board [data-topic="plugin.topic-fixture.counter"]')`), true);
     const after = await fetch(server.url + 'api/debug/presets').then(r => r.json());
     assert.deepEqual(after.document, stored.document); assert.equal(after.revision, stored.revision);
   });
@@ -436,7 +445,7 @@ test('Debug Library refreshes disabled plugin visibility without rewriting saved
 test('app Debug profile width and switch position remain stable and compact across selections', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample')` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('#run-debug-profile .xrb-select-fit-options')`);
     const rect = () => evaluate(`(()=>{const b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect(),s=document.querySelector('#act-debug-enabled').getBoundingClientRect(),l=document.querySelector('#run-debug-profile .dropdown-btn > .xrb-option-label').getBoundingClientRect();return {width:b.width,left:b.left,switchLeft:s.left,textCenter:(l.top+l.bottom)/2,buttonCenter:(b.top+b.bottom)/2}})()`);
@@ -504,13 +513,239 @@ test('Debug drag grips highlight full destination slots and persist their positi
   });
 });
 
+test('Debug controls stay only in the card header and fresh apps launch with Debug off', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server=await fixture(t);
+  await withBrowser(async({navigate,evaluate,send})=>{
+    const wait=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample');const nativeFetch=fetch;window.__launches=[];window.fetch=(url,options={})=>{if(options.method==='POST'&&String(url).endsWith('/run')){__launches.push(JSON.parse(options.body));return Promise.resolve(new Response(JSON.stringify({error:'Hand requires a provider choice in Hands'}),{status:409,headers:{'content-type':'application/json'}}))}return nativeFetch(url,options)}`});
+    await navigate(server.url,`!!document.querySelector('#act-debug-enabled')`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug-enabled').checked`),false);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').disabled`),true);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`),'Debug is off.');
+    await evaluate(`document.querySelector('#run-dock button').click()`);await wait(`__launches.length===1&&!document.querySelector('#run-dock button').disabled`);
+    assert.equal(await evaluate(`__launches[0].debugPreset`),'none','an unconfigured app explicitly requests no in-app overlay');
+    await evaluate(`document.querySelector('[data-surface="components"]').click()`);await wait(`!!document.querySelector('#settings [name="handPreset"]')`);
+    assert.equal(await evaluate(`!!document.querySelector('#settings-debug-enabled,#settings-debug-preset,#settings .run-debug-controls')`),false);
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#settings h2')).every(h=>h.textContent!=='Debug')`));
+    await evaluate(`document.querySelector('#act-debug-enabled').click()`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug-enabled').checked`),true);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').disabled`),false);
+    await evaluate(`{const s=document.querySelector('#act-debug');s.value='cameras';s.dispatchEvent(new Event('change',{bubbles:true}))}`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`),'cameras');
+    await evaluate(`document.querySelector('#run-dock button').click()`);await wait(`__launches.length===2&&!document.querySelector('#run-dock button').disabled`);
+    assert.equal(await evaluate(`__launches[1].debugPreset`),'cameras','header selection reaches the app launch');
+    await evaluate(`document.querySelector('#act-debug-enabled').click()`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug-enabled').checked`),false);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').disabled`),true);
+    await navigate(server.url,`!!document.querySelector('#act-debug-enabled')`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug-enabled').checked`),false);
+    await evaluate(`document.querySelector('#act-debug-enabled').click()`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`),'cameras','re-enabling restores the saved profile');
+    assert.equal(server.panel.jobs.list().length,0);
+  });
+});
+
+test('empty Debug surfaces share styling and palette rows align with shared section headings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const server = await fixture(t);
+  const store = await fetch(server.url + 'api/debug/presets').then(r => r.json());
+  store.document.presets.find((p: any) => p.id === store.document.defaultPreset).cards = [];
+  const saved = await fetch(server.url + 'api/debug/presets', { method: 'PUT', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(store) });
+  assert.equal(saved.status, 200);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await navigate(server.url + 'debug/', `!!document.querySelector('.debug-board-empty')`);
+    const style = await evaluate(`(()=>{const e=document.querySelector('.debug-board-empty'),s=getComputedStyle(e);return {text:e.textContent,shared:e.classList.contains('empty-note'),border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`);
+    assert.equal(style.text, 'Drag widgets here.');
+    assert.equal(style.shared, true); assert.equal(style.border, 'dashed'); assert.equal(style.align, 'center');
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-widget-item')).every(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs((a.top+a.height/2)-(b.top+b.height/2))<1})`),'grips and labels share a vertical center');
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-library-group>h2')).every(e=>getComputedStyle(e).textTransform==='uppercase')`),'palette uses shared uppercase section headings');
+    const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2'),next=groups[1].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,next:next.getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom,height:first.getBoundingClientRect().height}})()`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')` });
+    await navigate(server.url, `document.querySelector('#run-debug-empty')?.textContent==='No widgets added.'`);
+    assert.deepEqual(await evaluate(`(()=>{const e=document.querySelector('#run-debug-empty'),s=getComputedStyle(e);return {border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`), { border:style.border,align:style.align,font:style.font,padding:style.padding });
+    await evaluate(`document.querySelector('[data-surface=components]').click()`);
+    const handsSpacing = await evaluate(`(()=>{const h=document.querySelector('#settings h2'),tabs=document.querySelector('[data-surface=components]').closest('[role=tablist]');return {gap:h.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom,height:h.getBoundingClientRect().height}})()`);
+    assert.ok(Math.abs(paletteSpacing.first-handsSpacing.gap)<1, JSON.stringify({paletteSpacing,handsSpacing}));
+    assert.ok(Math.abs(paletteSpacing.next-handsSpacing.gap)<1, 'Capture has the same section spacing as Hands');
+    assert.equal(paletteSpacing.height,handsSpacing.height);
+  });
+});
+
+test('leaving Debug stops its preview session but never an ordinary app', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async t=>{
+  const server=await fixture(t);let stopped=0;
+  const run=(id:string)=>(server.panel.runner as any).s={...server.panel.runner.state(),projectId:id,phase:'running'};
+  server.panel.runner.stop=async()=>{stopped++;(server.panel.runner as any).s={...server.panel.runner.state(),projectId:null,phase:'idle'};server.panel.runner.emit('state',server.panel.runner.state());};
+  run('debug:background');
+  await withBrowser(async({navigate})=>{
+    await navigate(server.url+'debug/',`document.querySelector('#debug-live-state')?.textContent==='running'&&!document.querySelector('#debug-root').hidden`);
+    await navigate(server.url,`!!document.querySelector('#projects .proj')`);
+    for(let i=0;i<100&&stopped===0;i++)await sleep(20);
+    assert.equal(stopped,1,'navigation sends a keepalive stop for the diagnostic session');
+    run('sample');await navigate(server.url+'debug/',`document.querySelector('#debug-live-state')?.textContent==='busy'&&!document.querySelector('#debug-root').hidden`);
+    await navigate(server.url,`!!document.querySelector('#projects .proj')`);await sleep(50);assert.equal(stopped,1,'ordinary Apps runs are not stopped when leaving Debug');
+  });
+});
+
+test('Apps rename uses the shared name field without changing font size or row height', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async t=>{
+  const server=await fixture(t);
+  await withBrowser(async({navigate,evaluate})=>{
+    await navigate(server.url,`!!document.querySelector('.proj[data-id="sample"] .name')`);
+    const before=await evaluate(`(()=>{const p=document.querySelector('.proj[data-id="sample"]');return{font:getComputedStyle(p.querySelector('.name')).fontSize,left:p.querySelector('.name').getBoundingClientRect().left,height:p.getBoundingClientRect().height}})()`);
+    const rename=async()=>evaluate(`document.querySelector('.proj[data-id="sample"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:150,clientY:150}));document.querySelector('#ctx-menu [data-act=rename]').click()`);
+    await rename();
+    assert.deepEqual(await evaluate(`(()=>{const p=document.querySelector('.proj[data-id="sample"]'),i=p.querySelector('.xrb-name-editor input');return{font:getComputedStyle(i).fontSize,weight:getComputedStyle(i).fontWeight,height:p.getBoundingClientRect().height,actions:p.querySelectorAll('.xrb-name-editor-actions button').length}})()`),{font:before.font,weight:'400',height:before.height,actions:2});
+    assert.deepEqual(await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('.proj[data-id="sample"] .rename'));return[s.outlineStyle,s.outlineWidth,s.outlineOffset]})()`),['solid','2px','2px'],'Apps uses the shared active rename outline');
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('.proj[data-id="sample"]'),i=p.querySelector('.rename'),s=getComputedStyle(p);return Math.abs(p.getBoundingClientRect().right-i.getBoundingClientRect().right-parseFloat(s.paddingRight)-parseFloat(s.borderRightWidth))<.5})()`),'rename fills the right edge without an unused badge-column gap');
+    assert.ok(await evaluate(`(()=>{const i=document.querySelector('.proj[data-id="sample"] .rename'),s=getComputedStyle(i);return Math.abs(i.getBoundingClientRect().left+parseFloat(s.borderLeftWidth)+parseFloat(s.paddingLeft)-${before.left})<.5})()`),'rename text keeps the exact original horizontal anchor');
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="sample"] .rename').value='Discarded';document.querySelector('.proj[data-id="sample"] [data-name-cancel]').click();!!document.querySelector('.proj[data-id="sample"] .rename')`),false,'Cancel removes the editor in the same click, without waiting for a server refresh');
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="sample"] .name').textContent`),'sample');
+    await rename();
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="sample"] .rename').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));!!document.querySelector('.proj[data-id="sample"] .rename')`),false,'Escape cancels synchronously too');
+    await rename();await evaluate(`document.querySelector('.proj[data-id="sample"] .rename').value='Renamed sample';document.querySelector('.proj[data-id="sample"] [data-name-apply]').click()`);
+    for(let i=0;i<100;i++){if(await evaluate(`document.querySelector('.proj[data-id="sample"] .name')?.textContent==='Renamed sample'`))break;await sleep(20)}
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="sample"] .name').textContent`),'Renamed sample');
+    await navigate(server.url,`document.querySelector('.proj[data-id="sample"] .name')?.textContent==='Renamed sample'`);
+  });
+});
+
+test('overlay keeps sparse Camera widgets to one block and widened widgets to two blocks', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const server=await fixture(t);
+  const compile=(source:string)=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+  const model='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay.ts'),'utf8'))).toString('base64');
+  const renderer=compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay-dom.ts'),'utf8')).replace('./debug-overlay.ts',model);
+  const module='data:text/javascript;base64,'+Buffer.from(renderer).toString('base64');
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
+    await navigate(server.url+'debug/',`!!document.querySelector('#debug-root')&&!document.querySelector('#debug-root').hidden`);
+    await evaluate(`{const s=document.createElement('style');s.textContent='canvas{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important}button{color:magenta!important}';document.head.append(s);}`);
+    await evaluate(`import(${JSON.stringify(module)}).then(async m=>{globalThis.__overlay=await m.mountOverlay({shortcut:'Ctrl+KeyD',module:location.origin+'/debug/tools/cards.mjs',charts:location.origin+'/charts/index.js',preset:{id:'cameras',name:'Cameras',cards:[{id:'rgb',topic:'core.cameras',camera:{device:null,mode:'rgb'}},{id:'ir',topic:'core.cameras',camera:{device:null,mode:'ir'}},{id:'system',topic:'core.system',width:'fill'},'core.frame'],overlay:{position:'center',size:'medium',opacity:.7}}},'ws://127.0.0.1:1/',false,undefined,{list:async()=>{await new Promise(resolve=>setTimeout(resolve,120));return[{id:'cameras',name:'Cameras'},{id:'performance',name:'Performance'}]},select:async id=>{globalThis.__selectedPreset=id},dispose(){}});globalThis.__overlayRoot=document.querySelector('.app-debug-overlay-host').shadowRoot.querySelector('.app-debug-overlay')})`);
+    await sleep(100);
+    const geometry=await evaluate(`(()=>{const root=__overlayRoot,widgets=Array.from(root.querySelectorAll('.app-debug-card')),r=widgets.map(w=>w.getBoundingClientRect()),sheet=widgets[0].parentElement,s=getComputedStyle(sheet);return{columns:s.gridTemplateColumns.split(' ').length,widths:r.map(x=>x.width),gap:parseFloat(s.columnGap),maxHeight:Math.max(...r.map(x=>x.height)),viewport:innerWidth,labels:Array.from(root.querySelectorAll('.app-debug-image-label')).map(e=>e.textContent),cameraBottom:r[0].bottom-widgets[0].querySelector('.app-debug-image').getBoundingClientRect().bottom,padding:parseFloat(getComputedStyle(widgets[0]).paddingBottom)+parseFloat(getComputedStyle(widgets[0]).borderBottomWidth),stripes:Array.from(widgets[2].querySelectorAll('dt,dd')).slice(0,4).map(e=>getComputedStyle(e).backgroundColor)}})()`);
+    assert.equal(geometry.columns,4);assert.deepEqual(geometry.labels,['RGB','IR']);
+    assert.ok(Math.abs(geometry.cameraBottom-geometry.padding)<1,'Camera ends with normal card padding, not an empty caption row');
+    assert.equal(geometry.stripes[0],geometry.stripes[1],'one subtle stripe connects each System label and value');
+    assert.notEqual(geometry.stripes[0],geometry.stripes[2]);assert.equal(geometry.stripes[2],geometry.stripes[3]);assert.match(geometry.stripes[0],/0\.04/);
+    assert.ok(geometry.widths[0]<geometry.viewport/3);assert.equal(geometry.widths[0],geometry.widths[1]);
+    assert.ok(Math.abs(geometry.widths[2]-(geometry.widths[0]*2+geometry.gap))<1,'System occupies two blocks, not the whole viewport');
+    assert.ok(geometry.maxHeight<600,'camera previews do not balloon to screen height');
+    const previous=await evaluate(`globalThis.__overlayCamera=__overlayRoot.querySelector('canvas');const r=__overlayRoot.querySelector('input[type=range]');r.value='.32';r.dispatchEvent(new Event('input',{bubbles:true}));__overlayCamera===__overlayRoot.querySelector('canvas')`);
+    assert.equal(previous,true,'runtime opacity controls retain widget instances');
+    assert.equal(await evaluate(`__overlayRoot.style.getPropertyValue('--overlay-surface')`),'rgba(22,28,37,0.32)');
+    assert.equal(await evaluate(`__overlayRoot.querySelectorAll('select').length`),0,'dropdowns render in DOM instead of a host OS popup');
+    assert.ok(await evaluate(`Array.from(__overlayRoot.querySelectorAll('canvas')).every(c=>{const r=c.getBoundingClientRect(),p=c.closest('.app-debug-card').getBoundingClientRect();return getComputedStyle(c).position==='static'&&r.left>=p.left&&r.right<=p.right+1&&r.top>=p.top&&r.bottom<=p.bottom+1})`),'app canvas rules cannot escape into widget charts');
+    const rangePoint=await evaluate(`(()=>{const r=__overlayRoot.querySelector('input[type=range]').getBoundingClientRect();globalThis.__dragValues=[];__overlayRoot.querySelector('input[type=range]').addEventListener('input',e=>__dragValues.push(e.target.value));return{x:r.left+r.height/2,y:r.top+r.height/2,width:r.width-r.height}})()`);
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:rangePoint.x,y:rangePoint.y});await send('Input.dispatchMouseEvent',{type:'mousePressed',x:rangePoint.x,y:rangePoint.y,button:'left',clickCount:1});
+    for(const fraction of [.2,.4,.6,.8])await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:rangePoint.x+rangePoint.width*fraction,y:rangePoint.y,buttons:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:rangePoint.x+rangePoint.width*.8,y:rangePoint.y,button:'left',clickCount:1});
+    assert.equal(await evaluate(`__overlayRoot.querySelector('input[type=range]').value`),'0.8');assert.ok(await evaluate(`__dragValues.length>=4`),'slider updates continuously through the drag');
+    await evaluate(`__overlayRoot.querySelector('[data-number-step=up]').click()`);assert.equal(await evaluate(`__overlayRoot.querySelector('input[type=range]').value`),'0.81');
+    assert.equal(await evaluate(`(()=>{const input=__overlayRoot.querySelector('input[type=range]'),r=input.getBoundingClientRect(),x=r.left+r.height/2,w=r.width-r.height,y=r.top+r.height/2;input.dispatchEvent(new PointerEvent('pointerdown',{pointerId:99,button:0,clientX:x+w*.2,clientY:y,bubbles:true,composed:true}));document.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientX:x+w*.6,clientY:y,bubbles:true,composed:true}));document.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,bubbles:true,composed:true}));return input.value})()`),'0.6','hand-emulated pointer events drag the slider without relying on native trusted input defaults');
+    assert.equal(await evaluate(`getComputedStyle(__overlayRoot.querySelector('input[type=number]')).appearance`),'textfield','native spin arrows are replaced by the shared stepper');
+    const clickOverlay=async(selector:string)=>{const p=await evaluate(`(()=>{const r=__overlayRoot.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchMouseEvent',{type:'mouseMoved',...p});await send('Input.dispatchMouseEvent',{type:'mousePressed',...p,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',...p,button:'left',clickCount:1});};
+    const fieldWidths=await evaluate(`Array.from(__overlayRoot.querySelectorAll('.app-select-button')).map(button=>button.offsetWidth)`);
+    const toolbarHeight=await evaluate(`__overlayRoot.querySelector('[role=toolbar]').getBoundingClientRect().height`);
+    await clickOverlay('[aria-label="Overlay position"]');
+    assert.equal(await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay position"]').getAttribute('aria-expanded')`),'true');
+    await clickOverlay('[aria-label="Position"] [data-value="horizontal:left"]');
+    assert.equal(await evaluate(`__overlayRoot.querySelector('.app-debug-grid').style.left`),'0px');
+    await clickOverlay('[aria-label="Overlay size"]');await clickOverlay('[aria-label="Size"] [data-value=large]');
+    assert.match(await evaluate(`__overlayRoot.querySelector('.app-debug-grid').style.transform`),/scale\(1\.25\)/);
+    assert.ok(Math.abs(await evaluate(`__overlayRoot.querySelector('[role=toolbar]').getBoundingClientRect().height`)-toolbarHeight*1.25)<1,'Size scales the toolbar and controls too');
+    await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay position"]').click();__overlayRoot.getRootNode().activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}));__overlayRoot.getRootNode().activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    assert.equal(await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay position"] span').textContent`),'Top · Left');
+    await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay preset"]').click()`);await sleep(220);
+    assert.equal(await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay preset"]').getAttribute('aria-expanded')`),'true','the menu remains open while asynchronously loaded presets replace its rows');
+    await clickOverlay('[aria-label="Preset"] [data-value=performance]');
+    assert.equal(await evaluate(`__selectedPreset`),'performance');
+    assert.deepEqual(await evaluate(`Array.from(__overlayRoot.querySelectorAll('.app-select-button')).map(button=>button.offsetWidth)`),fieldWidths,'longest-option sizing survives Position/Size choices and async Preset refresh');
+    assert.ok(await evaluate(`Array.from(__overlayRoot.querySelectorAll('.app-select-sizer')).every(sizer=>sizer.getAttribute('aria-hidden')==='true')`),'intrinsic size labels do not duplicate accessible names');
+    await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay position"]').click();__overlayRoot.querySelector('[aria-label="Position"] [data-value="vertical:center"]').click()`);
+    assert.ok(await evaluate(`Array.from(__overlayRoot.querySelectorAll('.app-debug-card')).every(c=>{const r=c.getBoundingClientRect();return r.left>=-.5&&r.right<=innerWidth+.5})`),'large centered cards stay within the display');
+    await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay size"]').click();__overlayRoot.getRootNode().activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+    assert.equal(await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay size"]').getAttribute('aria-expanded')`),'false');
+    await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay size"]').click();document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}))`);
+    assert.equal(await evaluate(`__overlayRoot.querySelector('[aria-label="Overlay size"]').getAttribute('aria-expanded')`),'false');
+    await evaluate(`{const r=__overlayRoot.querySelector('input[type=range]');r.value='0';r.dispatchEvent(new Event('input',{bubbles:true}));}`);
+    assert.equal(await evaluate(`getComputedStyle(__overlayRoot.querySelector('.app-debug-card')).borderTopColor`),'rgba(43, 52, 65, 0)','zero opacity hides the widget outline without changing border width');
+    await evaluate(`__overlay.rebuild(true)`);assert.equal(await evaluate(`__overlayRoot.querySelectorAll('[aria-label="Overlay position"]').length`),2);
+    await evaluate(`__overlay.dispose()`);assert.equal(await evaluate(`document.querySelector('.app-debug-overlay-host')`),null);
+  });
+});
+
+test('widget resizing snaps between one and two blocks with cancellation and saved read-only sizing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for(let i=0;i<150;i++){if(await evaluate(expression))return;await sleep(20);}assert.fail(expression); };
+    const storedWidth = async (width: string) => { for(let i=0;i<100;i++){const s=await fetch(server.url+'api/debug/presets').then(r=>r.json());if(s.document.presets[0].cards.find((c:any)=>c.id==='core.system')?.width===width)return s.revision;await sleep(20);}assert.fail('width not persisted: '+width); };
+    await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1100,deviceScaleFactor:1,mobile:false});
+    await navigate(server.url+'debug/',`!!document.querySelector('#debug-board [data-instance="core.system"] .debug-size-handle')`);
+    const selector='#debug-board [data-instance="core.system"]';
+    assert.ok(await evaluate(`document.querySelector('${selector}').getBoundingClientRect().width<document.querySelector('#debug-board').getBoundingClientRect().width/1.5`));
+    const drag = async (delta: number, cancel=false) => {
+      const p=await evaluate(`(()=>{const button=document.querySelector('${selector} .debug-size-handle'),r=button.getBoundingClientRect();globalThis.__resizeTrace=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture','click'])button.addEventListener(type,e=>__resizeTrace.push({type,x:e.clientX,y:e.clientY,width:button.parentElement?.dataset.width,detail:e.detail}));return{x:r.left+r.width/2,y:r.top+r.height/2,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.className}})()`);
+      assert.ok(p.hit?.includes('debug-size-handle'),JSON.stringify(p));
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x,y:p.y});
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:p.x,y:p.y,button:'left',buttons:1,clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+delta,y:p.y,buttons:1});
+      if(cancel)await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:p.x+delta,y:p.y,button:'left',buttons:0,clickCount:1});
+    };
+    await evaluate(`globalThis.__chartBeforeResize=document.querySelector('.app-debug-frame-chart canvas')`);
+    await drag(80);
+    assert.equal(await evaluate(`document.querySelector('${selector}').dataset.width`),'fill',JSON.stringify(await evaluate(`__resizeTrace`)));
+    const revision=await storedWidth('fill');
+    assert.equal(await evaluate(`__chartBeforeResize===document.querySelector('.app-debug-frame-chart canvas')`),true,'resizing does not remount live widgets or discard chart history');
+    assert.ok(await evaluate(`(()=>{const board=document.querySelector('#debug-board'),s=getComputedStyle(board),tracks=s.gridTemplateColumns.split(' ').map(parseFloat),expected=tracks[0]*Math.min(2,tracks.length)+(tracks.length>1?parseFloat(s.columnGap):0);return Math.abs(document.querySelector('${selector}').getBoundingClientRect().width-expected)<1})()`));
+    assert.equal(await evaluate(`document.querySelector('${selector}').style.width`),'','sizing never writes arbitrary pixel widths');
+    await drag(-80,true);await sleep(80);
+    assert.equal(await evaluate(`document.querySelector('${selector}').dataset.width`),'fill');
+    assert.equal((await fetch(server.url+'api/debug/presets').then(r=>r.json())).revision,revision,'Escape cancels resizing without saving');
+    await evaluate(`document.querySelector('${selector} .debug-size-handle').focus()`);
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await storedWidth('block');
+    await evaluate(`document.querySelector('${selector} .debug-size-handle').click()`);await storedWidth('fill');
+    await navigate(server.url+'debug/',`document.querySelector('${selector}')?.dataset.width==='fill'`);
+    await send('Emulation.setDeviceMetricsOverride',{width:700,height:1100,deviceScaleFactor:1,mobile:false});
+    assert.ok(await evaluate(`Math.abs(document.querySelector('${selector}').getBoundingClientRect().width-document.querySelector('#debug-board').getBoundingClientRect().width)<1`));
+    await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')`);
+    await navigate(server.url,`document.querySelector('#run-debug [data-instance="core.system"]')?.dataset.width==='fill'`);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .debug-size-handle').length`),0);
+    assert.ok(await evaluate(`Math.abs(document.querySelector('#run-debug [data-instance="core.system"]').getBoundingClientRect().width-document.querySelector('#run-debug').getBoundingClientRect().width)<1`));
+  });
+});
+
+test('palette adds independent camera instances and saves gear options without app editing controls', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const wait = async (expression: string) => { for (let i=0;i<150;i++) { if(await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-library button[data-topic="core.cameras"]')`);
+    assert.equal(await evaluate(`document.querySelectorAll('#debug-library input[type=checkbox]').length`), 0);
+    assert.equal(await evaluate(`document.querySelector('#debug-library button[data-topic="core.cameras"]').draggable`), true);
+    await evaluate(`const item=document.querySelector('#debug-library button[data-topic="core.cameras"]'),board=document.querySelector('#debug-board');for(let i=0;i<2;i++){const dataTransfer=new DataTransfer();item.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));board.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer}));board.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));item.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer}));}`);
+    await wait(`document.querySelectorAll('#debug-board [data-topic="core.cameras"]').length===2`);
+    const ids = await evaluate(`Array.from(document.querySelectorAll('#debug-board [data-topic="core.cameras"]')).map(e=>e.dataset.instance)`);
+    assert.notEqual(ids[0],ids[1]);
+    assert.equal(await evaluate(`document.querySelectorAll('#debug-board .app-debug-camera-controls').length`),0);
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#debug-board [data-topic="core.cameras"] .app-debug-card-tools')).every(e=>e.firstElementChild.matches('.app-debug-widget-settings-button')&&e.lastElementChild.matches('.debug-remove'))`));
+    await evaluate(`document.querySelector('#debug-board [data-instance="${ids[1]}"] .app-debug-widget-settings-button').click();const mode=document.querySelector('.app-debug-widget-settings:not([hidden]) .app-debug-camera-mode');mode.value='ir';mode.dispatchEvent(new Event('change',{bubbles:true}))`);
+    await wait(`document.querySelector('#debug-board [data-instance="${ids[1]}"] .app-debug-image-label').textContent==='IR'`);
+    for(let i=0;i<100;i++){const doc=await fetch(server.url+'api/debug/presets').then(r=>r.json());if(doc.document.presets[0].cards.find((c:any)=>c.id===ids[1])?.camera?.mode==='ir')break;if(i===99)assert.fail('camera choice was not saved');await sleep(20);}
+    await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board [data-topic="core.cameras"]').length===2`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#debug-board [data-topic="core.cameras"] .app-debug-image-label')).map(e=>e.textContent)`),['RGB','IR']);
+    await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')`);
+    await navigate(server.url, `document.querySelectorAll('#run-debug [data-topic="core.cameras"]').length===2`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#run-debug [data-topic="core.cameras"] .app-debug-image-label')).map(e=>e.textContent)`),['RGB','IR']);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-widget-settings-button,#run-debug select').length`),0);
+  });
+});
+
 test('sidebar cards fit active content across Apps, Plugins, Settings, Design, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server=await fixture(t,'enabled',true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1400,deviceScaleFactor:1,mobile:false});
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample')`});
     for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design?case=main&state=all','#states'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
-      await navigate(server.url+route,`!!document.querySelector('${selector}') && document.querySelector('${selector}').getBoundingClientRect().height>0 && document.querySelector('${selector}').textContent.trim().length>0${route==='hands/'?' && !!document.querySelector(\'[data-field="sizeFactor"]\')?.value':''}`);
+      await navigate(server.url+route,`!!document.querySelector('${selector}') && document.querySelector('${selector}').getBoundingClientRect().height>0 && document.querySelector('${selector}').textContent.trim().length>0 && !document.body.classList.contains('workspace-pending')${route===''?' && !document.querySelector(\'#dashboard\').hasAttribute(\'data-loading\')':''}${route==='hands/'?' && !!document.querySelector(\'[data-field="sizeFactor"]\')?.value':''}`);
       await sleep(250);
       const box=await evaluate(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:r.height,top:r.top,max:parseFloat(s.maxHeight),scroll:e.scrollHeight,client:e.clientHeight}})()`);
       assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
@@ -521,10 +756,19 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
         assert.ok(meshHeight<box.height&&meshHeight<240,`empty Mesh shrinks instead of keeping Setup height: ${JSON.stringify({setup:box.height,mesh:meshHeight})}`);
       }
       if(route===''){
-        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#new-project')).borderTopStyle`),'solid');
-        const point=await evaluate(`(()=>{const r=document.querySelector('#new-project').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+        const addSelector=await evaluate(`'#'+Array.from(document.querySelectorAll('#projects .xrb-add-action')).find(e=>e.getBoundingClientRect().height>0).id`);
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('${addSelector}')).borderTopStyle`),'solid');
+        const point=await evaluate(`(()=>{const r=document.querySelector('${addSelector}').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
         await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
-        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#new-project')).borderTopStyle`),'solid');
+        assert.equal(await evaluate(`document.querySelector('${addSelector}').matches(':hover')`),true,await evaluate(`(()=>{const b=document.querySelector('${addSelector}'),r=b.getBoundingClientRect(),e=document.elementFromPoint(${point.x},${point.y});return JSON.stringify({selector:'${addSelector}',rect:[r.left,r.top,r.width,r.height],hit:e?.outerHTML,body:document.body.className})})()`));
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('${addSelector}')).borderTopStyle`),'solid');
+        await sleep(180);
+        const addHover=await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${addSelector}'));return [s.backgroundColor,s.borderTopColor,s.color]})()`);
+        const referencePoint=await evaluate(`(()=>{const reference=document.createElement('button');reference.id='sidebar-hover-reference';reference.className='proj';reference.textContent='Reference item';reference.style.cssText='position:absolute;top:48px;left:8px;width:140px;height:40px;z-index:10';document.querySelector('#projects').append(reference);const r=reference.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+        await send('Input.dispatchMouseEvent',{type:'mouseMoved',...referencePoint});
+        await sleep(180);
+        assert.deepEqual(addHover,await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('#sidebar-hover-reference'));return [s.backgroundColor,s.borderTopColor,s.color]})()`),'New project hover matches regular sidebar items');
+        await evaluate(`document.querySelector('#sidebar-hover-reference').remove()`);
       }
       if(route.startsWith('design')){
         await evaluate(`import('/navigation.js').then(({renderRemoteUpdate})=>renderRemoteUpdate(document.querySelector('#panel-menu'),{available:true,core:{available:true,before:'abc',after:'def'}},()=>{}))`);
@@ -562,7 +806,7 @@ test('widget readouts stay aligned, Machine colors match and graphs share a bott
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url + 'debug/', `!!document.querySelector('#debug-root') && !document.querySelector('#debug-root').hidden`);
-    await evaluate(`import('/debug/tools/cards.mjs').then(async mod=>{const lib=await mod.loadCards(),root=document.createElement('div');root.id='widget-layout-fixture';root.className='app-debug-grid';root.style.width='1000px';document.body.append(root);const listeners=new Map(),client={connected:true,plugins:[],subscribe(topic,fn){listeners.set(topic,fn);fn({declaration:lib.CORE_TOPICS[topic],values:null});return()=>listeners.delete(topic)}};globalThis.__emitWidget=(topic,values)=>listeners.get(topic)({declaration:lib.CORE_TOPICS[topic],values});lib.mountCards(root,['core.frame','core.machine','core.renderer'],{client});})`);
+    await evaluate(`import('/debug/tools/cards.mjs').then(async mod=>{const lib=await mod.loadCards(),root=document.createElement('div');root.id='widget-layout-fixture';root.className='app-debug-grid';root.style.width='1000px';document.body.append(root);const listeners=new Map(),client={connected:true,plugins:[],subscribe(topic,fn){listeners.set(topic,fn);fn({declaration:lib.CORE_TOPICS[topic],values:null});return()=>listeners.delete(topic)}};globalThis.__emitWidget=(topic,values,declared=true)=>listeners.get(topic)({declaration:declared?lib.CORE_TOPICS[topic]:null,values});lib.mountCards(root,['core.frame','core.machine','core.renderer'],{client});})`);
     await evaluate(`__emitWidget('core.machine',{cpu:93,gpu:25,memoryUsed:17179869184,memoryTotal:68719476736,videoMemoryUsed:1073741824,videoMemoryTotal:25769803776});for(let i=0;i<3;i++)__emitWidget('core.renderer',{calls:6+i,triangles:4644+i*12,geometries:2,textures:1,programs:2,eyeWidth:256,eyeHeight:256})`);
     let timingLeft: number | null = null;
     for (const fps of [60, 59.9, 120, 9.9]) {
@@ -577,6 +821,41 @@ test('widget readouts stay aligned, Machine colors match and graphs share a bott
     assert.ok(await evaluate(`(()=>{const r=document.querySelector('#widget-layout-fixture'),frame=r.querySelector('.app-debug-frame-chart').getBoundingClientRect(),machine=r.querySelector('.app-debug-machine-chart').getBoundingClientRect(),facts=r.querySelector('.app-debug-facts').getBoundingClientRect();const padding=parseFloat(getComputedStyle(r.querySelector('[data-topic="core.frame"]')).paddingBottom);return Math.abs(frame.bottom-machine.bottom)<1&&frame.height===machine.height&&Math.abs((frame.top-facts.bottom)-padding)<1})()`), 'Frame and Machine graphs align at the bottom with a clear gap above');
     assert.ok(await evaluate(`(()=>{const rows=Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-metric-chart')).map(c=>c.getBoundingClientRect());return rows.length===7&&rows.every(r=>Math.abs(r.left-rows[0].left)<1&&Math.abs(r.width-rows[0].width)<1)})()`), 'all Renderer sparklines start together and have identical width');
     assert.equal(await evaluate(`new Set(Array.from(document.querySelectorAll('#widget-layout-fixture .app-chart-meter')).map(m=>m.children[1].children[0].style.background)).size`), 4);
+    const beforeMissing=await evaluate(`Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-machine-meter')).map(e=>{const r=e.getBoundingClientRect();return [r.top,r.height]})`);
+    await evaluate(`__emitWidget('core.machine',{memoryUsed:17179869184,memoryTotal:68719476736});__emitWidget('core.frame',null,false);__emitWidget('core.renderer',null,false)`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-machine-meter')).map(e=>{const r=e.getBoundingClientRect();return [r.top,r.height]})`),beforeMissing,'partial measurements add no warning rows or layout jumps');
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-card-note,#widget-layout-fixture .app-debug-machine-na')).every(e=>e.hidden&&e.getBoundingClientRect().height===0)`),'no inline yellow notices appear during startup or source loss');
+    await evaluate(`__emitWidget('core.machine',null,false)`);
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#widget-layout-fixture canvas')).every(c=>{const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return !pixels.some((v,i)=>i%4===3&&v>0)})`),'stopped graphs contain no previous-session pixels');
+    assert.equal(server.panel.jobs.list().length, 0);
+  });
+});
+
+test('camera preview has a neutral empty tile, gear settings and no stale frames', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-root') && !document.querySelector('#debug-root').hidden`);
+    await evaluate(`import('/debug/tools/cards.mjs').then(async mod=>{const lib=await mod.loadCards(),root=document.createElement('div');root.id='camera-fixture';root.style.width='340px';document.body.append(root);let listener;globalThis.__cameraView=lib.mountCards(root,['core.cameras'],{configureCamera:()=>{},client:{connected:true,subscribe(topic,fn){listener=fn;fn({declaration:lib.CORE_TOPICS[topic],values:null});return()=>{listener=null}}}});globalThis.__cameraEmit=(stream,label,rgb,value)=>listener({declaration:lib.CORE_TOPICS['core.cameras'],image:{stream,label,rgb,width:2,height:2,fullWidth:2,fullHeight:2,boxes:[],pixels:new Uint8Array(rgb?12:4).fill(value)}});globalThis.__cameraStop=()=>listener({declaration:null,values:null})})`);
+    assert.equal(await evaluate(`!!document.querySelector('#camera-fixture .app-debug-camera-controls')`), false, 'controls stay out of the widget body');
+    await evaluate(`document.querySelector('#camera-fixture .app-debug-widget-settings-button').click()`);
+    const initial = await evaluate(`(()=>{const r=document.querySelector('#camera-fixture'),p=r.querySelector('.app-debug-image'),e=r.querySelector('.app-debug-image-empty');return {background:getComputedStyle(p).backgroundColor,color:getComputedStyle(e).color,center:getComputedStyle(e).placeItems,label:r.querySelector('.app-debug-image-label').textContent,empty:!e.hidden,size:[p.getBoundingClientRect().width,p.getBoundingClientRect().height]}})()`);
+    assert.equal(initial.background, 'rgb(10, 10, 10)'); assert.equal(initial.color, 'rgb(153, 153, 153)');
+    assert.equal(initial.center, 'center'); assert.equal(initial.label, 'RGB'); assert.equal(initial.empty, true);
+    await evaluate(`__cameraEmit(0,'Camera 1 IR',false,40);__cameraEmit(1,'Camera 1 RGB',true,80);__cameraEmit(2,'Camera 2 IR',false,120)`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelector('.app-debug-widget-settings .app-debug-camera-select').options).map(o=>o.textContent)`), ['Automatic', 'Camera 1', 'Camera 2']);
+    await evaluate(`const c=document.querySelector('.app-debug-widget-settings .app-debug-camera-select');c.value='Camera 2';c.dispatchEvent(new Event('change',{bubbles:true}))`);
+    assert.equal(await evaluate(`document.querySelector('#camera-fixture .app-debug-image-empty').hidden`), false, 'missing Camera 2 RGB does not substitute another source');
+    await evaluate(`const m=document.querySelector('.app-debug-widget-settings .app-debug-camera-mode');m.value='ir';m.dispatchEvent(new Event('change',{bubbles:true}))`);
+    assert.equal(await evaluate(`document.querySelector('#camera-fixture canvas').getContext('2d').getImageData(0,0,1,1).data[0]`), 120);
+    await evaluate(`__cameraEmit(1,'Camera 1 RGB',true,200)`);
+    assert.equal(await evaluate(`document.querySelector('#camera-fixture canvas').getContext('2d').getImageData(0,0,1,1).data[0]`), 120, 'another camera cannot replace the selected preview');
+    await sleep(2600);
+    assert.equal(await evaluate(`document.querySelector('#camera-fixture .app-debug-image-empty').hidden`), false, 'individual stream expiry hides frozen frames');
+    await evaluate(`__cameraEmit(2,'Camera 2 IR',false,120);__cameraStop()`);
+    assert.equal(await evaluate(`document.querySelector('#camera-fixture canvas').getContext('2d').getImageData(0,0,1,1).data[3]`), 0);
+    assert.deepEqual(await evaluate(`(()=>{const r=document.querySelector('#camera-fixture .app-debug-image').getBoundingClientRect();return [r.width,r.height]})()`), initial.size, 'live, missing and stopped streams retain the same tile dimensions');
+    await evaluate(`__cameraView.dispose()`);
+    assert.equal(await evaluate(`document.querySelectorAll('#camera-fixture .app-debug-card').length`), 0);
     assert.equal(server.panel.jobs.list().length, 0);
   });
 });

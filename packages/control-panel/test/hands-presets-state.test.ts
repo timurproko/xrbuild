@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
-import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets } from '../src/hands-presets-state.ts';
+import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets, handPresetsList, resolveAppHandPreset } from '../src/hands-presets-state.ts';
 import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -33,6 +33,21 @@ test('passive Default, stable ids, copies, missing fallback and revision conflic
   const missing = await readHandPreset(core, workspace, id);
   assert.equal(missing.missing, true); assert.equal(missing.id, 'default'); assert.equal(missing.profile.sizeFactor, 1.2);
   assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), original);
+});
+test('preset order is revisioned, preserves selection and makes the first preset the app fallback', async t => {
+  const {core,workspace}=await fixture(t);
+  let store=await mutateHandPresets(core,workspace,'add',undefined,{name:'First',revision:(await readHandPresetsState(core,workspace)).revision});
+  const first=store.selected;
+  store=await mutateHandPresets(core,workspace,'add',undefined,{name:'Second',revision:store.revision});const selected=store.selected;
+  const order=[first,'default',selected],before=store.revision;
+  store=await mutateHandPresets(core,workspace,'reorder',undefined,{order,revision:before});
+  assert.deepEqual(handPresetsList(await readHandPresetsState(core,workspace)).presets.map(p=>p.id),order);assert.equal(store.selected,selected);
+  assert.equal((await resolveAppHandPreset(core,workspace,{})).presetId,first);
+  assert.equal((await resolveAppHandPreset(core,workspace,{handPreset:'default'})).presetId,'default','an explicit built-in choice remains explicit');
+  assert.equal((await resolveAppHandPreset(core,workspace,{handPreset:'p-missing'})).presetId,first);
+  await assert.rejects(mutateHandPresets(core,workspace,'reorder',undefined,{order:order.toReversed(),revision:before}),/changed/);
+  for(const invalid of [[first,first,selected],[first,'default'],[first,'unknown',selected]])await assert.rejects(mutateHandPresets(core,workspace,'reorder',undefined,{order:invalid,revision:store.revision}),/exactly once/);
+  store=await mutateHandPresets(core,workspace,'delete',first,{revision:store.revision});assert.equal(handPresetsList(store).presets[0].id,'default');assert.equal(store.selected,selected);
 });
 test('import handles names and flattened browser values; invalid store is never replaced and Default stays usable', async t => {
   const { core, workspace } = await fixture(t);
@@ -83,6 +98,8 @@ test('preset routes list, copy, rename, select, import and delete with stale-sav
   list = await (await request('PATCH', `/${id}`, { name: 'Renamed', revision: list.revision })).json();
   assert.equal(list.presets[1].name, 'Renamed');
   list = await (await request('PUT', '/selected', { id: 'default', revision: list.revision })).json(); assert.equal(list.selected, 'default');
+  list = await (await request('PUT', '/order', { order: [id, 'default'], revision: list.revision })).json();assert.equal(list.presets[0].id,id);assert.equal(list.selected,'default');
+  assert.equal((await request('PUT','/order',{order:[id,id],revision:list.revision})).status,400);
   list = await (await request('POST', '/import', { presets: [{ name: 'Imported', values: {} }], revision: list.revision })).json(); assert.equal(list.presets.length, 3);
   for (const method of ['PATCH', 'DELETE']) assert.equal((await request(method, '/default', { name: 'No', revision: list.revision })).status, 400);
   list = await (await request('DELETE', `/${id}`, { revision: list.revision })).json(); assert.equal(list.presets.length, 2);

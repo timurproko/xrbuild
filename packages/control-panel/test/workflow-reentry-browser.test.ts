@@ -17,11 +17,11 @@ test('System is the unset cursor and Apps indicators enter/resize selected witho
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   t.after(async () => { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   await withBrowser(async ({ send, navigate, evaluate }) => {
-    const until = async (expr: string) => { for (let i=0;i<100;i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
+    const until = async (expr: string) => { for (let i=0;i<100;i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr+' '+JSON.stringify(await evaluate(`({pending:document.body?.className,main:!!document.querySelector('.project-workflow-tabs'),shell:document.body?.hasAttribute('data-page-shell-pending'),ready:document.readyState,fonts:document.fonts.status,images:Array.from(document.images).filter(i=>!i.complete).map(i=>({src:i.getAttribute('src'),connected:i.isConnected,loading:i.loading})),text:document.body?.innerText.slice(-250)})`))); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.entryFrames=[];const tick=()=>{const list=document.querySelector('.project-workflow-tabs'),tab=list?.querySelector('[aria-selected="true"]'),line=list?.querySelector('.xrb-tab-indicator');if(tab&&line&&!document.body.classList.contains('workspace-pending')&&list.clientWidth&&entryFrames.length<30){const a=tab.getBoundingClientRect(),b=line.getBoundingClientRect();entryFrames.push({left:Math.abs(a.left-b.left),width:Math.abs(a.width-b.width)});}if(entryFrames.length<30)requestAnimationFrame(tick);};requestAnimationFrame(tick);` });
-    const ready = `!document.body.classList.contains('workspace-pending') && !!document.querySelector('.project-workflow-tabs .xrb-tab-indicator')`;
+    const ready = `!!document.body && !document.body.classList.contains('workspace-pending') && !!document.querySelector('.project-workflow-tabs .xrb-tab-indicator')`;
     for (const section of ['settings', 'plugins', 'settings']) {
-      await navigate(server.url + section + '/', `!document.body.classList.contains('workspace-pending')`);
+      await navigate(server.url + section + '/', `!!document.body && !document.body.classList.contains('workspace-pending')`);
       if (section === 'settings') assert.equal(await evaluate(`document.querySelector('#app-preferences [name="cursor"]').value`), 'system');
       await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('[data-navigation="projects"]').click()`);
       await until(ready);

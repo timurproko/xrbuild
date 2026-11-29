@@ -1,5 +1,5 @@
 // Operational runtime inventories. These checks are not a redistribution audit or a build-code sandbox.
-import type { DebugOverlayConfig } from '../../runtime/src/debug-overlay.ts';
+import { validCameraOptions, validDebugWidget, type DebugOverlayConfig } from '../../runtime/src/debug-overlay.ts';
 import { validShortcut } from '../ui/shortcut.js';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
@@ -8,6 +8,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { readPluginPayload } from './plugin-payload.ts';
+import { PANEL_DIR } from './env.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
 const HOST_FILES = new Set(['xrb-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
@@ -132,12 +133,16 @@ export async function appContent(root: string, staticProjectRoot = false): Promi
 export function assertDebugAssets(app: ContentPlan, debug?: DebugOverlayConfig) {
   const files = app.files.map(file => file.relative).filter(file => /^(?:xrb|app)-debug\//i.test(file)).sort();
   const root = debug ? portableDebugConfig(debug).module.slice(2, -'/cards.mjs'.length) : '';
-  const expected = debug ? [`${root}/cards.mjs`, `${root}/charts/index.js`, `${root}/client.mjs`, `${root}/topic-sources.mjs`] : [];
+  // Existing frozen bundles predate portable controls; new staging always includes the new asset.
+  const expected = debug ? [`${root}/cards.mjs`, `${root}/charts/index.js`, `${root}/client.mjs`, ...(files.includes(`${root}/dom-controls.mjs`)?[`${root}/dom-controls.mjs`]:[]), `${root}/topic-sources.mjs`] : [];
   if (JSON.stringify(files) !== JSON.stringify(expected)) throw new Error('Package debug files disagree with the frozen configuration');
 }
 
 export async function debugContent(cardsDir: string, chartsDir: string) {
-  return { cards: await plan(cardsDir, ['cards.mjs', 'client.mjs', 'topic-sources.mjs']), charts: await plan(chartsDir, ['index.js']) };
+  const cards = await plan(cardsDir, ['cards.mjs', 'client.mjs', 'topic-sources.mjs']);
+  const controls = path.join(PANEL_DIR,'ui/dom-controls.js');
+  cards.files.push({ relative:'dom-controls.mjs',source:controls,hash:await digest(controls) });
+  return { cards, charts: await plan(chartsDir, ['index.js']) };
 }
 
 /** Strict portable shape: never copy launch URLs, local paths or incidental workspace metadata. */
@@ -145,10 +150,10 @@ export function portableDebugConfig(value: DebugOverlayConfig): DebugOverlayConf
   const root = value?.module === './app-debug/cards.mjs' ? './app-debug' : './xrb-debug';
   if (!value || value.module !== `${root}/cards.mjs` || value.charts !== `${root}/charts/index.js` || !validShortcut(value.shortcut)) throw new Error('Invalid portable debug configuration');
   const preset = value.preset, overlay = preset?.overlay ?? { position: 'top', opacity: .7, size: 'medium' };
-  if (!Array.isArray(preset?.cards) || preset.cards.length > 64 || new Set(preset.cards).size !== preset.cards.length || !preset.cards.every(topic => typeof topic === 'string' && topic.length <= 64 && /^(core|app|plugin)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$/.test(topic)) ||
-    !['top', 'bottom', 'left', 'right', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) throw new Error('Invalid portable debug preset');
+  if (!Array.isArray(preset?.cards) || preset.cards.length > 64 || !preset.cards.every(validDebugWidget) || new Set(preset.cards.map(widget => typeof widget === 'string' ? widget : widget.id)).size !== preset.cards.length || preset.camera !== undefined && !validCameraOptions(preset.camera) ||
+    overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) throw new Error('Invalid portable debug preset');
   if (preset.id !== undefined && (typeof preset.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(preset.id)) || preset.name !== undefined && (typeof preset.name !== 'string' || !preset.name.trim() || preset.name.length > 60 || /[\x00-\x1f\x7f]/.test(preset.name))) throw new Error('Invalid portable debug preset identity');
-  return { shortcut: value.shortcut, module: value.module, charts: value.charts, preset: { ...(preset.id !== undefined ? { id: preset.id } : {}), ...(preset.name !== undefined ? { name: preset.name } : {}), cards: [...preset.cards], overlay: { position: overlay.position, opacity: overlay.opacity, size: overlay.size } } };
+  return { shortcut: value.shortcut, module: value.module, charts: value.charts, preset: { ...(preset.id !== undefined ? { id: preset.id } : {}), ...(preset.name !== undefined ? { name: preset.name } : {}), cards: structuredClone(preset.cards), ...(preset.camera ? { camera: { ...preset.camera } } : {}), overlay: { position: overlay.position === 'fill' ? 'center' : overlay.position, opacity: overlay.opacity, size: overlay.size, ...(overlay.align !== undefined ? {align:overlay.align} : {}) } } };
 }
 
 export async function iconContent(file: string) { await plainPath(file); return digest(file); }

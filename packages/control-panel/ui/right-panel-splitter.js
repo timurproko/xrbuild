@@ -1,10 +1,14 @@
 // Shared right-hand panel resizing for tool workspaces. Each consumer owns its CSS property and storage key.
-export function mountRightPanelSplitter(workspace, splitter, { key, property, panel, min = 280, resizingClass = 'panel-resizing' }) {
+export function mountRightPanelSplitter(workspace, splitter, { key, property, panel, min = null, resizingClass = 'panel-resizing' }) {
+  const styles = getComputedStyle(workspace);
+  min ??= parseFloat(styles.getPropertyValue('--xrb-sidebar-min')) || 270;
+  const defaultWidth = parseFloat(styles.getPropertyValue('--xrb-tool-sidebar-w')) || 340;
   const read = () => { try { return Number(localStorage.getItem(key)); } catch { return 0; } };
   const store = value => { try { localStorage.setItem(key, String(value)); } catch {} };
   const width = () => workspace.querySelector(panel).getBoundingClientRect().width;
   const apply = (value, save = false) => {
-    const max = Math.max(min, Math.round(workspace.clientWidth * .6));
+    const stacked = getComputedStyle(workspace).gridTemplateColumns.trim().split(/\s+/).length === 1;
+    const max = Math.max(min, Math.round(workspace.clientWidth * .6), stacked ? value : 0);
     const next = Math.round(Math.min(max, Math.max(min, value)));
     workspace.style.setProperty(property, `${next}px`);
     splitter.setAttribute('aria-valuemin', String(min));
@@ -14,7 +18,7 @@ export function mountRightPanelSplitter(workspace, splitter, { key, property, pa
     return next;
   };
   const saved = read();
-  apply(Number.isFinite(saved) && saved > 0 ? saved : width());
+  apply(Number.isFinite(saved) && saved > 0 ? saved : defaultWidth);
   let finishDrag = null;
   const down = event => {
     if (event.button !== 0) return;
@@ -38,7 +42,7 @@ export function mountRightPanelSplitter(workspace, splitter, { key, property, pa
   const reset = () => {
     workspace.style.removeProperty(property);
     try { localStorage.removeItem(key); } catch {}
-    splitter.setAttribute('aria-valuenow', String(Math.round(width())));
+    apply(defaultWidth);
   };
   const resize = () => { const current = Number(splitter.getAttribute('aria-valuenow')); if (current) apply(current); };
   splitter.addEventListener('pointerdown', down); splitter.addEventListener('keydown', keyed); splitter.addEventListener('dblclick', reset);

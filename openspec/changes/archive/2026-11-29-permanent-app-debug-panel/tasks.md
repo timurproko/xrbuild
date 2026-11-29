@@ -49,3 +49,139 @@
 - [x] 6.14 Fit Apps, Plugins, Settings, Design, Hands and Debug sidebars to their content with viewport caps and scrolling; preserve sticky positioning, resizing and independent widths.
 - [x] 6.15 Center the app Debug title, switch and dropdown with balanced spacing; expose compact dropdowns as reusable shared flags with gallery states, documentation and right-edge popup alignment, including the Design case picker.
 - [x] 6.16 Keep Design maintenance badges beside the title, match circled icon rings with balanced inner glyphs and use solid shared add-action borders at rest and on hover/focus.
+- [x] 6.17 Put app Settings immediately after Develop and separate subsequent component groups with the shared Settings divider, preserving stored surface keys and autosave behavior.
+- [x] 6.18 Use regular field-label typography and consistent top spacing in Library, place Performance before Capture, and omit synthetic hand widgets without rewriting saved presets.
+- [x] 6.19 Match shared add-action hover to ordinary sidebar item surfaces, neutral borders and foreground text while retaining keyboard focus.
+- [x] 6.20 Keep unknown measurements as dimmed meters/graphs and dashes with no inline startup, unavailable or source-warning text; preserve reasons in Library and accessibility metadata without layout jumps.
+
+## 7. Shared icon-triggered preset menus
+
+- [ ] 7.1 Extract reusable preset menu interaction and styling; use a dedicated stacked-presets icon, right-edge checks, keyboard navigation, inline names and context actions.
+- [ ] 7.2 Adapt Hands without changing Default protection, import, revision checks, editor drains or reset safety.
+- [ ] 7.3 Replace Debug's Presets form/tab with the same header icon menu beside Library and Overlay; preserve selection, rename/add/duplicate/delete, default assignment, reset and conflict handling.
+- [ ] 7.4 Cover shared menu behavior and saved settings in browser tests, and update gallery/documentation/specs and acceptance outcomes.
+
+## 8. Explicit per-app Debug settings
+
+- [x] 8.1 Keep Debug preset and enable switch only in the permanent card header; remove duplicate app Settings controls without changing component edits or saved choices.
+- [ ] 8.2 Default fresh preferences to Off, retain explicit legacy choices and remembered profiles, and pass none or the selected preset to launch/package requests without changing frozen running overlays.
+- [ ] 8.3 Cover Off defaults, absence of duplicate Settings controls, persistence and launch payloads with browser tests and matching docs/specs.
+
+## 9. Unified shared range components
+
+- [ ] 9.1 Provide native range enhancement and automatic dynamic installation with shared track/thumb/hover/focus geometry, preserving bounds, keyboard, disabled and change behavior.
+- [ ] 9.2 Reuse plain, filled and hue variants throughout the UI, with consistent line height and a softer fill distinct from the thumb; show gallery variants and document the component.
+- [ ] 9.3 Cover programmatic updates, disabled/bounded ranges, shared geometry and hover/focus in browser/unit checks.
+
+## 10. Capture preview controls
+
+- [x] 10.1 Rename the Library tab to Widgets without changing saved selections or internal identifiers.
+- [x] 10.2 Show a black camera preview tile with mode label and centered neutral No stream placeholder, retaining geometry and clearing stale pixels on disconnect.
+- [x] 10.3 Provide separate camera and IR/RGB selectors using actual published stream identities; never substitute another device or mode for missing data.
+- [x] 10.4 Cover multi-camera/mode selection, empty and disconnected states in targeted unit/browser checks and documentation.
+
+## 11. Stereo Panel capture diagnostics
+
+- [ ] 11.1 Inspect the Stereo Panel provider's available tracking telemetry and expose its most useful real measurements under Capture without hardware activation or fabricated values; keep private provider changes in their owning repository.
+- [ ] 11.2 Cover source availability and telemetry grouping with targeted tests and document any provider-side dependency.
+
+## 12. Independent configurable widget instances
+
+- [x] 12.1 Replace palette checkboxes with draggable, keyboard-addable items; allow repeated topics with independent stable instance IDs, order, deletion and configuration, preserving legacy presets.
+- [x] 12.2 Configure Camera and IR/RGB in a Debug-only gear dropdown before close, persist each instance's choices, and render configured output without controls in app Debug cards and frozen overlays.
+- [x] 12.3 Use Camera singular, aligned palette grips/labels, shared section-heading typography and Hands-matched spacing; use shared empty-note styling with Drag widgets here. and No widgets added. copy.
+- [ ] 12.4 Reconcile docs/specs and cover repeated drag/drop, saved distinct configurations, snapshot/packaging compatibility and preserved source filtering.
+
+## 13. Snapped widget widths (one or two grid blocks)
+
+- [x] 13.1 Add a Debug-only corner resize control that snaps between One block and Two blocks, with keyboard activation, pointer cancellation and no arbitrary pixel sizes.
+- [x] 13.2 Persist width per instance without dropping camera settings, preserving legacy presets, repeated widgets, order, duplication and frozen snapshots; apply the same width in read-only app cards and overlays.
+- [x] 13.3 Cover pointer/keyboard resizing, persistence, narrow/wide layouts and configuration compatibility with focused browser/unit tests and matching docs/specs.
+
+## 14. Explicit live overlay preset selection
+
+- [ ] 14.1 Make an explicit app-header preset change update that same app's current running overlay without relaunching or retargeting another app; support Off and preserve packaged/offline snapshots.
+- [ ] 14.2 Keep instance configuration, binary widths and selected camera modes consistent between the app card and selected live overlay, with lifecycle/disposal safeguards and focused coverage.
+- [ ] 14.3 Update launch-snapshot requirements/docs to distinguish explicit live selection from unrelated preset edits and offline behavior.
+
+## 15. Shared overlay defaults and live controls
+
+- [ ] 15.1 Use shared overlay defaults across presets, replace screen Fill placement with Center (preserving legacy preferences), and add linked percentage stepper/slider for precise opacity on Debug.
+- [ ] 15.2 Expose position, size and opacity controls for an enabled overlay during a run, scoped to that run without rewriting shared defaults or packaged snapshots.
+- [ ] 15.3 Move shortcut configuration from Settings to Debug Overlay with a reusable click-to-record button, readable keys, cancellation and inline validation instead of an editable text field/native validity popup; retain saved shortcuts and revision protection.
+- [ ] 15.4 Cover global defaults, live options, center placement, precision, shortcut capture and compatibility, and reconcile docs/specs.
+
+## 16. Settings save-state and shared stepper consistency
+
+- [x] 16.1 Show a right-aligned Not saved label for explicit-save configuration cards only while values differ from saved values; preserve unrelated group drafts and clear the label on reversion or successful save.
+- [x] 16.2 Replace filled stepper triangles with open dropdown-matched chevrons and neutral foreground hover colors; render shortcuts as Ctrl+D rather than Ctrl+KeyD without changing stored key codes.
+- [ ] 16.3 Reconcile UI docs/specs and cover unsaved state, stepper visual consistency and readable shortcut display.
+
+## 17. Ordered presets and consistent inline names
+
+- [x] 17.1 Remove default suffixes and default context actions; drag presets to reorder in the shared Hands/Debug menu, with first position defining the default and safe revisioned persistence.
+- [x] 17.2 Share the same inline name editor between presets and Apps, retaining the label font size at regular weight with matching Apply/Cancel controls and stable layout.
+- [x] 17.3 Cover ordering, first-item fallback, migration, selection preservation, cancellation and rename typography; update relevant documentation/specs.
+
+## 18. Reliable runtime overlay controls
+
+- [x] 18.1 Isolate overlay widgets from app styles and replace native popup selects with DOM-rendered, keyboard-accessible dropdowns compatible with the offscreen host.
+- [x] 18.2 Expose preset selection in the overlay toolbar through the current managed run's authenticated read bridge, without changing defaults, packages or other runs.
+- [x] 18.3 Cover hostile app canvas styles, dropdown pointer/keyboard behavior, chart containment, presets, stereo rebuilding and disposal.
+
+## 19. Shared runtime presentation and two-axis placement
+
+- [x] 19.1 Reuse portable design-system slider, stepper and dropdown primitives for the overlay; make pointer drags continuous and scale the toolbar with the widgets.
+- [x] 19.2 Separate vertical Top/Center/Bottom from horizontal Left/Center/Right with a divider and independent selection, preserving legacy positions and saved configurations.
+- [x] 19.3 Cover slider drag, precise steppers, scaled controls, grouped placement, offline packaging and persistence.
+
+## 20. Availability and preview lifetime
+
+- [x] 20.1 Enabling Debug makes its overlay available but does not display it; shortcut toggles visibility, including availability changes during a managed run.
+- [x] 20.2 Stop only the background graph-preview session when leaving or hiding Debug, including pending preparation; never stop ordinary apps.
+- [x] 20.3 Cover immediate cancellation, shortcut availability, normal-run protection and section-navigation cleanup.
+
+## 21. Shared delayed page loading
+
+- [x] 21.1 Share the existing Loading presentation across Apps, Plugins, Settings, Hands, Debug, Cameras and Design; suppress it for loads below 400 ms and keep it until critical content and page resources are ready.
+- [x] 21.2 Preserve layout measurements and independent background scans, handle overlapping view loads and cleanup, and cover fast/slow/resource-delayed/error paths.
+
+- [x] 21.3 Keep only title and menu visible during pending loads across every core page, restoring other header labels and controls after readiness.
+
+## 22. Sidebar sizing, adaptive tabs and spacing
+
+- [x] 22.1 Share Hands and Debug default sizing independently of stacked layout measurements, clamp sidebar resizing to the compact sidebar width and retain independent saved widths.
+- [x] 22.2 Prefer labelled Hands tabs, then gear/3D-axes/eye/hand/console icons, then overflow only if the icons cannot fit; retain accessible names and selection.
+- [x] 22.3 Match the Apps sidebar bottom inset to other cards without extra add-action margin.
+
+## 23. Overlay dropdown interaction and stable sizing
+
+- [x] 23.1 Apply real mouse option clicks without closing on internal focus moves; retain keyboard and emulated input behavior.
+- [x] 23.2 Size triggers for the longest choices, including combined Position labels and initially discovered presets, without selection-driven toolbar jumps.
+
+## 24. Header control sizing
+
+- [x] 24.1 Share the FPS badge height with square Play/Stop buttons across both states and core tools, preserving labels and focus behavior.
+
+## 25. Shared tab indicators and icon insets
+
+- [x] 25.1 Use a thin 1px underline and one shared indicator across search, standard, activity, compact, icon and legacy tabs; preserve selection animation, re-entry and reduced motion.
+- [x] 25.2 Share icon-tab/action geometry and match leading icon inset to the trailing action icon, including overflow; demonstrate and cover component-level variants.
+
+- [x] 25.3 Keep thin icon-tab underlines visible rather than clipped and use bright foreground for active tabs and sidebar choice-list text.
+
+## 26. Shared tab-block height motion
+
+- [x] 26.1 Animate tabbed card/sidebar growth and shrinkage from shared tab handling, reusing Apps height motion without duplicate animation or retained empty heights.
+- [x] 26.2 Retarget rapid switches, honor reduced motion and clean up animation state; cover pointer/keyboard changes and actual Hands/Debug blocks.
+- [x] 26.3 Suppress transient native/overlay scrollbars during height transitions and restore final scrolling.
+
+## 27. Immediate preset menu feedback
+
+- [x] 27.1 Prime shared preset reads and open cached or cold-loading menus synchronously without disabling read triggers; preserve mutation revisions and dismissal across late responses.
+- [x] 27.2 Deduplicate retryable Hands legacy imports and cover slow reads, cached choices, closing and selection races.
+
+## 28. Repeated page navigation readiness
+
+- [x] 28.1 Close Apps event streams on page exit and reconnect cached pages on return, preventing connection-pool starvation of later page resources.
+- [x] 28.2 Release readiness waits for detached/replaced images and retain current resource/fast-loading coverage.

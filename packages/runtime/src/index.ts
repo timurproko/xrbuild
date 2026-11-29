@@ -17,6 +17,7 @@ import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
 import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
+import { watchLiveOverlay, liveOverlayPresets } from './debug-overlay-live.ts';
 import { resolveCursorStyle, type CursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
 export { CURSOR_STYLES, DEFAULT_CURSOR_STYLE, resolveCursorStyle, isCursorStyle, type CursorStyle } from './cursor-style.ts';
@@ -171,6 +172,8 @@ export class Runtime {
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
   private debugOverlay: DebugOverlay | null = null;
+  private stopLiveDebugOverlay: (() => void) | null = null;
+  private stopDebugShortcut: (() => void) | null = null;
   private unbindMouse: (() => void) | null = null;
   private resumeCover: HTMLElement | null;
   private disposed = false;
@@ -284,13 +287,21 @@ export class Runtime {
       this.projectionReceived = true;
       for (const fn of this.projectionListeners) fn(projection);
     });
-    if (!this.icon && this.host?.debugJson && this.channel) {
-      try {
-        const config = JSON.parse(this.host.debugJson) as DebugOverlayConfig;
-        this.debugOverlay = new DebugOverlay(config, this.host.channel.url, this._stereo);
-        this.channel.onDebugOverlay(message => { void this.debugOverlay?.setVisible(message.visible).catch(error => console.warn('[debug] Overlay unavailable', error)); });
-        this.channel.onView(view => this.debugOverlay?.setStereo(view.stereo));
-      } catch (error) { console.warn('[debug] Invalid launch configuration', error); }
+    if (!this.icon && this.host && this.channel) {
+      let config: DebugOverlayConfig | null = null;
+      try { config = this.host.debugJson ? JSON.parse(this.host.debugJson) as DebugOverlayConfig : null; }
+      catch (error) { console.warn('[debug] Invalid launch configuration', error); }
+      this.debugOverlay = new DebugOverlay(config, this.host.channel.url, this._stereo);
+      this.channel.onDebugOverlay(message => { void this.debugOverlay?.hostVisible(message.visible).catch(error => console.warn('[debug] Overlay unavailable', error)); });
+      this.channel.onView(view => this.debugOverlay?.setStereo(view.stereo));
+      if (typeof document !== 'undefined') {
+        const shortcut=(event:KeyboardEvent)=>{void this.debugOverlay?.handleShortcut(event)?.catch(error=>console.warn('[debug] Overlay unavailable',error));};
+        document.addEventListener('keydown',shortcut,true);this.stopDebugShortcut=()=>document.removeEventListener('keydown',shortcut,true);
+      }
+      this.debugOverlay.setLiveControls(liveOverlayPresets({ href: typeof location === 'undefined' ? '' : location.href, channelUrl: this.host.channel.url,
+        apply: next => this.debugOverlay?.setConfig(next) }));
+      this.stopLiveDebugOverlay = watchLiveOverlay({ href: typeof location === 'undefined' ? '' : location.href, channelUrl: this.host.channel.url,
+        apply: next => this.debugOverlay?.setConfig(next) });
     }
     this.iconOptions = { autoReady: options.icon?.autoReady ?? true, readyMs: options.icon?.readyMs ?? 1000 };
     this.pointer = options.pointer === false || this.icon ? null : new PointerEmulation({ element: renderer.domElement, captured: (handId) => !!this.interaction.captured(handId) });
@@ -876,6 +887,8 @@ export class Runtime {
     disposeObject(this.cursorObject);
     disposeObject(this.handsObject);
     this.returnControl?.dispose();
+    this.stopLiveDebugOverlay?.(); this.stopLiveDebugOverlay = null;
+    this.stopDebugShortcut?.(); this.stopDebugShortcut = null;
     this.debugOverlay?.dispose();
     this.resumeCover?.remove();
     this.resumeCover = null;

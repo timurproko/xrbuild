@@ -236,17 +236,17 @@ The Apps Input dropdown SHALL display Hands for the existing hand-input option. 
 
 ### Requirement: Module navigation paints its shell independently
 
-Switching among Apps, Hands, Calibration, Plugins, Settings and developer-only Design SHALL show the shared header and destination page frame without waiting for slow data requests or remote fonts. Loading or unavailable content SHALL remain contained within that visible shell.
+Switching among Apps, Hands, Debug, Calibration, Plugins, Settings and developer-only Design SHALL show the shared header without waiting for slow data requests or remote fonts. A shared Loading presentation SHALL appear only after 400 milliseconds and remain until critical content initialization and required document resources settle. Pending content SHALL preserve layout measurements while hidden and inert, without blocking shell navigation or independent background status scans. During pending loads only the title and page menu SHALL remain visible in the header; status/maintenance labels, FPS and all other header controls SHALL return only after readiness.
 
 #### Scenario: Delayed module data
 
 - **WHEN** a person follows a module menu link while its content request is delayed
-- **THEN** the header and destination frame remain visible and usable instead of displaying an empty page
+- **THEN** the header remains visible and usable, and Loading appears only after the shared delay and remains until the page content is ready
 
 #### Scenario: Font service unavailable
 
 - **WHEN** remote fonts are slow or unavailable during module navigation
-- **THEN** the module shell paints with fallback fonts without a font-readiness visibility gate
+- **THEN** the header paints with fallback fonts while pending content uses the same delayed Loading lifecycle; settled font failures do not leave Loading stuck
 
 ### Requirement: Passive remote updates share maintenance indicators
 
@@ -603,3 +603,27 @@ An app opened from a Launcher run started by the panel SHALL use the hand source
 #### Scenario: Same app started directly
 - **WHEN** that app is started from the Apps page
 - **THEN** it uses its own Hand preset
+
+### Requirement: Shared thin tab and search indicators
+
+All text, activity, compact, icon and legacy tabs SHALL use one design-system indicator with a 1-pixel rounded accent underline aligned to the divider. Search underlines SHALL use the same thickness. Selection changes SHALL animate even without DOM IDs, entry and resize SHALL snap to selection and reduced motion SHALL disable transitions. Icon strips SHALL use equal optical insets for their first visible tab icon and trailing action icon, including after overflow changes.
+
+#### Scenario: Shared indicator and icon geometry
+- **WHEN** tabs or search render on a core page
+- **THEN** underline thickness and divider alignment stay consistent and icon strips retain symmetric leading/trailing insets
+
+### Requirement: Shared tab-block height motion and foreground selection
+
+Selected tab text/icons and sidebar choice-list text SHALL use the theme foreground, white in dark mode. User tab switches SHALL animate containing cards and sidebars to their new natural heights using the shared 220-millisecond Apps motion. Rapid changes SHALL retarget, reduced motion SHALL skip interpolation, and completion/disposal SHALL restore sizing and scroll behavior without transient scrollbar flashes or clipped underlines.
+
+#### Scenario: Growing or shrinking content
+- **WHEN** a person changes a tab by pointer or keyboard
+- **THEN** the block smoothly adopts the new content height and restores normal scrolling when settled
+
+### Requirement: Immediate shared preset menus
+
+Shared preset menus SHALL open synchronously with cached choices or an initial loading row, refresh reads without disabling their trigger, serialize revision-protected writes and retain closed state after late reads. Legacy import SHALL be deduplicated and retryable.
+
+#### Scenario: Slow preset refresh
+- **WHEN** a person opens or dismisses Presets while a read is pending
+- **THEN** feedback is immediate and a late response never reopens the menu or overwrites a completed mutation

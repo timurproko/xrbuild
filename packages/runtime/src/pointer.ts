@@ -143,9 +143,16 @@ export class PointerEmulation {
   }
 
   private targetAt(x: number, y: number): PointerTarget {
-    const hit = this.opts.hitTest
+    let hit = this.opts.hitTest
       ? this.opts.hitTest(x, y)
       : (globalThis.document?.elementFromPoint(x, y) as unknown as PointerTarget | null);
+    // Open shadow roots isolate overlay styles, but their controls must remain reachable by hand pointers.
+    if (!this.opts.hitTest) for (let depth=0;depth<16;depth++) {
+      const shadow=(hit as unknown as Element | null)?.shadowRoot;
+      const child=shadow?.elementFromPoint(x,y);
+      if(!child||child===hit as unknown as Element)break;
+      hit=child as unknown as PointerTarget;
+    }
     return hit ?? this.opts.element;
   }
 
