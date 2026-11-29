@@ -457,8 +457,16 @@ DLL. Imports must resolve beside that DLL, in `runtime/`, or in the bounded Wind
 redistributables are not assumed installed. The leak gate checks names and streamed text/UTF-16/binary strings for
 build-tool markers and absolute author paths, plus exact declared membership and content hashes. Findings name the
 staged path and reason; no target/output write occurs on gate failure. The temporary reviewed branding exception is
-`runtime/xrb-host.exe`; provider `xrb_*.dll` filenames and the four C ABI exports are narrowly retained for current host
-compatibility. No exception permits author paths, branded app code, maps, model data or unrelated dependency libraries.
+`runtime/xrb-host.exe`; provider `xrb_*.dll` filenames, their identical PE export-directory module name and the four C ABI
+exports are narrowly retained for current host compatibility. Author-path detection uses printable binary-string context,
+not incidental drive-prefix bytes or bare `file://` protocol constants; named pipes are operating-system endpoints, not
+machine-local source files. The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES`
+retain reviewed upstream filesystem/build constants; any replacement bytes receive the full path check. These are not
+exceptions for an author's host/provider paths, branded app code, maps, model data or unrelated dependency libraries.
+Rebuild the host after this change: deterministic source-path mapping for the host/CEF wrapper and a relative PE PDB
+reference remove local checkout/cache paths without deleting field-debug symbols from the user build store. The manual/
+nightly native lane packages the actual compiled host, CEF resources and bundled synthetic provider, without launching
+an app or device; ordinary PR CI does not substitute synthetic fixtures for that native package check.
 Existing branded app bundles intentionally fail until migrated to the neutral app runtime in roadmap step 2; this
 change does not silently scrub or exempt app code. Package deployment stamping uses neutral `__APP_HAND_*` globals,
 read by the SDK alongside its legacy in-panel aliases. Only known generated favicon/card/description tags are

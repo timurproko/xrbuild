@@ -15,10 +15,19 @@ const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
 // Temporary, reviewed branding exception: only the host image, never app/dependency files.
 // Author paths are NOT excepted. Plugin ABI symbols and DLL names are narrowly retained until runtime migration.
 export const HOST_BRANDING_EXCEPTIONS = Object.freeze(['runtime/xrb-host.exe']);
+// The pinned public CEF 151 archive ships upstream build paths and platform filesystem constants.
+// Only these exact bytes are reviewed; replacement DLLs still receive the full author-path check.
+export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Object.freeze({
+  'runtime/libcef.dll': '5f2ffb8f622bfb50caeb565d0e3ce205a4a64af95a8e3e4d34bf71f94d2650bf',
+  'runtime/dxil.dll': '0850398076e9e30cd9ac28fc7d56a7d350ea755b0f3b6b2fc8f35a930888c845',
+});
 function markerText(text: string, relative: string) {
   if (HOST_BRANDING_EXCEPTIONS.includes(relative)) return false;
   if (/^plugins\/[^/]+\/xrb_[a-z0-9_]+\.dll$/i.test(relative)) {
-    text = text.replace(/xrb_(?:plugin_query|input_create|display_create|platform_create)\b/g, '');
+    // PE export directories store the module's own DLL name as well as ABI exports.
+    const moduleName = path.posix.basename(relative).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(`(?<![a-z0-9_])${moduleName}(?![a-z0-9_.])`, 'gi'), '')
+      .replace(/xrb_(?:plugin_query|input_create|display_create|platform_create)\b/g, '');
   }
   return MARKER.test(text);
 }
@@ -28,18 +37,36 @@ function markerName(relative: string) {
   const neutral = relative.replace(/^(plugins\/[^/]+\/)xrb_([a-z0-9_]+\.dll)$/i, '$1$2');
   return MARKER.test(neutral);
 }
-function authorPath(text: string) {
-  return /(?:[a-z]:[\\/]|\\\\[^\\\s]+\\|file:\/\/|\/(?:Users|home|mnt|tmp|private\/var|var\/folders)\/)/i.test(text);
+function authorPath(text: string, binary: boolean) {
+  // Protocol identifiers and accidental three-byte drive prefixes are not author paths.
+  // Binary candidates must occur in printable strings and contain a substantive path.
+  const strings = binary ? text.match(/[\x20-\x7e]{8,}/g) ?? [] : [text];
+  for (const value of strings) {
+    const decoded = value.replace(/\\\\\?\\UNC\\/gi, '\\\\').replace(/\\\\\?\\(?=[a-z]:\\)/gi, '')
+      .replace(/file:\/\/\/(?=[a-z]:[\\/])/gi, '').replace(/file:\/\/(?=\/(?:Users|home|mnt|tmp|private\/var|var\/folders)\/)/gi, '');
+    const prefixes = decoded.matchAll(/(?<![a-z0-9_:/\\])(?:[a-z]:[\\/]|\\\\[a-z0-9][a-z0-9_.-]{0,254}\\|\/(?:Users|home|mnt|tmp|private\/var|var\/folders)\/)/gi);
+    for (const match of prefixes) {
+      // Bound the candidate and avoid nested path repetitions on large binary/resource strings.
+      const body = decoded.slice(match.index + match[0].length, match.index + match[0].length + 1024).match(/^[a-z0-9_\\/ .~@+$-]{1,1024}/i)?.[0]?.trimEnd();
+      const candidate = match[0] + (body ?? '');
+      if (binary && match[0].startsWith('/') && !body?.includes('/')) continue;
+      if (body && (!binary || candidate.length >= 12) && !/[. ]$/.test(candidate)) return true;
+    }
+  }
+  return false;
 }
 
-async function scan(file: string, relative: string) {
+async function scan(file: string, relative: string, hash: string) {
   const handle = await fs.open(file, 'r');
   let marker = markerName(relative), author = false, tail = Buffer.alloc(0);
+  const binary = !/\.(?:html?|js|mjs|cjs|css|json|map|txt|md|xml|svg|webmanifest)$/i.test(relative);
   try {
     for await (const chunk of handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 })) {
       const bytes = Buffer.concat([tail, chunk]);
-      const texts = [bytes.toString('latin1'), bytes.toString('utf16le'), bytes.subarray(1).toString('utf16le')];
-      marker ||= texts.some(text => markerText(text, relative)); author ||= texts.some(authorPath);
+      // Copy odd-offset UTF-16 bytes before decoding: some Windows Node versions corrupt
+      // the heap when a large resource buffer is decoded from an unaligned address.
+      const texts = [bytes.toString('latin1'), bytes.toString('utf16le'), Buffer.from(bytes.subarray(1)).toString('utf16le')];
+      marker ||= texts.some(text => markerText(text, relative)); author ||= REVIEWED_RUNTIME_PATH_HASHES[relative] !== hash && texts.some(text => authorPath(text, binary));
       tail = Buffer.from(bytes.subarray(-4096));
     }
   } finally { await handle.close(); }
@@ -56,9 +83,10 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
         await plainPath(file);
         if (entry.isDirectory()) { await visit(file, relative); continue; }
         actual.add(relative);
+        const hash = await digest(file);
         if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
-        else if (await digest(file) !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
-        const leaks = await scan(file, relative);
+        else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
+        const leaks = await scan(file, relative, hash);
         if (leaks.marker) findings.push({ path: relative, reason: 'build-tool marker outside reviewed host/ABI exceptions' });
         if (leaks.author) findings.push({ path: relative, reason: 'absolute author path' });
         if (relative.startsWith('plugins/') && /\.dll$/i.test(relative)) {

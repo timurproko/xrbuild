@@ -55,7 +55,17 @@ add_dependencies(xrb-host xrb-acquisition xrb-provider-session xrb-provider-supe
 set_target_properties(xrb-host PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
 # Symbols and a map file in Release too: crash offsets in field logs can be resolved.
 target_compile_options(xrb-host PRIVATE /Zi)
-target_link_options(xrb-host PRIVATE /DEBUG /OPT:REF /OPT:ICF /MAP)
+target_link_options(xrb-host PRIVATE /DEBUG /OPT:REF /OPT:ICF /MAP /PDBALTPATH:xrb-host.pdb)
+# CEF wrapper assertion strings and the PE debug directory must not retain author/cache paths.
+get_filename_component(PORTABLE_CORE_ROOT "${XRB_ROOT}" ABSOLUTE)
+get_filename_component(PORTABLE_DEPS_ROOT "${THIRD_PARTY}" ABSOLUTE)
+file(TO_NATIVE_PATH "${PORTABLE_CORE_ROOT}" PORTABLE_CORE_ROOT)
+file(TO_NATIVE_PATH "${PORTABLE_DEPS_ROOT}" PORTABLE_DEPS_ROOT)
+foreach(portable_target xrb-host libcef_dll_wrapper)
+  target_compile_options(${portable_target} PRIVATE /experimental:deterministic
+    "/pathmap:${PORTABLE_CORE_ROOT}=runtime-src"
+    "/pathmap:${PORTABLE_DEPS_ROOT}=runtime-deps")
+endforeach()
 
 set(HOST_OUT "$<TARGET_FILE_DIR:xrb-host>")
 COPY_FILES(xrb-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")

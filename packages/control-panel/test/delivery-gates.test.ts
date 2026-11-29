@@ -53,6 +53,47 @@ test('gates name missing, undeclared, modified, text, map and binary leaks', asy
   for (const file of ['app/index.html', 'app/extra.txt', 'app/change.txt', 'app/main.js', 'app/main.js.map', 'app/data.bin', 'app/xrb-brand.txt']) assert.ok(findings.some(f => f.path === file), file);
 });
 
+test('binary string context distinguishes protocol/random prefixes from real author paths', async t => {
+  const f = await fixture(t);
+  await f.write('runtime/resources.pak', Buffer.from([0xff, 0, 71, 58, 92, 0, 97, 58, 47, 0, 72, 58, 47, 0]));
+  await f.write('runtime/chrome_elf.dll', Buffer.from('file://\0file:///\0H:\\o\\o.\0', 'latin1'));
+  await f.write('runtime/platform.dat', Buffer.from('\\\\.\\pipe\\capture\0/tmp/__runtime_flag__\0'));
+  await verifyDelivery(f.root, f.declared);
+  for (const file of ['runtime/libcef.dll', 'runtime/dxil.dll']) {
+    await f.write(file, 'C:\\Users\\author\\build\\compiler.cpp\0');
+    assert.ok((await deliveryFindings(f.root, f.declared)).some(f => f.path === file && f.reason === 'absolute author path'), 'reviewed runtime names never exempt replacement bytes');
+    await fs.unlink(path.join(f.root, file)); delete f.declared[file];
+  }
+  await f.write('runtime/chrome_elf.dll', Buffer.concat([Buffer.from('RSDS'), Buffer.alloc(20), Buffer.from('C:\\Users\\author\\build\\runtime.pdb\0')]));
+  await assert.rejects(verifyDelivery(f.root, f.declared), /runtime\/chrome_elf.dll: absolute author path/);
+  for (const source of ['C:\\Users\\author\\source.cpp', '\\\\?\\C:\\Users\\author\\source.cpp', '\\\\?\\UNC\\server\\share\\source.cpp']) {
+    await f.write('runtime/chrome_elf.dll', Buffer.from(source + '\0', 'utf16le'));
+    await assert.rejects(verifyDelivery(f.root, f.declared), /absolute author path/);
+  }
+  await f.write('app/path.js', 'const source="file:///C:/Users/author/source.js";');
+  assert.ok((await deliveryFindings(f.root, f.declared)).some(f => f.path === 'app/path.js' && /author path/.test(f.reason)));
+});
+
+test('large odd-offset UTF-16 resource strings are scanned without unaligned decoding', async t => {
+  const f = await fixture(t), bytes = Buffer.alloc(1043706);
+  Buffer.from('C:\\Users\\author\\private\\resource.bin\0', 'utf16le').copy(bytes, 1);
+  await f.write('runtime/resources.pak', bytes);
+  await assert.rejects(verifyDelivery(f.root, f.declared), /absolute author path/);
+});
+
+test('provider PE export-directory module names are reviewed ABI metadata, not arbitrary branding', async t => {
+  const f = await fixture(t), name = 'xrb_input_tracker.dll';
+  const provider = peFixture(['KERNEL32.dll'], [], name);
+  provider.write('xrb_plugin_query\0xrb_input_create\0', 3000);
+  await f.write(`plugins/tracker/${name}`, provider);
+  await verifyDelivery(f.root, f.declared);
+  provider.write('xrb_unrelated_private_tool\0', 3100);
+  await f.write(`plugins/tracker/${name}`, provider);
+  await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
+  await f.write(`plugins/tracker/${name}`, peFixture([], [], 'xrb_input_other.dll'));
+  await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
+});
+
 test('reviewed host branding and ABI exceptions never exempt author paths or other libraries', async t => {
   const f = await fixture(t);
   await f.write('runtime/xrb-host.exe', 'XR Build host');
