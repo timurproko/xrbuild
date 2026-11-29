@@ -1,19 +1,27 @@
 /* Debug page board and library (the cards style themselves; see cards.mjs). Design-system tokens only. */
 .debug-tool-page > .xrb-app-bar { min-width: 0; }
-.debug-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w, 290px), 340px); gap: var(--xrb-workspace-gap, 20px); max-width: var(--xrb-workspace-max, 1760px); margin: 0 auto; align-items: start; }
-.debug-panel { position: sticky; top: var(--xrb-workspace-sticky-top); min-width: 0; min-height: 0; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); margin: 0; }
+.debug-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-gap, 20px) var(--debug-panel-w, 340px); column-gap: 0; row-gap: var(--xrb-workspace-gap, 20px); max-width: var(--xrb-workspace-max, 1760px); margin: 0 auto; align-items: start; }
+.debug-panel { position: sticky; top: var(--xrb-workspace-sticky-top); min-width: 0; min-height: 0; height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); margin: 0; }
+.debug-header-run { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; }
+.debug-board-panel { min-width: 0; margin: 0; }
+.debug-splitter { align-self: stretch; min-height: 40px; cursor: col-resize; touch-action: none; outline: none; }
+.debug-resizing, .debug-resizing * { cursor: col-resize !important; user-select: none; }
 .debug-panel-tabs { flex: none; gap: 18px; }
-.debug-panel > .xrb-sidebar-content { min-height: 0; padding-top: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; align-content: start; }
+.debug-panel > .xrb-sidebar-content { flex: 1; min-height: 0; padding-top: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; align-content: start; }
 @media (max-width: 1000px) {
   .debug-page { grid-template-columns: minmax(0, 1fr); }
-  .debug-panel { position: static; max-height: 70dvh; }
+  .debug-splitter { display: none; }
+  .debug-panel { position: static; height: auto; max-height: 70dvh; }
 }
 .debug-board { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
 .debug-board .app-debug-card { cursor: grab; }
 .debug-board .app-debug-card.dragging { opacity: .5; }
 .debug-board .app-debug-card.drop-target { outline: 2px solid var(--accent); outline-offset: 2px; }
 .debug-board-empty { grid-column: 1 / -1; }
-.debug-remove { min-width: 0; padding: 0 6px; line-height: 1.4; }
+.debug-board .app-debug-card-head { align-items: center; }
+.debug-board .app-debug-card-tools { align-self: start; margin: -8px -8px -4px auto; }
+.debug-board .debug-remove { flex: none; width: 32px; height: 32px; min-width: 32px; padding: 0; }
+.debug-board .debug-remove svg { width: 18px; height: 18px; }
 .debug-library { display: grid; gap: var(--xrb-space-stack, 12px); }
 .debug-library-group { display: grid; gap: 6px; }
 .debug-library-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; color: var(--fg); font-size: .85rem; }

@@ -15,6 +15,7 @@ The app's Debug card can disappear when debugging is off, and its profile select
 - Load the self-contained Debug module from checked source without requiring installed application-component rebuilds, while retaining installed-runtime checks for other modules.
 
 - Give Debug a framed widget area, quiet library checkboxes, a centered selected-app Play/Stop control and a resizable right sidebar matching Hands.
+- Match app/editor preset lists and add an app Debug enable switch that disables profile selection and shows only Debug is off. while retaining the previous profile.
 
 ## Capabilities
 

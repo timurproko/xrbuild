@@ -111,7 +111,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       card.element.addEventListener('dragover', (e) => { if (dragged && dragged !== topic) { e.preventDefault(); card.element.classList.add('drop-target'); } });
       card.element.addEventListener('dragleave', () => card.element.classList.remove('drop-target'));
       card.element.addEventListener('drop', (e) => { e.preventDefault(); card.element.classList.remove('drop-target'); if (dragged && dragged !== topic) void editCards(cards => moveCard(cards, dragged, topic)); });
-      card.tools.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-remove', 'aria-label': `Remove ${topic}`, 'data-tooltip': 'Remove from the board', text: '×', onclick: () => void editCards(cards => removeCard(cards, topic)) }));
+      card.tools.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-remove', 'aria-label': `Remove ${topic}`, 'data-no-tooltip': true, 'data-app-icon': 'close', onclick: () => void editCards(cards => removeCard(cards, topic)) }));
       mounted.push(card);
     }
   }
@@ -124,7 +124,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
         box.checked = entry.checked;
         box.addEventListener('change', () => void editCards(cards => box.checked ? addCard(cards, entry.topic) : removeCard(cards, entry.topic)));
         list.append(h(doc, 'label', { class: `toggle debug-library-entry${entry.available ? '' : ' unavailable'}` }, box, doc.createTextNode(` ${entry.title}`),
-          entry.reason ? h(doc, 'span', { class: 'xrb-help debug-library-reason', text: entry.reason }) : null));
+          entry.reason && entry.reason !== 'No app is running.' ? h(doc, 'span', { class: 'xrb-help debug-library-reason', text: entry.reason }) : null));
       }
       library.append(list);
     }
@@ -186,6 +186,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   function render() {
     if (disposed || !store) return;
     if (!preset()) active = store.document.defaultPreset;
+    root.dataset.debugPreset = active;
     renderPresets(); renderBoard(); renderLibrary(); renderOverlay(); renderRun();
   }
   const stopDeclarations = client.onDeclarations(() => { if (store) { renderLibrary(); renderRun(); } });

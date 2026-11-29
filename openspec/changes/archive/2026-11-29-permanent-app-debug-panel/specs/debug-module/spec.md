@@ -26,15 +26,23 @@ The primary menu SHALL offer Debug when the debug plugin is enabled. The page SH
 
 ### Requirement: Each app selects a debug preset
 
-An app's personal run settings SHALL offer the global default, any preset, or None through a dropdown on the right of its Debug card header, not in Develop controls. When Debug is available, the selected app's Debug card SHALL remain visible across workflow tabs and run states. Unavailable Debug and unsupported apps SHALL hide the entire Debug block without an unavailable selector or explanation. Choices SHALL retain existing per-app persistence and launch/package semantics.
+An app's personal run settings SHALL offer the same named preset list as Debug, marking the global default, with an enable switch on the left of its header dropdown, not in Develop controls. When Debug is available, the selected app's Debug card SHALL remain visible across workflow tabs and run states. Unavailable Debug and unsupported apps SHALL hide the entire Debug block without an unavailable selector or explanation. Choices SHALL retain existing per-app persistence and launch/package semantics.
 
 #### Scenario: App with its own preset
 - **WHEN** an app selects Cameras and is started
 - **THEN** its Debug card shows the Cameras preset's cards with live values
 
 #### Scenario: App set to None
-- **WHEN** an app selects None
-- **THEN** its Debug card and header dropdown remain visible with an off explanation, and nothing watches debug topics for it
+- **WHEN** an app's Debug switch is turned off, including an existing saved None choice
+- **THEN** its Debug card remains visible with exactly Debug is off., its dropdown is disabled, no widgets are shown and nothing watches its topics
+
+#### Scenario: Re-enable Debug
+- **WHEN** the switch is turned back on after selecting a profile and turning Debug off
+- **THEN** that app's previous profile returns, with global-default fallback if it was deleted, and the dropdown becomes enabled
+
+#### Scenario: Matching profile lists
+- **WHEN** the app profile dropdown and Debug Presets list are opened
+- **THEN** both list the same named presets and default marker without an extra Default or None item in the app list
 
 #### Scenario: Selected preset was deleted
 - **WHEN** an app's selected preset no longer exists
@@ -68,11 +76,15 @@ An app's personal run settings SHALL offer the global default, any preset, or No
 
 ### Requirement: Debug page uses a shared tabbed sidebar
 
-The Debug page SHALL place Presets, Library and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching tab panels and keyboard navigation. The sidebar SHALL remain usable while scrolling on desktop and stack below the board on narrow screens. Its page-level run status SHALL be hidden while idle.
+The Debug page SHALL place Presets, Library and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching tab panels and keyboard navigation. The sidebar SHALL fill available desktop height with internally scrolling content and stack below the board on narrow screens. Its page-level run status SHALL be hidden while idle.
 
 #### Scenario: Sidebar tabs
 - **WHEN** a person selects a sidebar tab with a pointer or arrow, Home or End key
 - **THEN** only its panel is visible, focus and selection agree, and edits still save to the selected preset
+
+#### Scenario: Remove controls
+- **WHEN** a widget appears on the editable board
+- **THEN** it has an accessible shared close icon with a comfortably sized corner-aligned target and no tooltip, and removing it updates the preset
 
 #### Scenario: Desktop and narrow layout
 - **WHEN** the viewport is wider than 1000px or narrowed to 1000px or less

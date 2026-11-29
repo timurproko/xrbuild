@@ -76,7 +76,15 @@ shows the built-ins with a notice; the next save keeps a copy as `presets.corrup
 browsers editing at once never overwrite each other: the later save reloads the current presets instead.
 
 The right-hand sidebar has **Presets**, **Library** and **Overlay** tabs using the shared design-system tab bar.
-It stays beside the board on desktop, with scrollable content, and stacks below the board on narrow screens.
+It fills the available height beside the framed widget area on desktop, with internally scrollable content, and
+stacks below it on narrow screens.
+Drag its divider to resize it, use Left/Right arrows (Shift for larger steps), or double-click to reset. Debug and
+Hands remember their widths independently in this browser. Idle library checkboxes show no repeated run-state messages.
+
+The header's centered **Play/Stop** starts the app selected on **Apps**, using its saved launch choices and the
+active Debug preset. No eligible selection means Play is disabled. Stop controls the current managed run, even
+if the Apps selection changed. Starting/stopping disables repeated clicks; preparation uses the existing job dialog.
+Opening Debug never launches anything. Native metrics still require a running hosted app that publishes them.
 
 The built-in **Performance** preset shows Frame, Session, Machine, Renderer and System; **Everything** adds Cameras.
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**

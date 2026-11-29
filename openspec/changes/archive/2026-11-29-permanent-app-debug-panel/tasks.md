@@ -15,6 +15,11 @@
 
 ## 3. Debug workspace controls and consistent framing
 
-- [ ] 3.1 Remove idle no-app-running notes from library checkboxes without dropping actionable diagnostics, frame the widget board like the app's Debug card, and cover quiet library and framing in browser tests.
-- [ ] 3.2 Add a centered header Play/Stop control for the app selected on Apps, preserve launch choices and managed job lifecycle, and cover disabled, starting, running, stopping and failed actions in focused tests.
-- [ ] 3.3 Share Hands' right-panel resizing behavior with Debug, preserve independent saved widths, support pointer, keyboard and reset, and cover resizing, reload and narrow layout in browser tests.
+- [x] 3.1 Remove idle library notices, frame the board like the app, and use larger corner-aligned shared close icons without tooltips; cover quiet library, framing and removal controls in browser tests.
+- [x] 3.2 Add a centered header Play/Stop control for the app selected on Apps, preserve launch choices and managed job lifecycle, and cover disabled, starting, running, stopping and failed actions in focused tests.
+- [x] 3.3 Share Hands' right-panel resizing behavior with Debug, fill the available desktop height, preserve independent saved widths, support pointer, keyboard and reset, and cover height, resizing, reload and narrow layout in browser tests.
+
+## 4. App Debug enable switch and matching profiles
+
+- [ ] 4.1 Replace the app dropdown's Default/None entries with the same named preset list as Debug, add a left-hand design-system enable switch and disable the dropdown while off; cover list parity and disabled behavior in browser tests.
+- [ ] 4.2 Preserve legacy None preferences and remembered per-app profiles across off/on, show exactly Debug is off., retain launch/package None semantics and test reload, app switching, fallback and stopped/running states.

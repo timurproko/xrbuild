@@ -2,43 +2,11 @@
 import { iconSvg, openFloating, positionFloating } from './design-system.js';
 import { menuKeyboard } from './navigation.js';
 
-const WIDTH_KEY = 'xrb.hands.panelWidth', MIN = 280;
-const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
-const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+import { mountRightPanelSplitter } from './right-panel-splitter.js';
 
 /** Restores the saved side-panel width before the first paint and makes the split draggable. */
 export function mountPanelSplitter(workspace, splitter) {
-  const max = () => Math.max(MIN, Math.round(workspace.clientWidth * 0.6));
-  const apply = (width, save = false) => {
-    const next = Math.round(Math.min(max(), Math.max(MIN, width)));
-    workspace.style.setProperty('--hands-panel-w', `${next}px`);
-    splitter.setAttribute('aria-valuenow', String(next));
-    if (save) store(WIDTH_KEY, String(next));
-    return next;
-  };
-  const saved = Number(read(WIDTH_KEY));
-  if (Number.isFinite(saved) && saved > 0) apply(saved);
-  splitter.setAttribute('aria-valuemin', String(MIN));
-  const panelWidth = () => workspace.querySelector('.hands-panel').getBoundingClientRect().width;
-  splitter.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    event.preventDefault(); splitter.setPointerCapture(event.pointerId);
-    const startX = event.clientX, startWidth = panelWidth();
-    document.body.classList.add('hands-resizing');
-    const move = e => apply(startWidth - (e.clientX - startX));
-    const end = e => {
-      splitter.removeEventListener('pointermove', move); splitter.removeEventListener('pointerup', end); splitter.removeEventListener('pointercancel', end);
-      document.body.classList.remove('hands-resizing'); apply(startWidth - (e.clientX - startX), true);
-    };
-    splitter.addEventListener('pointermove', move); splitter.addEventListener('pointerup', end); splitter.addEventListener('pointercancel', end);
-  });
-  splitter.addEventListener('keydown', event => {
-    const step = event.shiftKey ? 64 : 16;
-    if (event.key === 'ArrowLeft') { event.preventDefault(); apply(panelWidth() + step, true); }
-    else if (event.key === 'ArrowRight') { event.preventDefault(); apply(panelWidth() - step, true); }
-  });
-  splitter.addEventListener('dblclick', () => { workspace.style.removeProperty('--hands-panel-w'); try { localStorage.removeItem(WIDTH_KEY); } catch {} });
-  addEventListener('resize', () => { const current = Number(splitter.getAttribute('aria-valuenow')); if (current) apply(current); });
+  return mountRightPanelSplitter(workspace, splitter, { key: 'xrb.hands.panelWidth', property: '--hands-panel-w', panel: '.hands-panel', resizingClass: 'hands-resizing' });
 }
 
 /** Tabs that do not fit move into a "more" menu at the end of the bar; the selected tab always stays visible. */
