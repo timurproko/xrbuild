@@ -2,10 +2,10 @@
 
 ### Requirement: Debug page composes a board of cards
 
-The primary menu SHALL offer Debug when the debug plugin is enabled. The page SHALL show a board for the active preset and a library grouped by source. A person SHALL be able to add, remove and reorder cards. The Library SHALL omit disabled-plugin topics and empty groups without changing saved presets; re-enabling SHALL restore their saved checked states.
+The primary menu SHALL offer Debug when the debug plugin is enabled. The page SHALL show a board for the active preset and a library grouped by source. A person SHALL be able to add, remove and reorder cards. The Library SHALL omit disabled-plugin topics and empty groups without changing saved presets; re-enabling SHALL restore their palette entries while preserving saved instances.
 
 #### Scenario: Add and remove
-- **WHEN** a person ticks a card in the library and later removes it from the board
+- **WHEN** a person adds a card from the Widgets palette and later removes it from the board
 - **THEN** the card appears at the end of the board, then disappears, and the library reflects both states
 
 #### Scenario: Reorder
@@ -34,7 +34,7 @@ The primary menu SHALL offer Debug when the debug plugin is enabled. The page SH
 
 ### Requirement: Each app selects a debug preset
 
-Each app SHALL expose its Debug preset and enable switch only in the permanent card's compact header, without duplicating these controls in app Settings. New preferences SHALL default Off; explicit saved choices and remembered profiles SHALL persist. Enabled apps SHALL use that preset for future launches/packages. Explicit app-header selection SHALL update only that same authenticated managed run's overlay while preserving visibility; enabling availability SHALL not display it. Packaged snapshots SHALL remain independent. Supported Debug cards SHALL remain across workflow/run states; unavailable or unsupported Debug SHALL stay hidden.
+Each app SHALL keep its Debug preset and enable switch only in the permanent compact card header. New preferences SHALL default Off and saved choices SHALL persist. Enabled choices SHALL apply to future launches/packages and explicit same-run managed overlay updates without changing visibility. Packages SHALL remain independent. Supported cards SHALL remain across workflow/run states; unavailable or unsupported Debug SHALL stay hidden.
 
 #### Scenario: Fresh app preferences
 - **WHEN** an app has no explicit saved Debug choice
@@ -120,7 +120,7 @@ The overlay SHALL isolate widgets from application styles, keep every chart with
 
 ### Requirement: Debug page uses a shared tabbed sidebar
 
-The Debug page SHALL place Widgets and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching panels and keyboard navigation, and expose Presets through the same icon-triggered menu as Hands. The sidebar SHALL fit active content within available desktop height with internal scrolling when needed and stack below the board on narrow screens. Lowercase lifecycle badges SHALL follow restart, rebuild and update slots; the board SHALL repeat neither the page title nor status.
+Debug SHALL place Widgets and Overlay in a shared right sidebar with selection indicators, matching panels and keyboard navigation, plus the same Presets icon menu as Hands. The sidebar SHALL fit active content within desktop height, scroll internally when needed and stack below the board on narrow screens. Lowercase lifecycle badges SHALL follow restart, rebuild and update slots; the board SHALL not repeat the page title or status.
 
 #### Scenario: Sidebar tabs
 - **WHEN** a person selects a sidebar tab with a pointer or arrow, Home or End key
@@ -225,7 +225,7 @@ The Widgets tab SHALL place Performance first and Capture second, with Cameras a
 
 ### Requirement: Camera preview selection
 
-Camera widgets SHALL use a stable black preview tile with the selected mode label and centered neutral No stream placeholder, not a yellow warning footer. Separate Camera and IR/RGB selectors SHALL use actual published stream labels and image formats, live in the Debug instance's gear dropdown immediately before close, and persist per instance. App cards and overlays SHALL show configured output only, without editing controls. Providers identifying the same camera across modes SHALL share its selector entry; ambiguous streams SHALL remain distinct instead of guessing device identity. Preview selection SHALL not activate devices or change the running app's input configuration.
+Camera widgets SHALL retain stable black previews with a mode label, centered neutral No stream and no warning footer. Debug-only gear selectors before Close SHALL persist each instance's actual camera and IR/RGB mode. App cards and overlays SHALL be read-only. Selection SHALL not activate devices, change app inputs or substitute missing streams. Shared labeled device identities SHALL group modes; ambiguous identities SHALL remain distinct.
 
 #### Scenario: Two published cameras
 - **WHEN** two cameras publish labeled IR and RGB streams
@@ -241,9 +241,7 @@ Camera widgets SHALL use a stable black preview tile with the selected mode labe
 
 ### Requirement: Independent widget instances and snapped widths
 
-The Widgets palette SHALL offer draggable, keyboard-addable items instead of selection checkboxes. Repeated drops of any topic SHALL create independent stable instances, each with its own order, removal, configuration and width. Existing string-based presets SHALL remain readable without losing saved choices. Camera SHALL be singular in Capture. App and overlay mounts SHALL preserve configured instances and frozen running snapshots.
-
-Each Debug widget SHALL expose a bottom-right resize handle supporting exactly One block and Two blocks, saved per instance. Pointer dragging SHALL snap between these choices, keyboard Enter/Space SHALL toggle them and cancellation SHALL restore the starting width without saving. Two blocks SHALL span two grid columns, clamped to one in a narrow single-column container. Overlay block columns SHALL be determined by the viewport, not the widget count: sparse Camera presets SHALL not expand to fill the screen, and widened System widgets SHALL occupy two blocks rather than the entire row. Resizing SHALL not remount widgets or discard chart history; read-only app cards and overlays SHALL honor width without exposing resize controls.
+The Widgets palette SHALL allow repeated drag or keyboard additions with independent stable IDs, order, removal, configuration and binary width. Legacy string presets SHALL remain readable. Debug-only handles SHALL snap between One block and Two blocks without remounting; read-only Apps and overlays SHALL honor configured instances. Two blocks SHALL span two columns and clamp to one in narrow layouts. Camera SHALL be singular in Capture.
 
 #### Scenario: Repeated camera instances
 - **WHEN** a person drags Camera onto the board twice and configures one RGB and one IR
@@ -252,6 +250,14 @@ Each Debug widget SHALL expose a bottom-right resize handle supporting exactly O
 #### Scenario: Widen into spare grid space
 - **WHEN** a widget is resized from One block to Two blocks
 - **THEN** it spans two grid blocks without filling the viewport and saves only the binary width choice, preserving its camera settings, samples and identity
+
+#### Scenario: Resize input and retained state
+- **WHEN** a person drags the bottom-right resize handle or presses Enter/Space on it
+- **THEN** pointer input snaps or keyboard input toggles the saved binary width without remounting widgets, losing camera settings or discarding chart history; unrelated running snapshots remain independent
+
+#### Scenario: Sparse overlay geometry
+- **WHEN** an overlay contains only a few Camera widgets or a widened System widget
+- **THEN** viewport dimensions determine its block columns, Cameras do not stretch across the screen and widened System occupies two blocks rather than the entire row
 
 #### Scenario: Cancel resizing
 - **WHEN** a person cancels a width drag or presses Escape before releasing
@@ -279,7 +285,7 @@ Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL
 
 ### Requirement: Stable interactive overlay dropdowns
 
-Overlay dropdowns SHALL admit real mouse, emulated pointer and keyboard selection without closing on focus movement between their own trigger and options. Intrinsic sizing SHALL reserve the longest available label, including combined Position labels, before selection changes, and initial preset discovery SHALL provide sizing before the toolbar appears. Widths SHALL remain stable across selections and asynchronous refreshes of the same choices. Changed toolbar dimensions SHALL update widget placement.
+Overlay dropdowns SHALL support real mouse, emulated pointer and keyboard selection without closing on internal focus moves. They SHALL reserve the longest available label, including combined Position labels, before selection changes; initial preset discovery SHALL precede toolbar sizing. Widths SHALL stay stable across choices and refreshes of the same list. Changed toolbar dimensions SHALL update widget placement.
 
 #### Scenario: Mouse chooses an option
 - **WHEN** a person presses and releases a real mouse button on a Position, Size or Preset option

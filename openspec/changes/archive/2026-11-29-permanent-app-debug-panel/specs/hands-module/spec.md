@@ -20,13 +20,21 @@ Hands SHALL offer one presets menu from an outlined-sliders icon at the end of t
 
 Hands and Debug SHALL share a 340-pixel default sidebar width independent of initial stacked layout measurements and retain independent saved widths, with the shared 270-pixel compact minimum. Hands tabs SHALL use labels when they fit, then gear, 3D-axes, eye, hand and console icons for Setup, Transform, Display, Mesh and Log. Only when icons cannot fit SHALL tabs overflow into the more menu, retaining the selected tab and accessible names.
 
+#### Scenario: Narrow side panel
+- **WHEN** the person drags the splitter until not every tab fits
+- **THEN** labels first become icons, and only further narrowing moves tabs into the more menu; choosing one there selects it while preserving accessible names
+
+#### Scenario: Icon identities
+- **WHEN** Hands tabs switch from labels to icons
+- **THEN** Setup uses a gear, Transform uses 3D axes, Display uses an eye, Mesh uses a hand and Log uses a console
+
 #### Scenario: Compact tabs
 - **WHEN** the sidebar narrows past the space needed by text labels
 - **THEN** all five icons remain available without a more button until even the icons cannot fit
 
 ### Requirement: Presets menu contents
 
-The presets menu SHALL list presets in persisted draggable order, with the first serving as the implicit app default and no default suffix or separate default action, with a right-edge check on the selected preset matching standard dropdowns and a compact inline name editor with Apply/Cancel icons that does not expand the menu, then Add preset below a line, then Reset to defaults below another line. A saved preset SHALL offer Rename, Duplicate and Delete on right-click; Default SHALL offer only Duplicate.
+The shared menu SHALL list presets in persisted draggable order, with the first implicitly default and no default suffix/action. Selection SHALL use right-edge checks. Inline names SHALL use Apply/Cancel without widening the menu. Add preset and Reset to defaults SHALL follow separators. Saved presets SHALL offer Rename, Duplicate and Delete on right-click; protected Default SHALL offer only Duplicate.
 
 #### Scenario: Saving custom values as a preset
 - **WHEN** the person chooses Add preset and confirms a name
@@ -43,6 +51,10 @@ The presets menu SHALL list presets in persisted draggable order, with the first
 #### Scenario: Managing a preset
 - **WHEN** the person right-clicks a saved preset and chooses Rename, Duplicate or Delete
 - **THEN** that preset is renamed, copied under a new unique name or removed, without changing any other preset's values
+
+#### Scenario: Keyboard ordering
+- **WHEN** a person presses Alt+ArrowUp or Alt+ArrowDown on a preset row
+- **THEN** the persisted order changes through revision protection without changing the selected preset
 
 #### Scenario: Deleting the selected preset
 - **WHEN** the person deletes the preset that is selected

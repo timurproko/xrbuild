@@ -62,11 +62,15 @@ All text, activity, compact, icon and legacy tabs SHALL use one design-system in
 
 ### Requirement: Shared tab-block motion and bright selection
 
-Selected tab text/icons and sidebar choice-list text SHALL use the theme foreground, white in dark mode, instead of muted or accent-blue text. Tab selection by pointer or keyboard SHALL reuse the shared 220-millisecond containing-card/sidebar height transition for growth and shrinkage. Rapid switches SHALL retarget from the current height; reduced motion SHALL skip interpolation. Completion and disposal SHALL restore natural sizing and scrolling. Temporary transition overflow SHALL not flash native or overlay scrollbars, and thin tab underlines SHALL remain visible.
+Selected tab text/icons and sidebar choices SHALL use the theme foreground, white in dark mode. Pointer and keyboard tab changes SHALL reuse the shared 220ms card/sidebar height transition. Rapid switches SHALL retarget; reduced motion SHALL skip interpolation. Cleanup SHALL restore natural sizing and scrolling without transient scrollbar flashes or clipped underlines.
 
 #### Scenario: Compact sidebar tab change
 - **WHEN** the person switches Hands, Debug or another tabbed block between different content heights
 - **THEN** its container animates to the new height without transient scrollbars or losing the selected underline
+
+#### Scenario: Interrupted motion and cleanup
+- **WHEN** tabs switch rapidly, reduced motion is enabled or an animated block is disposed
+- **THEN** motion retargets from its current height or skips interpolation, and completion or disposal restores natural sizing and scrolling
 
 ### Requirement: Immediate shared preset menus
 
@@ -96,7 +100,15 @@ Hands and Debug SHALL share the 340-pixel tool sidebar default, independent of i
 
 ### Requirement: Module navigation paints its shell independently
 
-Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL use one shared Loading lifecycle, suppressed for loads below 400 milliseconds. Once shown, Loading SHALL remain until critical view initialization, required document resources, non-lazy images and fonts settle. Pending content SHALL retain layout measurements while hidden and inert; the shared header SHALL remain visible and usable with fallback fonts, and independent background status scans SHALL not gate Apps. Errors, overlapping view loads and page exit SHALL not leave stale loading feedback. Pending headers SHALL show only the title and usable page menu; labels, badges, FPS, Play/Stop and case pickers SHALL return only after readiness.
+Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL share Loading feedback delayed by 400ms until critical content and required resources settle. Pending content SHALL retain layout while hidden and inert. Only title and usable page menu SHALL remain in pending headers. Independent background scans SHALL not gate Apps. Errors, overlapping views and page exit SHALL clean up loading state.
+
+#### Scenario: Delayed module data
+- **WHEN** a person follows a module menu link while its content request is delayed
+- **THEN** the header remains visible and usable, Loading appears only after the shared delay, and other header controls return after readiness
+
+#### Scenario: Font service unavailable
+- **WHEN** remote fonts are slow or unavailable during module navigation
+- **THEN** the header paints with fallback fonts while Loading waits for required resources, including non-lazy images and fonts, and settled failures do not leave it stuck
 
 #### Scenario: Fast content
 - **WHEN** content and resources become ready before the threshold
