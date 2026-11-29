@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Describes debug topics on the host channel, the Debug page that composes live diagnostic cards into workspace presets, and how each app selects a preset shown on its page.
+
 ## ADDED Requirements
 
 ### Requirement: Debug topics carry data only

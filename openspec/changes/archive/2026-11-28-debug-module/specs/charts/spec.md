@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Describes the shared chart primitives (graph, bars and meter) that panel modules and app pages use to draw live values without depending on each other.
+
 ## ADDED Requirements
 
 ### Requirement: Chart primitives are a shared core library
