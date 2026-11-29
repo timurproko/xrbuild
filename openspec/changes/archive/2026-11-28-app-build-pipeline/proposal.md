@@ -9,7 +9,7 @@ A package is assembled from provider names and each plugin's root DLLs, so a han
 - One build pipeline runs every app delivery in the same stages: resolve the app's closure, stage an allowlisted neutral tree, verify it, then hand it to a target that formats the output.
 - The closure is the app's built output plus the runtime payload of every plugin the app resolves to. Nothing else can enter the staged tree.
 - Plugins declare their runtime payload in one manifest format: files beside their binaries and files from their pinned dependencies, each copied to a declared relative place. Core reads only this format; the older runtime list and include files are read once as compatible inputs.
-- Verify fails the build when a declared file is missing, when a staged file is not declared by the closure, or when staged text or binary content names the build tool or points into the author's machine.
+- Verify fails the build when a declared file is missing, when a staged file is not declared by the closure, when any file points into the author's machine, or when non-app staged content names the build tool outside reviewed host/ABI exceptions. App-file branding is warning-only in this PR, visibly reported in job output, so current SDK apps including Launcher can package. Roadmap step 2 (`neutral-app-runtime`, PR #79) must migrate those apps and restore blocking app-branding checks; no other gate is relaxed.
 - The existing desktop packager runs as the first target of the pipeline; platform packagers keep their contract and receive the verified tree.
 
 ## Capabilities

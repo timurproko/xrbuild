@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -352,6 +353,30 @@ test('a conflicting local edit refuses the automatic refresh visibly and leaves 
   assert.equal((await f.request('GET', '/api/projects/bundled%3Asample')).json.refreshProblem, null);
 });
 
+test('project operation admission does not canonicalize a just-released lock leaf', async t => {
+  const f = await fixture(t), p = await prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled());
+  const root = embeddedProjectRoot(f.core, f.workspace, f.projects, p);
+  const lock = path.join(f.projects, '.xrb', 'embedded-locks', `${path.basename(root)}.lock`);
+  const native = realpathSync.native;
+  t.mock.method(realpathSync, 'native', (target: string) => {
+    if (target === lock) throw Object.assign(new Error('Lock leaf is delete-pending'), { code: 'EPERM' });
+    return native(target);
+  });
+  let changes = 0;
+  await withEmbeddedProjectLock(f.core, f.projects, p, async () => { changes++; });
+  assert.equal(changes, 1); await assert.rejects(fs.access(lock));
+  await fs.writeFile(lock, 'foreign writer');
+  await assert.rejects(withEmbeddedProjectLock(f.core, f.projects, p, async () => { changes++; }), /operation lock/);
+  assert.equal(changes, 1); assert.equal(await fs.readFile(lock, 'utf8'), 'foreign writer');
+  await fs.unlink(lock);
+  const preserved = path.join(f.projects, 'preserved-lock.json');
+  await f.write(preserved, { pid: 2147483647 });
+  await fs.link(preserved, lock);
+  await assert.rejects(withEmbeddedProjectLock(f.core, f.projects, p, async () => { changes++; }), /operation lock/);
+  assert.equal(changes, 1); assert.deepEqual(JSON.parse(await fs.readFile(preserved, 'utf8')), { pid: 2147483647 });
+  await fs.unlink(lock);
+});
+
 test('a running project is not refreshed under it and follows once it is idle', async t => {
   const f = await fixture(t);
   await f.write(path.join(f.source, 'xrb-project.json'), { name: 'Native sample', kind: 'app', entry: 'dist' });
@@ -373,8 +398,12 @@ test('a running project is not refreshed under it and follows once it is idle', 
     assert.equal(await fs.readFile(record, 'utf8'), before, 'the running working copy is untouched');
     assert.match((await f.request('GET', '/api/projects/bundled%3Asample')).json.refreshProblem, /in use.*when it is idle/);
     Reflect.deleteProperty(runner, 'busy'); Reflect.deleteProperty(runner, 'projectId'); runner.emit('state', { phase: 'idle' });
-    for (let i = 0; i < 300 && await fs.readFile(record, 'utf8') === before; i++) await sleep(20);
-    for (let i = 0; i < 300 && f.server.panel.jobs.active().length; i++) await sleep(20);
+    const followUpJob = () => f.server.panel.jobs.list().find(job => job.kind === 'project-refresh' && job.id > deferred.id);
+    for (let i = 0; i < 300 && !followUpJob(); i++) await sleep(20);
+    const followUp = followUpJob();
+    assert.ok(followUp, 'idle schedules the deferred refresh as a visible job');
+    const completed = await f.server.panel.jobs.wait(f.server.panel.jobs.get(followUp.id)!);
+    assert.equal(completed.state, 'done', `${completed.error ?? ''}\n${completed.lines.join('\n')}`);
     assert.notEqual(await fs.readFile(record, 'utf8'), before, 'the refresh follows when the project is idle');
     assert.match(await fs.readFile(path.join((await f.bundled()).dir, 'dist/index.html'), 'utf8'), /while running/);
     assert.equal((await f.request('GET', '/api/projects/bundled%3Asample')).json.refreshProblem, null);

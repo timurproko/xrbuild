@@ -17,7 +17,7 @@ export async function prepareDelivery(options: PackagerBuildOptions, folder: str
   options.log('pipeline: stage');
   const staged = await stageResolvedInputs(closure, folder);
   options.log('pipeline: verify');
-  await verifyDelivery(folder, staged.stagedTree!.files);
+  await verifyDelivery(folder, staged.stagedTree!.files, options.log);
   const fingerprint = await stagedContentFingerprint(folder);
   return { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) };
 }

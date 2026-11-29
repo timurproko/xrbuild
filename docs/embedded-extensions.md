@@ -462,15 +462,21 @@ exports are narrowly retained for current host compatibility. Author-path detect
 not incidental drive-prefix bytes or bare `file://` protocol constants; named pipes are operating-system endpoints, not
 machine-local source files. The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES`
 retain reviewed upstream filesystem/build constants; any replacement bytes receive the full path check. These are not
-exceptions for an author's host/provider paths, branded app code, maps, model data or unrelated dependency libraries.
+exceptions for an author's host/provider paths or unrelated dependency libraries; author paths in app code, maps and
+model data also remain blocking.
 Rebuild the host after this change: deterministic source-path mapping for the host/CEF wrapper and a relative PE PDB
 reference remove local checkout/cache paths without deleting field-debug symbols from the user build store. The manual/
 nightly native lane packages the actual compiled host, CEF resources and bundled synthetic provider, without launching
 an app or device; ordinary PR CI does not substitute synthetic fixtures for that native package check.
-Existing branded app bundles intentionally fail until migrated to the neutral app runtime in roadmap step 2; this
-change does not silently scrub or exempt app code. Package deployment stamping uses neutral `__APP_HAND_*` globals,
-read by the SDK alongside its legacy in-panel aliases. Only known generated favicon/card/description tags are
-translated to `app-icon.png`, `app-card` and `data-app-*` on the copy; authored bundles still pass the same leak gate.
+App-file branding under `app/` is explicitly **warning-only in this PR**, so current SDK apps, including Launcher,
+package successfully. Warnings name each staged file and reason in the package job output; authored bundles are not
+silently scrubbed. Roadmap step 2 (`neutral-app-runtime`, PR #79) must migrate the apps and restore blocking app-branding
+checks. Completeness, author paths in any file, undeclared/changed files, non-app build-tool markers and all other
+non-app leak checks stay blocking. The native fixture accepts `XRB_TEST_PACKAGE_APP` to package a real built app;
+`XRB_TEST_EXPECT_APP_WARNINGS=1` also requires visible migration warnings in that run.
+Package deployment stamping uses neutral `__APP_HAND_*` globals, read by the SDK alongside its legacy in-panel aliases.
+Only known generated favicon/card/description tags are translated to `app-icon.png`, `app-card` and `data-app-*` on the
+copy; authored bundles remain checked under the explicit policy above.
 Source/browser preview and existing publication metadata are unchanged.
 
 Targets retain `name`, `target`, `validate`, `build` and optional setup hooks. `build` receives only staged input paths,

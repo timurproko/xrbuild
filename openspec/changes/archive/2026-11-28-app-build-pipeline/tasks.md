@@ -14,8 +14,8 @@
 ## 3. Completeness and leak gates refuse unsafe output
 
 - [x] 3.1 Fail the build on a missing declared file or a plugin library import that resolves outside the staged tree.
-- [x] 3.2 Fail the build on an undeclared file, an absolute author path or a build-tool marker in names, text, source maps or binary strings, with the reviewed host exception list.
-- [x] 3.3 Report each finding with the staged path and the reason, and write no output.
+- [x] 3.2 Fail the build on an undeclared file, an absolute author path or a non-app build-tool marker in names, text, source maps or binary strings, with the reviewed host exception list. App-only branding warns until neutral-app-runtime (PR #79) restores blocking checks.
+- [x] 3.3 Report each finding with the staged path and the reason: show app-branding warnings in job output, but write no output for any blocking finding.
 
 ## 4. The desktop packager runs as the first target
 

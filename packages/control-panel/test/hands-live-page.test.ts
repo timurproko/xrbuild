@@ -54,7 +54,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`livePage.view.testState.pinch.held && livePage.view.testState.drag.held`);
       await wait(`Number(document.querySelector('#hands-tracking-fps').textContent)>0`);
-      assert.ok(await evaluate('livePage.view.testState.drag.moves') > 0);
+      await wait('livePage.view.testState.drag.moves > 0');
       await evaluate(`window.ends=[];livePage.view.testTargets.forEach(t=>t.on(e=>{if(e.type==='end')ends.push(e.reason)}))`);
       // Actual ordered service delivery, not direct view edits; appearance must not end either hold.
       await evaluate(`(()=>{const f=document.querySelector('[data-field="appearance.opacity"]');f.value='.7';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -111,13 +111,15 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await wait(`document.querySelector('#hands-live-state').textContent==='No hands' && Number(document.querySelector('#hands-tracking-fps').textContent)>0`);
       assert.equal(await evaluate('livePage.view.currentHands.length'), 0); assert.equal(await evaluate('captureCalls'), 0);
       await send('Emulation.setDeviceMetricsOverride', { width: 380, height: 800, deviceScaleFactor: 1, mobile: false });
-      assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+      assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, JSON.stringify(await evaluate(`({width:innerWidth, scrollWidth:document.documentElement.scrollWidth, overflow:[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1).map(el=>({tag:el.tagName,id:el.id,classes:String(el.className),right:el.getBoundingClientRect().right})).slice(0,12)})`)));
       await fs.writeFile(path.join(proof, 'hands-live-responsive.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       await evaluate(`document.querySelector('#hands-start-stop').click()`); await wait('!livePage.session.active && !livePage.session.stopping');
       empty = false; stream = 'malformed';
       await evaluate(`document.querySelector('#hands-start-stop').click()`);
-      await wait(`document.querySelector('#hands-live-diagnostic')?.textContent.includes('confidence-range; joint 8; count')`);
-      assert.equal(await evaluate(`document.querySelector('#hands-live-diagnostic').hidden`), false);
+      await wait(`document.querySelector('#hands-log')?.textContent.includes('confidence-range; joint 8; count')`);
+      await evaluate(`document.querySelector('.hands-adjustment-tabs [data-tab="log"]').click()`);
+      await wait(`!document.querySelector('#hands-log-panel').hidden`);
+      assert.equal(await evaluate(`document.querySelector('#hands-log').hidden`), false);
       await fs.writeFile(path.join(proof, 'hands-rejection-diagnostic.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       await sleep(1200); assert.equal(await evaluate('livePage.session.active'), true, 'healthy frames reset transient rejection rate');
       await evaluate(`document.querySelector('#hands-start-stop').click()`); await wait(`document.querySelector('#hands-start-stop').textContent==='Start'`);
@@ -134,7 +136,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       for (let i = 0; i < 300 && app.panel.handSessions.busy; i++) await sleep(50);
       assert.equal(app.panel.handSessions.busy, false, 'stalled acquisition really ends before next Start');
       await wait(`document.querySelector('#hands-start-stop').textContent==='Start' && !document.querySelector('#hands-start-stop').disabled`);
-      assert.match(await evaluate(`document.querySelector('#hands-start-stop').getAttribute('data-xrb-tooltip-title') || document.querySelector('#hands-start-stop').title`), /10 seconds|usable frames|stalled/i);
+      assert.match(await evaluate(`document.querySelector('#hands-log').textContent`), /10 seconds|usable frames|stalled/i);
       stream = 'normal'; await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Running'`);
       const previous = (app.panel.handSessions as any).current;

@@ -53,6 +53,16 @@ test('gates name missing, undeclared, modified, text, map and binary leaks', asy
   for (const file of ['app/index.html', 'app/extra.txt', 'app/change.txt', 'app/main.js', 'app/main.js.map', 'app/data.bin', 'app/xrb-brand.txt']) assert.ok(findings.some(f => f.path === file), file);
 });
 
+test('app filename, text and binary branding produce visible warnings until step 2', async t => {
+  const f = await fixture(t), log: string[] = [];
+  await f.write('app/xrb-brand.txt', 'XRBuild');
+  await f.write('app/data.bin', Buffer.from('prefix\0XRBuild\0suffix', 'utf16le'));
+  const findings = await deliveryFindings(f.root, f.declared);
+  assert.equal(findings.length, 2); assert.ok(findings.every(finding => finding.severity === 'warning'));
+  await verifyDelivery(f.root, f.declared, message => log.push(message));
+  for (const file of ['app/xrb-brand.txt', 'app/data.bin']) assert.ok(log.some(message => message.startsWith(`warning: ${file}:`) && message.includes('neutral-app-runtime')));
+});
+
 test('binary string context distinguishes protocol/random prefixes from real author paths', async t => {
   const f = await fixture(t);
   await f.write('runtime/resources.pak', Buffer.from([0xff, 0, 71, 58, 92, 0, 97, 58, 47, 0, 72, 58, 47, 0]));

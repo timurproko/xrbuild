@@ -71,13 +71,34 @@ test('verified inputs are read-only and caught violations still fail the target'
   assert.equal(await fs.readFile(path.join(f.options.app, 'index.html'), 'utf8'), '<html>App</html>');
 });
 
-test('leak failures leave existing output unchanged and never invoke the target', async t => {
+test('current SDK app branding warns visibly and still reaches the target until step 2', async t => {
+  const f = await fixture(t), bundle = 'const policy=globalThis.__XRB_HAND_POLICY__;const keys=["xrb-hand","xrb-mouse","xrb-cursor","xrb-camera"];';
+  await f.write('app/assets/main.js', bundle);
+  await buildDelivery({ name: 'fixture', async build(o) {
+    assert.equal(await fs.readFile(path.join(o.app, 'assets/main.js'), 'utf8'), bundle, 'compatibility does not scrub authored code');
+    assert.ok(f.log.some(line => line.startsWith('warning: app/assets/main.js:') && line.includes('neutral-app-runtime')));
+    await fs.mkdir(o.out, { recursive: true });
+    const file = path.join(o.out, 'delivered.txt'); await fs.writeFile(file, 'compatible output');
+    return { file, sizeBytes: 17 };
+  } }, f.options, path.join(f.root, 'stage'));
+  assert.equal(await fs.readFile(path.join(f.options.out, 'delivered.txt'), 'utf8'), 'compatible output');
+});
+
+test('app author paths stay blocking despite app-branding warnings and preserve existing output', async t => {
   const f = await fixture(t);
-  await f.write('app/assets/main.js', 'const buildTool = "XRBuild"');
+  await f.write('app/assets/main.js', 'const buildTool="XRBuild";const source="C:/Users/author/private.js";');
   await f.write('out/keep.txt', 'existing output');
-  await assert.rejects(buildDelivery({ name: 'fixture', async build() { assert.fail('target must not run'); } }, f.options, path.join(f.root, 'stage')), /app\/assets\/main.js: build-tool marker/);
+  await assert.rejects(buildDelivery({ name: 'fixture', async build() { assert.fail('target must not run'); } }, f.options, path.join(f.root, 'stage')), /app\/assets\/main.js: absolute author path/);
   assert.deepEqual(await fs.readdir(f.options.out), ['keep.txt']);
   assert.equal(await fs.readFile(path.join(f.options.out, 'keep.txt'), 'utf8'), 'existing output');
+});
+
+test('non-app build-tool markers remain blocking while app branding warns', async t => {
+  const f = await fixture(t);
+  await f.write('app/assets/main.js', 'const buildTool="XRBuild";');
+  await f.write('runtime/libcef.dll', 'unreviewed XRBuild runtime');
+  await assert.rejects(buildDelivery({ name: 'fixture', async build() { assert.fail('target must not run'); } }, f.options, path.join(f.root, 'stage')), /runtime\/libcef.dll: build-tool marker/);
+  await assert.rejects(fs.access(f.options.out));
 });
 
 test('resolve failures never invoke a target or write output', async t => {

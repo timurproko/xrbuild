@@ -16,7 +16,7 @@ resolve ──> stage ──> verify ──> target ──> output
 2. **Stage** copies the closure into a fresh tree with a fixed neutral layout (`app/`, `runtime/`, `plugins/<name>/`, `config.json`). It starts empty and only adds declared files: an allowlist, never an exclusion list.
 3. **Verify** runs two gates on the staged tree before any target sees it:
    - completeness: every declared payload file exists and every plugin library's imports resolve inside its own folder or the runtime folder;
-   - leak: no file outside the closure, no absolute author path, and no build-tool marker in names, text, source maps or binary strings, except an explicit, reviewed list of host binaries while the host is still branded (see Open questions).
+   - leak: no file outside the closure, no absolute author path, and no build-tool marker in names, text, source maps or binary strings, except an explicit, reviewed list of host binaries while the host is still branded (see Open questions). In this PR only, app-file branding under `app/` is warning-only so current SDK apps, including Launcher, remain deliverable. Each warning names the staged path and reason in the job output. Completeness, author paths, undeclared files, non-app build-tool markers and every other non-app leak check remain blocking. Roadmap step 2 (`neutral-app-runtime`, PR #79) must remove this compatibility window and restore blocking app-branding checks when apps migrate.
 4. **Target** formats the verified tree. A target receives a read-only tree and an output folder; it cannot add files from the workspace. The existing packager contract (`name`, `target`, `validate`, `build`, optional setup hooks) becomes the target contract.
 
 ## Plugin payload manifest
@@ -42,7 +42,7 @@ Each step is its own pull request with its own OpenSpec change, delivered in thi
 | # | Pull request | Delivers |
 |---|---|---|
 | 1 | **Build pipeline** (this change) | Stages, payload manifest, completeness and leak gates; desktop packager as first target; hand provider runtimes ship complete. |
-| 2 | **Neutral app runtime** | The SDK, React bindings and UI kit become a neutral standalone package (`@app/runtime`, exports such as `mountApp`, `useRuntime`, `useFrame`) that core also consumes; a neutral project file and Vite config without the core path variable; old names kept as deprecated aliases inside core only; template, embedded and workspace apps migrated. |
+| 2 | **Neutral app runtime** (PR #79) | Removes this PR's app-branding warning-only window and restores blocking app-branding checks. The SDK, React bindings and UI kit become a neutral standalone package (`@app/runtime`, exports such as `mountApp`, `useRuntime`, `useFrame`) that core also consumes; a neutral project file and Vite config without the core path variable; old names kept as deprecated aliases inside core only; template, embedded and workspace apps migrated. |
 | 3 | **Source target and gear menu** | A `source` target that stages the app source, the vendored runtime package, a lockfile, the native runtime of target 1 and root `start.cmd` / `start.sh`, written as a zip. The project header's `{}` icon becomes a gear menu with Export and Open JSON. |
 | 4 | **Post-processing in packages** | The selected hand-mesh runtime and its supervisor become closure members with payload manifests; the packaged host starts them. Replaces the rule that keeps packages skeleton-only. |
 | 5 | **Station and headset targets** | The station packager and the headset launcher packager run as pipeline targets. A headset target can embed the app's source into its package from the same staged tree as the source target. |
@@ -54,7 +54,7 @@ PR 2 must land before PR 3, because a source export is only clean when app code 
 
 ## Decisions
 
-- **Allowlist plus gate.** Exclusion lists rot as the tool grows; an allowlist with a fail-closed scan does not.
+- **Allowlist plus gate.** Exclusion lists rot as the tool grows; an allowlist with a fail-closed scan does not. The explicitly approved app-branding-only warning window above ends in roadmap step 2; it is not an author-path or native-payload exemption.
 - **Targets never read the workspace.** Every target consumes the verified tree, so a new target cannot bypass the gates.
 - **Source export bundles the native runtime as binaries.** The client runs the app in a browser with the start script, and with the bundled host for hands and 3D displays; host source is not exported.
 - **One staged source tree, many consumers.** The source export, a headset app that embeds its source and a later repository target all consume the same staged source tree, so they cannot drift apart.

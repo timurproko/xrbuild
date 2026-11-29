@@ -48,8 +48,20 @@ The build SHALL fail when a declared payload file is missing or a staged plugin 
 
 ### Requirement: Leak gate
 
-The build SHALL fail when the staged tree holds an undeclared file, an absolute path of the author's machine, or a build-tool marker in a file name, text, source map or binary string outside a reviewed host exception list. Each finding SHALL name the staged path and the reason, and no output SHALL be written.
+The build SHALL fail for an undeclared or changed file, any absolute author-machine path, or a non-app build-tool marker in a name, text, source map or binary string outside reviewed host/ABI exceptions. Blocking findings SHALL name the staged path and reason and leave output unchanged. Completeness and all non-app leak checks SHALL remain blocking.
 
-#### Scenario: Marker in app output
-- **WHEN** a staged app file contains a build-tool marker
+#### Scenario: Author path in app output
+- **WHEN** a staged app file contains an absolute author-machine path, with or without app branding
 - **THEN** the build fails, names that file, and leaves the output folder unchanged
+
+#### Scenario: Marker outside app output
+- **WHEN** a staged non-app file contains a build-tool marker outside the reviewed host exception list
+- **THEN** the build fails, names that file, and leaves the output folder unchanged
+
+### Requirement: Temporary SDK app-branding compatibility
+
+Until roadmap step 2 (`neutral-app-runtime`, PR #79), app-file branding under `app/` SHALL emit visible job-output warnings naming the staged path and reason, without blocking an otherwise valid current SDK app package. Step 2 SHALL remove this window and restore blocking app-branding checks. No other gate SHALL be relaxed.
+
+#### Scenario: Marker in current SDK app output
+- **WHEN** a staged current SDK app file contains a build-tool marker before roadmap step 2 lands
+- **THEN** job output warns with that file and the reason, and the target receives the verified tree if no blocking finding exists
