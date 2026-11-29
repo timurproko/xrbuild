@@ -2,9 +2,9 @@
 
 ## 1. The runtime is one neutral standalone package
 
-- [ ] 1.1 Create `@app/runtime` from the SDK, React bindings and UI kit with neutral exports and subpath entries.
-- [ ] 1.2 Give the host bridge global, storage keys and log prefixes neutral names, with the host providing both bridge names.
-- [ ] 1.3 Cover the public entries and browser emulation with unit tests.
+- [x] 1.1 Create `@app/runtime` from the SDK, React bindings and UI kit with neutral exports and subpath entries.
+- [x] 1.2 Give the host bridge global, storage keys and log prefixes neutral names, with the host providing both bridge names.
+- [x] 1.3 Cover the public entries and browser emulation with unit tests.
 
 ## 2. Core consumes the runtime through deprecated aliases
 
