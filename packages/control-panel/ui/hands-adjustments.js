@@ -112,7 +112,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     }
   }
   /** Apply values to one section as one committed edit, like Reset to defaults. */
-  function applySection(section, valueFor) {
+  function applySection(section, valueFor, saveNow = true) {
     for (const field of sectionFields(section)) {
       const key = field.dataset.field, value = valueFor(key);
       if (value === undefined) continue;
@@ -122,7 +122,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       if (field.type === 'checkbox') field.checked = value; else field.value = field.type === 'color' ? linearToHex(value) : String(value);
       setFieldError(field);
     }
-    render(); if (!conflict) { failure = null; void flush(); }
+    render(); if (saveNow && !conflict) { failure = null; return flush(); }
   }
   function buttons() {
     root.dataset.dirty = String(edits.size > 0);
@@ -191,7 +191,16 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     change.committed = true;
     if (!conflict) { failure = null; void flush(); }
   }
-  async function flush(deliveryOnly = false) {
+  let flushing = null;
+  function flush(deliveryOnly = false) {
+    if (flushing) return flushing;
+    flushing = Promise.resolve().then(() => flushNow(deliveryOnly)).then(success => {
+      flushing = null;
+      if (success && !disposed && [...edits.values()].some(edit => edit.committed)) return flush();
+    }, error => { flushing = null; throw error; });
+    return flushing;
+  }
+  async function flushNow(deliveryOnly = false) {
     if (!state || busy || disposed || conflict) return;
     const sent = new Map([...edits].filter(([, edit]) => edit.committed));
     if (!sent.size && !deliveryOnly) return;
@@ -200,12 +209,12 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     busy = true; inFlight = sent; deliveryEpoch++; buttons();
     let success = false;
     try {
-      const result = await serialize(() => commitHandsFields({ base, changes, load, read,
+      const result = await serialize(() => commitHandsFields({ base, changes, load: () => load(base.presetId), read,
         save: (current, patch) => {
           if (disposed) throw new Error('Page closed.');
           const profile = structuredClone(current.profile);
           for (const [key, value] of Object.entries(patch)) set(profile, key, value);
-          return apply({ profile, revision: current.revision, registryRevision: current.registryRevision });
+          return apply({ presetId: base.presetId, profile, revision: current.revision, registryRevision: current.registryRevision });
         } }));
       if (disposed) return;
       state = result; failure = conflict = null; retryDelivery = result.deliveryState === 'failed';
@@ -221,8 +230,9 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       const field = fields.find(f => error.message.includes(f.dataset.field)); if (field) setFieldError(field, error.message);
     } finally {
       busy = false; inFlight = null; deliveryEpoch++;
-      if (!disposed) { render(); if (success && [...edits.values()].some(edit => edit.committed)) void flush(); }
+      if (!disposed) render();
     }
+    return success;
   }
   // Sliders apply while dragging: each move commits, and the save queue keeps one request in flight, then sends the latest.
   const input = event => { const field = event.target.closest('[data-field],[data-range]'); if (field && root.contains(field)) field.matches('[data-range]') ? commit(field) : edit(field); };
@@ -367,7 +377,11 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     presetValues: () => Object.fromEntries(presetKeys().map(key => [key, structuredClone(currentValue(key))])),
     presetDefaults: () => Object.fromEntries(presetKeys().map(key => [key, defaultValue(key)])),
     matchesPreset: values => Object.entries(values).every(([key, value]) => !presetKeys().includes(key) || equal(value, currentValue(key))),
-    applyPreset: values => { if (!state) return; for (const section of ['geometry', 'appearance']) applySection(section, key => values[key]); },
+    applyPreset: values => {
+      if (!state) return;
+      for (const section of ['geometry', 'appearance']) applySection(section, key => values[key], false);
+      if (!conflict) { failure = null; return flush(); }
+    },
   };
   return { ...presetApi, get presetReady() { return !!state; }, refresh, markStale() { void load().then(refresh).catch(error => { failure = error.message; buttons(); }); }, reviewToken: () => undefined,
     get dirty() { return edits.size > 0; }, get revision() { return state?.revision; }, get deliveryEpoch() { return deliveryEpoch; },

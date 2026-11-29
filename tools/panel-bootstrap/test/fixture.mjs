@@ -4,7 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {createCoordinator} from '../bootstrap.mjs';
 export const task = path.resolve(import.meta.dirname, '../../..');
 export function fixture(t) {
-  const parent = path.join(task,'.artifacts'); fs.mkdirSync(parent,{recursive:true});
+  const parent = process.env.XRB_TEST_ARTIFACTS || path.join(task,'.artifacts'); fs.mkdirSync(parent,{recursive:true});
   const root = fs.mkdtempSync(path.join(parent,'startup-'));
   const put = (file, value) => { fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true}); fs.writeFileSync(path.join(root,file),value); };
   put('package.json',JSON.stringify({name:'fixture-core',private:true,packageManager:'pnpm@9.15.9'}));

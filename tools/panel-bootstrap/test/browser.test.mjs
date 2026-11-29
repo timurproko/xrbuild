@@ -4,6 +4,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fixture,until,task} from './fixture.mjs';
+const pictures=process.env.XRB_TEST_ARTIFACTS || path.join(task,'.artifacts');
+fs.mkdirSync(pictures,{recursive:true});
 
 test('real startup modal paints before repair; logs, retry, themes, reconnect and same-tab handoff', {skip:!process.env.XRB_TEST_BROWSER && 'set XRB_TEST_BROWSER for isolated browser acceptance'}, async t=>{
   const {withBrowser}=await import('../../../packages/control-panel/test/browser-fixture.ts');
@@ -42,7 +44,7 @@ test('real startup modal paints before repair; logs, retry, themes, reconnect an
       assert.equal(view.open,true);assert.ok(view.width<=view.viewport-20);assert.equal(view.injected,false);assert.equal(view.aria,'startup-title');
       assert.match(view.output,/<img/);assert.doesNotMatch(view.output,/synthetic-secret/);
       assert.equal(view.background,theme==='light'?'rgb(255, 255, 255)':'rgb(22, 28, 37)');
-      const screenshot=await browser.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(task,`.artifacts/startup-${theme}-${width}.png`),Buffer.from(screenshot.data,'base64'));
+      const screenshot=await browser.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(pictures,`startup-${theme}-${width}.png`),Buffer.from(screenshot.data,'base64'));
     }
     await browser.evaluate('Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text},configurable:true});document.querySelector("#startup-copy").click()');
     assert.doesNotMatch(await browser.evaluate('window.copied'),/synthetic-secret/);
@@ -52,4 +54,41 @@ test('real startup modal paints before repair; logs, retry, themes, reconnect an
     assert.equal((await browser.send('Target.getTargetInfo')).targetInfo.targetId,targetBefore);
     assert.equal((await browser.send('Target.getTargets')).targetInfos.filter(p=>p.type==='page'&&p.url.startsWith(`http://127.0.0.1:${f.target.port}/`)).length,1);
   });
+});
+
+test('port conflict modal keeps or switches a busy panel and foreign process, without implicit consent',{skip:!process.env.XRB_TEST_BROWSER && 'set XRB_TEST_BROWSER for isolated browser acceptance'},async t=>{
+  const {withBrowser}=await import('../../../packages/control-panel/test/browser-fixture.ts');
+  for(const panel of [true,false])for(const keep of [true,false]) {
+    const f=fixture(t);f.install();
+    const app=http.createServer((req,res)=>{res.setHeader('content-type','text/html');res.end('<h1 id="fixture-app">Selected panel</h1>');});
+    await new Promise(r=>app.listen(0,'127.0.0.1',r));f.target.port=app.address().port;
+    f.cleanup(()=>new Promise(r=>app.close(r)));
+    const holder={pid:4242,name:'fixture-service.exe',started:'2026-01-01T00:00:00Z'};
+    let found=panel?{state:'xrb-other',repo:path.join(f.root,'other'),workspace:f.target.workspace,projects:f.target.projects,holder}:{state:'foreign',holder},starts=0,stops=0,quits=[];
+    const c=await f.coordinator({probe:async()=>found,quit:async(target,confirm)=>{quits.push(confirm);if(confirm)found={state:'free'};return {needsConfirm:!confirm,reason:'Demo is running; build is queued.'};},stop:async()=>{stops++;found={state:'free'};},start:()=>{starts++;found={state:'matching'};return {};}});
+    const message=await c.register(f.target);
+    await withBrowser(async browser=>{
+      const targetId=(await browser.send('Target.getTargetInfo')).targetInfo.targetId;
+      await browser.navigate(message.url,'document.querySelector("#startup-switch")?.hidden === false');
+      const view=await browser.evaluate('({title:document.querySelector("#startup-title").textContent,message:document.querySelector("#startup-message").textContent,keep:document.querySelector("#startup-keep").textContent,switch:document.querySelector("#startup-switch").textContent})');
+      assert.equal(view.title,panel?'The other XR Build is busy':'Another program is using the port');assert.equal(view.keep,'Keep it running');assert.equal(view.switch,'Stop and switch');
+      assert.match(view.message,panel?/Demo is running/:/fixture-service.exe.*4242/);assert.equal(stops,0);assert.equal(starts,0);
+      await browser.evaluate('window.beforeReload=true');await browser.send('Page.reload',{ignoreCache:true});await until(()=>browser.evaluate('!window.beforeReload && document.querySelector("#startup-switch")?.hidden === false'),v=>v);assert.equal(quits.length,panel?1:0);
+      await browser.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:false});
+      assert.equal(await browser.evaluate('document.querySelector("dialog").getBoundingClientRect().width < innerWidth'),true);
+      const image=await browser.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(pictures,`port-conflict-${panel?'busy':'foreign'}-${keep?'keep':'switch'}.png`),Buffer.from(image.data,'base64'));
+      if(keep) {
+        await browser.evaluate('document.querySelector("#startup-keep").click()');
+        await until(()=>browser.evaluate('document.querySelector("dialog").open'),v=>v===false);
+        assert.equal(starts,0);assert.equal(stops,0);assert.deepEqual(quits,panel?[false]:[]);
+        assert.match(await browser.evaluate('document.querySelector("main p").textContent'),/Nothing was stopped/);
+      } else {
+        await browser.evaluate('document.querySelector("#startup-switch").click()');
+        await until(()=>browser.evaluate('!!document.querySelector("#fixture-app")'),v=>v,8000);
+        assert.equal(starts,1);assert.equal(stops,panel?0:1);assert.deepEqual(quits,panel?[false,true]:[]);
+        assert.equal((await browser.send('Target.getTargetInfo')).targetInfo.targetId,targetId);
+      }
+    });
+    await c.close();app.closeAllConnections();await new Promise(r=>app.close(r));
+  }
 });

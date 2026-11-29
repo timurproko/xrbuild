@@ -48,6 +48,7 @@ import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { DebugTools } from './debug-tools.ts';
+import { readHandPresetsState, handPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { listMonitors } from './monitors.ts';
 import { applyLayout, readLayout, validateLayout, type Layout } from './layout.ts';
@@ -252,6 +253,7 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     section: p.section,
     dir: path.relative(await fs.realpath(p.readOnly ? panel.repo : projects), p.dir).split(path.sep).join('/'),
     manifest: m,
+    handPresets: await readHandPresetsState(panel.repo, panel.workspace).then(s => handPresetsList(s).presets, () => [{ id: 'default', name: 'Default' }]),
     componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
     errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
     manifestMtimeMs: p.manifestMtimeMs,
@@ -422,7 +424,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url), false)); return;
+        res.end(handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false)); return;
       }
       return serveStatic(res, entry, file);
     }
@@ -818,6 +820,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
 
 interface ProbeResult {
   state: 'panel' | 'other' | 'free';
+  repo?: string;
   workspace?: string;
   projects?: string;
 }
@@ -830,8 +833,8 @@ async function probePanel(port: number): Promise<ProbeResult> {
       res.on('data', (d) => (body += d));
       res.on('end', () => {
         try {
-          const ping = JSON.parse(body) as { app?: string; workspace?: string; projects?: string };
-          resolve(ping.app === APP_NAME ? { state: 'panel', workspace: ping.workspace, projects: ping.projects } : { state: 'other' });
+          const ping = JSON.parse(body) as { app?: string; repo?: string; workspace?: string; projects?: string };
+          resolve(res.statusCode === 200 && ping.app === APP_NAME ? { state: 'panel', repo: ping.repo, workspace: ping.workspace, projects: ping.projects } : { state: 'other' });
         } catch {
           resolve({ state: 'other' });
         }
@@ -947,9 +950,10 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
     const expectedWorkspace = canonicalPath(opts.workspace ?? WORKSPACE);
     const expectedProjects = canonicalPath(selectedProjects);
     const runningWorkspace = found.workspace ? canonicalPath(found.workspace) : null;
-    const runningProjects = found.projects ?? found.workspace;
-    if (runningWorkspace !== expectedWorkspace || !runningProjects || canonicalPath(runningProjects) !== expectedProjects) {
-      log(`[panel] ${url} is already running with workspace ${found.workspace} and projects ${runningProjects}; quit it or use another XRB_PANEL_PORT before opening workspace ${opts.workspace ?? WORKSPACE} and projects ${selectedProjects}`);
+    const runningProjects = found.projects;
+    if (!found.repo || canonicalPath(found.repo) !== canonicalPath(opts.repo ?? REPO)
+        || runningWorkspace !== expectedWorkspace || !runningProjects || canonicalPath(runningProjects) !== expectedProjects) {
+      log(`[panel] ${url} is already running with core ${found.repo}, workspace ${found.workspace} and projects ${runningProjects}; quit it or use another XRB_PANEL_PORT before opening core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE} and projects ${selectedProjects}`);
       return { result: 'workspace-mismatch', server: null };
     }
     log(`[panel] already running at ${url}`);

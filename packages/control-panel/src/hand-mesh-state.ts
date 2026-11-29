@@ -20,7 +20,7 @@ export function meshChoice(value: unknown): MeshChoice {
   }
   return value as unknown as MeshChoice;
 }
-export async function saveMeshChoice(core: string, workspace: string, registry: HandMeshRegistry, request: { selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }, initialProvider: HandProviderKey | null = null) {
+export async function saveMeshChoice(core: string, workspace: string, registry: HandMeshRegistry, request: { selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }, initialProvider: HandProviderKey | null = null, write = writeHandsState) {
   if (request.registryRevision !== registry.revision) throw new HttpError(409, 'Mesh plugins changed; reload before saving');
   const selected = request.selected;
   if (selected !== null && (!validHandProviderKey(selected) || selected.owner === 'core')) throw new HttpError(400, 'Choose None or an installed mesh plugin');
@@ -33,7 +33,7 @@ export async function saveMeshChoice(core: string, workspace: string, registry: 
     try { values = handMeshSettings(plugin.declaration, request.values ?? {}); }
     catch (e) { throw new HttpError(400, (e as Error).message); }
   }
-  return writeHandsState(core, workspace, request.revision, state => {
+  return write(core, workspace, request.revision, state => {
     const previous = meshChoice(state.raw.postprocessing);
     // A newly chosen layer starts on; otherwise the saved switch stays unless this request sets it.
     const changed = JSON.stringify(previous.selected) !== JSON.stringify(selected);

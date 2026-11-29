@@ -104,7 +104,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
       // Works with both reviewed source Save and immediate autosave: never starts a stale picker draft.
       if (key(data.selected) !== provider.value) throw new Error('Wait for the provider choice to save before Start.');
       if (!data.selected) throw new Error('Choose a saved provider before Start.');
-      await session.start({ provider: data.selected, revision: data.revision, registryRevision: data.registryRevision, ...(takeoverSessionId ? { takeoverSessionId } : {}) });
+      await session.start({ presetId: data.presetId, provider: data.selected, revision: data.revision, registryRevision: data.registryRevision, ...(takeoverSessionId ? { takeoverSessionId } : {}) });
     } catch (error) { if (!closed && own === generation) update({ phase: 'failed', reason: error.message }); }
     finally { if (own === generation) { starting = false; render(); } }
   };

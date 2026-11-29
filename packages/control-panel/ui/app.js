@@ -1741,7 +1741,7 @@ const choicesForSurface = (p, surface) => platformChoices(p.manifest, state.plug
 function projectSurface(p) {
   const current = platformChoiceOf(p.manifest);
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
-  if (stored === 'components' && p.componentGroups?.length) return 'components';
+  if (stored === 'components') return 'components';
   if (stored === 'publish' && p.manifest?.kind === 'app' && hasProjectPublishers(p)) return 'publish';
   const saved = stored;
   if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
@@ -1751,7 +1751,6 @@ function projectSurface(p) {
 }
 async function selectProjectSurface(p, surface) {
   if (surface === 'components') {
-    if (!p.componentGroups?.length) return;
     localStorage.setItem(surfaceKey(), surface);
     animateDetailHeights(() => renderDetail(true));
     return;
@@ -1912,7 +1911,7 @@ function renderDetail(force = false) {
       <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Develop</button>
       ${hasProjectPublishers(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
       <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length ? '' : 'disabled'}>Build</button>
-      ${p.componentGroups?.length ? `<button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>` : ''}
+      <button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
   const manifestButton = m && p.origin === 'bundled'
@@ -1956,10 +1955,13 @@ function renderDetail(force = false) {
     ? `${displayField(m, { monitorsOnly: headset })}${inputField(m)}`
     : '';
   const live = componentsSurface ? runOverrides(p)?.componentSettings : null;
-  const componentFields = componentsSurface ? p.componentGroups.map(group => `<div class="xrb-stack component-settings-group"><h2>${esc(group.label)}</h2><div class="settings-grid">${Object.entries(group.parameters).map(([name, parameter]) => field(esc(parameter.label), `componentSettings.${group.id}.${name}`, live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`).join('') : '';
+  const componentFields = componentsSurface ? (p.componentGroups ?? []).map(group => `<div class="xrb-stack component-settings-group"><h2>${esc(group.label)}</h2><div class="settings-grid">${Object.entries(group.parameters).map(([name, parameter]) => field(esc(parameter.label), `componentSettings.${group.id}.${name}`, live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`).join('') : '';
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
-  const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${componentFields}</form>` : publishSurface ? '' : `<form id="settings">
+  const presets = p.handPresets ?? [{ id: 'default', name: 'Default' }];
+  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : 'default';
+  const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Hand preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, disabled: projectRunning(p) })}</div></div>`;
+  const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${componentFields}</form>` : publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
@@ -2274,6 +2276,15 @@ async function saveSettings(p, form, changedName) {
   const previousPublication = p.publication;
   // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
   let m = structuredClone(p.manifest);
+  if (changedName === 'handPreset') {
+    if (projectRunning(p)) return;
+    if (p.readOnly) {
+      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, handPreset: get('handPreset') } });
+      await loadProjects(); return;
+    }
+    m.handPreset = get('handPreset');
+  }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));
     if (!group) return;

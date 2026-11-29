@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, type IconShape } from '../../app-icon/src/icon.ts';
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
+import { validHandPresetId } from './hand-preset-id.ts';
 import { componentMetadataErrors, type ComponentMetadata } from '../../sdk/src/component-settings.ts';
 
 export const MANIFEST = 'xrb-project.json';
@@ -35,6 +36,7 @@ export interface Manifest extends ComponentMetadata {
   inputs?: string[];
   /** Legacy single host input (read when inputs is absent). */
   input?: string;
+  handPreset?: string;
   display?: string;
   /** station runtime; "" or unset: standalone, not packaged */
   platform?: string;
@@ -105,6 +107,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return [{ field: '', message: 'manifest must be a JSON object' }];
   const o = m as Record<string, unknown>;
   if (typeof o.name !== 'string' || !o.name.trim()) err('name', 'name is required');
+  if (o.handPreset !== undefined && !validHandPresetId(o.handPreset)) err('handPreset', 'handPreset must be Default or a stable preset id');
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
   if (o.description !== undefined && (typeof o.description !== 'string' || o.description.length > 160)) err('description', 'description must be text up to 160 characters');
   if (o.kind !== 'app' && o.kind !== 'test') err('kind', 'kind must be "app" or "test"');
