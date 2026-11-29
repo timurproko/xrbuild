@@ -35,7 +35,13 @@ test('Run carries debugPreset through launch preparation into host config and th
     const result = await fetch(base + '/api/projects/example/run', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'dev', debugPreset: choice }) });
     assert.equal(result.status, 200, await result.text());
     assert.equal(request.debugPreset, choice);
-    if (choice === 'none') assert.equal(config.debug, undefined);
+    if (choice === 'none') {
+      assert.equal(config.debug.available, false, 'managed Off retains only inactive shortcut registration');
+      assert.equal(config.debug.shortcut, 'Ctrl+KeyD');
+      assert.deepEqual(config.debug.preset.cards, [], 'Off never enables widget subscriptions');
+      assert.equal(config.debug.module, base + '/debug/tools/cards.mjs');
+      assert.equal(config.debug.charts, base + '/charts/index.js');
+    }
     else { assert.deepEqual(config.debug.preset.cards, ['core.frame', 'core.cameras']); assert.equal(config.debug.shortcut, 'Ctrl+KeyD'); }
   }
 });

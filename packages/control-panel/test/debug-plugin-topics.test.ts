@@ -61,13 +61,17 @@ test('app topics group under the running app name and another app leaves preset 
   assert.equal(other.topic, 'app.other.score'); assert.equal(other.available, false); assert.equal(other.checked, true);
   assert.match(other.reason, /Nothing in the running app/);
 });
-test('plugin library groups under manifest title before a run, with disabled, unselected and silent reasons', () => {
+test('plugin library groups enabled topics with source reasons and omits disabled topics without changing presets', () => {
   const declaration = { ...topic, topic: 'plugin.tracker.device', op: 'declare' };
   const plugin = { id: 'tracker', title: 'Hand tracker', enabled: true, topics: [declaration] };
   const entry = (options: any) => libraryGroups({ plugins: [plugin], cards: [declaration.topic], ...options }).find((group: any) => group.group === 'Hand tracker').entries[0];
   assert.match(entry({}).reason, /No app/);
   assert.match(entry({ running: true }).reason, /not selected/);
-  assert.match(entry({ plugins: [{ ...plugin, enabled: false }], running: true }).reason, /disabled/);
+  const cards = [declaration.topic];
+  const disabled = libraryGroups({ plugins: [{ ...plugin, enabled: false }], cards, running: true, declarations: new Map([[declaration.topic, declaration]]) });
+  assert.ok(!disabled.some((group: any) => group.group === 'Hand tracker'), 'live declarations cannot revive a disabled palette entry');
+  assert.deepEqual(cards, [declaration.topic], 'source filtering preserves saved instances');
+  assert.equal(entry({ cards }).checked, true, 're-enabling restores the saved selection');
   const declarations = new Map([[declaration.topic, declaration]]);
   assert.match(entry({ running: true, declarations }).reason, /not published/);
   const live = entry({ running: true, declarations, values: new Map([[declaration.topic, { hz: 60 }]]) });

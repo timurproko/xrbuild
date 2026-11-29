@@ -10,7 +10,7 @@ const esc = (value: unknown) => String(value ?? '').replace(/[&<>"]/g, c => ({ '
 const renderField = (label: string, control: string) => `<label>${label}${control}</label>`;
 const field = () => '<select></select>';
 const drafts = new Map<string, Record<string, unknown>>();
-const configSource = [fn('function shownConfigFields'), fn('function configGroupFields'), constant('configFormId'), constant('configDisabled'),
+const configSource = [constant('debugShortcutField'), fn('function shownConfigFields'), fn('function configGroupFields'), constant('configFormId'), constant('configDisabled'),
   fn('function configControlValue'), fn('function pluginSettingControl'), fn('function configControl'), fn('function configBody'),
   fn('function destinationRow'), fn('function generalConfigBlock'), fn('function configForms'), fn('function pluginSettingsForm')].join('\n');
 const ui = new Function('esc', 'renderField', 'field', 'pluginConfigDrafts', `${configSource}\nreturn { pluginSettingsForm, generalConfigBlock, configForms };`)(esc, renderField, field, drafts) as {
@@ -97,23 +97,40 @@ function form(values: Record<string, string | boolean>, group = 'production') {
 function harness(api: (method: string, url: string, body?: any) => Promise<any>, extra: Record<string, unknown> = {}) {
   const p: any = { id: 'p', enabled: true, config, values: { localhost: true, production: true }, configValues: {}, configRevision: 'absent', ...extra };
   const calls = { render: 0, projects: 0, plugins: 0 }, errors = new Map<string, { textContent: string; hidden: boolean }>();
-  const document = { getElementById: (id: string) => { if (!errors.has(id)) errors.set(id, { textContent: '', hidden: true }); return errors.get(id); } };
+  const dirtyLabel = { hidden: false }, card = { dataset: { settingsOwner: p.id }, querySelector: (selector: string) => selector === '[data-settings-unsaved]' ? dirtyLabel : null };
+  const document = { querySelectorAll: (selector: string) => selector === '[data-settings-owner]' ? [card] : [], getElementById: (id: string) => { if (!errors.has(id)) errors.set(id, { textContent: '', hidden: true }); return errors.get(id); } };
   const local = new Map<string, unknown>([['p', { productionOrigin: 'typed' }]]);
   const save = new Function('state', 'api', 'ApiError', 'document', 'renderSettingsViews', 'loadProjects', 'loadManagedPlugins', 'pluginConfigDrafts',
-    `${[fn('function shownConfigFields'), constant('configDisabled'), fn('function configControlValue'), fn('async function savePluginConfig')].join('\n')}\nreturn savePluginConfig;`)(
+    `${[constant('debugShortcutField'), fn('function shownConfigFields'), constant('configDisabled'), fn('function configControlValue'), fn('function configIsDirty'), fn('function refreshConfigDirty'), fn('async function savePluginConfig')].join('\n')}\nreturn savePluginConfig;`)(
     { managedPlugins: [p] }, api, ApiError, document, () => { calls.render++; }, async () => { calls.projects++; }, async () => { calls.plugins++; }, local) as (form: unknown) => Promise<void>;
-  return { plugin: p, calls, save, drafts: local, error: (id: string) => errors.get(`${id}-error`) };
+  return { plugin: p, calls, save, drafts: local, dirtyLabel, error: (id: string) => errors.get(`${id}-error`) };
 }
 
 test('Save sends only that destination\'s fields, trimmed, with the loaded revision', async () => {
   const sent: any[] = [], f = form({ productionOrigin: ' https://site.example ', productionBranch: 'main', productionTimeoutMs: '20' });
   const h = harness(async (method, url, body) => { sent.push({ method, url, body }); return { revision: 'b'.repeat(64), values: body.values }; });
+  h.drafts.set('p', { productionOrigin: 'https://site.example', productionBranch: 'main', productionTimeoutMs: 20 });
   await h.save(f);
   assert.deepEqual(sent, [{ method: 'PUT', url: '/api/plugins/manage/p/config', body: { values: { productionOrigin: 'https://site.example', productionBranch: 'main', productionTimeoutMs: 20 }, revision: 'absent' } }]);
   assert.equal(h.plugin.configRevision, 'b'.repeat(64));
   assert.deepEqual(h.calls, { render: 1, projects: 1, plugins: 1 }, 'the ready/not configured chip and publisher choices refresh');
-  assert.equal(h.drafts.has('p'), false, 'a saved draft is cleared');
+  assert.equal(h.drafts.has('p'), false, 'a matching saved draft is cleared');
+  assert.equal(h.dirtyLabel.hidden, true, 'the real dirty-state helper hides the saved indicator');
   assert.ok(f.controls.every(item => !item.disabled));
+});
+
+test('save preserves newer edits and unrelated destination drafts', async () => {
+  const h = harness(async (_method, _url, body) => ({ revision: 'new', values: body.values }));
+  const retained = { productionOrigin: 'https://newer.example', localPort: 9443 };
+  h.drafts.set('p', retained);
+  await h.save(form({ productionOrigin: 'https://submitted.example', productionBranch: 'main', productionTimeoutMs: '20' }));
+  assert.deepEqual(h.drafts.get('p'), retained);
+  assert.equal(h.dirtyLabel.hidden, false, 'preserved edits remain Not saved');
+});
+
+test('qualified Debug shortcut configuration stays out of ordinary Settings fields', () => {
+  const html = card(plugin({ id: 'bundled:debug', settings: [], values: {}, config: [{ key: 'shortcut', label: 'Shortcut', type: 'text', default: 'Ctrl+KeyD' }] }));
+  assert.doesNotMatch(html, /name="shortcut"|plugin-config-bundled:debug/);
 });
 
 test('the Localhost row saves only Localhost, so other destinations keep their stored values', async () => {
