@@ -2,8 +2,8 @@
 
 ## 1. The selected layer is a closure member
 
-- [ ] 1.1 Resolve the committed post-processing selection and its runtime generation into the closure with package-relative paths.
-- [ ] 1.2 Add payload manifests to embedded hand-mesh plugins; cover staging with a fixture layer.
+- [x] 1.1 Resolve the committed post-processing selection and its runtime generation into the closure with package-relative paths.
+- [x] 1.2 Add payload manifests to embedded hand-mesh plugins; cover staging with a fixture layer. (The public embedded catalog has no hand-mesh plugins; the fixture supplies the manifest contract.)
 
 ## 2. The packaged host runs the mesh supervisor
 

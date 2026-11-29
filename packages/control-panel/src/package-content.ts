@@ -212,7 +212,7 @@ export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand
     throw new Error('Package configuration must contain portable JSON values');
   };
   const plugins = Object.fromEntries(Object.entries(o.config.plugins).filter(([key]) => selected.has(key)).map(([key, value]) => [key, inspect(value)]));
-  const config = { ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown> } = { ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

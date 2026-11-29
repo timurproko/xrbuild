@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { prepareDelivery } from '../src/build-pipeline.ts';
+import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
+import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
+import type { MeshPackageInput } from '../src/hand-mesh-package.ts';
+import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+
+async function fixture(t: TestContext) {
+  const scratch = process.env.XRB_TEST_ROOT!;
+  assert.ok(scratch, 'Set XRB_TEST_ROOT to disposable output storage');
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'mesh-package-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const write = async (file: string, value: any) => { const target = path.join(root, file); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' ? value : JSON.stringify(value)); return target; };
+  await write('app/index.html', '<html>Hand app</html>');
+  await write('host/xrb-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'CONTAINMENT');
+  const sourceRoot = path.join(root, 'layer'), runtime = path.join(root, 'user/plugins/surface/g1');
+  await write('layer/xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['worker.exe', 'models/*.bin'], redistributable: true }] });
+  await write('user/plugins/surface/g1/worker.exe', 'WORKER'); await write('user/plugins/surface/g1/models/weights.bin', 'WEIGHTS');
+  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'g1' }, capabilities: [], settingsVersion: 1, settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 0, max: 2, default: 1 }] });
+  const owner = { key: 'workspace:surface', sourceRoot, dependencyRoot: path.join(root, 'dependencies'), meta: { handMesh: declaration } };
+  const receipt = () => meshRuntimeReceipt({ owner: owner.key, sourceRoot, declaration }, runtime);
+  await write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await receipt());
+  const mesh: MeshPackageInput = { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: { 'workspace:surface/surface': { version: 1, values: { quality: 2 } } } } };
+  const selection = { input: 'simulated', inputs: ['simulated'], display: 'desktop', platform: '' };
+  const options = { mesh, app: path.join(root, 'app'), runtimeDir: path.join(root, 'host'), plugins: [], selection, handPolicy: 'native' as const, config: { ...selection, plugins: {} }, projectName: 'Surface', identity: { version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
+  return { root, options, write, receipt };
+}
+test('selected prepared layer freezes verified runtime and settings, relocates and reaches the desktop target', async t => {
+  const f = await fixture(t), staged = await prepareDelivery(f.options, path.join(f.root, 'verified'));
+  assert.equal(staged.mesh, undefined);
+  const manifest = JSON.parse(await fs.readFile(path.join(staged.runtimeDir, 'hand-mesh/mesh.json'), 'utf8'));
+  assert.equal(manifest.program, 'worker.exe'); assert.deepEqual(manifest.settings, { quality: 2 });
+  assert.equal(JSON.stringify(manifest).includes(f.root), false);
+  await assert.rejects(fs.access(path.join(staged.runtimeDir, 'hand-mesh', MESH_RUNTIME_RECEIPT)));
+  await stageDesktopPackage(staged, path.join(f.root, 'portable'));
+  await fs.rename(path.join(f.root, 'portable'), path.join(f.root, 'relocated'));
+  const config = JSON.parse(await fs.readFile(path.join(f.root, 'relocated/xrb-app.json'), 'utf8'));
+  assert.deepEqual(config.handMesh, { version: 1, manifest: 'hand-mesh/mesh.json' });
+  assert.equal(await fs.readFile(path.join(f.root, 'relocated/hand-mesh/models/weights.bin'), 'utf8'), 'WEIGHTS');
+});
+test('disabled and non-Hand builds omit mesh while web builds reject runtime inputs', async t => {
+  const f = await fixture(t);
+  for (const [name, options] of [['off', { ...f.options, mesh: { ...f.options.mesh, choice: { version: 1, selected: null, settings: {} } } }], ['no-hand', { ...f.options, handPolicy: 'off' as const }]] as const) {
+    const staged = await prepareDelivery(options, path.join(f.root, name));
+    assert.equal(staged.config?.handMesh, undefined); await assert.rejects(fs.access(path.join(staged.runtimeDir, 'hand-mesh')));
+  }
+  await assert.rejects(prepareDelivery({ ...f.options, runtimeDir: '', config: undefined }, path.join(f.root, 'web')), /WebXR/);
+});
+test('missing, stale, nonredistributable and author-bound mesh payloads fail before output', async t => {
+  const f = await fixture(t);
+  await f.write('user/plugins/surface/g1/models/weights.bin', 'CHANGED');
+  await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'changed')), /changed/);
+  await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+  await f.write('layer/xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['worker.exe'], redistributable: false }] });
+  await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+  await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'restricted')), /redistribution/);
+  await f.write('layer/xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['missing.exe'], redistributable: true }] });
+  await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+  await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'missing')), /missing declared payload/);
+  await assert.rejects(fs.access(f.options.out));
+});
