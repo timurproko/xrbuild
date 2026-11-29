@@ -17,15 +17,15 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-11-29-neutral-app-runtime/",
   "acceptanceManifest": "openspec/changes/archive/2026-11-29-neutral-app-runtime/acceptance.md",
   "finalizedDate": "2026-11-29",
-  "specBaseSha": "668960aeef395e93356ee0642410cb4c53279668",
+  "specBaseSha": "0634cf0ae967825ac0dfa0724dc29d9a9b47a381",
   "acceptanceScenarios": [
     "Standalone runtime entries provide the SDK, React bindings and UI controls without imports into core sources.",
     "Neutral manifests take precedence while legacy apps remain readable and explicit migration logs its source diff before writing.",
     "New apps and independent embedded copies include portable runtime and component dependencies without core path aliases.",
     "App-file branding is blocking, and real Launcher desktop packages preserve authored scripts with zero branding warnings."
   ],
-  "archiveDigest": "2dac49ab4cc33a8ac0ccb7fd62e9c226dc46ccd10dfae4724e91c472f1534fa5",
-  "specDigest": "d47326377faa019ea6281b650eb8a95b87352c0c44fc47eab8dee8553835db0a",
+  "archiveDigest": "c54b6fee0916dff6493b8b5ba9609e64ea791e277c80c9e801c7c9e533bee291",
+  "specDigest": "102aa1b4d55bd03ade9bc19a09f7adb30d0e4141b719daec913d7c1eeb57e478",
   "tasksDigest": "dcdebae875b94dd6fc6120b556c0bb38b3a07ae3fcd01608328e924b7e6a7ea4",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
