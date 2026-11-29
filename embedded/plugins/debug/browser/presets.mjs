@@ -108,12 +108,13 @@ export function setOverlay(doc, id, overlay) { return withPresets(doc, doc.prese
 export function addCard(cards, topic) { return cards.includes(topic) || cards.length >= MAX_CARDS ? [...cards] : [...cards, topic]; }
 export function removeCard(cards, topic) { return cards.filter(t => t !== topic); }
 /** Dragging `topic` onto `target` gives it the target's position. */
-export function moveCard(cards, topic, target) {
+export function moveCard(cards, topic, target, placement = null) {
   const from = cards.indexOf(topic), to = cards.indexOf(target);
   if (from < 0 || to < 0 || from === to) return [...cards];
   const next = [...cards];
   next.splice(from, 1);
-  next.splice(to, 0, topic);
+  const index = placement === 'before' || placement === 'after' ? next.indexOf(target) + (placement === 'after' ? 1 : 0) : to;
+  next.splice(index, 0, topic);
   return next;
 }
 

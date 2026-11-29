@@ -212,6 +212,7 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-field-label > .xrb-switch { justify-self: start; }
 .xrb-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); transition: background-color .12s; }
 .xrb-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--muted); opacity: 1; transform: none; transition: transform .12s, background-color .12s; }
+.xrb-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
 .xrb-switch input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 .xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--on-accent); }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
@@ -345,6 +346,12 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .dropdown-list.multi [role="option"]::before { content: ""; box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--muted) 45%, var(--line)); border-radius: 4px; background: var(--surface); }
 .dropdown-list.multi [role="option"][aria-selected="true"]::before { background: var(--accent); border-color: var(--accent); }
 .dropdown-list.multi [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; left: 20px; width: var(--xrb-check-width); height: var(--xrb-check-height); border-color: var(--on-accent); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translate(-50%, calc(-50% + var(--xrb-check-shift-y))) rotate(-45deg); }
+.xrb-select-compact > .dropdown-btn { min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 28px 2px 8px; font-size: .8rem; }
+.xrb-select-compact > .dropdown-btn::after { right: 10px; }
+.xrb-select-fit-options { width: max-content; max-width: 100%; }
+.xrb-select-fit-options > .dropdown-btn { display: grid; align-items: center; grid-template-areas: "value"; grid-template-columns: minmax(0, 1fr); }
+.xrb-select-fit-options > .dropdown-btn > :is(.xrb-option-label, .xrb-select-sizer) { grid-area: value; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.xrb-select-fit-options .xrb-select-sizer { height: 0; line-height: 0; visibility: hidden; white-space: pre; pointer-events: none; }
 .xrb-native-select { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 .xrb-number-control { position: relative; display: block; width: 100%; }
 .xrb-number-control input { width: 100%; padding-right: 34px; appearance: textfield; -moz-appearance: textfield; }

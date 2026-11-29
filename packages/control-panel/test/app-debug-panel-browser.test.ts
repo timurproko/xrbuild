@@ -59,6 +59,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     await wait(`${ready} || __errors.length>0`);
     assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
+    await wait(`document.querySelector('#run-state').textContent==='not started'`);
     assert.equal(await evaluate(`document.querySelectorAll('#detail #act-debug').length`), 0);
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 5);
     assert.doesNotMatch(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
@@ -174,14 +175,12 @@ test('app and Debug pages use the same responsive card grid and quiet idle widge
     }
     assert.deepEqual(layouts[0], layouts[1], 'same available width produces identical columns, gaps, card widths and row grouping');
     assert.ok(await evaluate(`document.querySelectorAll('#debug-board .debug-remove').length===5`), 'board editing controls remain exclusive to the Debug page');
-    assert.deepEqual(await evaluate(`(()=>{const line=document.querySelector('#debug-run');return [line.hidden,line.textContent]})()`), [true, ''], 'the Debug page has no idle run message or empty status row');
+    assert.equal(await evaluate(`document.querySelector('#debug-run')`), null, 'the board has no repeated lifecycle text');
     server.hub.send('run', { ...server.panel.runner.state(), phase: 'running', projectId: 'sample', projectName: 'sample', channelUrl: `ws://127.0.0.1:${await freePort()}/` });
-    for (let i = 0; i < 100 && await evaluate(`document.querySelector('#debug-run').hidden`); i++) await sleep(20);
-    assert.equal(await evaluate(`document.querySelector('#debug-run').hidden`), false);
-    assert.match(await evaluate(`document.querySelector('#debug-run').textContent`), /sample is running/);
+    await sleep(50);
+    assert.equal(await evaluate(`document.querySelector('#debug-run')`), null, 'running state stays in the header, not above the widgets');
     server.hub.send('run', { ...server.panel.runner.state(), phase: 'idle' });
-    for (let i = 0; i < 100 && !await evaluate(`document.querySelector('#debug-run').hidden`); i++) await sleep(20);
-    assert.deepEqual(await evaluate(`(()=>{const line=document.querySelector('#debug-run');return [line.hidden,line.textContent]})()`), [true, '']);
+    assert.equal(await evaluate(`document.querySelector('#debug-run')`), null);
   });
 });
 
@@ -205,7 +204,17 @@ test('Debug uses one right sidebar with shared Presets, Library and Overlay tabs
     await selected('presets');
     await wait(`document.querySelectorAll('#debug-board .debug-remove svg').length===5`);
     assert.equal(await evaluate(`document.querySelectorAll('#debug-board .debug-remove[data-no-tooltip]:not([data-tooltip]):not([title])').length`), 5);
-    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#debug-board .debug-remove')).every(b=>{const r=b.getBoundingClientRect(),c=b.closest('.app-debug-card').getBoundingClientRect(),s=b.querySelector('svg').getBoundingClientRect();return r.width>=32&&r.height>=32&&s.width>=18&&c.right-r.right<=8&&r.top-c.top<=8})`), 'close icons have larger targets aligned near the widget corner');
+    await evaluate(`import('/design-system.js').then(({iconSvg})=>{const b=document.createElement('button');b.id='reference-icon';b.className='xrb-icon-button';b.dataset.noTooltip='';b.style.cssText='position:fixed;right:8px;top:8px;z-index:100';b.innerHTML=iconSvg('folder');document.body.append(b)})`);
+    const reference = await evaluate(`(()=>{const b=document.querySelector('#reference-icon'),r=b.getBoundingClientRect(),s=b.querySelector('svg').getBoundingClientRect();return {width:r.width,height:r.height,iconWidth:s.width,iconHeight:s.height}})()`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#debug-board .debug-remove')).map(b=>{const r=b.getBoundingClientRect(),s=b.querySelector('svg').getBoundingClientRect();return {width:r.width,height:r.height,iconWidth:s.width,iconHeight:s.height}})`), Array(5).fill(reference), 'close icons use the same glyph and target dimensions as the shared Folder icon');
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#debug-board .debug-remove')).every(b=>{const r=b.getBoundingClientRect(),c=b.closest('.app-debug-card').getBoundingClientRect();return c.right-r.right<=8&&r.top-c.top<=8})`), 'standard-size icons retain corner alignment');
+    const hover = async (selector: string) => {
+      const point = await evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }); await sleep(180);
+      return evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return {background:s.backgroundColor,color:s.color,borderRadius:s.borderRadius,width:s.width,height:s.height}})()`);
+    };
+    assert.deepEqual(await hover('#debug-board .debug-remove'), await hover('#reference-icon'), 'hover sizing, shape and colors match the shared icon button');
+    await evaluate(`document.querySelector('#reference-icon').remove()`);
     for (const id of ['library', 'overlay', 'presets']) { await evaluate(`document.querySelector('#debug-${id}-tab').click()`); await selected(id); }
     await evaluate(`document.querySelector('#debug-presets-tab').focus()`);
     for (const [key, id] of [['ArrowRight', 'library'], ['ArrowRight', 'overlay'], ['ArrowRight', 'presets'], ['ArrowLeft', 'overlay'], ['Home', 'presets'], ['End', 'overlay']]) {
@@ -243,6 +252,7 @@ test('Debug sidebar resizes like Hands with independent saved width, keyboard an
     const ready = `!!document.querySelector('#debug-sidebar') && !document.querySelector('#debug-root').hidden && !!document.querySelector('#debug-splitter[aria-valuenow]')`;
     await navigate(server.url + 'debug/', ready);
     assert.equal(await evaluate(`document.querySelector('#debug-board').closest('.xrb-card').classList.contains('debug-board-panel')`), true);
+    assert.equal(await evaluate(`document.querySelector('.debug-board-panel > .xrb-card-heading, .debug-board-panel > h2')`), null, 'the board does not repeat the Debug page heading');
     await evaluate(`document.querySelector('#debug-library-tab').click()`);
     assert.doesNotMatch(await evaluate(`document.querySelector('#debug-library').textContent`), /No app is running/);
     const before = await evaluate(`document.querySelector('#debug-sidebar').getBoundingClientRect().width`);
@@ -281,6 +291,10 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     await navigate(server.url + 'debug/', `!!document.querySelector('#debug-start-stop svg') && !document.querySelector('#debug-root').hidden`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start', 'background Start is independent of Apps selection');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'not started');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').previousElementSibling.id`), 'update-chip', 'status stays after the fixed maintenance slots');
+    await evaluate(`for(const e of document.querySelectorAll('.xrb-app-bar [data-maintenance]'))e.hidden=false`);
+    assert.ok(await evaluate(`(()=>{const r=document.querySelector('#debug-live-state').getBoundingClientRect();return Array.from(document.querySelectorAll('.xrb-app-bar [data-maintenance]')).every(e=>e.getBoundingClientRect().right<r.left)})()`), 'status follows restart, rebuild and update when all are shown');
     assert.deepEqual(await evaluate(`__requests`), []);
     await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.flat.sample','1');localStorage.setItem('panel.fullscreen.sample','1');dispatchEvent(new StorageEvent('storage',{key:'panel.selected'}));`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
@@ -289,7 +303,8 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     await wait(`__requests.length===1`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').disabled`), true);
     assert.deepEqual(await evaluate(`__requests[0]`), { url: '/api/debug/session/start', body: {} }, 'no app selection, provider or launch options are sent');
-    const run = { ...server.panel.runner.state(), phase: 'starting', projectId: 'debug:background' };
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'starting');
+    const run = { ...server.panel.runner.state(), phase: 'starting', projectId: 'debug:background', startedMs: Date.now() };
     await evaluate(`__diagnostic=${JSON.stringify({ owned: true, blocked: false, state: run })}`);
     server.hub.send('debug-session', { owned: true, blocked: false, state: run });
     await wait(`document.querySelector('#debug-start-stop').getAttribute('aria-label')==='Stop'`);
@@ -299,9 +314,11 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     server.hub.send('debug-session', { owned: true, blocked: false, state: running });
     await evaluate(`__finishAction(false)`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'running');
     await evaluate(`localStorage.removeItem('panel.selected');dispatchEvent(new StorageEvent('storage',{key:'panel.selected'}));document.querySelector('#debug-start-stop').click()`);
     await wait(`__requests.length===2`);
     assert.equal(await evaluate(`__requests[1].url`), '/api/debug/session/stop');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'stopping');
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Stop');
     await evaluate(`__finishAction(true)`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
@@ -313,12 +330,14 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     server.hub.send('debug-session', { owned: true, blocked: false, state: idle });
     await evaluate(`__finishAction(false)`);
     await wait(`document.querySelector('#debug-start-stop').getAttribute('aria-label')==='Start' && !document.querySelector('#debug-start-stop').disabled`);
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'stopped');
     const occupied = { owned: false, blocked: true, state: { ...run, phase: 'running', projectId: 'ordinary-app' } };
     await evaluate(`__diagnostic=${JSON.stringify(occupied)}`); server.hub.send('debug-session', occupied);
     await wait(`document.querySelector('#debug-start-stop').disabled`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start');
     await evaluate(`document.querySelector('#debug-start-stop').click()`);
     assert.equal(await evaluate(`__requests.length`), 3, 'Debug never stops an ordinary app');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'busy');
   });
   assert.equal(server.panel.jobs.list().length, 0, 'browser fixture intercepted explicit actions; opening Debug performed no work');
 });
@@ -334,8 +353,20 @@ test('app Debug switch preserves legacy off choices and uses the editor profile 
     assert.equal(await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').disabled`), true);
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 0);
     assert.equal(await evaluate(`document.querySelector('#act-debug option[value="none"], #act-debug option[value=""]')`), null);
-    await evaluate(`document.querySelector('#act-debug-enabled').focus();document.querySelector('#act-debug-enabled').click()`);
-    assert.equal(await evaluate(`document.activeElement.id`), 'act-debug-enabled', 'switch focus survives toggling');
+    const switchPoint = await evaluate(`(()=>{const r=document.querySelector('#act-debug-enabled').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...switchPoint, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...switchPoint, button: 'left', clickCount: 1 });
+    assert.equal(await evaluate(`document.querySelector('#act-debug-enabled').checked`), true);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#act-debug-enabled')).outlineStyle`), 'none', 'pointer toggles show no focus ring');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await evaluate(`document.querySelector('#act-debug-enabled').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    assert.equal(await evaluate(`document.activeElement.id`), 'act-debug-enabled', 'keyboard focus survives toggling');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#act-debug-enabled')).outlineStyle`), 'solid', 'keyboard toggles keep their focus indicator');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 5);
     await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
     await evaluate(`Array.from(document.querySelectorAll('[role="listbox"] [role="option"]')).find(b=>b.textContent==='Cameras').click()`);
@@ -357,6 +388,102 @@ test('app Debug switch preserves legacy off choices and uses the editor profile 
     await navigate(server.url + 'debug/', `!!document.querySelector('#debug-preset') && !document.querySelector('#debug-root').hidden`);
     assert.deepEqual(await evaluate(`Array.from(document.querySelector('#debug-preset').options).map(o=>[o.value,o.textContent])`), appOptions);
     assert.equal(await evaluate(`!!document.querySelector('#debug-preset').closest('.xrb-select')`), true, 'both pages use shared dropdowns');
+  });
+});
+
+test('Debug Library refreshes disabled plugin visibility without rewriting saved cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t), workspace = server.panel.workspace;
+  const plugin = path.join(workspace, 'plugins/topic-fixture'); await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture meters', type: 'plugin', version: '1.0.0',
+    debugTopics: [{ topic: 'counter', title: 'Counter', group: 'Fixture', kind: 'record', fields: [{ key: 'count' }] }] }));
+  const first = await fetch(server.url + 'api/debug/presets').then(r => r.json());
+  first.document.presets.find((p: any) => p.id === 'performance').cards.push('plugin.topic-fixture.counter');
+  const stored = await fetch(server.url + 'api/debug/presets', { method: 'PUT', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(first) }).then(r => r.json());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    const entry = '#debug-library [data-topic="plugin.topic-fixture.counter"]';
+    await navigate(server.url + 'debug/', `!!document.querySelector('${entry}') && !document.querySelector('#debug-root').hidden`);
+    await evaluate(`document.querySelector('#debug-library-tab').click()`);
+    assert.equal(await evaluate(`document.querySelector('${entry}').checked`), true);
+    await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['topic-fixture'], settings: {} }));
+    server.hub.send('plugins-changed', {});
+    await wait(`!document.querySelector('${entry}')`);
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('#debug-library h3')).some(h=>h.textContent==='Fixture meters')`), false);
+    assert.ok(await evaluate(`!!document.querySelector('#debug-library [data-topic="core.frame"]')`), 'stopped supported sources remain in Library');
+    assert.ok(await evaluate(`!!document.querySelector('#debug-board [data-topic="plugin.topic-fixture.counter"]')`), 'the saved board card stays intact');
+    await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: [], settings: {} }));
+    await evaluate(`dispatchEvent(new Event('focus'))`);
+    await wait(`!!document.querySelector('${entry}')`);
+    assert.equal(await evaluate(`document.querySelector('${entry}').checked`), true);
+    const after = await fetch(server.url + 'api/debug/presets').then(r => r.json());
+    assert.deepEqual(after.document, stored.document); assert.equal(after.revision, stored.revision);
+  });
+});
+
+test('app Debug profile width and switch position remain stable and compact across selections', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample')` });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url, `!!document.querySelector('#run-debug-profile .xrb-select-fit-options')`);
+    const rect = () => evaluate(`(()=>{const b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect(),s=document.querySelector('#act-debug-enabled').getBoundingClientRect(),l=document.querySelector('#run-debug-profile .dropdown-btn > .xrb-option-label').getBoundingClientRect();return {width:b.width,left:b.left,switchLeft:s.left,textCenter:(l.top+l.bottom)/2,buttonCenter:(b.top+b.bottom)/2}})()`);
+    const before = await rect();
+    for (const profile of ['cameras', 'everything', 'performance']) {
+      await evaluate(`(()=>{const s=document.querySelector('#act-debug');s.value='${profile}';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+      const current = await rect();
+      assert.equal(current.width, before.width); assert.equal(current.left, before.left); assert.equal(current.switchLeft, before.switchLeft);
+      assert.ok(Math.abs(current.textCenter-current.buttonCenter)<1, 'compact profile text is vertically centered');
+    }
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),h=document.querySelector('.run-debug-heading h2').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect();return Math.abs((g.top-h.bottom)-(p.bottom-g.bottom))<3})()`), 'title-to-widgets spacing matches bottom padding');
+    await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('.dropdown-list .xrb-option-label')).every(s=>s.getBoundingClientRect().height<25)`), 'normal profile labels do not wrap into multiple lines');
+    for (const width of [420, 320]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+      // Apps intentionally retains a desktop-width shell; constrain this component independently.
+      await sleep(160);
+      await evaluate(`document.querySelector('#run-card').style.width='${width-64}px'`);
+      await sleep(160);
+      await evaluate(`import('/design-system.js').then(m=>{m.closeDropdown();document.querySelector('#run-debug-profile .dropdown-btn').click()})`);
+      assert.ok(await evaluate(`(()=>{const h=document.querySelector('.run-debug-heading').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();return b.left>=h.left&&b.right<=h.right+1})()`), `profile stays inside its narrow card at ${width}px`);
+      assert.ok(await evaluate(`(()=>{const r=document.querySelector('.dropdown-list').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()`), `menu stays inside ${width}px viewport`);
+    }
+    await evaluate(`import('/design-system.js').then(m=>{m.closeDropdown();document.querySelector('#run-card').style.removeProperty('width');document.querySelector('#act-debug').append(new Option('W'.repeat(60),'fixture-long'))})`);
+    await sleep(160);
+    assert.ok(await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect().width>innerWidth-16`), 'the desktop shell can contain a field wider than the viewport');
+    await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
+    assert.ok(await evaluate(`(()=>{const r=document.querySelector('.dropdown-list').getBoundingClientRect();return r.left>=8&&r.right<=innerWidth-7})()`), 'even an oversized field opens a viewport-bounded menu');
+  });
+});
+
+test('Debug drag grips show insertion lines and persist the indicated order across grid layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .debug-drag-handle svg').length===5`);
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-drag-handle')).every(b=>{const r=b.getBoundingClientRect(),p=b.closest('.app-debug-card').getBoundingClientRect();return Math.abs((r.left+r.right-p.left-p.right)/2)<1&&r.top-p.top<=2&&b.querySelectorAll('circle').length===6})`), 'six-dot grips sit at the top center');
+    const order = () => evaluate(`Array.from(document.querySelectorAll('#debug-board > .app-debug-card')).map(c=>c.dataset.topic)`);
+    const waitOrder = async (expected: string[]) => { for (let i = 0; i < 100; i++) { if (JSON.stringify(await order()) === JSON.stringify(expected)) return; await sleep(30); } assert.deepEqual(await order(), expected); };
+    const drag = async (topic: string, target: string, edge: string, commit = true) => {
+      const marker = await evaluate(`(()=>{const source=document.querySelector('#debug-board [data-topic="${topic}"]'),target=document.querySelector('#debug-board [data-topic="${target}"]'),r=target.getBoundingClientRect(),transfer=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:transfer}));const point={clientX:'${edge}'==='left'?r.left+2:'${edge}'==='right'?r.right-2:r.left+r.width/2,clientY:'${edge}'==='top'?r.top+2:'${edge}'==='bottom'?r.bottom-2:r.top+r.height/2};target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,...point}));globalThis.__drag={source,target,transfer,point};const s=getComputedStyle(target,'::after');return {edge:target.dataset.dropEdge,outline:getComputedStyle(target).outlineStyle,thickness:['top','bottom'].includes(target.dataset.dropEdge)?s.height:s.width}})()`);
+      assert.deepEqual(marker, { edge, outline: 'none', thickness: '3px' }, 'the line marks the exact insertion edge, never an outline');
+      await evaluate(`(()=>{const {source,target,transfer,point}=__drag;${commit ? "target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,...point}));" : ''}source.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:transfer}));})()`);
+      assert.equal(await evaluate(`document.querySelectorAll('#debug-board [data-drop-edge]').length`), 0, 'drop and cancellation clear the marker');
+    };
+    await drag('core.frame', 'core.machine', 'top');
+    await waitOrder(['core.session', 'core.frame', 'core.machine', 'core.renderer', 'core.system']);
+    await drag('core.frame', 'core.machine', 'right');
+    await waitOrder(['core.session', 'core.machine', 'core.frame', 'core.renderer', 'core.system']);
+    await send('Emulation.setDeviceMetricsOverride', { width: 650, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await drag('core.renderer', 'core.session', 'bottom');
+    await waitOrder(['core.session', 'core.renderer', 'core.machine', 'core.frame', 'core.system']);
+    const before = await fetch(server.url + 'api/debug/presets').then(r => r.json());
+    await drag('core.frame', 'core.session', 'top', false);
+    assert.equal((await fetch(server.url + 'api/debug/presets').then(r => r.json())).revision, before.revision, 'cancelled drags never save');
+    await evaluate(`document.querySelector('[data-topic="core.frame"] .debug-drag-handle').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))`);
+    await waitOrder(['core.session', 'core.renderer', 'core.frame', 'core.machine', 'core.system']);
+    assert.equal(await evaluate(`document.activeElement.closest('.app-debug-card')?.dataset.topic`), 'core.frame', 'keyboard moves retain handle focus');
+    await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .debug-drag-handle').length===5`);
+    assert.deepEqual(await order(), ['core.session', 'core.renderer', 'core.frame', 'core.machine', 'core.system']);
   });
 });
 

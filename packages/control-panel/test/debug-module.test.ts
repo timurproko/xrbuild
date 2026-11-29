@@ -90,6 +90,11 @@ test('board ordering: add at the end, remove, drag onto another card takes its p
   assert.deepEqual(presets.moveCard(cards, 'core.cameras', 'core.frame'), ['core.cameras', 'core.frame', 'core.session']);
   assert.deepEqual(presets.moveCard(cards, 'core.frame', 'core.cameras'), ['core.session', 'core.cameras', 'core.frame']);
   assert.deepEqual(presets.removeCard(cards, 'core.session'), ['core.frame', 'core.cameras']);
+  assert.deepEqual(presets.moveCard(cards, 'core.frame', 'core.cameras', 'before'), ['core.session', 'core.frame', 'core.cameras']);
+  assert.deepEqual(presets.moveCard(cards, 'core.frame', 'core.cameras', 'after'), ['core.session', 'core.cameras', 'core.frame']);
+  assert.deepEqual(presets.moveCard(cards, 'core.cameras', 'core.frame', 'after'), ['core.frame', 'core.cameras', 'core.session']);
+  assert.deepEqual(presets.moveCard(cards, 'core.cameras', 'core.frame', 'before'), ['core.cameras', 'core.frame', 'core.session']);
+  assert.deepEqual(presets.moveCard(cards, 'core.frame', 'core.session', 'before'), cards, 'insertion at the current slot is a no-op');
 });
 
 test('per-app preset resolution: own, None, default and the deleted-preset fallback', () => {
@@ -368,6 +373,23 @@ test('the library groups cards by source with their board state and reasons', ()
   assert.equal(entries['core.session'].checked, false); assert.match(entries['core.session'].reason, /does not publish/);
   assert.equal(entries['app.missing'].checked, true); assert.match(entries['app.missing'].reason, /Nothing in the running app/);
   assert.match(libraryGroups({ running: false, cards: [] }).flatMap((g: any) => g.entries)[0].reason, /No app is running/);
+});
+
+test('the Library omits disabled plugin topics even when saved or still declared, without changing presets', () => {
+  const declaration = { topic: 'plugin.fixture.counter', title: 'Counter', group: 'Fixture', kind: 'record', fields: [{ key: 'count' }] };
+  const plugins = [{ id: 'fixture', title: 'Fixture', enabled: false, topics: [declaration] },
+    { id: 'other', title: 'Other source', enabled: true, topics: [{ ...declaration, topic: 'plugin.other.counter' }] }];
+  const cards = ['core.frame', declaration.topic, 'plugin.removed.counter'];
+  const original = [...cards];
+  const groups = libraryGroups({ plugins, cards, running: true, declarations: new Map([[declaration.topic, declaration]]) });
+  assert.equal(groups.some((g: any) => g.group === 'Fixture'), false, 'empty source headings are omitted');
+  assert.equal(groups.flatMap((g: any) => g.entries).some((e: any) => e.topic === declaration.topic), false, 'live declarations and saved entries cannot reintroduce a disabled topic');
+  assert.ok(groups.find((g: any) => g.group === 'Other source'), 'enabled stopped sources remain visible');
+  assert.ok(groups.flatMap((g: any) => g.entries).find((e: any) => e.topic === 'plugin.removed.counter'), 'unknown saved sources keep their actionable diagnostics');
+  plugins[0].enabled = true;
+  const restored = libraryGroups({ plugins, cards }).flatMap((g: any) => g.entries).find((e: any) => e.topic === declaration.topic);
+  assert.equal(restored.checked, true, 're-enabling restores its existing checkbox state');
+  assert.deepEqual(cards, original, 'presentation changes never rewrite the preset');
 });
 
 // ---- panel integration

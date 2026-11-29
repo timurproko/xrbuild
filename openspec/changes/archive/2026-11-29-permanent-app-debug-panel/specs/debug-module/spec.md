@@ -2,23 +2,31 @@
 
 ### Requirement: Debug page composes a board of cards
 
-The primary menu SHALL offer Debug when the debug plugin is enabled. The page SHALL show a board of cards for the active preset and a library of available cards grouped by source. A person SHALL be able to add, remove and reorder cards.
+The primary menu SHALL offer Debug when the debug plugin is enabled. The page SHALL show a board for the active preset and a library grouped by source. A person SHALL be able to add, remove and reorder cards. The Library SHALL omit disabled-plugin topics and empty groups without changing saved presets; re-enabling SHALL restore their saved checked states.
 
 #### Scenario: Add and remove
 - **WHEN** a person ticks a card in the library and later removes it from the board
 - **THEN** the card appears at the end of the board, then disappears, and the library reflects both states
 
 #### Scenario: Reorder
-- **WHEN** a person drags a card onto another card
-- **THEN** it takes that position and the order persists after reload
+- **WHEN** a person drags a widget by its centered grip or card body toward another widget
+- **THEN** an insertion line, not an outline, marks the exact before/after edge and dropping persists that order across reloads
+
+#### Scenario: Keyboard reorder and cancelled drag
+- **WHEN** a person uses arrow keys on a drag grip or cancels a drag
+- **THEN** arrow keys move the widget one position and preserve grip focus, while cancellation removes the marker without saving
 
 #### Scenario: No app running
 - **WHEN** no app is running
 - **THEN** the board keeps its cards with empty values and remains editable
 
 #### Scenario: Unavailable source
-- **WHEN** a preset lists a topic that nothing publishes
+- **WHEN** a preset lists an unpublished topic not owned by a disabled plugin
 - **THEN** its card stays in place marked unavailable and the library shows the reason
+
+#### Scenario: Library plugin disabled
+- **WHEN** another plugin is disabled or re-enabled, including while its saved topic is still declared by a running app
+- **THEN** its Library entries and empty heading disappear or return after the plugin event or page focus, while saved board entries remain unchanged
 
 #### Scenario: Plugin disabled
 - **WHEN** the debug plugin is absent or disabled
@@ -43,6 +51,14 @@ An app's personal run settings SHALL offer the same named preset list as Debug, 
 #### Scenario: Matching profile lists
 - **WHEN** the app profile dropdown and Debug Presets list are opened
 - **THEN** both list the same named presets and default marker without an extra Default or None item in the app list
+
+#### Scenario: Stable compact profile control
+- **WHEN** a person changes between profiles of different label lengths
+- **THEN** the shared compact dropdown reserves its longest option's width, centers its text and keeps the switch stable, while constraining the popup to the viewport
+
+#### Scenario: Switch input modality
+- **WHEN** a person toggles Debug with a pointer or keyboard
+- **THEN** pointer activation has no focus ring and keyboard activation retains visible focus
 
 #### Scenario: Selected preset was deleted
 - **WHEN** an app's selected preset no longer exists
@@ -76,15 +92,19 @@ An app's personal run settings SHALL offer the same named preset list as Debug, 
 
 ### Requirement: Debug page uses a shared tabbed sidebar
 
-The Debug page SHALL place Presets, Library and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching tab panels and keyboard navigation. The sidebar SHALL fill available desktop height with internally scrolling content and stack below the board on narrow screens. Its page-level run status SHALL be hidden while idle.
+The Debug page SHALL place Presets, Library and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching tab panels and keyboard navigation. The sidebar SHALL fill available desktop height with internally scrolling content and stack below the board on narrow screens. Lowercase lifecycle badges SHALL follow restart, rebuild and update slots; the board SHALL repeat neither the page title nor status.
 
 #### Scenario: Sidebar tabs
 - **WHEN** a person selects a sidebar tab with a pointer or arrow, Home or End key
 - **THEN** only its panel is visible, focus and selection agree, and edits still save to the selected preset
 
+#### Scenario: Header lifecycle labels
+- **WHEN** Apps, Hands or Debug changes lifecycle state or maintenance labels appear
+- **THEN** the lowercase status remains after restart, rebuild and update, and the Debug board shows no repeated title or running-status text
+
 #### Scenario: Remove controls
 - **WHEN** a widget appears on the editable board
-- **THEN** it has an accessible shared close icon with a comfortably sized corner-aligned target and no tooltip, and removing it updates the preset
+- **THEN** it has the same accessible icon dimensions, target and hover geometry as other shared icon buttons, aligned near the corner without a tooltip, and removing it updates the preset
 
 #### Scenario: Desktop and narrow layout
 - **WHEN** the viewport is wider than 1000px or narrowed to 1000px or less
@@ -92,15 +112,23 @@ The Debug page SHALL place Presets, Library and Overlay in one right-hand sideba
 
 ### Requirement: Debug workspace supports app control and adjustable panels
 
-The Debug page SHALL frame its widget grid like the app's Debug card, omit idle library-checkbox notices, and offer a centered Play/Stop control with exact Start/Stop tooltips for its own background diagnostic session. Start SHALL launch only the dedicated empty, hidden, input-free app through a managed job, never an Apps selection. Stop SHALL control only that session. Its right sidebar SHALL support bounded pointer and keyboard resizing, a reset action and independently persisted width.
+Debug SHALL frame the widget grid, omit idle Library notices and offer centered Play/Stop with exact Start/Stop tooltips for its own background diagnostics. Start SHALL launch only a hidden, input-free diagnostic scene using a managed job, never the Apps selection. The scene SHALL vary real rendered work with bounded resources. Stop SHALL close only that session gracefully. The sidebar SHALL support bounded pointer/keyboard resizing, reset and independent saved width.
 
 #### Scenario: Start and stop
 - **WHEN** a person presses Play or Stop on Debug
-- **THEN** the dedicated background session starts or stops, pending states disable repeated actions, failures remain visible and widgets receive real host and empty-renderer metrics
+- **THEN** the dedicated background session starts or stops, pending states disable repeated actions, failures remain visible and widgets receive real host and varied renderer metrics
 
 #### Scenario: Independent of Apps selection
 - **WHEN** no app is selected or an arbitrary app is selected on Apps
-- **THEN** Debug starts only its empty background app, without a visible app window, user-project creation, devices or settings changes
+- **THEN** Debug starts only its dedicated background app, without a visible app window, user-project creation, devices or settings changes
+
+#### Scenario: Graceful hidden-host Stop
+- **WHEN** the dedicated hidden renderer is stopped
+- **THEN** its actual window receives graceful close, the host exits normally without waiting for the forced-stop timeout, and ordinary app runs remain untouched
+
+#### Scenario: Varying diagnostic work
+- **WHEN** the background scene runs over time
+- **THEN** real visible meshes vary submitted draw calls and triangles while geometry, texture and shader resources stay bounded, with no fabricated measurements
 
 #### Scenario: Another app is running
 - **WHEN** an ordinary app or conflicting operation owns the host

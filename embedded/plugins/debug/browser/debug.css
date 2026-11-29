@@ -14,19 +14,24 @@
   .debug-panel { position: static; height: auto; max-height: 70dvh; }
 }
 .debug-board { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
-.debug-board .app-debug-card { cursor: grab; }
+.debug-board .app-debug-card { position: relative; cursor: grab; }
+.debug-board .debug-drag-handle { position: absolute; left: 50%; top: 0; transform: translateX(-50%); margin: 0; cursor: grab; }
+.debug-board .debug-drag-handle:active { cursor: grabbing; }
 .debug-board .app-debug-card.dragging { opacity: .5; }
-.debug-board .app-debug-card.drop-target { outline: 2px solid var(--accent); outline-offset: 2px; }
+.debug-board .app-debug-card[data-drop-edge]::after { content: ""; position: absolute; z-index: 1; background: var(--accent); border-radius: 2px; pointer-events: none; }
+.debug-board [data-drop-edge="top"]::after, .debug-board [data-drop-edge="bottom"]::after { left: 0; right: 0; height: 3px; }
+.debug-board [data-drop-edge="left"]::after, .debug-board [data-drop-edge="right"]::after { top: 0; bottom: 0; width: 3px; }
+.debug-board [data-drop-edge="top"]::after { top: calc(-.5 * var(--app-debug-grid-gap, 16px) - 1px); }
+.debug-board [data-drop-edge="bottom"]::after { bottom: calc(-.5 * var(--app-debug-grid-gap, 16px) - 1px); }
+.debug-board [data-drop-edge="left"]::after { left: calc(-.5 * var(--app-debug-grid-gap, 16px) - 1px); }
+.debug-board [data-drop-edge="right"]::after { right: calc(-.5 * var(--app-debug-grid-gap, 16px) - 1px); }
 .debug-board-empty { grid-column: 1 / -1; }
 .debug-board .app-debug-card-head { align-items: center; }
 .debug-board .app-debug-card-tools { align-self: start; margin: -8px -8px -4px auto; }
-.debug-board .debug-remove { flex: none; width: 32px; height: 32px; min-width: 32px; padding: 0; }
-.debug-board .debug-remove svg { width: 18px; height: 18px; }
 .debug-library { display: grid; gap: var(--xrb-space-stack, 12px); }
 .debug-library-group { display: grid; gap: 6px; }
 .debug-library-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; color: var(--fg); font-size: .85rem; }
 .debug-library-entry.unavailable { color: var(--muted); }
 .debug-library-reason { grid-column: 2; margin: 0; font-size: .74rem; }
 .debug-preset-actions { flex-wrap: wrap; }
-.debug-run { margin: 0; }
 .debug-library-group > h3 { margin: 0; padding: 0; border: 0; background: none; }

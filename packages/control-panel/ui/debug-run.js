@@ -1,10 +1,10 @@
-import { setRunButtonLabel } from './design-system.js';
+import { setRunButtonLabel, lifecycleStatusLabel } from './design-system.js';
 import { followStartedJobInPlace } from './rebuild-dialog.js';
 
 /** Explicit background diagnostics only. Never reads or launches the Apps selection. */
 export function mountDebugRun(root, { notify = () => {}, fetch: request = globalThis.fetch } = {}) {
-  const button = document.getElementById('debug-start-stop');
-  let state = null, pending = false, disposed = false, revision = 0;
+  const button = document.getElementById('debug-start-stop'), badge = document.getElementById('debug-live-state');
+  let state = null, pending = null, disposed = false, revision = 0;
   const api = async (method, url) => {
     const response = await request(url, { method, cache: 'no-store', ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}) });
     const value = await response.json();
@@ -17,6 +17,12 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
     setRunButtonLabel(button, running ? 'Stop' : 'Start');
     button.disabled = pending || !state || state.blocked || running && ['starting', 'stopping'].includes(state.state.phase);
     button.dataset.tooltip = running ? 'Stop' : 'Start';
+    if (badge) {
+      const occupied = state?.blocked && state.state.phase !== 'idle' && !state.owned;
+      badge.hidden = !state && !pending;
+      badge.textContent = occupied ? 'busy' : lifecycleStatusLabel(pending ?? state?.state.phase, { startedMs: state?.state.startedMs });
+      badge.classList.toggle('warn', !!occupied);
+    }
   };
   const refresh = async () => {
     const before = revision, result = await api('GET', '/api/debug/session');
@@ -29,10 +35,10 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   const action = async () => {
     if (button.disabled) return;
     const running = state?.owned && state.state.phase !== 'idle';
-    pending = true; render();
+    pending = running ? 'stopping' : 'starting'; render();
     try { if (running) await api('POST', '/api/debug/session/stop'); else await start(); }
     catch (error) { if (!disposed) notify(error.message, 'warn'); }
-    finally { await refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); pending = false; render(); }
+    finally { await refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); pending = null; render(); }
   };
   const events = new EventSource('/api/events');
   const onSession = event => { revision++; state = JSON.parse(event.data); render(); };

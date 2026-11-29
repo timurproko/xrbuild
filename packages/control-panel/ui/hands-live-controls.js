@@ -1,7 +1,7 @@
 import { handsLog, clearHandsLog } from './hands-log.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
-import { setRunButtonLabel } from './design-system.js';
+import { setRunButtonLabel, lifecycleStatusLabel } from './design-system.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
 export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider') }) {
@@ -49,8 +49,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     button.disabled = stopping || !cleanupPending && (stoppingNow || !active && (!data || !view?.profile || phase === 'occupied' && !status.takeoverAvailable || !!view?.replaying));
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
-    const labels = { 'not-started': 'Not started', starting: 'Starting', waiting: 'Waiting', running: 'Running', 'no-hands': 'No hands', rejected: 'Observation dropped', stalled: 'Stalled', stopping: 'Stopping', stopped: 'Stopped', failed: 'Failed', cleanup: 'Cleanup', occupied: 'Busy' };
-    let label = labels[phase] ?? 'Not started';
+    let label = lifecycleStatusLabel(phase);
     if (active && status.source && key(status.source) !== provider.value) label += ` · ${status.source.label}`;
     if (state.textContent !== label) state.textContent = label;
     state.classList.toggle('warn', ['failed', 'occupied', 'stalled'].includes(phase));

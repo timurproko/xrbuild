@@ -18,12 +18,11 @@ Opening the Debug page starts nothing and writes nothing.
 ## The board
 
 - **Library** tab (right sidebar): every card that can be shown, grouped by source (Performance, Input, the running app). Tick
-  a card to add it at the end of the board; untick it to remove it. The library explains unavailable sources.
+  a card to add it at the end of the board; untick it to remove it. Disabled plugins and their empty groups are omitted; re-enabling restores their saved checkbox states. Plugin changes refresh the Library without changing presets.
   Widget cards show actionable reasons such as an unpublished topic or missing camera images while an app runs.
-- **Board** (left): the active preset's cards. Drag a card onto another to give it that position; **×** removes
-  it. Every edit saves at once into the active preset.
+- **Board** (left): the active preset's cards. A six-dot grip at each card's top center indicates dragging. An insertion line marks the exact before/after position, not an outline. Arrow keys on a focused grip move the card one position; **×** removes it using the standard shared icon and hover target. Every edit saves at once into the active preset.
 - With no app running the board keeps its cards with empty values and stays editable. When an app starts, the
-  cards fill in without reloading the page. The page's run-status line appears only while an app runs.
+  cards fill in without reloading the page. The board repeats neither the Debug heading nor a running-status line; status lives in the header.
 
 ## Cards
 
@@ -46,7 +45,7 @@ image streams on while it is shown and off when no card shows it; the app does n
 Cameras toggle any more.
 
 Installed plugins may declare additional data-only cards, listed under their plugin title even before an app
-runs. Their cards explain when a plugin is disabled, not selected for the running app, or has not published yet.
+runs, but disabled plugins are hidden from the Library. Already saved board cards remain and explain when their plugin is disabled, not selected for the running app, or has not published yet.
 Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
 grouped under the running app's name. Presets keep unavailable topics rather than removing them.
 
@@ -81,13 +80,14 @@ stacks below it on narrow screens.
 Drag its divider to resize it, use Left/Right arrows (Shift for larger steps), or double-click to reset. Debug and
 Hands remember their widths independently in this browser. Idle library checkboxes show no repeated run-state messages.
 
-The header's centered **Play/Stop** controls a dedicated empty background diagnostic app, not the selection on
+The header's centered **Play/Stop** controls a dedicated background diagnostic app, not the selection on
 **Apps**. Its tooltips are exactly Start and Stop. The host stays hidden, uses only the desktop renderer, and starts
-no hand provider, camera or platform. Real frame/renderer measurements come from an empty three.js scene; machine,
-session and system values come from the native host. No user project is created or changed. A normal app already
+no hand provider, camera or platform. A small animated three.js scene cycles real visible meshes, varying draw calls and triangles while reusing bounded geometry, texture and shader resources. Measurements are never fabricated; machine, session and system values come from the native host. Stop closes the hidden host through normal window shutdown rather than waiting for forced termination. No user project is created or changed. A normal app already
 running must be stopped explicitly; Debug never replaces or stops it. Pending actions disable repeated clicks.
 Opening Debug never launches anything. The explicit first Start may prepare an outdated native host only, through
 the normal job dialog, without building apps or refreshing unrelated service caches.
+
+Apps, Hands and Debug use lowercase header lifecycle badges such as **not started**, **starting**, **running**, **stopping** and **stopped**, always after restart, rebuild and update indicators. Debug shows **busy** if another app owns its host.
 
 The built-in **Performance** preset shows Frame, Session, Machine, Renderer and System; **Everything** adds Cameras.
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**
@@ -95,10 +95,10 @@ applies the current built-ins.
 
 ## Per-app preset
 
-The Debug card's header dropdown lists the same named profiles as the editor, marking the global default.
+The Debug card's compact header dropdown lists the same named profiles as the editor, marking the global default. It reserves the longest option's width so choosing a shorter profile does not move the switch, centers its text and constrains its popup to the viewport. Title-to-widget spacing is balanced with the bottom padding.
 The switch on its left turns debugging off: no widgets are shown, the dropdown is disabled, and the card says
 only **Debug is off.** Turning it back on restores that app's previous profile. Existing saved None choices
-remain off until enabled, and launch/package behavior still uses `debugPreset: none` while off.
+remain off until enabled, and launch/package behavior still uses `debugPreset: none` while off. Pointer toggles have no focus ring; keyboard toggles retain their focus indicator.
 Empty profiles explain how to add cards on the Debug page. If the chosen preset is deleted,
 the app uses the global default and the choice explains the fallback. The choice is saved per app in this browser
 and sent with Run and Build package (`debugPreset`). Changing it updates the page immediately, including while

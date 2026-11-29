@@ -8,7 +8,7 @@ import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './p
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse} from './navigation.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
-import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel} from './design-system.js';
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -2537,12 +2537,11 @@ function renderRun() {
   note.classList.toggle('app-error', !!pageError);
   const debugShown = renderDebugCard(project, running);
   $('#run-card').hidden = !debugShown && warn.hidden && note.hidden;
-  // Not started / Starting / Running / Stopping / Stopped, worded like the Hands session chip (no ellipses).
+  // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
   if (runState) runState.hidden = !r;
-  if (runState) runState.textContent = !r || (r.phase === 'idle' && !r.startedMs) ? 'Not started'
-    : r.phase === 'starting' && s?.pageFps != null ? 'Running' : { starting: 'Starting', running: 'Running', stopping: 'Stopping' }[r.phase] ?? 'Stopped';
+  if (runState) runState.textContent = lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps });
   renderStatsDock(running ? s : null);
   renderRunLog();
 }
@@ -2623,7 +2622,7 @@ function debugSelect(p) {
   const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
   const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
   const options = doc.presets.map((x) => [x.id, `${x.name}${x.id === doc.defaultPreset ? ' (default)' : ''}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
-  return `<span class="run-debug-controls"><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
+  return `<span class="run-debug-controls"><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
 }
 $('#run-debug-profile').addEventListener('change', (e) => {
   const p = selected();

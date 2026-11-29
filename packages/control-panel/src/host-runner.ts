@@ -218,10 +218,38 @@ function httpReady(url: string): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** taskkill: without force it posts WM_CLOSE (the host's clean exit). */
-export function taskkill(pid: number, force: boolean): Promise<void> {
+/** Post WM_CLOSE to this PID's top-level windows, including hidden diagnostic presenters. */
+async function closeWindows(pid: number): Promise<boolean> {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  const script = `Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class OwnedWindows {
+  private delegate bool Callback(IntPtr window, IntPtr parameter);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr parameter);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+  [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+  public static int Close(int pid) {
+    int count = 0;
+    EnumWindows((window, parameter) => {
+      uint owner; GetWindowThreadProcessId(window, out owner);
+      if (owner == (uint)pid && PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero)) count++;
+      return true;
+    }, IntPtr.Zero);
+    return count;
+  }
+}
+'@
+[OwnedWindows]::Close(${pid})`;
+  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+    { windowsHide: true, timeout: 5000 }, (error, stdout) => resolve(!error && Number(stdout.trim()) > 0)));
+}
+
+/** Graceful closure includes hidden windows; the established taskkill path remains the fallback. */
+export async function taskkill(pid: number, force: boolean, hidden = false): Promise<void> {
+  if (!force && hidden && await closeWindows(pid)) return;
   const args = force ? ['/PID', String(pid), '/T', '/F'] : ['/PID', String(pid)];
-  return new Promise((resolve) => execFile('taskkill.exe', args, { windowsHide: true }, () => resolve()));
+  await new Promise<void>((resolve) => execFile('taskkill.exe', args, { windowsHide: true }, () => resolve()));
 }
 
 /**
@@ -552,7 +580,8 @@ export class HostRunner extends EventEmitter {
     if (!host.pid || host.exitCode !== null || host.signalCode !== null) { await closed; return; }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await this.kill(host.pid, false);
+      const hidden = host.spawnargs.includes('--background=on') || host.spawnargs.includes('--background=1');
+      await this.kill(host.pid, false, hidden);
       const done = await Promise.race([closed.then(() => true), new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), graceMs); })]);
       if (!done && this.host === host) {
         this.forced = true;

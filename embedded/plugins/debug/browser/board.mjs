@@ -20,6 +20,7 @@ export function libraryGroups({ declarations = new Map(), values = new Map(), pl
   const groups = new Map();
   for (const [topic, { declaration, declared }] of topics) {
     const source = pluginTopic(topic, plugins);
+    if (source?.plugin.enabled === false) continue;
     const group = source?.plugin.title || (topic.startsWith('app.') ? (declared ? appName || declaration?.group || 'App' : 'App') : declaration?.group || 'Unknown');
     const reason = source ? pluginReason(topic, { plugins, running, declared, values: values.get(topic) }) : (declared ? null : defaultReason(topic, { running, declared }));
     const entry = { topic, title: declaration?.title ?? topic, group, kind: declaration?.kind ?? null, checked: cards.includes(topic), available: declared && !reason, reason };
@@ -42,13 +43,13 @@ const h = (doc, tag, attrs = {}, ...children) => {
 
 /**
  * mountDebugBoard(root, { fetch, notify(message, tone) }) -> dispose
- * root: an element containing the page skeleton (#debug-board, #debug-library, #debug-presets, #debug-run).
+ * root: an element containing the page skeleton (#debug-board, #debug-library, #debug-presets).
  */
 export async function mountDebugBoard(root, { fetch: request = globalThis.fetch, notify = () => {}, events = null } = {}) {
   const doc = root.ownerDocument;
   const cardsLib = await loadCards();
   const client = createDebugClient();
-  const board = root.querySelector('#debug-board'), library = root.querySelector('#debug-library'), presetsBox = root.querySelector('#debug-presets'), runLine = root.querySelector('#debug-run');
+  const board = root.querySelector('#debug-board'), library = root.querySelector('#debug-library'), presetsBox = root.querySelector('#debug-presets');
   let store = null, active = null, run = null, mounted = [], dragged = null, disposed = false, saving = Promise.resolve();
   const activeKey = 'xrb.debug.activePreset';
   let shortcut = 'Ctrl+KeyD';
@@ -75,10 +76,16 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     if (!response.ok) throw Object.assign(new Error(value.error || `${response.status}`), { status: response.status });
     return value;
   }
+  let sourcesRevision = 0;
+  async function loadSources() {
+    const revision = ++sourcesRevision, sources = await api('GET', '/api/debug/topics');
+    if (disposed || revision !== sourcesRevision) return;
+    client.setPlugins(sources.plugins);
+    if (store && active) renderLibrary();
+  }
   async function load() {
     store = await api('GET', '/api/debug/presets');
-    const sources = await api('GET', '/api/debug/topics');
-    client.setPlugins(sources.plugins);
+    await loadSources();
     if (store.problem) notify(store.problem, 'warn');
     let saved = null; try { saved = localStorage.getItem(activeKey); } catch { /* storage may be unavailable */ }
     active = store.document.presets.find(p => p.id === (active ?? saved))?.id ?? store.document.defaultPreset;
@@ -97,6 +104,12 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const editCards = (fn) => save(setCards(store.document, active, fn(preset().cards)));
   const select = (id) => { active = id; try { localStorage.setItem(activeKey, id); } catch { /* ignore */ } render(); };
 
+  const clearDrop = () => board.querySelectorAll('[data-drop-edge]').forEach(element => { delete element.dataset.dropEdge; });
+  const dropEdge = (element, event) => {
+    const r = element.getBoundingClientRect(), x = (event.clientX - r.left) / r.width, y = (event.clientY - r.top) / r.height;
+    const columns = doc.defaultView?.getComputedStyle(board).gridTemplateColumns.split(' ').length ?? 1;
+    return columns === 1 || Math.min(y, 1 - y) < Math.min(x, 1 - x) ? (y < .5 ? 'top' : 'bottom') : (x < .5 ? 'left' : 'right');
+  };
   function renderBoard() {
     for (const card of mounted) card.dispose();
     mounted = [];
@@ -106,11 +119,23 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     for (const topic of cards) {
       const card = cardsLib.mountTopicCard(board, topic, { client, running: () => !!run });
       card.element.draggable = true;
-      card.element.addEventListener('dragstart', (e) => { dragged = topic; e.dataTransfer?.setData('text/plain', topic); card.element.classList.add('dragging'); });
-      card.element.addEventListener('dragend', () => { dragged = null; card.element.classList.remove('dragging'); });
-      card.element.addEventListener('dragover', (e) => { if (dragged && dragged !== topic) { e.preventDefault(); card.element.classList.add('drop-target'); } });
-      card.element.addEventListener('dragleave', () => card.element.classList.remove('drop-target'));
-      card.element.addEventListener('drop', (e) => { e.preventDefault(); card.element.classList.remove('drop-target'); if (dragged && dragged !== topic) void editCards(cards => moveCard(cards, dragged, topic)); });
+      card.element.addEventListener('dragstart', (e) => { dragged = topic; clearDrop(); e.dataTransfer?.setData('text/plain', topic); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; card.element.classList.add('dragging'); });
+      card.element.addEventListener('dragend', () => { dragged = null; clearDrop(); card.element.classList.remove('dragging'); });
+      card.element.addEventListener('dragover', (e) => { if (dragged && dragged !== topic) { e.preventDefault(); const edge = dropEdge(card.element, e); clearDrop(); card.element.dataset.dropEdge = edge; if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; } });
+      card.element.addEventListener('dragleave', (e) => { if (!card.element.contains(e.relatedTarget)) delete card.element.dataset.dropEdge; });
+      card.element.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const moved = dragged, edge = dropEdge(card.element, e); dragged = null; clearDrop();
+        if (moved && moved !== topic) void editCards(cards => moveCard(cards, moved, topic, ['top', 'left'].includes(edge) ? 'before' : 'after'));
+      });
+      card.element.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-drag-handle', 'aria-label': `Move ${card.element.querySelector('.app-debug-card-title').textContent}; use arrow keys`, 'data-no-tooltip': true, 'data-app-icon': 'grip', onkeydown: event => {
+        const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+        if (!direction) return;
+        event.preventDefault();
+        const cards = preset().cards, from = cards.indexOf(topic), to = from + direction;
+        if (to < 0 || to >= cards.length) return;
+        void editCards(items => moveCard(items, topic, cards[to])).then(() => board.querySelector(`[data-topic="${topic}"] .debug-drag-handle`)?.focus({ preventScroll: true }));
+      } }));
       card.tools.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-remove', 'aria-label': `Remove ${topic}`, 'data-no-tooltip': true, 'data-app-icon': 'close', onclick: () => void editCards(cards => removeCard(cards, topic)) }));
       mounted.push(card);
     }
@@ -178,34 +203,34 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Background opacity'), opacity),
       h(doc, 'p', { class: 'xrb-help', text: `Shortcut: ${shortcut}. Change it in Settings → Debug. Applies on the next app start.` }));
   }
-  function renderRun() {
-    if (!runLine) return;
-    runLine.hidden = !run;
-    runLine.textContent = run ? `${run.name ?? 'App'} is running${client.connected ? '' : ' · connecting'}` : '';
-  }
   function render() {
     if (disposed || !store) return;
     if (!preset()) active = store.document.defaultPreset;
     root.dataset.debugPreset = active;
-    renderPresets(); renderBoard(); renderLibrary(); renderOverlay(); renderRun();
+    renderPresets(); renderBoard(); renderLibrary(); renderOverlay();
   }
-  const stopDeclarations = client.onDeclarations(() => { if (store) { renderLibrary(); renderRun(); } });
+  const stopDeclarations = client.onDeclarations(() => { if (store) renderLibrary(); });
   const follow = (r) => {
     const live = r && r.phase === 'running' && r.channelUrl ? r : null;
     const changed = (live?.channelUrl ?? null) !== (run?.channelUrl ?? null);
     run = live ? { channelUrl: live.channelUrl, name: live.projectName ?? live.projectId } : null;
     client.connect(run?.channelUrl ?? null);
-    if (changed && store) { renderLibrary(); renderRun(); }
+    if (changed && store) renderLibrary();
   };
   const source = events ?? new EventSource('/api/events');
   const onRun = (e) => follow(JSON.parse(e.data));
   source.addEventListener('run', onRun);
+  const onPlugins = () => { void loadSources().catch(error => { if (!disposed) notify(`Could not refresh the widget library: ${error.message}`, 'warn'); }); };
+  source.addEventListener('plugins-changed', onPlugins);
+  doc.defaultView?.addEventListener('focus', onPlugins);
   const status = await api('GET', '/api/debug');
   shortcut = status.shortcut ?? shortcut;
   await load();
   return () => {
     disposed = true;
     source.removeEventListener('run', onRun);
+    source.removeEventListener('plugins-changed', onPlugins);
+    doc.defaultView?.removeEventListener('focus', onPlugins);
     if (!events) source.close();
     stopDeclarations();
     for (const card of mounted) card.dispose();

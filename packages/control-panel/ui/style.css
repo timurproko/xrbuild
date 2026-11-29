@@ -355,10 +355,9 @@ input.rename:focus-visible, .sec-input:focus-visible { outline: none; }
 
 /* Persistent app Debug card with profile selection at the header's right edge. */
 .run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
-.run-debug-heading.xrb-card-heading { height: auto; padding-block: 6px; }
+.run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: -8px; padding-block: 0; }
 #run-debug-profile { min-width: 0; max-width: 100%; margin-left: auto; }
 .run-debug-controls { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
 .run-debug-controls > .xrb-switch { flex: none; }
 .run-debug-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: .8rem; color: var(--muted); }
 .run-debug-choice .dropdown { min-width: 0; max-width: 100%; }
-.run-debug-choice .dropdown-btn { min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 8px; font-size: .8rem; }
