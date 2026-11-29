@@ -2,8 +2,8 @@
 
 ## 1. Platform packagers implement the target contract
 
-- [ ] 1.1 Define the target contract with read-only staged trees and one writable output folder.
-- [ ] 1.2 Keep a one-release shim for packagers on the previous contract; cover both with fixture targets.
+- [x] 1.1 Define the target contract with read-only staged trees and one writable output folder.
+- [x] 1.2 Keep a one-release shim for packagers on the previous contract; cover both with fixture targets.
 
 ## 2. Targets can consume the staged source tree
 
