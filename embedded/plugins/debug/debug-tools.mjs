@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPresetStore, PresetStoreError } from './preset-store.mjs';
+import { resolveAppPreset } from './browser/presets.mjs';
 
 const BROWSER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'browser');
 /** Browser modules: the card library and topic client are standalone (the later in-app overlay loads them). */
@@ -32,6 +33,7 @@ export function createDebugTools(context) {
   const store = createPresetStore(configDir);
   return {
     store,
+    async resolvePreset(choice) { return resolveAppPreset((await store.read()).document, choice).preset; },
     status() { return { presets: store.file }; },
     async handle(req, res) {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');

@@ -18,8 +18,8 @@
 
 ## 4. Shortcut setting
 
-- [ ] 4.1 Add the `shortcut` panel setting type with key capture and validation; test accepted and rejected combinations.
-- [ ] 4.2 Declare the shortcut in the debug plugin and pass the resolved `debug` configuration to runs.
+- [x] 4.1 Add the `shortcut` panel setting type with key capture and validation; test accepted and rejected combinations.
+- [x] 4.2 Declare the shortcut in the debug plugin and pass the resolved `debug` configuration to runs.
 
 ## 5. Packages
 

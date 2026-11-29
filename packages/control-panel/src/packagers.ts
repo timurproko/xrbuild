@@ -43,6 +43,7 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 
 /** Which provider runs each role (the project's selection). */
 export interface RoleSelection {
+  debug?: import('../../sdk/src/debug-overlay.ts').DebugOverlayConfig;
   handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile;
   handProfileRun?: import('../../sdk/src/hand-profile-control.ts').HandProfileEnvelope;
   /** Legacy first host input; packaged hosts use inputs when present. */
