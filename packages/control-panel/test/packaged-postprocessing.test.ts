@@ -42,6 +42,17 @@ test('selected prepared layer freezes verified runtime and settings, relocates a
   assert.deepEqual(config.handMesh, { version: 1, manifest: 'hand-mesh/mesh.json' });
   assert.equal(await fs.readFile(path.join(f.root, 'relocated/hand-mesh/models/weights.bin'), 'utf8'), 'WEIGHTS');
 });
+test('packaged mesh and selected provider debug declarations survive staging together', async t => {
+  const f = await fixture(t);
+  const topic = { topic: 'device', title: 'Device', group: 'Input', kind: 'metrics' as const, fields: [{ key: 'hz', label: 'Rate' }] };
+  const entry = { id: 'surface', topics: [topic] };
+  const staged = await prepareDelivery({ ...f.options, config: { ...f.options.config, debugTopics: { simulated: entry, unused: entry } } }, path.join(f.root, 'combined'));
+  assert.deepEqual(staged.config?.handMesh, { version: 1, manifest: 'hand-mesh/mesh.json' });
+  assert.deepEqual(staged.config?.debugTopics, { simulated: entry });
+  const frozen = JSON.parse(await fs.readFile(path.join(staged.stagedTree!.root, 'config.json'), 'utf8'));
+  assert.deepEqual(frozen.handMesh, staged.config!.handMesh);
+  assert.deepEqual(frozen.debugTopics, { simulated: entry });
+});
 test('disabled and non-Hand builds omit mesh while web builds reject runtime inputs', async t => {
   const f = await fixture(t);
   for (const [name, options] of [['off', { ...f.options, mesh: { ...f.options.mesh, choice: { version: 1, selected: null, settings: {} } } }], ['no-hand', { ...f.options, handPolicy: 'off' as const }]] as const) {

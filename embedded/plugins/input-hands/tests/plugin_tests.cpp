@@ -4,6 +4,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <cstdio>
 #include <iostream>
 #include <limits>
 #include <mutex>
@@ -21,6 +22,8 @@ struct Sink {
   int frames = 0;
   bool bad = false;
   int states = 0;
+  std::atomic<int> debugValues{0};
+  std::atomic<bool> watched{false};
 };
 double XRB_CALL now(void*) {
   LARGE_INTEGER counter, frequency;
@@ -38,6 +41,15 @@ void XRB_CALL hands(void* ctx, const XrbHandFrame* frame) {
 }
 void XRB_CALL status(void* ctx, int32_t, float, const char*) { auto& sink = *static_cast<Sink*>(ctx); ++sink.callbacks; ++sink.states; }
 void XRB_CALL log(void*, int32_t, const char*) {}
+int32_t XRB_CALL debugWatched(void* ctx, const char* topic) {
+  return std::strcmp(topic, "synthetic") == 0 && static_cast<Sink*>(ctx)->watched.load() ? 1 : 0;
+}
+void XRB_CALL publishDebug(void* ctx, const char* topic, const char* json) {
+  auto& sink = *static_cast<Sink*>(ctx);
+  double rate = -1; unsigned long long step = 0;
+  if (std::strcmp(topic, "synthetic") || std::sscanf(json, "{\"sampleHz\":%lf,\"scenarioStep\":%llu}", &rate, &step) != 2 || rate < 0) sink.bad = true;
+  ++sink.debugValues; sink.wake.notify_all();
+}
 void waitFrames(Sink& sink, int target) {
   std::unique_lock<std::mutex> lock(sink.mutex);
   check(sink.wake.wait_for(lock, std::chrono::seconds(2), [&] { return sink.frames >= target; }), "producer did not deliver frames");
@@ -93,6 +105,7 @@ int main(int argc, char** argv) {
     check(query(&undersized) != 0 && query(nullptr) != 0, "query validates destination size");
     Sink sink;
     XrbHost host{}; host.size = sizeof(host); host.ctx = &sink; host.now_ms = now; host.publish_hands = hands; host.set_input_status = status; host.log = log;
+    host.publish_debug = publishDebug; host.debug_watched = debugWatched;
     const XrbInputApi* api = nullptr;
     check(create(nullptr, "{}", &api) == nullptr, "missing host rejected");
     auto missingClock = host; missingClock.now_ms = nullptr;
@@ -119,6 +132,24 @@ int main(int argc, char** argv) {
     const int destroyed = sink.callbacks.load();
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     check(sink.callbacks.load() == destroyed, "no callback after destroy");
+    check(sink.debugValues.load() == 0, "unwatched topic sends no debug values");
+    sink.watched = true;
+    input = create(&host, "{}", &api);
+    check(input && api->start(input) == 0, "watched sample starts");
+    {
+      std::unique_lock<std::mutex> lock(sink.mutex);
+      check(sink.wake.wait_for(lock, std::chrono::seconds(2), [&] { return sink.debugValues.load() > 0; }), "watched sample publishes metrics");
+    }
+    api->stop(input); api->destroy(input);
+    check(!sink.bad, "sample values are safe JSON metrics");
+    const int debugCount = sink.debugValues.load();
+    // Simulate an older host: tail callback bytes exist but must never be read/called.
+    auto older = host; older.size = offsetof(XrbHost, publish_debug);
+    input = create(&older, "{}", &api);
+    check(input && api->start(input) == 0, "ABI 1.0 host accepts the rebuilt provider");
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    api->stop(input); api->destroy(input);
+    check(sink.debugValues.load() == debugCount, "size gate protects an older host");
     FreeLibrary(dll);
     std::cout << "hand-tracking: " << checks << " checks passed; 20 start/stop cycles; no late callbacks\n";
     return 0;

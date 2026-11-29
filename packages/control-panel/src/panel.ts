@@ -866,11 +866,11 @@ export class Panel {
     return staged.app;
   }
 
-  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor: number }): Promise<RoleSelection & { plugins: Record<string, unknown> }> {
+  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor: number }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig }> {
     const plugins = structuredClone(m.plugins ?? {}) as Record<string, unknown>;
     const catalog = await resolvePluginCatalog(this.workspace, this.repo), prefs = catalog.prefs;
     const providers = await this.nativeProviders(this.repo, this.workspace);
-    const chosen = new Set([...selection.inputs ?? [], selection.display, selection.platform]);
+    const chosen = new Set([selection.input, ...selection.inputs ?? [], selection.display, selection.platform]);
     for (const provider of providers.providers.filter((p) => !p.builtin && p.path && chosen.has(p.name))) {
       const plugin = catalog.selected.find(plugin => pluginOwnsPath(plugin, provider.path!));
       if (!plugin) continue;
@@ -882,7 +882,8 @@ export class Panel {
       plugins.desktop = { ...desktopSettings, fullscreen: desktop?.fullscreen ?? false, monitor: 0 };
     else if (desktop && selection.display === 'desktop')
       plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: desktop.monitor };
-    return { ...selection, plugins };
+    const { selectedPluginDebugTopics } = await import('./debug-topic-contract.ts');
+    return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen) };
   }
 
   /**
@@ -1119,6 +1120,7 @@ export class Panel {
         enabled: selected && pluginEnabled(plugin, prefs), icon: await pluginIcon(plugin.workspaceRoot, plugin.id).catch(() => null) ? `/api/plugins/manage/${encodeURIComponent(id)}/icon` : null,
         glyph: meta.glyph ?? null,
         problem, providers: presentedProviders,
+        debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
         packager: isPackager, built: !native.length || native.every((p) => p.built && !p.outdated),
         settings: meta.settings, values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
         ...await this.pluginConfigView(plugin),
@@ -1789,7 +1791,7 @@ export class Panel {
     this.setLiveHands(new LiveHands(selection.handProfile!, selection.handRevision, session));
     let href = '';
     try {
-      await this.runner.startPreview({ projectId: p.id, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, flat }, mode, async (devUrl) => {
+      await this.runner.startPreview({ projectId: p.id, projectName: m.name, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, flat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('xrb-resume', '1');
         url.searchParams.set('xrb-preview-token', token);
@@ -1899,7 +1901,7 @@ export class Panel {
     const nativeSelection = { ...selection, ...(debug ? { debug } : {}), ...(meshRuntime ? { handMeshRuntime: meshRuntime } : {}) };
     try {
       await this.runner.start({
-        projectId: p.id, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
           ? `https://app.local/index.html?xrb-panel=${encodeURIComponent(this.panelUrl)}&xrb-project=${encodeURIComponent(p.id)}&xrb-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&xrb-cursor=${cursor}&xrb-hand=${selection.handPolicy}&xrb-hand-profile-run=${nativeHands.envelope.runId}` : undefined,

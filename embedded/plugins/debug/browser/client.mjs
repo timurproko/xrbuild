@@ -66,7 +66,7 @@ export function decodeImage(buffer) {
 export function createDebugClient({ WebSocket: Socket = globalThis.WebSocket, warn = (m) => console.warn(m) } = {}) {
   const declarations = new Map(), values = new Map(), subscribers = new Map(), declarationListeners = new Set();
   const warned = new Set();
-  let socket = null, url = null, connected = false, closed = false, retry = null, sentWatch = '';
+  let socket = null, url = null, connected = false, closed = false, retry = null, sentWatch = '', plugins = [];
   const once = (key, message) => { if (warned.has(key)) return; warned.add(key); warn(`[debug] ${message}`); };
   const notify = (topic, extra = {}) => {
     for (const fn of subscribers.get(topic) ?? []) fn({ topic, declaration: declarations.get(topic) ?? null, values: values.get(topic) ?? null, connected, ...extra });
@@ -97,8 +97,10 @@ export function createDebugClient({ WebSocket: Socket = globalThis.WebSocket, wa
       for (const fn of declarationListeners) fn(declarations);
     } else if (op.op === 'data') {
       if (!declarations.has(op.topic)) { once(`undeclared:${op.topic}`, `ignored values for undeclared topic ${op.topic}`); return; }
+      const first = !values.has(op.topic);
       values.set(op.topic, op.values);
       notify(op.topic);
+      if (first) for (const fn of declarationListeners) fn(declarations);
     }
   }
   function open() {
@@ -123,7 +125,9 @@ export function createDebugClient({ WebSocket: Socket = globalThis.WebSocket, wa
     declarations.clear(); values.clear();
   };
   return {
-    declarations,
+    declarations, values,
+    get plugins() { return plugins; },
+    setPlugins(next) { plugins = next; notifyAll(); },
     get connected() { return connected; },
     get url() { return url; },
     connect(next) {

@@ -41,6 +41,8 @@ export interface ForeignHost {
 
 export interface RunState {
   projectId: string | null;
+  /** Display name captured at launch, used to group the app's debug topics. */
+  projectName?: string;
   /** The launch-time app choice, including None; never discarded by the Run route. */
   debugPreset?: string;
   mode: RunMode | null;
@@ -67,6 +69,7 @@ export interface RunState {
 
 export interface PreviewRequest {
   projectId: string;
+  projectName?: string;
   projectDir: string;
   devScript?: string;
   devEnv?: Record<string, string>;
@@ -76,6 +79,7 @@ export interface PreviewRequest {
 
 export interface RunRequest {
   projectId: string;
+  projectName?: string;
   debugPreset?: string;
   mode: RunMode;
   hostExe: string;
@@ -338,7 +342,7 @@ export class HostRunner extends EventEmitter {
     // Preview replacement also retires any native startup still awaiting handoff.
     this.startEpoch++;
     this.log = [];
-    this.set({ projectId: req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       const browser = await launch(devUrl);
@@ -390,7 +394,7 @@ export class HostRunner extends EventEmitter {
     let host: ChildProcess | null = null;
     let closed: Promise<void> | null = null;
     this.log = [];
-    this.set({ projectId: req.projectId, debugPreset: req.debugPreset, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: req.debugPreset, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       if (req.acquisitionHelper && req.handPolicy === 'native') {
         await this.checkAcquisitionHost(req.hostExe); current();

@@ -169,14 +169,84 @@ Topics travel on the host channel (16-byte header, version 2):
 - `{"op":"watch","topics":[...]}` replaces a client's watch list; the host answers every change of the union with the
   retained `{"op":"watched","topics":[...]}`.
 
-The host keeps the newest declaration and value per topic (at most 64 topics), replays declarations and the watched
+The host keeps the newest declaration and value per topic (at most 64 topics, with six slots reserved for
+`core.session`, `core.cameras`, `core.machine`, `core.system`, SDK `core.frame` and SDK `core.renderer`
+regardless of registration order), replays declarations and the watched
 state to a client that connects later, forwards a topic's data only to clients watching it, and drops data for an
 undeclared topic, an unknown kind, an oversized payload or a topic outside the sender's namespace, logging each
-once. Topic names are `core.*` (core), `app.*` (the app page); a later change adds `plugin.<id>.*`. Publishers sample
+once. Topic names are `core.*` (core), `app.*` (the app page) and `plugin.<id>.*` (native plugins). A channel
+client may watch any namespace but cannot declare or publish plugin topics. Publishers sample
 only watched topics. Core topics: `core.frame` and `core.renderer` (SDK, four times a second), `core.session` and
 `core.machine` (host, once a second), `core.system` (host, once after start and on a view change, replayed to later
 watchers) and `core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
 streams on, no watcher turns them off).
+
+### Native plugin publishers (ABI 1.1)
+
+A native plugin of any provider role can add data-only declarations to `xrb-plugin.json`:
+
+```json
+"debugTopics": [{ "topic": "device", "title": "Device", "group": "Input", "kind": "record",
+  "fields": [{ "key": "firmware", "label": "Firmware" }] }]
+```
+
+Names are local to the plugin. For a plugin whose folder id is `tracker`, `device` becomes
+`plugin.tracker.device`; local names cannot escape that prefix. IDs used for debug topics are lower-case
+alphanumeric/dash/underscore segments. Topics follow the channel's 64-character full-name limit, declaration
+schema and 16 KiB cap. Missing/non-string local names, unknown kinds, duplicate names, invalid fields or UI/layout properties skip only the bad
+entry and produce a visible plugin warning; the plugin's other features remain available.
+
+The panel reads declarations without loading a DLL, lists cards under the plugin's title, and passes selected
+providers' declarations in the host config as `debugTopics: { runtimeName: { id, topics } }`. Portable
+`xrb-app.json` carries the same selected snapshot, including when a provider's runtime name differs from its
+manifest id. A card distinguishes disabled, not selected and not yet publishing sources. Plugins supply no
+cards, JavaScript or layouts; Debug draws `metrics`, `record` and `images` with its own generic cards.
+
+Two callbacks are appended to `XrbHost`; older plugins still load unchanged. Rebuilt plugins must guard reads
+of the new tail so that they also run on older hosts:
+
+```c
+if (host->size >= offsetof(XrbHost, debug_watched) + sizeof(host->debug_watched)
+    && host->publish_debug && host->debug_watched
+    && host->debug_watched(host->ctx, "device")) {
+  host->publish_debug(host->ctx, "device", "{\"firmware\":\"1.0\"}");
+}
+```
+
+Both callbacks accept local topic names and may run on any provider thread. `publish_debug` borrows its strings
+only during the call; the host copies them before returning. Values must be a JSON object of finite numbers,
+strings up to 200 characters or null. Undeclared topics are dropped and logged once. Unwatched values are
+accepted and discarded. Per topic, at most 30 values per second and 16 KiB per message are accepted; excess
+values are dropped, counted and logged once per topic/reason without stopping other topics. All runtime
+providers of one manifest share the same scoped topic's rolling rate history and drop counter; adding another
+provider or redeclaring the topic cannot reset its budget. Declarations that exhaust the non-core topic budget
+are rejected and diagnosed without consuming the reserved core slots.
+
+The embedded synthetic Hand provider (`input-hands`) demonstrates `plugin.input-hands.synthetic`, a metrics
+topic with generated `sampleHz` and `scenarioStep`, published at most four times per second only while watched.
+No camera, model or device is required. Apps use the public [`xrb.debug` API](../packages/sdk/README.md#app-debug-topics)
+with an app-unique `app.*` prefix; declarations reconnect automatically, and the library groups live topics under
+the running app's display name.
+
+Hardware-free native checks (only nlohmann/json, MSVC and CMake are needed; no CEF):
+
+```text
+pnpm fetch-deps --only nlohmann
+cmake -S native/plugin-sdk/tests -B native/plugin-sdk/tests/build -G "Visual Studio 17 2022" -A x64
+cmake --build native/plugin-sdk/tests/build --config Release
+ctest --test-dir native/plugin-sdk/tests/build -C Release --output-on-failure
+```
+
+For the real-DLL/channel/card end-to-end test, in Git Bash after that build:
+
+```sh
+XRB_PLUGIN_DEBUG_TEST_EXE="$PWD/native/plugin-sdk/tests/build/Release/plugin-debug-tests.exe" node --test packages/control-panel/test/debug-plugin-native.test.ts
+```
+
+The test starts and cleanly stops its own loopback host and synthetic provider. Without the explicit executable
+path, that optional test is skipped; a skipped test is not native build evidence.
+
+### Hosted overlay
 
 Hosted overlay configuration is `debug: { shortcut, module, charts, preset }`. The host injects its JSON as
 `__XRB_HOST__.debugJson`; channel type `18` carries the retained one-byte visibility state (0/1), initially 0.

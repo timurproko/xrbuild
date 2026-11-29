@@ -16,6 +16,8 @@ Bridge::Bridge(std::string source, Sink* sink) : source_(std::move(source)), sin
   host_.set_input_status = &Bridge::setInputStatus;
   host_.publish_image = &Bridge::publishImage;
   host_.lifecycle = &Bridge::lifecycle;
+  host_.publish_debug = &Bridge::publishDebug;
+  host_.debug_watched = &Bridge::debugWatched;
 }
 
 void XRB_CALL Bridge::log(void* ctx, int32_t level, const char* text) {
@@ -38,6 +40,21 @@ void XRB_CALL Bridge::publishImage(void* ctx, const XrbImage* image) {
 void XRB_CALL Bridge::lifecycle(void* ctx, int32_t event, const char* json) {
   auto* b = (Bridge*)ctx;
   if (b->sink_->lifecycle) b->sink_->lifecycle(event, json ? json : "");
+}
+
+void XRB_CALL Bridge::publishDebug(void* ctx, const char* topic, const char* json) {
+  auto* b = (Bridge*)ctx;
+  if (!topic || !json || !b->sink_->debug) return;
+  // Bound reads/copies even before parsing. The publisher counts oversized values as drops.
+  const size_t topicSize = strnlen(topic, channel::kDebugMaxTopicName + 1);
+  if (topicSize > channel::kDebugMaxTopicName) return;
+  const size_t size = strnlen(json, channel::kDebugMaxPayload + 1);
+  b->sink_->debug(b->source_, std::string(topic, topicSize), std::string(json, size));
+}
+int32_t XRB_CALL Bridge::debugWatched(void* ctx, const char* topic) {
+  auto* b = (Bridge*)ctx;
+  if (!topic || strnlen(topic, channel::kDebugMaxTopicName + 1) > channel::kDebugMaxTopicName) return 0;
+  return b->sink_->debugWatched && b->sink_->debugWatched(b->source_, topic) ? 1 : 0;
 }
 
 const char* const kCreateExport[] = {nullptr, "xrb_input_create", "xrb_display_create", "xrb_platform_create"};

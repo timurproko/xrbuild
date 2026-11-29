@@ -84,7 +84,7 @@ export interface PackagerBuildOptions {
   /** the manifest's `plugins.<platform>` section: the declared identity fields, version included */
   identity: Record<string, string>;
   /** Complete effective host configuration; unset for a `webxr` package. */
-  config?: RoleSelection & { plugins: Record<string, unknown> };
+  config?: RoleSelection & { plugins: Record<string, unknown>; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
   /** Canonical published app route for a configured WebXR app; a launcher package should open this URL. */
   launchUrl?: string;
   /** PNG icon; a default one when absent */
