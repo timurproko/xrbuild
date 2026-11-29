@@ -33,6 +33,7 @@ export function createDebugTools(context) {
   const store = createPresetStore(configDir);
   return {
     store,
+    overlayDirectory() { return BROWSER; },
     async resolvePreset(choice) { return resolveAppPreset((await store.read()).document, choice).preset; },
     status() { return { presets: store.file }; },
     async handle(req, res) {

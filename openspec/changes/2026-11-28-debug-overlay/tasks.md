@@ -23,5 +23,5 @@
 
 ## 5. Packages
 
-- [ ] 5.1 Add the card library and the resolved preset to packager snapshots and `xrb-app.json`, omitted for None; test package content for both cases.
-- [ ] 5.2 Document the overlay, the shortcut and packaging behaviour in the Debug guide.
+- [x] 5.1 Add the card library and the resolved preset to packager snapshots and `xrb-app.json`, omitted for None; test package content for both cases.
+- [x] 5.2 Document the overlay, the shortcut and packaging behaviour in the Debug guide.

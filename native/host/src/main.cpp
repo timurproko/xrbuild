@@ -400,11 +400,12 @@ int main() {
     presenter.onKey = [&](UINT m, WPARAM w, LPARAM l) {
       const bool character = m == WM_CHAR || m == WM_SYSCHAR;
       // TranslateMessage produces characters after the key-down, including Ctrl control codes.
-      if (character && debugShortcut.held) return;
+      if (character && debugShortcut.held && ((l >> 16) & 0xff) == MapVirtualKeyW(debugShortcut.key, MAPVK_VK_TO_VSC)) return;
       bool toggled = false;
       if (!character && debugShortcut.consume(static_cast<int>(w), m == WM_KEYDOWN || m == WM_SYSKEYDOWN,
           (GetKeyState(VK_CONTROL) & 0x8000) != 0, (GetKeyState(VK_MENU) & 0x8000) != 0,
-          (GetKeyState(VK_SHIFT) & 0x8000) != 0, (l & (1LL << 30)) != 0, &toggled)) {
+          (GetKeyState(VK_SHIFT) & 0x8000) != 0, (l & (1LL << 30)) != 0, &toggled, (l & (1LL << 24)) != 0,
+          (GetKeyState(VK_LWIN) & 0x8000) != 0 || (GetKeyState(VK_RWIN) & 0x8000) != 0)) {
         if (toggled) { const uint8_t visible = debugShortcut.visible ? 1 : 0; chan.publish(channel::kDebugOverlay, &visible, 1); }
         return;
       }

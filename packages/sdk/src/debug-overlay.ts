@@ -3,7 +3,7 @@ export interface DebugOverlayConfig {
   shortcut: string;
   module: string;
   charts: string;
-  preset: { cards: string[]; overlay?: { position: string; opacity: number; size: string } };
+  preset: { id?: string; name?: string; cards: string[]; overlay?: { position: string; opacity: number; size: string } };
 }
 export interface OverlayMount { rebuild(stereo: boolean): void; dispose(): void }
 export type OverlayLoader = (config: DebugOverlayConfig, channelUrl: string, stereo: boolean) => Promise<OverlayMount>;

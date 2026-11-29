@@ -9,7 +9,7 @@ import { REPO } from '../src/env.ts';
 
 const fields: PluginSetting[] = [{ key: 'shortcut', label: 'Shortcut', type: 'shortcut', default: 'Ctrl+KeyD' }];
 test('shortcut grammar accepts exact modifiers and rejects bare keys, Escape and unsupported keys', () => {
-  for (const value of ['Ctrl+KeyD', 'Alt+Digit1', 'Ctrl+Alt+Shift+F24', 'F1', 'Shift+F12']) {
+  for (const value of ['Ctrl+KeyD', 'Alt+Digit1', 'Ctrl+Alt+Shift+F24', 'F1', 'Shift+F12', 'Ctrl+Space', 'Alt+ArrowUp', 'Ctrl+Backquote', 'Ctrl+Numpad1']) {
     assert.equal(validShortcut(value), true, value);
     assert.deepEqual(validateSettings(fields, { shortcut: value }), { shortcut: value });
   }

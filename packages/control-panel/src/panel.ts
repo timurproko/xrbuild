@@ -1533,7 +1533,8 @@ export class Panel {
     });
   }
 
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[] }): Promise<Job> {
+  async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
+    validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     if (await this.preparationNeeded(buildTargetOf(this.manifestOf(p)) !== 'webxr')) {
       p = await this.prepareProject(p);
@@ -1550,7 +1551,7 @@ export class Panel {
       return this.startJob('package', p.id, recipe.title, recipe.work);
     });
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[] }) {
+  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }) {
     const m = this.editableManifest(p);
     const packaging = this.packagingOf(m);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
@@ -1585,6 +1586,7 @@ export class Panel {
       if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
       pluginDirs = Object.fromEntries(plugins.map((n) => [n, built[n]]));
     }
+    const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && packager.standalone) delete config.plugins[packaging.platform];
     const publicationPublisher = headset && m.publication ? publisherFor(this.publishers, m.publication.publisher) : null;
@@ -1607,7 +1609,7 @@ export class Panel {
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const staged = await stagePackagerInputs({
-        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs }), plugins, selection, handPolicy: selection.handPolicy, projectName: m.name, identity, config, launchUrl,
+        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs }), plugins, selection, handPolicy: selection.handPolicy, debug, projectName: m.name, identity, config, launchUrl,
         icon: packageIcon, iconColor: m.iconColor,
         out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       }, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
