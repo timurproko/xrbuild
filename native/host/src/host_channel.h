@@ -3,7 +3,9 @@
 // (eye poses, hands, status) and receives the page's heartbeats.
 //
 // Freshness over completeness: for every message type each client keeps only
-// the newest unsent message, so a stalled page never receives a backlog.
+// the newest unsent message, so a stalled page never receives a backlog. Debug topics
+// (kDebug, see DebugTopics below) are kept per topic instead: the newest declaration and the newest
+// data of each topic, data only for the clients that watch the topic.
 // Clients must connect to ws://127.0.0.1:<port>/?token=<token>.
 #include <winsock2.h>
 
@@ -14,8 +16,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "xrb_plugin.h"
@@ -33,6 +37,9 @@ enum MessageType : uint8_t {
   kPlatform = 5,  // v2: utf8 JSON {"name": "<platform provider or empty>", "params": {...}}: the station's
                   // configure parameters, sent at start and after every configure
   kProjection = 6, // u8 orthographic: managed app camera projection, retained for later page connections
+  kDebug = 9,      // utf8 JSON, a debug topic message (see DebugTopics): "declare" (replayed to later
+                   // connections), "data" (only to clients watching the topic) or "watched" (the union of
+                   // all watch lists, retained); at most 16384 bytes
   // Debug images (--camera-view=on): the input provider's streams, one type per stream so each keeps
   // its newest frame: type = kDebugImage + stream (see encodeImage).
   kDebugImage = 10,  // 10..17: streams 0..7
@@ -40,6 +47,8 @@ enum MessageType : uint8_t {
   kSetView = 101,    // page -> host: u8 stereo  asks for 3D (1) or 2D (0); the host answers with kView
   kSetCameras = 102, // control panel -> host: u8 enabled; stream input debug images without restarting
   kSetProjection = 103, // control panel -> host: u8 orthographic; the host answers with kProjection
+  kDebugControl = 106,  // client -> host: utf8 JSON, "watch" (replaces this client's watch list) or a page's
+                        // own "declare" / "data" (app.* and core.* topics); handled by the Server itself
 };
 constexpr uint8_t kVersion = 2;
 constexpr int kDebugStreams = 8;
@@ -53,6 +62,67 @@ struct Header {
   double hostTimeMs;
 };
 static_assert(sizeof(Header) == 16, "wire header must stay 16 bytes");
+
+// ---- Debug topics (kDebug / kDebugControl): the part without sockets or locks.
+//
+// A publisher (the host itself, or a channel client) declares a topic and sends data for it; a client
+// that wants a topic's data watches it. The Server keeps the newest declaration and the newest data per
+// topic, replays the declarations to a client that connects later, forwards data only to the clients
+// that watch the topic and tells every client the union of all watch lists ("watched"), so publishers
+// sample a topic only while somebody looks at it.
+//
+// Every message is a UTF-8 JSON object, forwarded verbatim after validation:
+//   {"op":"declare","topic":"core.frame","title":"Frame","group":"Performance","kind":"metrics","fields":[...]}
+//   {"op":"data","topic":"core.frame","t":123456.7,"values":{"fps":54,"frameMs":18.6}}
+//   {"op":"watch","topics":["core.frame"]}       client -> host only
+//   {"op":"watched","topics":["core.frame"]}     host -> clients only (sorted union, retained)
+// Topic names: ^(core|app)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$, at most 64 characters.
+constexpr size_t kDebugMaxPayload = 16384;  // bytes of one debug JSON message
+constexpr size_t kDebugMaxTopics = 64;      // declared topics
+constexpr size_t kDebugMaxWatch = 64;       // names in one watch list
+constexpr size_t kDebugMaxTopicName = 64;
+
+bool validDebugTopic(const std::string& topic);  // the topic name rule above (namespace included)
+
+// What DebugTopics::accept did with one message.
+struct DebugResult {
+  enum Kind { kRejected, kDeclared, kData, kWatch } kind = kRejected;
+  std::string topic;                // declare / data: the topic ("" when there is none)
+  std::string reason;               // kRejected: malformed, too-large, bad-op, namespace, bad-topic, bad-kind,
+                                    // bad-declaration, too-many-topics, bad-data, undeclared
+  std::vector<std::string> topics;  // kWatch: the valid names, sorted, without duplicates, at most kDebugMaxWatch
+  bool logRejection = false;        // kRejected: the first time for this topic and reason
+};
+
+// The Server owns one and calls it under its own lock; tests drive it directly.
+class DebugTopics {
+ public:
+  // Validates one message from a publisher or a client. A valid declare or data message is retained
+  // (newest per topic); a watch message is only parsed (setWatch applies it to a client).
+  // `allowWatch` is false for the host's own messages.
+  DebugResult accept(const std::string& json, bool allowWatch = true);
+
+  // Replaces a client's whole watch list. True when the union of all lists changed.
+  // `added` (optional) receives the topics this client did not watch before.
+  bool setWatch(uint64_t client, const std::vector<std::string>& topics, std::vector<std::string>* added = nullptr);
+  bool removeClient(uint64_t client);  // a client that disconnects watches nothing; true when the union changed
+
+  bool watched(const std::string& topic) const;  // somebody watches it
+  bool clientWatches(uint64_t client, const std::string& topic) const;
+  std::vector<std::string> watchedTopics() const;  // the sorted union
+  std::string watchedJson() const;                 // {"op":"watched","topics":[...]}
+
+  // Newest declaration per topic as {topic, json}, in topic order.
+  std::vector<std::pair<std::string, std::string>> declarations() const;
+  const std::string* latestData(const std::string& topic) const;  // nullptr: no data yet
+  size_t topicCount() const { return declarations_.size(); }
+
+ private:
+  DebugResult reject(const std::string& topic, const std::string& reason);
+  std::map<std::string, std::string> declarations_, data_;
+  std::map<uint64_t, std::set<std::string>> watches_;
+  std::set<std::string> logged_;  // "<reason> <topic>" already logged
+};
 
 class Server {
  public:
@@ -75,19 +145,38 @@ class Server {
   // Returns the complete message (header + payload) as sent, e.g. for recording.
   std::vector<uint8_t> publish(MessageType type, const void* payload, size_t size);
 
+  // Debug topics (not in session mode). Publishes one of the host's own "declare" or "data" messages
+  // (core.* topics); false when it is invalid (logged once per topic and reason) or in session mode.
+  bool publishDebug(const std::string& json);
+  // Whether any connected client watches `topic`: publishers sample a topic only while it is watched.
+  bool debugWatched(const std::string& topic) const;
+  // Called (on a channel thread, outside the channel's locks, one call at a time) after the union of
+  // the clients' watch lists changed, with the current sorted union.
+  std::function<void(const std::vector<std::string>& topics)> onDebugWatch;
+
  private:
   struct Client;
   void acceptLoop();
   void serve(std::shared_ptr<Client> c);
+  std::vector<uint8_t> frame(MessageType type, const void* payload, size_t size);
+  // Validates and routes one debug message from `from` (nullptr: the host). Sets *watchChanged when
+  // the watched union changed (the caller then calls notifyDebugWatch outside the lock).
+  DebugResult acceptDebug(const std::shared_ptr<Client>& from, const std::string& json, bool* watchChanged);
+  void broadcastWatchedLocked();  // clientsMutex_ held
+  void notifyDebugWatch();
   SOCKET listen_ = INVALID_SOCKET;
   int port_ = 0;
   std::string token_;
   std::thread acceptThread_;
   std::atomic<bool> running_{false};
   std::atomic<int> clientCount_{0};
-  std::mutex clientsMutex_;
+  mutable std::mutex clientsMutex_;
   std::vector<std::shared_ptr<Client>> clients_;
   std::map<uint8_t, std::vector<uint8_t>> lastFrames_;  // newest frame per type, for pages that connect later
+  DebugTopics debug_;                      // under clientsMutex_
+  std::vector<uint8_t> debugWatchedFrame_;              // the current "watched" message, under clientsMutex_
+  uint64_t nextClientId_ = 0;                           // under clientsMutex_
+  std::mutex debugWatchMutex_;                          // one onDebugWatch call at a time
   std::atomic<uint32_t> seq_{0};
 };
 

@@ -1177,7 +1177,7 @@ function runButtons(p, busy) {
         <input type="checkbox" checked disabled> Fullscreen</label>`;
   const viewBox = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : running ? 'Switch the display and managed camera between 2D and 3D while the app runs.' : 'Start the display and managed camera in 2D.'}">
         <input type="checkbox" id="act-flat" ${flat ? 'checked' : ''} ${flatLocked ? 'disabled' : ''}> 2D</label>`;
-  return { button, dev: box, view: `${fullBox}${viewBox}` };
+  return { button, dev: box, view: `${fullBox}${viewBox}${debugSelect(p)}` };
 }
 
 /** Standalone WebXR runs in a managed browser preview; packaged headset tabs remain build-only. */
@@ -1226,11 +1226,11 @@ function startProjectRun(p) {
   }
   const displayDisabled = (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === m?.display);
   const desktop = displayDisabled || (m?.display ?? 'desktop') === 'desktop';
-  const cameraView = cameraMode(p.id);
+  const debugPreset = resolvedDebug(p)?.id;
   const fullscreen = checked('act-fullscreen', desktop ? fullscreenMode(p) : true);
   const monitor = displayDisabled ? 0 : Number(m?.plugins?.desktop?.monitor ?? 0);
   return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
-    mode, flat, cameraView, fullscreen, monitor,
+    mode, flat, fullscreen, monitor, ...(debugPreset ? { debugPreset } : {}),
   }));
 }
 
@@ -1735,11 +1735,6 @@ function packageAction(p) {
 }
 
 const preferenceId = (p) => p?.preferenceKey ?? p?.id;
-const cameraKey = (id) => `panel.cams.${preferenceId(allProjects().find(project => project.id === id)) ?? id}`;
-const cameraMode = (id) => {
-  const p = allProjects().find(project => project.id === id), saved = localStorage.getItem(cameraKey(id)) ?? localStorage.getItem(`panel.cams.${id}`);
-  return saved === null ? p?.runDefaults?.cameraView === true : saved === '1';
-};
 const surfaceKey = () => 'panel.surface';
 const surfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${preferenceId(p)}`;
 const choicesForSurface = (p, surface) => platformChoices(p.manifest, state.plugins, surface).options;
@@ -2087,6 +2082,7 @@ function renderDetail(force = false) {
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
   });
+  $('#act-debug')?.addEventListener('change', (e) => { setDebugChoice(p, e.target.value); renderRun(); });
   $('#act-flat')?.addEventListener('change', (e) => {
     setAppRunOption('flat', p, e.target.checked);
     if (headset) {
@@ -2518,27 +2514,19 @@ function renderRun() {
   const r = state.run;
   const s = state.status;
   const running = r && r.phase !== 'idle';
-  const cameraProject = allProjects().find((p) => p.id === (running ? r.projectId : state.selected));
-  const inputNames = cameraProject?.manifest?.inputs ?? [cameraProject?.manifest?.input ?? 'none'];
-  const disabledInputs = new Set((state.plugins?.disabled ?? []).filter((p) => p.role === 'input').map((p) => p.name));
-  const cameraAvailable = running ? !!r.cameraAvailable : !isHeadset(cameraProject?.manifest) && inputNames.some((name) => !disabledInputs.has(name) && !['none', 'mouse', 'keyboard', 'replay', 'simulated'].includes(name));
-  $('#camera-toggle').hidden = !cameraProject || !cameraAvailable;
-  $('#act-cams').checked = running ? !!r.cameraView : !!cameraProject && cameraMode(cameraProject.id);
-  $('#act-cams').disabled = !!running && (r.phase !== 'running' || !r.channelUrl);
-  const pageError = !s?.pageFps && state.runLog.findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
+  const project = allProjects().find((p) => p.id === (running ? r.projectId : state.selected));
+  const pageError = running && !s?.pageFps && state.runLog.findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
   const warn = $('#run-warning');
   warn.hidden = !r?.warning;
   warn.innerHTML = r?.warning ? esc(r.warning) + (r.foreign ?? []).map((f) => ` <button class="small" data-foreign="${f.pid}">Stop pid ${f.pid}</button>`).join('') : '';
   warn.querySelectorAll('[data-foreign]').forEach((b) => b.addEventListener('click', action(() => api('POST', '/api/run/stop-foreign', { pid: Number(b.dataset.foreign) }))));
-  $('#run-metrics').innerHTML = !running
-    ? '<div class="empty-note">No data yet.</div>'
-    : isHeadset(cameraProject?.manifest) && r.phase === 'running'
-      ? '<div class="empty-note">Browser preview is running.</div>'
-    : s?.pageFps != null
-      ? runMetrics(s)
-      : pageError
-        ? `<div class="empty-note app-error" title="${esc(pageError)}">App error — see Log.</div>`
-        : '<div class="empty-note">No data yet.</div>';
+  const note = $('#run-note');
+  note.hidden = !pageError;
+  note.textContent = pageError ? 'App error — see Log.' : '';
+  note.title = pageError || '';
+  note.classList.toggle('app-error', !!pageError);
+  const debugShown = renderDebugCard(project, running);
+  $('#run-card').hidden = !debugShown && warn.hidden && note.hidden;
   // Not started / Starting / Running / Stopping / Stopped, worded like the Hands session chip (no ellipses).
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
@@ -2546,90 +2534,64 @@ function renderRun() {
   if (runState) runState.textContent = !r || (r.phase === 'idle' && !r.startedMs) ? 'Not started'
     : r.phase === 'starting' && s?.pageFps != null ? 'Running' : { starting: 'Starting', running: 'Running', stopping: 'Stopping' }[r.phase] ?? 'Stopped';
   renderStatsDock(running ? s : null);
-  renderCameras(running && r.cameraView ? r.channelUrl : null);
   renderRunLog();
 }
 
-// ---- Camera view --------------------------------------------------------------------------
-// With "Cameras" on, the host streams the input provider's debug images on its channel (e.g.
-// per camera the infrared view with the tracker's 2D detections and the colour view). The panel
-// connects to the channel like a page would (binary WebSocket, 16-byte header, types 10..17,
-// protocol v2: stream, format, label, boxes, pixels; see packages/sdk/src/protocol.ts).
-const DEBUG_IMAGE = 10;
-const cams = { url: null, ws: null, seen: new Map() };
-
-function renderCameras(url) {
-  const box = $('#run-cameras');
-  if (!url) {
-    if (cams.ws) { cams.ws.close(); cams.ws = null; }
-    cams.url = null;
-    cams.seen.clear();
-    box.hidden = true;
-    box.innerHTML = '';
-    return;
-  }
-  box.hidden = false;
-  if (cams.url === url) return;
-  cams.url = url;
-  cams.seen.clear();
-  box.innerHTML = '<div class="cam-note">Waiting for camera frames…</div>';
-  if (cams.ws) cams.ws.close();
-  const ws = new WebSocket(url);
-  ws.binaryType = 'arraybuffer';
-  cams.ws = ws;
-  ws.onmessage = (e) => { if (cams.ws === ws) drawCameraFrame(e.data); };
-  ws.onclose = () => { if (cams.ws === ws) cams.ws = null; };
+// ---- Debug card ---------------------------------------------------------------------------
+// The app page shows the app's debug preset live while it runs, with the Debug module's card library and
+// topic client (served by the plugin that exports the debug module). The card is hidden when that plugin is
+// absent or disabled, for WebXR headset apps, and when the app chose None: then nothing watches its topics.
+const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, key: '', loading: null };
+const debugPresetKey = (p) => `panel.debugPreset.${preferenceId(p)}`;
+const debugChoice = (p) => { try { return localStorage.getItem(debugPresetKey(p)) ?? ''; } catch { return ''; } };
+function setDebugChoice(p, value) {
+  try { if (value) localStorage.setItem(debugPresetKey(p), value); else localStorage.removeItem(debugPresetKey(p)); } catch { /* storage unavailable */ }
 }
-
-function drawCameraFrame(buffer) {
-  if (buffer.byteLength < 28) return;
-  const v = new DataView(buffer);
-  const type = v.getUint8(0);
-  if (type < DEBUG_IMAGE || type >= DEBUG_IMAGE + 8 || v.getUint8(1) < 2) return;
-  const p = 16;
-  const stream = v.getUint8(p), rgb = v.getUint8(p + 1) === 2, nBoxes = v.getUint8(p + 2), labelLen = v.getUint8(p + 3);
-  const w = v.getUint16(p + 4, true), h = v.getUint16(p + 6, true);
-  const scale = w ? (v.getUint16(p + 8, true) || w) / w : 1;  // boxes are in full-size pixels
-  const bpp = rgb ? 3 : 1;
-  if (buffer.byteLength < p + 12 + labelLen) return;
-  const label = new TextDecoder().decode(new Uint8Array(buffer, p + 12, labelLen)) || `stream ${stream}`;
-  let o = p + 12 + labelLen;
-  if (buffer.byteLength < o + nBoxes * 20) return;
-  const boxes = [];
-  for (let i = 0; i < nBoxes; i++, o += 20) boxes.push([v.getFloat32(o, true), v.getFloat32(o + 4, true), v.getFloat32(o + 8, true), v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)]);
-  if (buffer.byteLength < o + w * h * bpp) return;
-  const key = String(stream);
-  let slot = cams.seen.get(key);
-  if (!slot) {
-    const box = $('#run-cameras');
-    box.querySelector('.cam-note')?.remove();
-    const div = document.createElement('div');
-    div.className = 'cam';
-    div.style.order = String(stream);
-    div.innerHTML = `<canvas width="${w}" height="${h}"></canvas><span class="cam-label"></span>`;
-    box.appendChild(div);
-    slot = { canvas: div.querySelector('canvas'), label: div.querySelector('.cam-label'), image: null };
-    cams.seen.set(key, slot);
-  }
-  const canvas = slot.canvas;
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; slot.image = null; }
-  const ctx = canvas.getContext('2d');
-  if (!slot.image) slot.image = ctx.createImageData(w, h);
-  const px = slot.image.data, src = new Uint8Array(buffer, o, w * h * bpp);
-  if (rgb) for (let i = 0, j = 0; i < w * h; i++, j += 3) { px[i * 4] = src[j]; px[i * 4 + 1] = src[j + 1]; px[i * 4 + 2] = src[j + 2]; px[i * 4 + 3] = 255; }
-  else for (let i = 0; i < w * h; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = src[i]; px[i * 4 + 3] = 255; }
-  ctx.putImageData(slot.image, 0, 0);
-  if (boxes.length) {
-    ctx.lineWidth = 2;
-    ctx.font = '11px sans-serif';
-    for (const [x, y, bw, bh, score] of boxes) {
-      ctx.strokeStyle = score >= 0.5 ? '#5bd18b' : '#ffb84d';
-      ctx.strokeRect(x / scale, y / scale, bw / scale, bh / scale);
-      ctx.fillStyle = ctx.strokeStyle;
-      ctx.fillText(score.toFixed(2), x / scale + 3, y / scale - 3);
+async function loadDebug() {
+  debugView.loading ??= (async () => {
+    const status = await api('GET', '/api/debug').catch(() => ({ available: false }));
+    if (status.available) {
+      const [cards, client, presets, store] = await Promise.all([import(status.cards), import(status.client), import(status.presets), api('GET', '/api/debug/presets')]);
+      debugView.cards ??= await cards.loadCards(status.charts);
+      debugView.client ??= client.createDebugClient();
+      debugView.presetsModule = presets;
+      debugView.presets = store.document;
+    } else {
+      debugView.mounted?.dispose(); debugView.mounted = null; debugView.key = '';
+      debugView.client?.close(); debugView.client = null; debugView.presets = null;
     }
+    debugView.status = status;
+  })().finally(() => { debugView.loading = null; });
+  await debugView.loading;
+  renderRun();
+  renderDetail();
+}
+/** { id, preset, fallback } for an app, or null without the Debug module (and for headset apps). */
+function resolvedDebug(p) {
+  if (!p || isHeadset(p.manifest) || !debugView.status?.available || !debugView.presets || !debugView.presetsModule) return null;
+  return debugView.presetsModule.resolveAppPreset(debugView.presets, debugChoice(p));
+}
+function renderDebugCard(p, running) {
+  const box = $('#run-debug'), r = state.run;
+  const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
+  debugView.client?.connect(preset && running && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
+  const key = preset ? JSON.stringify(preset.cards) : '';
+  if (key !== debugView.key || !!preset !== !!debugView.mounted) {
+    debugView.mounted?.dispose(); debugView.mounted = null; box.replaceChildren(); debugView.key = key;
+    if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client });
   }
-  slot.label.textContent = `${label}${nBoxes || !rgb ? ` · ${boxes.length} box${boxes.length === 1 ? '' : 'es'}` : ''}`;
+  $('#run-debug-preset').textContent = preset ? `· ${preset.name}${resolved.fallback ? ' (default)' : ''}` : '';
+  return !!preset;
+}
+/** The per-app Debug preset choice: the global default, a preset or None. */
+function debugSelect(p) {
+  const resolved = resolvedDebug(p);
+  if (!resolved && !(debugChoice(p) === 'none' && debugView.presets && !isHeadset(p?.manifest))) return '';
+  const doc = debugView.presets, choice = debugChoice(p), fallback = doc.presets.find((x) => x.id === doc.defaultPreset);
+  const value = choice === 'none' ? 'none' : resolved?.fallback || !choice ? '' : choice;
+  const options = [['', `Default (${fallback?.name ?? 'first'})`], ...doc.presets.map((x) => [x.id, x.name]), ['none', 'None']];
+  const tip = resolved?.fallback ? 'The chosen preset was deleted; the default preset is used.' : 'Debug cards shown on this page while the app runs.';
+  return `<label class="run-debug-choice" data-tooltip="${esc(tip)}">Debug <select id="act-debug" aria-label="Debug preset">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 }
 
 // Header metrics and the mirrored Run/Stop control share one visibility decision, both when
@@ -2661,31 +2623,6 @@ function renderStatsDock(s) {
   }
 }
 
-/**
- * Two headline figures (page, hands) and a strip of facts. Always shown: without a running app
- * (or before its first status) every value is "–" and nothing is coloured.
- */
-function runMetrics(s) {
-  const idle = !s;
-  const fpsCls = idle || s.pageFps == null ? '' : s.pageFps >= 55 ? 'good' : s.pageFps >= 40 ? 'warn' : 'bad';
-  const handsOff = !idle && s.handState === 'off';
-  const handsBad = !idle && ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
-  const handsCls = idle || handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
-  const v = (x) => (idle ? '–' : x);
-  // value, label: one small cell each
-  const facts = [
-    handsOff ? null : [v(s?.latencyMs != null ? `${num(s.latencyMs, 0)} ms` : '–'), 'latency'],
-    handsOff ? null : [v(String(s?.hands)), s?.hands === 1 ? 'hand' : 'hands'],
-    [v(s?.eyeW ? `${s.eyeW}×${s.eyeH}` : '–'), 'per eye'],
-    [v(String(s?.clients)), s?.clients === 1 ? 'client' : 'clients'],
-    [v(dur((s?.uptimeS ?? 0) * 1000)), 'up'],
-  ].filter(Boolean);
-  return `<div class="metrics ${idle ? 'idle' : ''} ${handsOff ? 'no-hands' : ''}">
-      <div class="metric ${fpsCls}"><div class="v">${v(num(s?.pageFps, 1))}<small>fps</small></div><div class="k">page · ${v(num(s?.frameMs, 1))} ms per frame</div></div>
-      ${handsOff ? '' : `<div class="metric ${handsCls}"><div class="v">${v(num(s?.handsHz, 0))}<small>Hz</small></div><div class="k">hands · ${esc(idle ? '–' : s.handState)}</div></div>`}
-    </div>
-    <div class="facts ${idle ? 'idle' : ''}">${facts.map(([val, k]) => `<div><b>${esc(val)}</b><span>${esc(k)}</span></div>`).join('')}</div>`;
-}
 
 /**
  * The host log, without the plugins' debug output unless asked for: the host tags those lines
@@ -3847,18 +3784,7 @@ $('#jobs-clear').addEventListener('click', action(async (e) => {
   state.jobs = new Map(r.jobs.map((j) => [j.id, { ...j, lines: state.jobs.get(j.id)?.lines ?? j.lines }]));
   renderJobs();
 }));
-$('#act-cams').addEventListener('change', (e) => {
-  const enabled = e.target.checked;
-  const running = state.run && state.run.phase === 'running';
-  const id = running ? state.run.projectId : state.selected;
-  if (!id) return;
-  if (!running) { localStorage.setItem(cameraKey(id), enabled ? '1' : '0'); return; }
-  e.target.disabled = true;
-  api('POST', '/api/run/cameras', { enabled }).then(() => {
-    localStorage.setItem(cameraKey(id), enabled ? '1' : '0');
-    e.target.disabled = false;
-  }).catch((err) => { e.target.checked = !enabled; e.target.disabled = false; report(err); });
-});
+
 
 // Keep the log and jobs mounted while switching tabs: output, scroll and open job details survive.
 function selectActivityTab(name, focus = false) {
@@ -3962,6 +3888,7 @@ function connect() {
   });
   on('remote-update', status => { state.remoteUpdates = status;renderUpdate(); });
   on('plugins-changed', () => {
+    void loadDebug().catch(() => {});
     state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear(); state.publicationEffects.clear();
     loadNavigation().catch(report);
     loadPlugins().catch(report);
@@ -3988,6 +3915,8 @@ const identityReady = Promise.all([
 ]).catch(report);
 const pageReady = showPage(initialPage).catch(report);
 void loadNavigation().catch(report);
+void loadDebug().catch(() => {});
+addEventListener('focus', () => { void loadDebug().catch(() => {}); });
 void loadRemoteUpdates().catch(() => {});
 void identityReady.then(async () => {
   await Promise.all([loadProjects(), loadRun()]);

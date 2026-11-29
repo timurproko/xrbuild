@@ -290,3 +290,170 @@ export function encodePageFrame(hostTimeMs: number, pageTimeMs: number, perf: Pa
   v.setUint16(p + 22, Math.max(0, Math.min(65535, Math.round(perf.eyeHeight))), true);
   return b;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Debug topics (host -> client MSG_DEBUG, client -> host MSG_DEBUG_CONTROL): a UTF-8 JSON object after the header.
+// Publishers declare a topic and send values; watchers name the topics they show. See the debug-module change.
+
+/** Host -> client: a declaration, data or the watched state (JSON). */
+export const MSG_DEBUG = 9;
+/** Client -> host: a declaration, data or this client's watch list (JSON). */
+export const MSG_DEBUG_CONTROL = 106;
+/** A debug payload (the JSON after the header) larger than this is rejected. */
+export const DEBUG_MAX_PAYLOAD_BYTES = 16384;
+/** The host keeps at most this many topics, and a watch list names at most this many. */
+export const DEBUG_MAX_TOPICS = 64;
+export const DEBUG_MAX_TOPIC_LENGTH = 64;
+export const DEBUG_MAX_FIELDS = 32;
+export const DEBUG_MAX_STRING_VALUE = 200;
+export const DEBUG_KINDS = ['metrics', 'record', 'images'] as const;
+export type DebugKind = (typeof DEBUG_KINDS)[number];
+
+const TOPIC_RE = /^(core|app)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$/;
+const FIELD_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
+
+export interface DebugField {
+  key: string;
+  label?: string;
+  unit?: string;
+  /** thresholds: when good < warn, lower is better (e.g. ms); otherwise higher is better */
+  good?: number;
+  warn?: number;
+  max?: number;
+}
+
+export interface DebugDeclaration {
+  op: 'declare';
+  topic: string;
+  /** 1-80 characters */
+  title: string;
+  /** 1-40 characters */
+  group: string;
+  kind: DebugKind;
+  /** 0-32 fields */
+  fields: DebugField[];
+}
+
+/** A value: a finite number, a string (at most 200 characters) or null (unknown). */
+export type DebugValue = number | string | null;
+
+export interface DebugData {
+  op: 'data';
+  topic: string;
+  /** the publisher's host-clock time, ms */
+  t: number;
+  values: Record<string, DebugValue>;
+}
+
+/** Host -> every client: the sorted union of all clients' watch lists. */
+export interface DebugWatched {
+  op: 'watched';
+  topics: string[];
+}
+
+/** Client -> host: replaces this client's whole watch list. */
+export interface DebugWatch {
+  op: 'watch';
+  topics: string[];
+}
+
+/** What the host sends (MSG_DEBUG). */
+export type DebugMessage = DebugDeclaration | DebugData | DebugWatched;
+/** What a client sends (MSG_DEBUG_CONTROL). */
+export type DebugControl = DebugDeclaration | DebugData | DebugWatch;
+
+/** A topic name a client may publish or watch: `core.*` or `app.*`, at most 64 characters. */
+export function validTopic(name: unknown): name is string {
+  return typeof name === 'string' && name.length <= DEBUG_MAX_TOPIC_LENGTH && TOPIC_RE.test(name);
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function text(v: unknown, min: number, max: number): boolean {
+  return typeof v === 'string' && v.length >= min && v.length <= max;
+}
+
+function optionalNumber(v: unknown): boolean {
+  return v === undefined || (typeof v === 'number' && Number.isFinite(v));
+}
+
+function validField(f: unknown): f is DebugField {
+  if (!isObject(f) || typeof f.key !== 'string' || !FIELD_KEY_RE.test(f.key)) return false;
+  if (f.label !== undefined && typeof f.label !== 'string') return false;
+  if (f.unit !== undefined && typeof f.unit !== 'string') return false;
+  return optionalNumber(f.good) && optionalNumber(f.warn) && optionalNumber(f.max);
+}
+
+/** A declaration as the host accepts it (topic, kind, title, group and fields). */
+export function validDeclaration(op: unknown): op is DebugDeclaration {
+  if (!isObject(op) || op.op !== 'declare' || !validTopic(op.topic)) return false;
+  if (!(DEBUG_KINDS as readonly unknown[]).includes(op.kind)) return false;
+  if (!text(op.title, 1, 80) || !text(op.group, 1, 40)) return false;
+  return Array.isArray(op.fields) && op.fields.length <= DEBUG_MAX_FIELDS && op.fields.every(validField);
+}
+
+/** A debug value: a finite number, a string of at most 200 characters, or null. */
+export function validDebugValue(v: unknown): v is DebugValue {
+  return v === null || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= DEBUG_MAX_STRING_VALUE);
+}
+
+/** A data message: valid topic, numeric `t`, and values that are all valid debug values. */
+export function validDebugData(op: unknown): op is DebugData {
+  if (!isObject(op) || op.op !== 'data' || !validTopic(op.topic)) return false;
+  if (typeof op.t !== 'number' || !Number.isFinite(op.t) || !isObject(op.values)) return false;
+  return Object.values(op.values).every(validDebugValue);
+}
+
+function topicList(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((t) => typeof t === 'string');
+}
+
+function decodeDebugJson(buffer: ArrayBuffer, type: number): unknown {
+  if (buffer.byteLength < HEADER_BYTES || buffer.byteLength - HEADER_BYTES > DEBUG_MAX_PAYLOAD_BYTES) return null;
+  if (new DataView(buffer).getUint8(0) !== type) return null;
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(buffer, HEADER_BYTES)));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Decodes a host debug message (MSG_DEBUG): a declaration, data or the watched state. Null for another type,
+ * malformed JSON or shape, or a payload over 16384 bytes. Watched topics keep only valid names.
+ */
+export function decodeDebug(buffer: ArrayBuffer): DebugMessage | null {
+  const j = decodeDebugJson(buffer, MSG_DEBUG);
+  if (!isObject(j)) return null;
+  if (j.op === 'declare') return validDeclaration(j) ? j : null;
+  if (j.op === 'data') return validDebugData(j) ? j : null;
+  if (j.op === 'watched' && topicList(j.topics)) return { op: 'watched', topics: j.topics.filter(validTopic) };
+  return null;
+}
+
+/** Decodes a client debug control message (MSG_DEBUG_CONTROL); the host's view of what a client sent. */
+export function decodeDebugControl(buffer: ArrayBuffer): DebugControl | null {
+  const j = decodeDebugJson(buffer, MSG_DEBUG_CONTROL);
+  if (!isObject(j)) return null;
+  if (j.op === 'declare') return validDeclaration(j) ? j : null;
+  if (j.op === 'data') return validDebugData(j) ? j : null;
+  if (j.op === 'watch' && topicList(j.topics)) return { op: 'watch', topics: j.topics.filter(validTopic).slice(0, DEBUG_MAX_TOPICS) };
+  return null;
+}
+
+/**
+ * Client -> host debug control: 16-byte header + UTF-8 JSON. Encodes whatever it is given; check the payload against
+ * DEBUG_MAX_PAYLOAD_BYTES (HostChannel.sendDebug does) since the host rejects a larger one.
+ */
+export function encodeDebugControl(hostTimeMs: number, op: DebugControl): ArrayBuffer {
+  const json = new TextEncoder().encode(JSON.stringify(op));
+  const b = new ArrayBuffer(HEADER_BYTES + json.byteLength);
+  const v = new DataView(b);
+  v.setUint8(0, MSG_DEBUG_CONTROL);
+  v.setUint8(1, PROTOCOL_VERSION);
+  v.setFloat64(8, hostTimeMs, true);
+  new Uint8Array(b, HEADER_BYTES).set(json);
+  return b;
+}

@@ -10,7 +10,8 @@ const shared = read('design-system.css');
 
 test('activity labels and ordering match the visible actions', () => {
   const html = read('index.html');
-  assert.match(html, /<h2>Analytics<\/h2>/);
+  assert.match(html, /<h2>Debug<\/h2>/);
+  assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);
   assert.doesNotMatch(html, /<h2>Running<\/h2>/);
   assert.ok(html.indexOf('id="activity-jobs-tab"') < html.indexOf('id="activity-log-tab"'));
   assert.match(app, /e\.key === 'Home' \? 'jobs' : e\.key === 'End' \? 'log'/);

@@ -1,0 +1,17 @@
+/* Debug page board and library (the cards style themselves; see cards.mjs). Design-system tokens only. */
+.debug-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-aside, 430px); gap: var(--xrb-workspace-gap, 20px); max-width: var(--xrb-workspace-max, 1760px); margin: 0 auto; align-items: start; }
+@media (max-width: 1100px) { .debug-page { grid-template-columns: minmax(0, 1fr); } }
+.debug-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--xrb-card-gap, 16px); align-items: start; }
+.debug-board .xrb-debug-card { cursor: grab; }
+.debug-board .xrb-debug-card.dragging { opacity: .5; }
+.debug-board .xrb-debug-card.drop-target { outline: 2px solid var(--accent); outline-offset: 2px; }
+.debug-board-empty { grid-column: 1 / -1; }
+.debug-remove { min-width: 0; padding: 0 6px; line-height: 1.4; }
+.debug-library { display: grid; gap: var(--xrb-space-stack, 12px); }
+.debug-library-group { display: grid; gap: 6px; }
+.debug-library-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; color: var(--fg); font-size: .85rem; }
+.debug-library-entry.unavailable { color: var(--muted); }
+.debug-library-reason { grid-column: 2; margin: 0; font-size: .74rem; }
+.debug-preset-actions { flex-wrap: wrap; }
+.debug-run { margin: 0; }
+.debug-library-group > h3 { margin: 0; padding: 0; border: 0; background: none; }

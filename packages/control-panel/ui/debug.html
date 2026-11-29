@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XR Build · Debug</title>
+  <script src="/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" media="print" data-xrb-fonts href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/design-system.css">
+  <link rel="stylesheet" href="/debug/tools/debug.css">
+</head>
+<body>
+  <header class="xrb-app-bar xrb-app-bar--wrap">
+    <h1 class="xrb-brand">XR Build <button id="debug-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Debug</button></h1>
+  </header>
+  <main class="xrb-workspace-layout">
+    <div id="debug-loading" class="xrb-loading-card" role="status" aria-labelledby="debug-loading-title"><div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3 id="debug-loading-title">Loading</h3><p class="muted">The page will show when it is ready.</p></div></div></div>
+    <div id="debug-root" class="debug-page" hidden>
+      <section class="xrb-card-stack" aria-label="Board">
+        <p id="debug-run" class="xrb-help debug-run" role="status"></p>
+        <div id="debug-board" class="debug-board"></div>
+      </section>
+      <aside class="xrb-card-stack">
+        <section class="xrb-card xrb-stack" aria-label="Presets">
+          <h2>Presets</h2>
+          <div id="debug-presets" class="xrb-stack"></div>
+        </section>
+        <section class="xrb-card xrb-stack" aria-label="Library">
+          <h2>Library</h2>
+          <div id="debug-library" class="debug-library"></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <div id="debug-menu" class="menu xrb-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden></div>
+  <script type="module" src="/debug.js"></script>
+</body>
+</html>

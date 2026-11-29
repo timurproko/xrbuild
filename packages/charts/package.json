@@ -1,0 +1,14 @@
+{
+  "name": "@xr-build/charts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dependency-free chart primitives (graph, bars, meter) shared by panel modules and app pages",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "types": "./src/index.d.ts",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\""
+  }
+}
