@@ -3,13 +3,13 @@ import * as THREE from 'three';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import fontData from 'three/examples/fonts/helvetiker_bold.typeface.json';
-import { useXrb, useXrbFrame } from '@xr-build/react';
+import { useRuntime, useFrame } from '@app/runtime/react';
 import { iconTheme } from './icon-theme.js';
 
 export interface AppSceneProps { title?: string }
 /** Reusable scene content. Bootstrap, renderer creation and page lifecycle belong to main.tsx. */
 export function AppScene({ title = "__NAME__" }: AppSceneProps = {}) {
-  const app=useXrb(),textHost=useRef<THREE.Group>(null),ring=useRef<THREE.Mesh>(null),text=useRef<THREE.Mesh|null>(null);
+  const app=useRuntime(),textHost=useRef<THREE.Group>(null),ring=useRef<THREE.Mesh>(null),text=useRef<THREE.Mesh|null>(null);
   useLayoutEffect(()=>{
     const background=app.scene.background;app.scene.background=new THREE.Color('#080c16');
     return()=>{app.scene.background=background;};
@@ -21,7 +21,7 @@ export function AppScene({ title = "__NAME__" }: AppSceneProps = {}) {
     const mesh=new THREE.Mesh(geometry,material);mesh.scale.setScalar(0.7);mesh.name='app-title';text.current=mesh;textHost.current!.add(mesh);
     return()=>{text.current=null;mesh.removeFromParent();geometry.dispose();material.dispose();};
   },[title]);
-  useXrbFrame(({timeMs})=>{
+  useFrame(({timeMs})=>{
     const seconds=timeMs*0.001;if(text.current){text.current.rotation.x=Math.sin(seconds*0.7)*0.16;text.current.rotation.y=seconds*0.45;text.current.position.y=Math.sin(seconds*1.2)*0.08;}
     if(ring.current)ring.current.rotation.z=-seconds*0.08;
   });

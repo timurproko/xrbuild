@@ -42,7 +42,7 @@ test('Apply crosses the real isolated preview API and SDK subscription into a ru
   const token = 'app-token-123456789012', session = 'app-session-123456789';
   panel.previewProjection = { token, session, route: '/preview/fake/', projectId: 'fake', handPolicy: 'webxr' };
   panel.liveHands = new LiveHands(handProfile(), state.revision, session); panel.runner.s.phase = 'running';
-  const q = new URLSearchParams({ 'xrb-hand': 'webxr', 'xrb-preview-panel': base, 'xrb-preview-token': token, 'xrb-preview-session': session, 'xrb-preview-route': '/preview/fake/', 'xrb-project': 'fake' });
+  const q = new URLSearchParams({ 'app-hand': 'webxr', 'app-preview-panel': base, 'app-preview-token': token, 'app-preview-session': session, 'app-preview-route': '/preview/fake/', 'app-project': 'fake' });
   Object.assign(g, { innerWidth: 1280, innerHeight: 720, location: { href: `${base}/preview/fake/?${q}`, search: `?${q}` }, __XRB_HOST__: undefined, __XRB_HAND_PROFILE_FROZEN__: false });
   const renderer = { domElement: { style: {}, addEventListener() {}, removeEventListener() {} }, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {} } as any;
   const app = createXrbApp(renderer, { autoStart: false, xrb: { pointer: false, hands: { smoothing: false, prediction: false } } });

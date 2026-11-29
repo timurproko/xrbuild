@@ -1,10 +1,10 @@
 import React from 'react';
-import { mountXrbApp } from '@xr-build/react';
+import { mountApp } from '@app/runtime/react';
 import { AppScene } from './scene.tsx';
 import createIcon from './icon.js';
 
 await import.meta.hot?.data.teardown;
-const mount=mountXrbApp(document.body,<AppScene/>,{xrb:{pointer:false,icon:{create:createIcon}}});
+const mount=mountApp(document.body,<AppScene/>,{runtime:{pointer:false,icon:{create:createIcon}}});
 export function dispose(){window.removeEventListener('pagehide',onPageHide);return mount.dispose();}
 function onPageHide(event:PageTransitionEvent){if(!event.persisted)void dispose();}
 window.addEventListener('pagehide',onPageHide);

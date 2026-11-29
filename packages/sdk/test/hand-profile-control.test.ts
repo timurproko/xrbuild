@@ -26,12 +26,12 @@ test('profile control codec is bounded, separate from HANDS and rejects invalid 
   for (const bad of [{ ...e, sequence: NaN }, { ...e, sequence: 1.2 }, { ...e, sequence: -1 }, { ...e, runId: 'bad' }, { ...e, version: 2 }]) assert.throws(() => profileEnvelope(bad));
 });
 test('browser profile scope remains bound across trusted nested/resume navigation', () => {
-  const root = 'http://127.0.0.1:5180/preview/launcher/?xrb-preview-panel=http://127.0.0.1:5180&xrb-preview-token=token-123456789012&xrb-preview-session=session-1234567890&xrb-preview-route=/preview/launcher/&xrb-project=core/launcher&xrb-hand-project=core/launcher';
+  const root = 'http://127.0.0.1:5180/preview/launcher/?app-preview-panel=http://127.0.0.1:5180&app-preview-token=token-123456789012&app-preview-session=session-1234567890&app-preview-route=/preview/launcher/&app-project=core/launcher&app-hand-project=core/launcher';
   const first = appLaunchUrl('http://127.0.0.1:5180/preview/second/', { returnUrl: root });
   const nested = appLaunchUrl('http://127.0.0.1:5180/preview/third/', { returnUrl: first });
   for (const href of [root, first, nested, appResumeUrl(first, 'perspective')]) {
     const scope = previewHandScope(new URL(href).search)!;
     assert.equal(scope.runId, 'session-1234567890'); assert.equal(scope.endpoint.searchParams.get('project'), 'core/launcher');
   }
-  assert.equal(previewHandScope('?xrb-preview-panel=https://foreign.example&xrb-preview-token=token-123456789012'), null);
+  assert.equal(previewHandScope('?app-preview-panel=https://foreign.example&app-preview-token=token-123456789012'), null);
 });

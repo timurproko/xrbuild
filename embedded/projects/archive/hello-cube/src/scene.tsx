@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { useXrb, useXrbFrame, useXrbPointer } from '@xr-build/react';
+import { useRuntime, useFrame, usePointer } from '@app/runtime/react';
 
 const COLORS = ['#f08a24', '#5bd18b', '#2f6fdf'] as const;
 
@@ -14,7 +14,7 @@ export interface RotatingCubeProps {
 /** The original sample cube, usable inside any SDK-hosted component tree. */
 export function RotatingCube({ index, selected = false }: RotatingCubeProps) {
   const mesh = useRef<THREE.Mesh>(null);
-  useXrbFrame(({ timeMs }) => { mesh.current!.rotation.y = timeMs / 1000 * (0.3 + index * 0.1); });
+  useFrame(({ timeMs }) => { mesh.current!.rotation.y = timeMs / 1000 * (0.3 + index * 0.1); });
   return <mesh ref={mesh} name={`cube-${index}`} position={[(index - 1) * 1.4, 0, [-1.2, 0, 1.2][index]]}>
     <boxGeometry args={[0.8, 0.8, 0.8]} />
     <meshStandardMaterial color={selected ? '#ffffff' : COLORS[index]} />
@@ -23,7 +23,7 @@ export function RotatingCube({ index, selected = false }: RotatingCubeProps) {
 
 /** Original Hello Cube scene and behavior, without renderer or app bootstrap side effects. */
 export function HelloCubeScene() {
-  const app = useXrb();
+  const app = useRuntime();
   const cubes = useRef<THREE.Group>(null);
   const controls = useRef<OrbitControls | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -36,7 +36,7 @@ export function HelloCubeScene() {
     controls.current = orbit;
     return () => { controls.current = null; orbit.dispose(); app.scene.background = background; };
   }, [app]);
-  useXrbPointer(cubes, {
+  usePointer(cubes, {
     onClick(event) {
       const index = Number(event.object.name.slice('cube-'.length));
       setSelected(index);
@@ -46,11 +46,11 @@ export function HelloCubeScene() {
   // Preserve the vanilla sample's whole-canvas camera picking, including stereo.
   // The SDK still owns raycasting and capture; new controls use its per-eye default.
   }, { camera: app.camera });
-  useXrbFrame(({ timeMs, xrb }) => {
+  useFrame(({ timeMs, runtime }) => {
     controls.current?.update();
     if (timeMs - last.current > 2000) {
       last.current = timeMs;
-      console.log(`STATS fps ${xrb.fps.toFixed(0)}, hands ${xrb.currentHands.length}, status ${xrb.handStatus?.state ?? 'no host'}`);
+      console.log(`STATS fps ${runtime.fps.toFixed(0)}, hands ${runtime.currentHands.length}, status ${runtime.handStatus?.state ?? 'no host'}`);
     }
   });
   return <>

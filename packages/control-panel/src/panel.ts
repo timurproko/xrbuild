@@ -44,9 +44,10 @@ import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { PackageList } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
-import { isNativeLauncherDocument } from '../../sdk/src/launch-context.ts';
+import { compatibleLaunchUrl, launchParameters } from '../../runtime/src/launch-parameters.ts';
+import { isNativeLauncherDocument } from '../../runtime/src/launch-context.ts';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
-import { HAND_APPEARANCE_DEFAULTS, type HandProfile } from '../../sdk/src/hand-profile.ts';
+import { HAND_APPEARANCE_DEFAULTS, type HandProfile } from '../../runtime/src/hand-profile.ts';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
@@ -54,7 +55,7 @@ import { meshPackageInput } from './hand-mesh-package.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets } from './hands-presets-state.ts';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
-import { ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
 import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
@@ -824,10 +825,10 @@ export class Panel {
 
   /** Managed documents keep their launch decision; unscoped previews use effective personal inputs. */
   async previewHandPolicy(p: Project, url: URL): Promise<'off' | 'native' | 'webxr'> {
-    const scope = url.searchParams, active = this.previewProjection;
-    if (active && (active.projectId === p.id || scope.get('xrb-hand-project') === active.projectId) && active.handPolicy !== undefined
-      && scope.get('xrb-preview-token') === active.token && scope.get('xrb-preview-session') === active.session
-      && scope.get('xrb-preview-route') === active.route) {
+    const scope = launchParameters(url.searchParams), active = this.previewProjection;
+    if (active && (active.projectId === p.id || scope.get('app-hand-project') === active.projectId) && active.handPolicy !== undefined
+      && scope.get('app-preview-token') === active.token && scope.get('app-preview-session') === active.session
+      && scope.get('app-preview-route') === active.route) {
       const effective = p.readOnly ? withRunSettings(p, await readProjectRunSettings(this.repo, this.workspace, p)) : p;
       return active.projectId === p.id || selectionOf(this.manifestOf(effective)).inputs?.includes('hand') ? active.handPolicy : 'off';
     }
@@ -848,9 +849,9 @@ export class Panel {
   }
 
   async previewHandProfile(url: URL, project?: Project): Promise<HandProfile> {
-    const q = url.searchParams, active = this.previewProjection;
+    const q = launchParameters(url.searchParams), active = this.previewProjection;
     if (this.liveHands && (this.nativeHandPolicy !== null && isNativeLauncherDocument(url.href, new URL(this.panelUrl ?? url.origin).origin, this.runner.busy)
-      || active && q.get('xrb-preview-token') === active.token && q.get('xrb-preview-session') === active.session && q.get('xrb-preview-route') === active.route)) return this.liveHands.envelope.profile;
+      || active && q.get('app-preview-token') === active.token && q.get('app-preview-session') === active.session && q.get('app-preview-route') === active.route)) return this.liveHands.envelope.profile;
     const effective = project?.readOnly ? withRunSettings(project, await readProjectRunSettings(this.repo, this.workspace, project)) : project;
     return (await resolveAppHandPreset(this.repo, this.workspace, effective?.manifest ?? {})).profile;
   }
@@ -964,11 +965,11 @@ export class Panel {
 
   private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext): Promise<void> {
     await this.checkEffectiveManifest(p);
-    const before = p.workingRoot ? await effectiveInputFingerprint(p) : null;
+    const before = p.workingRoot ? await effectiveInputFingerprint(this.repo, p) : null;
     if (p.workingRoot) await markEffectiveBuildFailed(this.repo, this.workspace, p);
     await this.executeBrowserBuild(p, m, ctx);
-    if (before && before !== await effectiveInputFingerprint(p)) throw new HttpError(409, 'Project source changed during Build; try again');
-    const currentMtimeMs = (await fs.stat(path.join(p.dir, MANIFEST))).mtimeMs;
+    if (before && before !== await effectiveInputFingerprint(this.repo, p)) throw new HttpError(409, 'Project source changed during Build; try again');
+    const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
     if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
     const entry = this.entryOf(p, m);
     await this.recordBrowserBuild(p, entry);
@@ -1793,20 +1794,20 @@ export class Panel {
     try {
       await this.runner.startPreview({ projectId: p.id, projectName: m.name, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, flat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
-        if (devUrl) url.searchParams.set('xrb-resume', '1');
-        url.searchParams.set('xrb-preview-token', token);
-        url.searchParams.set('xrb-preview-panel', new URL(this.panelUrl!).origin);
-        url.searchParams.set('xrb-panel', this.panelUrl!);
-        url.searchParams.set('xrb-project', p.id);
-        url.searchParams.set('xrb-hand-project', p.id);
-        url.searchParams.set('xrb-camera', projection);
-        url.searchParams.set('xrb-mouse', mouseEnabled ? '1' : '0');
-        url.searchParams.set('xrb-hand', selection.handPolicy);
-        url.searchParams.set('xrb-cursor', cursor);
-        url.searchParams.set('xrb-preview-session', session);
-        url.searchParams.set('xrb-preview-fullscreen', browser.fullscreen ? '1' : '0');
-        url.searchParams.set('xrb-preview-route', route);
-        href = url.href;
+        if (devUrl) url.searchParams.set('app-resume', '1');
+        url.searchParams.set('app-preview-token', token);
+        url.searchParams.set('app-preview-panel', new URL(this.panelUrl!).origin);
+        url.searchParams.set('app-panel', this.panelUrl!);
+        url.searchParams.set('app-project', p.id);
+        url.searchParams.set('app-hand-project', p.id);
+        url.searchParams.set('app-camera', projection);
+        url.searchParams.set('app-mouse', mouseEnabled ? '1' : '0');
+        url.searchParams.set('app-hand', selection.handPolicy);
+        url.searchParams.set('app-cursor', cursor);
+        url.searchParams.set('app-preview-session', session);
+        url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
+        url.searchParams.set('app-preview-route', route);
+        href = compatibleLaunchUrl(url).href;
         if (!devUrl) return this.launchBrowser(href, browser.clientPort, browser.monitor, browser.fullscreen);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
         wrapper.searchParams.set('target', href);
@@ -1887,7 +1888,7 @@ export class Panel {
     this.setLiveHands(nativeHands);
     selection.handProfileRun = nativeHands.envelope;
     this.meshStatus = 'None';
-    let meshRuntime: import('../../sdk/src/hand-mesh-protocol.ts').MeshRuntime | null = null;
+    let meshRuntime: import('../../runtime/src/hand-mesh-protocol.ts').MeshRuntime | null = null;
     if (selection.handPolicy !== 'off') {
       try {
         const state = { raw: { postprocessing: selection.handPostprocessing }, revision: selection.handRevision };
@@ -1904,7 +1905,7 @@ export class Panel {
         projectId: p.id, projectName: m.name, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
-          ? `https://app.local/index.html?xrb-panel=${encodeURIComponent(this.panelUrl)}&xrb-project=${encodeURIComponent(p.id)}&xrb-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&xrb-cursor=${cursor}&xrb-hand=${selection.handPolicy}&xrb-hand-profile-run=${nativeHands.envelope.runId}` : undefined,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
@@ -2005,6 +2006,17 @@ export class Panel {
       { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   }
 
+  /** Explicitly migrate an independent workspace app, retaining the diff in its job. */
+  migrateRuntime(p: Project): Job {
+    this.editableManifest(p);
+    this.refuseIfBusy(p.id);
+    if (p.origin === 'bundled' || p.workingRoot) throw new HttpError(409, 'Copy this embedded app before migrating it');
+    return this.startJob('web-build', p.id, `migrate runtime: ${p.manifest!.name}`, async ctx => {
+      const { migrateApp } = await import('./app-migration.ts');
+      await migrateApp(this.repo, this.projects, p, ctx);
+    });
+  }
+
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     if (rest.length === 1 && rest[0] === 'cache' && p.origin === 'bundled') {
@@ -2018,6 +2030,9 @@ export class Panel {
     }
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
+      case 'migrate-runtime':
+        sendJson(res, 202, jobSummary(this.migrateRuntime(p)));
+        return true;
       case 'build-web':
         sendJson(res, 202, jobSummary(this.webBuild(p)));
         return true;
@@ -2069,7 +2084,7 @@ export class Panel {
         sendJson(res, 200, { opened: p.dir });
         return true;
       case 'open-manifest':
-        this.openInShell(path.join(p.dir, MANIFEST));
+        this.openInShell(path.join(p.dir, projectManifest(p)));
         sendJson(res, 200, { opened: true });
         return true;
       case 'preview': {

@@ -2,7 +2,8 @@
   "name": "@xr-build/sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "three.js on 3D displays with hand input, for the XR Build host",
+  "description": "Deprecated core alias for @app/runtime",
+  "dependencies": { "@app/runtime": "workspace:*" },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

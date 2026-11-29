@@ -1,8 +1,8 @@
 {
   "name": "Launcher",
   "short_name": "Launcher",
-  "description": "Launch published XR Build experiences on the web or a standalone headset.",
-  "start_url": "./?xrb-xr=enter",
+  "description": "Launch published immersive experiences on the web or a standalone headset.",
+  "start_url": "./?app-xr=enter",
   "scope": "./",
   "display": "standalone",
   "background_color": "#071014",

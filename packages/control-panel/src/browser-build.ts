@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { defaultIcon, type IconColor, type IconShape } from '../../app-icon/src/icon.ts';
 
-export const APP_FAVICON_FILE = 'xrb-app-icon.png';
+export const APP_FAVICON_FILE = 'app-icon.png';
 const LINK_TAG = /<link\b[^>]*>/gi;
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
@@ -119,18 +119,18 @@ export async function finalizeBrowserBuild(entry: string, icon: BrowserBuildIcon
   const { image, custom } = await readProjectIcon(icon);
   const digest = createHash('sha256').update(image).digest('hex').slice(0, 12);
   const href = `./${APP_FAVICON_FILE}?v=${digest}`;
-  const faviconTag = `<link rel="icon" type="image/png" href="${href}" data-xrb-app-icon>`;
+  const faviconTag = `<link rel="icon" type="image/png" href="${href}" data-app-icon>`;
   // Card metadata for launchers, so a published card renders like the local one: whether the icon is the generated
   // default (its colour and shape), whether the build ships a 3D icon, and the manifest's card copy.
   const hasModel = await fs.access(path.join(entry, 'icon.js')).then(() => true, () => false);
-  const cardTag = `<meta name="xrb-app-card" content="${custom ? 'custom' : 'default'}" data-color="${escapeAttribute(icon.color ?? 'blue')}" data-shape="${escapeAttribute(icon.shape ?? 'sphere')}" data-model="${hasModel ? '1' : '0'}">`;
+  const cardTag = `<meta name="app-card" content="${custom ? 'custom' : 'default'}" data-color="${escapeAttribute(icon.color ?? 'blue')}" data-shape="${escapeAttribute(icon.shape ?? 'sphere')}" data-model="${hasModel ? '1' : '0'}">`;
   const html = await fs.readFile(indexFile, 'utf8');
   let nextHtml = reconcileFavicon(html, faviconTag);
-  nextHtml = reconcileMeta(nextHtml, (tag) => attribute(tag, 'name')?.toLowerCase() === 'xrb-app-card', cardTag);
-  const authoredDescription = [...nextHtml.matchAll(META_TAG)].some((match) => attribute(match[0], 'name')?.toLowerCase() === 'description' && attribute(match[0], 'data-xrb-description') === null);
+  nextHtml = reconcileMeta(nextHtml, (tag) => attribute(tag, 'name')?.toLowerCase() === 'app-card', cardTag);
+  const authoredDescription = [...nextHtml.matchAll(META_TAG)].some((match) => attribute(match[0], 'name')?.toLowerCase() === 'description' && attribute(match[0], 'data-app-description') === null);
   const description = icon.description?.trim();
-  nextHtml = reconcileMeta(nextHtml, (tag) => attribute(tag, 'data-xrb-description') !== null,
-    description && !authoredDescription ? `<meta name="description" content="${escapeAttribute(description)}" data-xrb-description>` : null);
+  nextHtml = reconcileMeta(nextHtml, (tag) => attribute(tag, 'data-app-description') !== null,
+    description && !authoredDescription ? `<meta name="description" content="${escapeAttribute(description)}" data-app-description>` : null);
   const [iconChanged, htmlChanged] = await Promise.all([
     writeChanged(iconFile, image),
     nextHtml === html ? false : fs.writeFile(indexFile, nextHtml).then(() => true),

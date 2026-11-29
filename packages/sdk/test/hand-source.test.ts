@@ -57,34 +57,34 @@ test('native, synthetic-style skeleton-only and WebXR data expose the same app A
 
 test('native execution metadata survives nested launch/resume and its marker stays local to the owning panel', () => {
   const panel = 'http://127.0.0.1:5180';
-  const root = `https://app.local/index.html?xrb-panel=${encodeURIComponent(panel + '/')}&xrb-hand=native&xrb-hand-profile-run=native-profile-123456789`;
+  const root = `https://app.local/index.html?app-panel=${encodeURIComponent(panel + '/')}&app-hand=native&app-hand-profile-run=native-profile-123456789`;
   const first = appLaunchUrl(panel + '/preview/first/', { returnUrl: root });
   assert.equal(isNativeLauncherDocument(first, panel), true);
   const second = appLaunchUrl(panel + '/preview/second/', { returnUrl: first });
   assert.equal(isNativeLauncherDocument(second, panel), true);
-  assert.equal(new URL(second).searchParams.get('xrb-hand-profile-run'), 'native-profile-123456789');
-  assert.equal(new URL(appResumeUrl(first, 'perspective')).searchParams.get('xrb-hand-profile-run'), 'native-profile-123456789');
+  assert.equal(new URL(second).searchParams.get('app-hand-profile-run'), 'native-profile-123456789');
+  assert.equal(new URL(appResumeUrl(first, 'perspective')).searchParams.get('app-hand-profile-run'), 'native-profile-123456789');
   assert.equal(isNativeLauncherDocument(appResumeUrl(first, 'perspective'), panel), true);
   assert.equal(isNativeLauncherDocument(first, 'http://127.0.0.1:1'), false);
-  assert.equal(isNativeLauncherDocument(panel + '/preview/first/?xrb-hand=native', panel), false);
+  assert.equal(isNativeLauncherDocument(panel + '/preview/first/?app-hand=native', panel), false);
   const foreign = appLaunchUrl('https://published.example/preview/app/', { returnUrl: root });
-  assert.equal(new URL(foreign).searchParams.has('xrb-native-root'), false);
-  const dev = appLaunchUrl(panel + '/preview/app/', { returnUrl: `http://localhost:5173/?xrb-panel=${encodeURIComponent(panel + '/')}&xrb-hand=native` });
+  assert.equal(new URL(foreign).searchParams.has('app-native-root'), false);
+  const dev = appLaunchUrl(panel + '/preview/app/', { returnUrl: `http://localhost:5173/?app-panel=${encodeURIComponent(panel + '/')}&app-hand=native` });
   assert.equal(isNativeLauncherDocument(dev, panel), false);
   assert.equal(isNativeLauncherDocument(dev, panel, true), true);
-  const browser = appLaunchUrl(panel + '/preview/app/', { returnUrl: `${panel}/preview/launcher/?xrb-panel=${encodeURIComponent(panel + '/')}&xrb-hand=off&xrb-preview-token=browser-token-12345` });
+  const browser = appLaunchUrl(panel + '/preview/app/', { returnUrl: `${panel}/preview/launcher/?app-panel=${encodeURIComponent(panel + '/')}&app-hand=off&app-preview-token=browser-token-12345` });
   assert.equal(isNativeLauncherDocument(browser, panel, true), false);
 });
 
 test('managed and packaged source policy is bounded and survives trusted launcher navigation', () => {
   assert.equal(handSourcePolicy(false), 'webxr'); assert.equal(handSourcePolicy(true), 'native');
-  assert.equal(handSourcePolicy(false, '?xrb-hand=off'), 'off');
-  assert.equal(handSourcePolicy(false, '?xrb-hand=webxr', 'off'), 'off', 'package snapshot wins over a launcher query');
-  assert.equal(handSourcePolicy(false, '?xrb-hand=arbitrary'), 'webxr');
-  const href = appLaunchUrl('http://127.0.0.1:5180/preview/app/', { returnUrl: 'http://127.0.0.1:5180/preview/launcher/?xrb-hand=webxr' });
-  assert.equal(new URL(href).searchParams.get('xrb-hand'), 'webxr');
+  assert.equal(handSourcePolicy(false, '?app-hand=off'), 'off');
+  assert.equal(handSourcePolicy(false, '?app-hand=webxr', 'off'), 'off', 'package snapshot wins over a launcher query');
+  assert.equal(handSourcePolicy(false, '?app-hand=arbitrary'), 'webxr');
+  const href = appLaunchUrl('http://127.0.0.1:5180/preview/app/', { returnUrl: 'http://127.0.0.1:5180/preview/launcher/?app-hand=webxr' });
+  assert.equal(new URL(href).searchParams.get('app-hand'), 'webxr');
   assert.ok(appLaunchContext(href));
-  const off = appLaunchUrl('http://127.0.0.1:5180/preview/app/?xrb-hand=off', { returnUrl: 'http://127.0.0.1:5180/preview/launcher/?xrb-hand=webxr' });
-  assert.equal(new URL(off).searchParams.get('xrb-hand'), 'off');
-  assert.equal(appLaunchContext('https://app.example/?xrb-launch=1&xrb-return=https://foreign.example/&xrb-hand=webxr'), null);
+  const off = appLaunchUrl('http://127.0.0.1:5180/preview/app/?app-hand=off', { returnUrl: 'http://127.0.0.1:5180/preview/launcher/?app-hand=webxr' });
+  assert.equal(new URL(off).searchParams.get('app-hand'), 'off');
+  assert.equal(appLaunchContext('https://app.example/?app-launch=1&app-return=https://foreign.example/&app-hand=webxr'), null);
 });

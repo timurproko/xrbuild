@@ -25,6 +25,7 @@ import {
   UNSORTED,
   ManifestConflictError,
   MANIFEST,
+  projectManifest,
   saveManifest,
   unregisteredApps,
   type Manifest,
@@ -57,7 +58,7 @@ export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
 /** SDK modules the icon preview page loads (`/sdk/<name>`); they import only `three`. */
-const SDK_MODULES = new Set(['icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
+const SDK_MODULES = new Set(['icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
 
 export type WorkspaceKind = 'user' | 'repository' | 'explicit';
 
@@ -256,6 +257,8 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
     errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
     manifestMtimeMs: p.manifestMtimeMs,
+    manifestFile: projectManifest(p),
+    legacyRuntime: p.origin !== 'bundled' && await (await import('./app-migration.ts')).needsAppMigration(p),
     manifestRevision: p.origin === 'bundled' ? embeddedManifestRevision(p, runSettings?.value?.revision) : undefined,
     entryExists: webBuildMs !== null,
     webBuildMs,
@@ -425,7 +428,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const asset = await projectPath(owner, relative);
         if ((await fs.stat(asset)).isDirectory()) await projectFile(owner, `${relative}/index.html`);
       }
-      if ((!file || file === 'index.html') && !url.searchParams.has('xrb-icon')) {
+      if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -435,7 +438,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     if (method === 'GET' && ['/vendor/three.module.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
       // Fixed core viewer dependencies, never a plugin build or arbitrary package path.
-      const require = createRequire(path.join(core, 'packages', 'sdk', 'package.json'));
+      const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
       return url.pathname === '/vendor/three.module.js'
         ? serveStatic(res, path.dirname(require.resolve('three')), 'three.module.js')
         : serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js');
@@ -443,7 +446,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
       // Exact core dependency closure only; no arbitrary source/package serving or build on navigation.
-      const source = await fs.readFile(path.join(core, 'packages', 'sdk', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
+      const source = await fs.readFile(path.join(core, 'packages', 'runtime', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
       res.end(stripTypeScriptTypes(source).replace(/(from\s*['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2'));
       return;
@@ -660,7 +663,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (p.origin === 'bundled') assertEditableProject(core, projects, p);
         const current = p.origin === 'bundled' ? await readProject(p.dir, p.id, p.section) : null;
         if (p.origin === 'bundled' && (!current || embeddedManifestRevision({ ...p, ...current }) !== writeManifestRevision)) throw new HttpError(409, 'Project settings changed; reload before saving', { stale: 'manifest' });
-        if ((await fs.stat(path.join(p.dir, MANIFEST))).mtimeMs !== writeRevision) throw new ManifestConflictError('Project settings changed; reload before saving');
+        if ((await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs !== writeRevision) throw new ManifestConflictError('Project settings changed; reload before saving');
       };
       if (method === 'GET' && rest.length === 0) return sendJson(res, 200, await describeProject(projects, p, panel));
       // While the app runs, live-capable settings change only that run (never saved); idle edits save through the manifest.
@@ -709,7 +712,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         }
         try {
           assertEditableProject(core, projects, p);
-          assertWritablePath(core, writable, path.join(p.dir, MANIFEST));
+          assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
           if (body.mtimeMs !== undefined && body.mtimeMs !== editTime) throw new ManifestConflictError('Project settings changed; reload before saving');
           const r = await withEmbeddedProjectLock(core, projects, p, async () => {
             await checkWriteRevision();
@@ -739,7 +742,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           const file = path.resolve(p.dir, rel);
           if (!isInside(p.dir, rel)) throw new HttpError(400, 'icon path outside the project');
           assertWritablePath(core, writable, file);
-          assertWritablePath(core, writable, path.join(p.dir, MANIFEST));
+          assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
           await withEmbeddedProjectLock(core, projects, p, async () => {
             await checkWriteRevision();
             await fs.writeFile(file, png);
@@ -755,7 +758,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           if (m.icon) {
             const file = path.resolve(p.dir, m.icon);
             assertWritablePath(core, writable, file);
-            assertWritablePath(core, writable, path.join(p.dir, MANIFEST));
+            assertWritablePath(core, writable, path.join(p.dir, projectManifest(p)));
             const next = { ...m };
             delete next.icon;
             await withEmbeddedProjectLock(core, projects, p, async () => {

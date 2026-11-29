@@ -1,6 +1,6 @@
-import type { ComponentLibrary } from '@xr-build/sdk';
+import type { ComponentLibrary } from '@app/runtime';
 import { uiKitTheme } from './theme.ts';
-import { uiKitThemeChoices } from '@xr-build/ui-kit/theme-choices';
+import { uiKitThemeChoices } from '@app/runtime/ui/theme-choices';
 
 /** The serializable manifest declaration is checked against this typed public contract. */
 export const componentLibrary = {

@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { HandMeshProcess } from './hand-mesh-process.ts';
 import { meshPacket, readMeshPacket, decodeMeshResult, encodeMeshResult, validMeshFrame, validMeshCapabilities, meshMaxAge, MESH_CAPABILITIES, MESH_PREPARATION_STEPS, MESH_MAX_BYTES, MESH_MAX_SOURCE_AGE_MS,
-  type MeshFrame, type MeshRuntime, type MeshState } from '../../sdk/src/hand-mesh-protocol.ts';
+  type MeshFrame, type MeshRuntime, type MeshState } from '../../runtime/src/hand-mesh-protocol.ts';
 import type { HandMeshPlugin } from './hand-mesh-plugins.ts';
 import { handMeshSettings, handMeshAppliedSettings, meshPreparationAllowance } from './hand-mesh-contract.ts';
 
@@ -226,7 +226,7 @@ export class HandMeshRun {
       try { send(); } catch { ack.reject(new Error('Sidecar control pipe closed')); }
     });
   }
-  private headers(res: http.ServerResponse) { res.setHeader('x-xrb-mesh-status', this.status); res.setHeader('x-xrb-mesh-state', JSON.stringify(this.state())); }
+  private headers(res: http.ServerResponse) { res.setHeader('x-app-mesh-status', this.status); res.setHeader('x-app-mesh-state', JSON.stringify(this.state())); }
   private reply(work: Work | null, bytes?: Uint8Array) {
     if (!work || work.response.writableEnded || work.response.destroyed) return;
     this.headers(work.response);
@@ -317,7 +317,7 @@ export class HandMeshRun {
     const origin = req.headers.origin, descriptor = this.descriptor;
     if (this.closed || !descriptor || !origin || !this.origins().includes(origin)) { res.writeHead(403); res.end(); return; }
     res.setHeader('access-control-allow-origin', origin); res.setHeader('vary', 'Origin'); res.setHeader('cache-control', 'no-store');
-    res.setHeader('access-control-expose-headers', 'x-xrb-mesh-status, x-xrb-mesh-state');
+    res.setHeader('access-control-expose-headers', 'x-app-mesh-status, x-app-mesh-state');
     // Newer browsers ask before a page reaches another local port (Private Network Access); this stream is meant for it.
     if (req.method === 'OPTIONS') { if (req.headers['access-control-request-private-network'] === 'true') res.setHeader('access-control-allow-private-network', 'true'); res.setHeader('access-control-allow-methods', 'POST'); res.setHeader('access-control-allow-headers', 'authorization, content-type'); res.writeHead(204); res.end(); return; }
     const token = Buffer.from(req.headers.authorization?.replace(/^Bearer /, '') ?? ''), expected = Buffer.from(descriptor.token);

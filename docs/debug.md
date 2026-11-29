@@ -36,7 +36,7 @@ Cameras toggle any more.
 
 Installed plugins may declare additional data-only cards, listed under their plugin title even before an app
 runs. Their cards explain when a plugin is disabled, not selected for the running app, or has not published yet.
-Apps can declare their own topics through [`xrb.debug`](../packages/sdk/README.md#app-debug-topics); those are
+Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
 grouped under the running app's name. Presets keep unavailable topics rather than removing them.
 
 Nothing is sampled or sent while no card shows a topic: an app with no visible Frame card does not measure frame

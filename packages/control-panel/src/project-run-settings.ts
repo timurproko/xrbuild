@@ -7,7 +7,7 @@ import { assertWritablePath } from './project-access.ts';
 import { projectFile } from './embedded-projects.ts';
 import { validHandPresetId } from './hand-preset-id.ts';
 import { HttpError } from './http.ts';
-import { MANIFEST, logicalInputs, selectionOf, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, MANIFEST, logicalInputs, selectionOf, type Manifest, type Project } from './projects.ts';
 import { providerRunSchemas, applyProviderRunOverrides, selectedRunProviders, privateRunField, type ProviderRunOverride, type ProviderRunSchema, type ProviderSettingsOptions } from './project-provider-settings.ts';
 
 export interface ProjectRunValues {
@@ -100,7 +100,7 @@ async function readBytes(file: string): Promise<Buffer | null> {
 /** Read-only, including when the selected workspace/config directory does not yet exist. */
 export async function readProjectRunSettings(core: string, workspace: string, p: Project, options: ProviderSettingsOptions = {}): Promise<ProjectRunSettings> {
   const manifest = requireBundled(p), file = projectRunSettingsFile(core, workspace, p);
-  const source = await projectFile(p, MANIFEST);
+  const source = await projectFile(p, projectManifest(p));
   if ((await fs.stat(source)).mtimeMs !== p.manifestMtimeMs) throw new HttpError(409, 'Project defaults changed; reload before editing run settings');
   try {
     assertWritablePath(core, workspace, file);

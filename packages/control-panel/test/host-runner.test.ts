@@ -39,7 +39,7 @@ test('built mode: streams status and log, reports the exit', async () => {
   const exited = new Promise((r) => runner.once('exit', r));
   // The "host exe" is node running the fake script.
   await runner.start({ projectId: 'apps/a', projectName: 'Example app', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry,
-    builtUrl: 'https://app.local/index.html?xrb-panel=http%3A%2F%2F127.0.0.1%3A5191%2F', hostArgs: [host] });
+    builtUrl: 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5191%2F', hostArgs: [host] });
   assert.equal(runner.projectId, 'apps/a');
   assert.equal(runner.state().projectName, 'Example app', 'Debug groups topics under the launch display name');
   assert.equal(await exited, 0);
@@ -50,7 +50,7 @@ test('built mode: streams status and log, reports the exit', async () => {
   assert.ok(runner.logLines().includes('[clien'), 'and the partial line before it stays in the log');
   assert.ok(!runner.logLines().some((l) => l.includes('@status')));
   assert.ok(runner.logLines().some((l) => l.includes(`--app-dir=${entry}`)));
-  assert.ok(runner.logLines().some((l) => l.includes('--url=https://app.local/index.html?xrb-panel=')),
+  assert.ok(runner.logLines().some((l) => l.includes('--url=https://app.local/index.html?app-panel=')),
     'the host can serve the local build while opening it with panel workspace context');
 });
 
@@ -66,12 +66,13 @@ test('Desktop dev URL carries selected-panel and logical project context without
   assert.ok(output);
   const url = new URL(output.slice('--url='.length));
   assert.equal(url.origin, 'http://127.0.0.1:54321');
-  assert.equal(url.searchParams.get('xrb-panel'), 'http://127.0.0.1:5191/');
-  assert.equal(url.searchParams.get('xrb-project'), 'bundled:launcher');
+  assert.equal(url.searchParams.get('app-panel'), 'http://127.0.0.1:5191/');
+  assert.equal(url.searchParams.get('app-project'), 'bundled:launcher');
   assert.equal(url.searchParams.get('existing'), '1');
-  assert.equal(url.searchParams.get('xrb-mouse'), '1');
-  assert.equal(url.searchParams.get('xrb-hand'), 'native');
-  assert.equal(url.searchParams.get('xrb-cursor'), 'system');
+  assert.equal(url.searchParams.get('app-mouse'), '1');
+  assert.equal(url.searchParams.get('app-hand'), 'native');
+  for (const field of ['panel', 'project', 'mouse', 'hand', 'cursor']) assert.equal(url.searchParams.get(`xrb-${field}`), url.searchParams.get(`app-${field}`), `retained bundles receive ${field}`);
+  assert.equal(url.searchParams.get('app-cursor'), 'system');
 });
 
 test('2D/3D: the view follows the host status, and a switch goes to the host channel', async () => {

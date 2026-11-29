@@ -1,5 +1,5 @@
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const GENERIC_TITLES = new Set(['xrbuild', 'xr build', 'app']);
+const GENERIC_TITLES = new Set(['runtime', 'app']);
 const FALLBACK_DESCRIPTIONS = {
   'ui-kit': 'Library of spatial UI controls.',
 };
@@ -56,7 +56,7 @@ export function isPanelPreview(baseHref) {
 export function workspaceCatalogBase(runtimeHref) {
   try {
     const runtime = new URL(runtimeHref);
-    const raw = runtime.searchParams.get('xrb-panel');
+    const raw = runtime.searchParams.get('app-panel');
     if (!raw) return null;
     const panel = new URL(raw);
     if (!['http:', 'https:'].includes(panel.protocol) || !isLoopbackDevelopment(panel.href) || panel.username || panel.password
@@ -72,7 +72,7 @@ export function workspaceCatalogBase(runtimeHref) {
 
 /** A page served from a publisher's app route or release archive, on any host including a local test publisher. */
 export function isPublishedHosting(href) {
-  return /^\/(?:apps|releases|\.xrb-releases)(?:\/|$)/.test(new URL(href).pathname);
+  return /^\/(?:apps|releases|\.[a-z0-9-]+-releases)(?:\/|$)/.test(new URL(href).pathname);
 }
 
 /** Published hosting lists its own inventory. External catalogs are explicit; no deployment origin is built in. */
@@ -88,14 +88,14 @@ export function catalogBaseHref(runtimeHref, configured) {
 export function catalogEndpoints(baseHref) {
   const base = new URL(baseHref);
   return {
-    inventory: new URL('/.xrb-publications.json', base),
+    inventory: new URL('/.app-publications.json', base),
     apps: new URL('/apps/', base),
   };
 }
 
 function cacheBusted(url, token) {
   const result = new URL(url);
-  result.searchParams.set('xrb-launcher', token);
+  result.searchParams.set('app-launcher', token);
   return result;
 }
 
@@ -118,7 +118,7 @@ export function titleFromHtml(html) {
 export function cardHintsFromHtml(html) {
   for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
     const attributes = Object.fromEntries([...tag.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)].map((match) => [match[1].toLowerCase(), match[2]]));
-    if (attributes.name?.toLowerCase() !== 'xrb-app-card') continue;
+    if (attributes.name?.toLowerCase() !== 'app-card') continue;
     return { defaultIcon: attributes.content === 'default', color: attributes['data-color'] || 'blue', model: attributes['data-model'] === '1' };
   }
   return null;
@@ -155,7 +155,7 @@ async function optionalText(fetchImpl, url, signal) {
 }
 
 function safeIcon(route, manifest) {
-  const fallback = new URL('xrb-app-icon.png', route).href;
+  const fallback = new URL('app-icon.png', route).href;
   const source = manifest?.icons?.find((icon) => typeof icon?.src === 'string' && icon.src)?.src;
   if (!source) return fallback;
   const icon = new URL(source, route);
@@ -177,7 +177,7 @@ async function enrichPublication(publication, appsRoot, fetchImpl, signal, token
     || documentTitle
     || titleFromSlug(publication.slug);
   const launch = new URL(route);
-  launch.searchParams.set('xrb-xr', 'enter');
+  launch.searchParams.set('app-xr', 'enter');
   // The card recorded with the deployment is the same contract the panel's preview list carries, so a published card
   // renders like the local one without rebuilding the app; pages published before cards exist fall back to their
   // stamped metadata, then to what the page itself says.
@@ -222,7 +222,7 @@ export async function loadWorkspaceCatalog({ fetchImpl = fetch, baseHref, signal
     .map((project) => {
       const route = new URL(`/preview/${encodeURIComponent(project.id)}/`, base);
       const launch = new URL(route);
-      launch.searchParams.set('xrb-xr', 'enter');
+      launch.searchParams.set('app-xr', 'enter');
       // The panel's card is the same contract a publisher records with a deployment; older panels get it derived here.
       const card = validCard(project.card) ? project.card : {
         name: project.manifest.name,
@@ -256,7 +256,7 @@ export function excludeCurrentPublication(catalog, currentHref, embeddedIdentity
   let previewId = null;
   try { previewId = previewKey ? decodeURIComponent(previewKey) : null; } catch { /* not a valid catalog key */ }
   // Local logical identity is independent of deployment IDs and generation-pinned routes.
-  const localProject = workspaceCatalogBase(currentHref) ? current.searchParams.get('xrb-project') ?? previewId : isPanelPreview(currentHref) ? previewId : null;
+  const localProject = workspaceCatalogBase(currentHref) ? current.searchParams.get('app-project') ?? previewId : isPanelPreview(currentHref) ? previewId : null;
   if (localProject) return catalog.filter((app) => (app.projectId ?? app.id) !== localProject);
   const publishedRoute = /^\/apps(?:\/|$)/.test(current.pathname);
   const embeddedId = !publishedRoute && typeof embeddedIdentity.id === 'string' ? embeddedIdentity.id : null;

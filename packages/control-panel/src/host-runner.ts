@@ -5,6 +5,7 @@
 // session); a forced end is the last resort after 20 s, because it can leave a 3D display in 3D or
 // its device in a bad state.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { compatibleLaunchUrl } from '../../runtime/src/launch-parameters.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -12,7 +13,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { LineSplitter, stripAnsi } from './jobs.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
-import type { CursorStyle } from '../../sdk/src/cursor-style.ts';
+import type { CursorStyle } from '../../runtime/src/cursor-style.ts';
 
 export type RunMode = 'built' | 'dev';
 
@@ -405,20 +406,20 @@ export class HostRunner extends EventEmitter {
       if (req.mode === 'dev') {
         const devUrl = new URL(await this.startDev(req));
         if (req.panelUrl) {
-          devUrl.searchParams.set('xrb-panel', req.panelUrl);
-          devUrl.searchParams.set('xrb-project', req.projectId);
+          devUrl.searchParams.set('app-panel', req.panelUrl);
+          devUrl.searchParams.set('app-project', req.projectId);
         }
-        if (req.mouseEnabled !== undefined) devUrl.searchParams.set('xrb-mouse', req.mouseEnabled ? '1' : '0');
-        if (req.cursor) devUrl.searchParams.set('xrb-cursor', req.cursor);
-        if (req.handPolicy) devUrl.searchParams.set('xrb-hand', req.handPolicy);
-        if (req.handProfileRunId) devUrl.searchParams.set('xrb-hand-profile-run', req.handProfileRunId);
-        args.push(`--url=${devUrl.href}`);
+        if (req.mouseEnabled !== undefined) devUrl.searchParams.set('app-mouse', req.mouseEnabled ? '1' : '0');
+        if (req.cursor) devUrl.searchParams.set('app-cursor', req.cursor);
+        if (req.handPolicy) devUrl.searchParams.set('app-hand', req.handPolicy);
+        if (req.handProfileRunId) devUrl.searchParams.set('app-hand-profile-run', req.handProfileRunId);
+        args.push(`--url=${compatibleLaunchUrl(devUrl).href}`);
       } else {
         await fs.access(path.join(req.entryDir, 'index.html')).catch(() => {
           throw new Error(`${req.entryDir} has no index.html: run Build first`);
         });
         args.push(`--app-dir=${req.entryDir}`);
-        if (req.builtUrl) args.push(`--url=${req.builtUrl}`);
+        if (req.builtUrl) args.push(`--url=${compatibleLaunchUrl(req.builtUrl).href}`);
       }
       current();
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);

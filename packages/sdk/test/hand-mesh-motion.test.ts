@@ -23,7 +23,7 @@ for (const handedness of ['left', 'right'] as const) test(`${handedness} wrist c
   for (let i = 0; i < 100; i++) {
     const current = { ...source, keypoints: moved(source.keypoints, .02 * i) }, motion = meshMotion(source, current)!;
     assert.ok(motion.residualM < 1e-12); visual.updateMeshes([{ ...surface, ...motion }], panel); visual.updateMatrixWorld(true);
-    const mesh = visual.getObjectByName('xrb-hand-mesh')!.children[0] as THREE.Mesh;
+    const mesh = visual.getObjectByName('app-hand-mesh')!.children[0] as THREE.Mesh;
     const actual = new THREE.Vector3(...source.keypoints[8]).applyMatrix4(mesh.matrixWorld);
     const expected = new THREE.Vector3(...current.keypoints[8]).applyMatrix4(panel.toWorld);
     assert.ok(actual.distanceTo(expected) < 1e-12);

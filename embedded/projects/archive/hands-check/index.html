@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>XR Build hand tracking check</title>
+<title>App runtime hand tracking check</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0f14; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; }
@@ -15,7 +15,7 @@
 // Draws the raw HANDS stream (21 keypoints per hand, panel frame) without any
 // filtering, as the panel would see it from straight ahead: x/y on the glass,
 // z as stereo disparity. Logs rate, hand count and the wrist position every 2 s.
-const host = window.__XRB_HOST__;
+const host = window.__APP_HOST__;
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],

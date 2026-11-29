@@ -23,7 +23,7 @@ test('SDK rejects previous-generation geometry and topology and reports only act
   const reply = async (generation: number, shownState = state(generation), indices = true) => {
     const frame = sent.at(-1); response!(new Response(encodeMeshResult({ type: 'result', epoch: frame.epoch, sequence: frame.sequence, revision: frame.revision,
       version: 2, runId: 'run', settingsGeneration: generation, meshes: [{ ...surface(), ...(indices ? {} : { indices: new Uint32Array() }) }] }) as BodyInit,
-    { headers: { 'x-xrb-mesh-state': JSON.stringify(shownState) } })); await tick(); await tick();
+    { headers: { 'x-app-mesh-state': JSON.stringify(shownState) } })); await tick(); await tick();
   };
   try {
     await tick(); client.update(hands, 0); await reply(1);

@@ -40,6 +40,6 @@ for(const theme of ['default','accent'])test(`${theme} component composition ret
  assert.deepEqual(all(state),identities);assert.equal(find('Slider').enabled,false);assert.equal(find('Dialog Title').isOpen,true);assert.equal(find('Trackball').axis,'free');
  find('Interactable').set(true,'mouse');assert.equal(find('Slider').enabled,true);assert.equal(find('Interactable').status.text,'On');
  state.tick(1000);state.tick(1016);state.tick(1032);assert.ok(state.classes.has('ready'));assert.equal(state.app.camera.near,0.01);assert.equal(state.app.camera.far,5);
- const targets=controls.flatMap(c=>c.targets);await state.exports.dispose();for(const target of targets)assert.equal(state.app.xrb.interaction.has(target),false);
+ const targets=controls.flatMap(c=>c.targets);await state.exports.dispose();for(const target of targets)assert.equal(state.app.runtime.interaction.has(target),false);
  }finally{await state.dispose();}
 });

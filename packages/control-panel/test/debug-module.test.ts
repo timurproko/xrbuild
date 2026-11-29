@@ -255,8 +255,8 @@ test('cards render recorded topic messages: frame, generic metrics, record and i
   client.emit('core.frame', { declaration: frame, values: { fps: 59.6, frameMs: 16.8, avgFps: 58.2, low1: 41, low01: 20, renderMs: 3.2, latencyMs: null } });
   const frameText = card('core.frame').textContent;
   assert.match(frameText, /59\.6/); assert.match(frameText, /1% low/); assert.match(frameText, /41 fps/); assert.match(frameText, /20 fps/);
-  const tones = card('core.frame').all().filter((e: any) => /xrb-debug-(good|warn|bad)/.test(e.className)).map((e: any) => e.className.split(' ').at(-1));
-  assert.deepEqual(tones, ['xrb-debug-good', 'xrb-debug-good', 'xrb-debug-warn', 'xrb-debug-bad', 'xrb-debug-good'], 'fps, average, 1%, 0.1% and render coloured by the declared thresholds');
+  const tones = card('core.frame').all().filter((e: any) => /app-debug-(good|warn|bad)/.test(e.className)).map((e: any) => e.className.split(' ').at(-1));
+  assert.deepEqual(tones, ['app-debug-good', 'app-debug-good', 'app-debug-warn', 'app-debug-bad', 'app-debug-good'], 'fps, average, 1%, 0.1% and render coloured by the declared thresholds');
   const temps = { op: 'declare', topic: 'app.temps', title: 'Temps', group: 'App', kind: 'metrics', fields: [{ key: 'gpu', label: 'GPU', unit: '°C', good: 60, warn: 80 }] };
   client.emit('app.temps', { declaration: temps, values: { gpu: 72.5 } });
   assert.match(card('app.temps').textContent, /Temps/); assert.match(card('app.temps').textContent, /72\.5 °C/);
@@ -284,8 +284,8 @@ for (const theme of ['light', 'dark']) {
     const view = lib.mountCards(root, ['core.machine'], { client });
     const card = root.children[0];
     assert.match(card.textContent, /CPU/); assert.match(card.textContent, /Video memory/);
-    const meterTexts = () => card.all().filter((e: any) => e.className === 'xrb-chart xrb-chart-meter').map((m: any) => m.textContent);
-    const na = () => card.all().filter((e: any) => e.className === 'xrb-debug-machine-na' && !e.hidden).length;
+    const meterTexts = () => card.all().filter((e: any) => e.className === 'app-chart app-chart-meter').map((m: any) => m.textContent);
+    const na = () => card.all().filter((e: any) => e.className === 'app-debug-machine-na' && !e.hidden).length;
     assert.equal(na(), 0, 'no data yet is empty, not unavailable');
     // Recorded host messages: the first sample has no CPU or GPU load yet, the second has everything but GPU.
     const machine = CORE_TOPICS['core.machine'];

@@ -11,7 +11,7 @@ original geometry/materials/lighting/grid/camera and its standalone 3D icon. No 
 Build from the panel, or in Git Bash with an explicit core path:
 
 ```bash
-XRB_CORE=/absolute/path/to/xrbuild pnpm build
+XRB_CORE=/absolute/path/to/runtime pnpm build
 ```
 
 Run focused tests with `XRB_CORE` set as well. The core and embedded workspaces install independently
@@ -25,8 +25,8 @@ A consumer installs the same pinned React 19/Fiber 9 versions as this app and ad
 ```js
 resolve: {
   alias: {
-    '@xr-build/sdk': path.join(core, 'packages/sdk/src/index.ts'),
-    '@xr-build/react': path.join(core, 'packages/react/src/index.ts'),
+    '@app/runtime': path.join(core, 'packages/sdk/src/index.ts'),
+    '@app/runtime/react': path.join(core, 'packages/react/src/index.ts'),
     '@sample/hello-cube': path.join(core, 'embedded/projects/archive/hello-cube/src/index.ts'),
   },
   dedupe: ['three', 'react', 'react-dom', '@react-three/fiber'],
@@ -36,10 +36,10 @@ resolve: {
 Then mount content inside the consuming app's own SDK runtime:
 
 ```tsx
-import { mountXrbApp } from '@xr-build/react';
+import { mountApp } from '@app/runtime/react';
 import { HelloCubeScene } from '@sample/hello-cube';
 
-const mount = mountXrbApp(document.body, <HelloCubeScene />, {
+const mount = mountApp(document.body, <HelloCubeScene />, {
   camera: { position: [0, 0, 6], near: 0.05, far: 100, perspectiveFov: 38, orthographicHeight: 6 },
 });
 await mount.ready;

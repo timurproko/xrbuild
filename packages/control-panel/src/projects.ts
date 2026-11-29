@@ -8,9 +8,19 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validHandPresetId } from './hand-preset-id.ts';
-import { componentMetadataErrors, type ComponentMetadata } from '../../sdk/src/component-settings.ts';
+import { componentMetadataErrors, type ComponentMetadata } from '../../runtime/src/component-settings.ts';
 
-export const MANIFEST = 'xrb-project.json';
+export const MANIFEST = 'app.json';
+export const LEGACY_MANIFEST = 'xrb-project.json';
+/** Prefer the neutral file even when invalid; never silently fall back to older settings. */
+export async function manifestFile(dir: string): Promise<string> {
+  try { await fs.lstat(path.join(dir, MANIFEST)); return MANIFEST; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  try { await fs.lstat(path.join(dir, LEGACY_MANIFEST)); return LEGACY_MANIFEST; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  return MANIFEST;
+}
+export const projectManifest = (p: Project) => p.manifestFile ?? MANIFEST;
 export type ProjectKind = 'app' | 'test';
 
 export interface Manifest extends ComponentMetadata {
@@ -81,6 +91,8 @@ export interface Project {
   /** the section folder it is in (UNSORTED for none); null when archived */
   section: string | null;
   manifest: Manifest | null;
+  /** Actual file read; legacy files stay untouched until explicit migration. */
+  manifestFile?: string;
   /** set when the manifest cannot be used */
   errors: FieldError[];
   /** manifest file time when read, for the changed-on-disk check */
@@ -219,7 +231,7 @@ export const RESERVED_SECTIONS = [ARCHIVE, UNSORTED];
 
 /** Reads the project folder `dir` with the given id; null when it holds no manifest. */
 export async function readProject(dir: string, id: string, section: string | null): Promise<Project | null> {
-  const file = path.join(dir, MANIFEST);
+  const manifestName = await manifestFile(dir), file = path.join(dir, manifestName);
   let stat;
   try {
     stat = await fs.lstat(file);
@@ -227,16 +239,16 @@ export async function readProject(dir: string, id: string, section: string | nul
     return null;  // not a project
   }
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink > 1)
-    return { id, dir, section, manifest: null, errors: [{ field: '', message: 'Manifest must be a regular, unlinked file' }], manifestMtimeMs: stat.mtimeMs };
+    return { id, dir, section, manifestFile: manifestName, manifest: null, errors: [{ field: '', message: 'Manifest must be a regular, unlinked file' }], manifestMtimeMs: stat.mtimeMs };
   let manifest: unknown;
   try {
     // Windows tools (PowerShell 5, older Notepad) write UTF-8 with a byte-order mark.
     manifest = JSON.parse((await fs.readFile(file, 'utf8')).replace(/^﻿/, ''));
   } catch (e) {
-    return { id, dir, section, manifest: null, errors: [{ field: '', message: `${file}: ${(e as Error).message}` }], manifestMtimeMs: stat.mtimeMs };
+    return { id, dir, section, manifestFile: manifestName, manifest: null, errors: [{ field: '', message: `${file}: ${(e as Error).message}` }], manifestMtimeMs: stat.mtimeMs };
   }
   const errors = validateManifest(manifest, dir);
-  return { id, dir, section, manifest: errors.length ? null : (manifest as Manifest), errors, manifestMtimeMs: stat.mtimeMs };
+  return { id, dir, section, manifestFile: manifestName, manifest: errors.length ? null : (manifest as Manifest), errors, manifestMtimeMs: stat.mtimeMs };
 }
 
 const subdirs = async (dir: string) =>
@@ -307,7 +319,7 @@ export function sectionNameProblem(name: string): string | null {
  * `to` is a section folder name, or ARCHIVE. Refuses when the target exists.
  */
 export async function moveProject(ws: string, p: Project, to: string): Promise<string> {
-  if (!(await exists(path.join(p.dir, MANIFEST)))) throw new MoveRefused(`no project at ${path.relative(ws, p.dir)}`);
+  if (!(await exists(path.join(p.dir, await manifestFile(p.dir))))) throw new MoveRefused(`no project at ${path.relative(ws, p.dir)}`);
   const dest = path.join(ws, PROJECTS, to, path.basename(p.dir));
   if (path.resolve(dest) === path.resolve(p.dir)) return dest;
   if (await exists(dest)) throw new MoveRefused(`${path.relative(ws, dest)} already exists`);
@@ -332,7 +344,7 @@ export async function unregisteredApps(ws: string): Promise<string[]> {
     for (const name of await subdirs(path.join(ws, PROJECTS, section))) {
       const dir = path.join(ws, PROJECTS, section, name);
       const has = (f: string) => exists(path.join(dir, f));
-      if ((await has('package.json')) && !(await has(MANIFEST))) out.push(`${section}/${name}`);
+      if ((await has('package.json')) && !(await has(MANIFEST)) && !(await has(LEGACY_MANIFEST))) out.push(`${section}/${name}`);
     }
   }
   return out.sort();
@@ -372,7 +384,7 @@ export async function saveManifest(dir: string, manifest: Manifest, expectedMtim
   const errors = validateManifest(manifest, dir);
   if (errors.length) return { errors, mtimeMs: expectedMtimeMs ?? 0 };
   manifest = canonicalInputs(manifest);
-  const file = path.join(dir, MANIFEST);
+  const file = path.join(dir, await manifestFile(dir));
   if (expectedMtimeMs !== undefined) {
     const now = await fs.stat(file).then((s) => s.mtimeMs, () => 0);
     if (now !== expectedMtimeMs) throw new ManifestConflictError(`${file} changed on disk; reload the project before saving`);

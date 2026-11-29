@@ -4,6 +4,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertWritablePath } from './project-access.ts';
+import { copyAppRuntime } from './app-runtime.ts';
+import { manifestFile } from './projects.ts';
 import { discoverAll, liveId, MANIFEST, PROJECTS, UNSORTED, validateManifest, type Manifest } from './projects.ts';
 
 export const WORKSPACE_TEMPLATE = path.join('templates', 'workspace');
@@ -79,8 +81,11 @@ export async function createProject(core: string, workspace: string, folder: str
   if (scaffold) await copyMissing(core, path.join(core, scaffold === 'combined' ? WORKSPACE_TEMPLATE : PROJECTS_TEMPLATE), workspace);
   const json = (s: string) => JSON.stringify(s).slice(1, -1);
   const html = (s: string) => s.replace(/[&<>"]/g, (c) => `&${({ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' } as Record<string, string>)[c]};`);
-  return copyMissing(core, path.join(core, APP_TEMPLATE), dir, (rel, text) =>
+  const added = await copyMissing(core, path.join(core, APP_TEMPLATE), dir, (rel, text) =>
     text.replaceAll('__PACKAGE__', folder).replaceAll('__NAME__', rel.endsWith('.html') ? html(name) : json(name)));
+  // Explicit creation vendors a portable dependency, not a path into this installation.
+  added.push(...(await copyAppRuntime(core, workspace, path.join(dir, 'runtime'))).map(file => `runtime/${file}`));
+  return added;
 }
 
 const SAMPLE_OUTPUT_DIRS = new Set(['.git', '.cache', '.vite', 'build', 'coverage', 'dist', 'node_modules']);
@@ -109,14 +114,14 @@ export async function importPluginSample(projects: string, source: string, folde
   const staging = await fs.mkdtemp(path.join(parent, `.${folder}.${process.pid}.`));
   try {
     await copySampleTree(source, staging);
-    const manifestFile = path.join(staging, MANIFEST);
+    const manifestPath = path.join(staging, await manifestFile(staging));
     let manifest: Manifest;
-    try { manifest = JSON.parse((await fs.readFile(manifestFile, 'utf8')).replace(/^﻿/, '')) as Manifest; }
+    try { manifest = JSON.parse((await fs.readFile(manifestPath, 'utf8')).replace(/^﻿/, '')) as Manifest; }
     catch (error) { throw new ProjectRefused(`sample has invalid ${MANIFEST}: ${(error as Error).message}`); }
     manifest.name = name;
     const problems = validateManifest(manifest, staging);
     if (problems.length) throw new ProjectRefused(`sample has invalid ${MANIFEST}: ${problems.map((problem) => `${problem.field}: ${problem.message}`).join('; ')}`);
-    await fs.writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     const packageFile = path.join(staging, 'package.json');
     if (await exists(packageFile)) {
       let declaration: Record<string, unknown>;

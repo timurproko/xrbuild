@@ -10,7 +10,7 @@ test('managed native runtime gates initial frames, preserves appearance holds an
   const g = globalThis as any, previous = Object.fromEntries(['innerWidth', 'innerHeight', '__XRB_HOST__', 'WebSocket', 'location'].map(k => [k, g[k]]));
   FakeSocket.all.length = 0;
   const runId = 'managed-runtime-123456789';
-  Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?xrb-hand=native' },
+  Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?app-hand=native' },
     __XRB_HOST__: { version: 2, stereo: false, handProfileRunId: runId, display: { widthM: .6, heightM: .34, tiltRad: 0, pixelsW: 1280, pixelsH: 720 }, eye: { width: 1280, height: 720 }, channel: { url: 'ws://fake' }, hostNow: () => performance.now() } });
   const renderer = { domElement: { style: {}, addEventListener() {}, removeEventListener() {} }, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {} } as any;
   const app = createXrbApp(renderer, { autoStart: false, xrb: { pointer: false, hands: { smoothing: false, prediction: false } } });
@@ -36,7 +36,7 @@ test('managed native runtime gates initial frames, preserves appearance holds an
     profile(3, handProfile({ offsetMm: { x: 100 } })); app.xrb.render(app.scene, app.camera); assert.equal(pointerResets, 1);
     assert.ok(socket.sent.some(b => !!decodeProfileControl(b, MSG_ACK_HAND_PROFILE)));
     app.dispose(); profile(9); assert.equal(app.xrb.currentHands.length, 0);
-    delete g.__XRB_HOST__.handProfileRunId; g.location.search += '&xrb-hand-profile-run=' + runId;
+    delete g.__XRB_HOST__.handProfileRunId; g.location.search += '&app-hand-profile-run=' + runId;
     const oldHostApp = createXrbApp(renderer, { autoStart: false, xrb: { pointer: false } });
     try {
       FakeSocket.all.at(-1)!.receive(handsMessage([{ id: 1 }], performance.now())); oldHostApp.xrb.render(oldHostApp.scene, oldHostApp.camera);

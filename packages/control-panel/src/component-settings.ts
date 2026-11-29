@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { discoverProjectCatalog } from './extension-catalog.ts';
 import type { Manifest } from './projects.ts';
-import { componentMetadataErrors, resolveComponentGroups, type ComponentGroup } from '../../sdk/src/component-settings.ts';
+import { componentMetadataErrors, resolveComponentGroups, type ComponentGroup } from '../../runtime/src/component-settings.ts';
 
 async function projectLibraries(core: string, workspace: string, projects: string) {
   const catalog = await discoverProjectCatalog(core, workspace, projects);

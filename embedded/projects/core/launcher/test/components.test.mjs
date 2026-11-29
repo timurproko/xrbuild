@@ -5,16 +5,16 @@ import {test} from 'node:test';
 import React from 'react';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const {componentApp,componentReact}=await import(pathToFileURL(path.join(process.env.XRB_CORE,'packages/react/test/component-app.fixture.mjs')));
-const href='http://127.0.0.1:5398/?xrb-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&xrb-project=launcher';
+const href='http://127.0.0.1:5398/?app-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&app-project=launcher';
 const fetchCatalog=async()=>Response.json({projects:Array.from({length:5},(_,i)=>({id:`scene-${i+1}`,entryExists:true,manifest:{kind:'app',name:`Scene ${i+1}`,description:'A component app.'}}))});
 function objects(state,fn){const found=[];state.app.scene.traverse(o=>{if(fn(o))found.push(o);});return found;}
 const controls=state=>objects(state,o=>o.userData.control===o);
 const cards=state=>objects(state,o=>o.userData.launcherCard);
 function native(state,type,x,y,button=0){state.canvas.dispatchEvent(Object.assign(new Event(type),{clientX:x,clientY:y,pointerId:1,pointerType:'mouse',button}));}
-function point(state,control){const p=control.getWorldPosition(state.app.camera.position.clone());const camera=state.app.projection==='orthographic'&&!state.app.xrb.stereo?state.app.camera:state.app.xrb.view.leftCamera;const ndc=p.project(camera);return [(ndc.x+1)/2*(state.app.xrb.stereo?400:800),(1-ndc.y)/2*450];}
+function point(state,control){const p=control.getWorldPosition(state.app.camera.position.clone());const camera=state.app.projection==='orthographic'&&!state.app.runtime.stereo?state.app.camera:state.app.runtime.view.leftCamera;const ndc=p.project(camera);return [(ndc.x+1)/2*(state.app.runtime.stereo?400:800),(1-ndc.y)/2*450];}
 function mousePress(state,control){state.app.scene.updateMatrixWorld(true);const [x,y]=point(state,control);native(state,'pointermove',x,y);native(state,'pointerdown',x,y);native(state,'pointerup',x,y);}
 function handPress(state,control,time){const target=control.targets[0];const p=target.object.position.clone().set(0,0,target.top);let position;
- state.app.xrb.hands.sample=()=>{const keypoints=Array.from({length:21},()=>position.toArray());return [{id:7,handedness:'right',keypoints,rawKeypoints:keypoints,pinching:false,grabbing:false,tip:position.toArray(),pinchPoint:position.toArray(),coasting:false,lastSeen:0}];};
+ state.app.runtime.hands.sample=()=>{const keypoints=Array.from({length:21},()=>position.toArray());return [{id:7,handedness:'right',keypoints,rawKeypoints:keypoints,pinching:false,grabbing:false,tip:position.toArray(),pinchPoint:position.toArray(),coasting:false,lastSeen:0}];};
  for(const [index,z]of [0.06,-target.travel*0.8,0.06].entries()){position=target.object.localToWorld(p.clone().add(control.position.clone().set(0,0,z)));state.tick(time+index*16);}
 }
 test('Launcher declares transparent composition without freezing theme-owned opacity',async()=>{
@@ -53,12 +53,12 @@ for(const theme of ['default','accent'])for(const mode of ['perspective','orthog
  const state=await componentApp(root,{href,fetch:fetchCatalog,input:{mouse:input==='mouse'}});state.canvas.clientWidth=800;
  try{
   const {LauncherScene}=await state.importEntry();state.handle.update(React.createElement(LauncherScene,{theme}));await new Promise(r=>setTimeout(r,35));
-  state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.xrb.setStereo(true);
+  state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.runtime.setStereo(true);
   for(let n=0;n<=60;n++)state.tick(n*1000/60);
   assert.equal(cards(state).length,3);assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 1','Scene 2','Scene 3']);
   const next=controls(state).find(c=>c.title.text==='Next page');
   if(input==='hand'){
-    mousePress(state,next);assert.equal(state.pending.size,1,'native Mouse-off must not schedule a release action (only catalog polling exists)');assert.equal(state.app.xrb.interaction.pointer,null);
+    mousePress(state,next);assert.equal(state.pending.size,1,'native Mouse-off must not schedule a release action (only catalog polling exists)');assert.equal(state.app.runtime.interaction.pointer,null);
     handPress(state,next,1100);
   }else mousePress(state,next);
   assert.ok([...state.pending.values()].some(timer=>timer.delay===60),'the input gesture schedules the release action');
@@ -71,8 +71,8 @@ for(const theme of ['default','accent'])for(const mode of ['perspective','orthog
   if(input==='hand')handPress(state,open,3600);else mousePress(state,open);await state.fire(60);
   assert.equal(cards(state).filter(c=>c.visible).length,1);assert.equal(open.enabled,false);assert.ok([...state.pending.values()].some(t=>t.delay===1150));
   state.tick(4000);assert.ok(cards(state)[0].scale.x>1);assert.ok(cards(state)[0].position.z>0.02);
-  await state.fire(1150);const navigation=state.calls.find(c=>c.startsWith('navigate:'));assert.ok(navigation);const url=new URL(navigation.slice(9));assert.equal(url.searchParams.get('xrb-camera'),mode==='orthographic'?'orthographic':'perspective');assert.equal(url.searchParams.get('xrb-return'),href);
-  await state.exports.dispose();assert.equal(state.pending.size,0);assert.equal(state.app.xrb.interaction.captured(-1),null);
+  await state.fire(1150);const navigation=state.calls.find(c=>c.startsWith('navigate:'));assert.ok(navigation);const url=new URL(navigation.slice(9));assert.equal(url.searchParams.get('app-camera'),mode==='orthographic'?'orthographic':'perspective');assert.equal(url.searchParams.get('app-return'),href);
+  await state.exports.dispose();assert.equal(state.pending.size,0);assert.equal(state.app.runtime.interaction.captured(-1),null);
  }finally{await state.dispose();}
 });
 
@@ -84,7 +84,7 @@ test('native swipe, right-button tilt/reset and explicit XR entry retain authore
   const interfaceRoot=cards(state)[0].parent.parent;
   native(state,'pointerdown',400,30,2);native(state,'pointermove',450,50,2);state.tick(1100);assert.ok(interfaceRoot.rotation.y>0);const before=interfaceRoot.rotation.y;
   native(state,'pointerup',450,50,2);state.tick(1200);assert.ok(interfaceRoot.rotation.y<before);
-  let entries=0;Object.defineProperty(state.app.xrb,'xrMode',{get:()=>true});state.app.xrb.enterXR=async()=>{entries++;};state.tick(1300);await new Promise(r=>setTimeout(r,35));
+  let entries=0;Object.defineProperty(state.app.runtime,'xrMode',{get:()=>true});state.app.runtime.enterXR=async()=>{entries++;};state.tick(1300);await new Promise(r=>setTimeout(r,35));
   const enter=controls(state).find(c=>c.title.text==='Enter XR');assert.ok(enter.enabled);mousePress(state,enter);assert.equal(entries,1);
   await state.exports.dispose();assert.equal(state.pending.size,0);
  }finally{await state.dispose();}
@@ -114,7 +114,7 @@ for(const theme of ['default','accent'])for(const refresh of ['description','ico
   }else{
    await state.fire(1150);await state.fire(1150);
    const navigations=state.calls.filter(c=>c.startsWith('navigate:'));assert.equal(navigations.length,1);
-   const destination=new URL(navigations[0].slice(9));assert.equal(destination.pathname,'/preview/scene-1/');assert.equal(destination.searchParams.get('xrb-camera'),'orthographic','accepted projection stays frozen across refresh');assert.equal(destination.searchParams.get('xrb-return'),href);
+   const destination=new URL(navigations[0].slice(9));assert.equal(destination.pathname,'/preview/scene-1/');assert.equal(destination.searchParams.get('app-camera'),'orthographic','accepted projection stays frozen across refresh');assert.equal(destination.searchParams.get('app-return'),href);
   }
  }finally{await state.dispose();}
 });
@@ -130,16 +130,16 @@ for(const mode of ['perspective','orthographic','stereo'])for(const input of ['m
  const state=await componentApp(root,{href,fetch:fetchCatalog,input:{mouse:input==='mouse'}});state.canvas.clientWidth=800;
  try{
   const {LauncherScene,uiKitTheme}=await state.importEntry();assert.equal(uiKitTheme.defaultTheme,'default');
-  state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.xrb.setStereo(true);for(let n=0;n<60;n++)state.tick(n*16);
+  state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.runtime.setStereo(true);for(let n=0;n<60;n++)state.tick(n*16);
   const next=controls(state).find(c=>c.title.text==='Next page'),target=next.targets[0];let position;
   const sampled=z=>{const p=target.object.position.clone().set(0,0,target.top+z);position=target.object.localToWorld(p);};
   if(input==='mouse'){const[x,y]=point(state,next);native(state,'pointermove',x,y);native(state,'pointerdown',x,y);}else{
-   state.app.xrb.hands.sample=()=>{const points=Array.from({length:21},()=>position.toArray());return[{id:7,handedness:'right',keypoints:points,rawKeypoints:points,pinching:false,grabbing:false,tip:position.toArray(),pinchPoint:position.toArray(),coasting:false,lastSeen:0}];};
+   state.app.runtime.hands.sample=()=>{const points=Array.from({length:21},()=>position.toArray());return[{id:7,handedness:'right',keypoints:points,rawKeypoints:points,pinching:false,grabbing:false,tip:position.toArray(),pinchPoint:position.toArray(),coasting:false,lastSeen:0}];};
    sampled(.06);state.tick(1100);sampled(-target.travel*.8);state.tick(1116);
   }
-  const held=state.app.xrb.interaction.captured(input==='mouse'?-1:7);assert.ok(held);
+  const held=state.app.runtime.interaction.captured(input==='mouse'?-1:7);assert.ok(held);
   state.handle.update(React.createElement(LauncherScene,{theme:'accent'}));await new Promise(r=>setTimeout(r,35));
-  assert.equal(controls(state).find(c=>c.title.text==='Next page'),next);assert.equal(next.themeId,'accent');assert.equal(state.app.xrb.interaction.captured(input==='mouse'?-1:7),held);
+  assert.equal(controls(state).find(c=>c.title.text==='Next page'),next);assert.equal(next.themeId,'accent');assert.equal(state.app.runtime.interaction.captured(input==='mouse'?-1:7),held);
   if(input==='mouse'){const[x,y]=point(state,next);native(state,'pointerup',x,y);}else{sampled(.06);state.tick(1132);}
   await state.fire(60);assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 4','Scene 5']);
  }finally{await state.dispose();}

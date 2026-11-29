@@ -6,16 +6,16 @@ import { returnTargetFromLaunch } from '../src/return-overlay.ts';
 import { installAppShell } from '../src/app-shell.ts';
 
 test('one bounded launch context carries return and projection across distribution origins', () => {
-  const sameOrigin = appLaunchUrl('http://127.0.0.1:5182/preview/ui-kit/?xrb-xr=enter', {
+  const sameOrigin = appLaunchUrl('http://127.0.0.1:5182/preview/ui-kit/?app-xr=enter', {
     returnUrl: 'http://127.0.0.1:5182/preview/launcher/', projection: 'orthographic',
   });
-  assert.equal(new URL(sameOrigin).searchParams.get('xrb-xr'), 'enter');
+  assert.equal(new URL(sameOrigin).searchParams.get('app-xr'), 'enter');
   assert.deepEqual(appLaunchContext(sameOrigin), {
     returnUrl: 'http://127.0.0.1:5182/preview/launcher/', projection: 'orthographic',
   });
   assert.equal(returnTargetFromLaunch(sameOrigin), 'http://127.0.0.1:5182/preview/launcher/');
 
-  const nativeToPublished = appLaunchUrl('https://xrbuild.dev/apps/ui-kit/?xrb-xr=enter', {
+  const nativeToPublished = appLaunchUrl('https://xrbuild.dev/apps/ui-kit/?app-xr=enter', {
     returnUrl: 'https://app.local/', projection: 'perspective',
   });
   assert.deepEqual(appLaunchContext(nativeToPublished), {
@@ -24,30 +24,30 @@ test('one bounded launch context carries return and projection across distributi
 });
 
 test('loopback launcher navigation preserves one preview run scope across apps and return', () => {
-  const launcher = 'http://127.0.0.1:5182/preview/launcher/?xrb-preview-route=%2Fpreview%2Flauncher%2F&xrb-preview-token=preview-token-1234&xrb-preview-panel=http%3A%2F%2F127.0.0.1%3A5191';
+  const launcher = 'http://127.0.0.1:5182/preview/launcher/?app-preview-route=%2Fpreview%2Flauncher%2F&app-preview-token=preview-token-1234&app-preview-panel=http%3A%2F%2F127.0.0.1%3A5191';
   const first = new URL(appLaunchUrl('http://127.0.0.1:5182/preview/ui-kit/', { returnUrl: launcher, projection: 'orthographic' }));
-  assert.equal(first.searchParams.get('xrb-preview-route'), '/preview/launcher/');
-  assert.equal(first.searchParams.get('xrb-preview-token'), 'preview-token-1234');
-  assert.equal(first.searchParams.get('xrb-preview-panel'), 'http://127.0.0.1:5191');
+  assert.equal(first.searchParams.get('app-preview-route'), '/preview/launcher/');
+  assert.equal(first.searchParams.get('app-preview-token'), 'preview-token-1234');
+  assert.equal(first.searchParams.get('app-preview-panel'), 'http://127.0.0.1:5191');
 
   const resumed = appResumeUrl(appLaunchContext(first.href)!.returnUrl, 'perspective');
-  assert.equal(new URL(resumed).searchParams.get('xrb-preview-route'), '/preview/launcher/');
+  assert.equal(new URL(resumed).searchParams.get('app-preview-route'), '/preview/launcher/');
   const second = new URL(appLaunchUrl('http://localhost:5182/preview/another/', { returnUrl: resumed, projection: 'perspective' }));
-  assert.equal(second.searchParams.get('xrb-preview-route'), '/preview/launcher/');
-  assert.equal(second.searchParams.get('xrb-preview-token'), 'preview-token-1234');
-  assert.equal(second.searchParams.get('xrb-preview-panel'), 'http://127.0.0.1:5191');
+  assert.equal(second.searchParams.get('app-preview-route'), '/preview/launcher/');
+  assert.equal(second.searchParams.get('app-preview-token'), 'preview-token-1234');
+  assert.equal(second.searchParams.get('app-preview-panel'), 'http://127.0.0.1:5191');
 
   const published = new URL(appLaunchUrl('https://apps.example/demo/', { returnUrl: launcher, projection: 'orthographic' }));
-  assert.equal(published.searchParams.has('xrb-preview-route'), false, 'preview control does not cross into a public route');
-  assert.equal(published.searchParams.has('xrb-preview-token'), false);
-  assert.equal(published.searchParams.has('xrb-preview-panel'), false);
+  assert.equal(published.searchParams.has('app-preview-route'), false, 'preview control does not cross into a public route');
+  assert.equal(published.searchParams.has('app-preview-token'), false);
+  assert.equal(published.searchParams.has('app-preview-panel'), false);
 });
 
 test('return navigation carries the destination current projection without nesting launch context', () => {
-  const local = appResumeUrl('http://127.0.0.1:5182/preview/launcher/?xrb-panel=local&xrb-launch=1&xrb-return=https%3A%2F%2Fstale.example%2F', 'orthographic');
+  const local = appResumeUrl('http://127.0.0.1:5182/preview/launcher/?app-panel=local&app-launch=1&app-return=https%3A%2F%2Fstale.example%2F', 'orthographic');
   assert.equal(appResumeProjectionFromLocation(new URL(local).search, { href: local }), 'orthographic');
-  assert.equal(new URL(local).searchParams.get('xrb-panel'), 'local');
-  assert.equal(new URL(local).searchParams.has('xrb-return'), false);
+  assert.equal(new URL(local).searchParams.get('app-panel'), 'local');
+  assert.equal(new URL(local).searchParams.has('app-return'), false);
   assert.equal(appLaunchContext(local), null);
 
   const published = appResumeUrl('https://apps.example/launcher/', 'perspective');
@@ -57,8 +57,8 @@ test('return navigation carries the destination current projection without nesti
 
 test('the return control reuses the destination runtime instead of creating another one', async () => {
   const [control, runtime] = await Promise.all([
-    readFile(new URL('../src/return-control.ts', import.meta.url), 'utf8'),
-    readFile(new URL('../src/index.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../../runtime/src/return-control.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../../runtime/src/index.ts', import.meta.url), 'utf8'),
   ]);
   assert.doesNotMatch(control, /createXrb|WebGLRenderer|HostChannel/);
   assert.doesNotMatch(control, /createElement\(['"]button/, 'the canvas keeps pointer events so the standard cursor remains visible');
@@ -109,8 +109,8 @@ test('Escape does not navigate to a foreign return address', () => {
 
 test('direct, malformed and unbounded links have no return control', () => {
   assert.equal(returnTargetFromLaunch('https://apps.example/apps/globe/'), null);
-  assert.equal(returnTargetFromLaunch('https://apps.example/apps/globe/?xrb-return=https%3A%2F%2Flauncher.example%2F'), null, 'the versioned launch marker is required');
-  assert.equal(returnTargetFromLaunch('https://apps.example/apps/globe/?xrb-launch=1&xrb-return=javascript%3Aalert(1)'), null);
+  assert.equal(returnTargetFromLaunch('https://apps.example/apps/globe/?app-return=https%3A%2F%2Flauncher.example%2F'), null, 'the versioned launch marker is required');
+  assert.equal(returnTargetFromLaunch('https://apps.example/apps/globe/?app-launch=1&app-return=javascript%3Aalert(1)'), null);
   assert.equal(returnTargetFromLaunch('not a url'), null);
   assert.throws(() => appLaunchUrl('https://apps.example/apps/globe/', { returnUrl: 'javascript:alert(1)' }), /HTTP/);
 });

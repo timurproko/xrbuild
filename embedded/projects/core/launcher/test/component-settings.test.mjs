@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { componentApp } = await import(pathToFileURL(path.join(core, 'packages/react/test/component-app.fixture.mjs')));
 const sdk = await import(pathToFileURL(path.join(core, 'packages/sdk/src/index.ts')));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const href = 'http://127.0.0.1:5398/?xrb-panel=http://127.0.0.1:5191/&xrb-project=launcher&xrb-hand-profile-run=run-1';
+const href = 'http://127.0.0.1:5398/?app-panel=http://127.0.0.1:5191/&app-project=launcher&app-hand-profile-run=run-1';
 const objects = (state, predicate) => { const found = []; state.app.scene.traverse(o => { if (predicate(o)) found.push(o); }); return found; };
 const controls = state => objects(state, o => o.userData.control === o);
 const cards = state => objects(state, o => o.userData.launcherCard);
@@ -19,8 +19,8 @@ function native(state, type, control) {
 }
 
 test('a standalone/package start applies the saved build snapshot without panel access', async () => {
-  const manifest = JSON.parse(await fs.readFile(path.join(root, 'xrb-project.json'), 'utf8'));
-  const state = await componentApp(root, { env: { VITE_XRB_COMPONENTS: { ...manifest, componentSettings: { 'bundled:ui-kit': { theme: 'accent' } } } } });
+  const manifest = JSON.parse(await fs.readFile(path.join(root, 'app.json'), 'utf8'));
+  const state = await componentApp(root, { env: { VITE_APP_COMPONENTS: { ...manifest, componentSettings: { 'bundled:ui-kit': { theme: 'accent' } } } } });
   try {
     for (let i = 0; i < 60; i++) state.tick(i * 16);
     assert.ok(controls(state).length);
@@ -30,9 +30,9 @@ test('a standalone/package start applies the saved build snapshot without panel 
 
 test('saved managed theme updates the actual run entry without remount, capture loss or navigation reset', async () => {
   let theme = 'accent', requests = 0;
-  const manifest = JSON.parse(await fs.readFile(path.join(root, 'xrb-project.json'), 'utf8'));
-  const state = await componentApp(root, { href, env: { VITE_XRB_COMPONENTS: manifest }, fetch: async () => Response.json({ projects: Array.from({ length: 5 }, (_, i) => ({ id: `scene-${i + 1}`, entryExists: true, manifest: { kind: 'app', name: `Scene ${i + 1}` } })) }),
-    dependencies: { '@xr-build/sdk': { ...sdk, connectComponentSettings: metadata => sdk.connectComponentSettings(metadata, { href, intervalMs: 5, fetch: async () => { requests++; return Response.json({ 'bundled:ui-kit': { theme } }); } }) } } });
+  const manifest = JSON.parse(await fs.readFile(path.join(root, 'app.json'), 'utf8'));
+  const state = await componentApp(root, { href, env: { VITE_APP_COMPONENTS: manifest }, fetch: async () => Response.json({ projects: Array.from({ length: 5 }, (_, i) => ({ id: `scene-${i + 1}`, entryExists: true, manifest: { kind: 'app', name: `Scene ${i + 1}` } })) }),
+    dependencies: { '@app/runtime': { ...sdk, connectComponentSettings: metadata => sdk.connectComponentSettings(metadata, { href, intervalMs: 5, fetch: async () => { requests++; return Response.json({ 'bundled:ui-kit': { theme } }); } }) } } });
   try {
     state.canvas.clientWidth = 800;
     state.app.setProjection('orthographic');
@@ -40,12 +40,12 @@ test('saved managed theme updates the actual run entry without remount, capture 
     const app = state.app, mount = state.handle, next = controls(state).find(c => c.title.text === 'Next page');
     assert.equal(next.themeId, 'accent', 'saved selection is applied on the initial mount');
     native(state, 'pointermove', next); native(state, 'pointerdown', next);
-    const held = state.app.xrb.interaction.captured(-1); assert.ok(held);
+    const held = state.app.runtime.interaction.captured(-1); assert.ok(held);
     theme = 'default';
     for (let i = 0; i < 50 && next.themeId !== theme; i++) await sleep(10);
     assert.equal(next.themeId, 'default'); assert.equal(state.app, app); assert.equal(state.handle, mount);
     assert.equal(controls(state).find(c => c.title.text === 'Next page'), next);
-    assert.equal(state.app.xrb.interaction.captured(-1), held);
+    assert.equal(state.app.runtime.interaction.captured(-1), held);
     native(state, 'pointerup', next); await state.fire(60);
     assert.deepEqual(cards(state).map(c => c.userData.launcherCard.entry.title), ['Scene 4', 'Scene 5']);
     for (let i = 0; i < 60; i++) state.tick(1500 + i * 16);

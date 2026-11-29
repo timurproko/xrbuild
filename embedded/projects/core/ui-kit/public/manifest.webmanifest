@@ -2,7 +2,7 @@
   "name": "UI Kit",
   "short_name": "UI Kit",
   "description": "Library of spatial UI controls.",
-  "start_url": "./?xrb-xr=enter",
+  "start_url": "./?app-xr=enter",
   "scope": "./",
   "display": "standalone",
   "background_color": "#000000",

@@ -7,8 +7,9 @@ import { canonicalFuturePath, nativeDirectory } from './plugin-artifacts.ts';
 import { containedPath, withinRoot } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
 import type { JobContext } from './jobs.ts';
+import { assertAppRuntime, copyAppRuntime, RUNTIME_PACKAGE } from './app-runtime.ts';
 
-const OMIT = new Set(['.git', '.gitmodules', '.xrbuild', '.artifacts', '.xrb', 'node_modules', 'dist', 'build', 'builds', 'coverage', '.cache', '.vite', 'recordings', 'logs', 'third_party']);
+const OMIT = new Set(['.app-runtime', '.git', '.gitmodules', '.xrbuild', '.artifacts', '.xrb', 'node_modules', 'dist', 'build', 'builds', 'coverage', '.cache', '.vite', 'recordings', 'logs', 'third_party']);
 const omit = (name: string) => OMIT.has(name.toLowerCase()) || /^\.xrb-manifest-.*\.tmp$/i.test(name) || /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(name);
 export const inputHash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const scriptName = (value: unknown): value is string => typeof value === 'string' && /^\w[\w:.-]*$/.test(value);
@@ -45,7 +46,7 @@ export async function embeddedDeclaration(core: string, workspaceRoot?: string) 
   if (!lockStat.isFile() || lockStat.nlink !== 1) throw new Error('Embedded lockfile must be a plain file');
   const yaml = await metadataText(await containedPath(root, 'pnpm-workspace.yaml'));
   const lines = yaml.split(/\r?\n/).map(line => line.replace(/\s+#.*$/, '').trim()).filter(line => line && !line.startsWith('#'));
-  const allowedPatterns = new Set(['projects/*', 'projects/*/*', 'plugins/*', 'plugins/*/*', 'plugins/*/samples/*']);
+  const allowedPatterns = new Set(['projects/*', 'projects/*/*', 'plugins/*', 'plugins/*/*', 'plugins/*/samples/*', RUNTIME_PACKAGE]);
   const patterns = lines.slice(1).map(line => /^-\s+(?:'([^']+)'|"([^"]+)"|([^\s]+))$/.exec(line)?.slice(1).find(Boolean));
   if (lines[0] !== 'packages:' || patterns.some(value => !value || !allowedPatterns.has(value)) || !patterns.includes('projects/*/*') || new Set(patterns).size !== patterns.length) throw new Error('Canonical packages-only embedded workspace required');
   return { root, declaration, packageManager: declaration.packageManager as string, patterns: patterns as string[] };
@@ -86,11 +87,11 @@ export async function buildInventory(root: string, filtered = false, excluded: s
 export async function embeddedInputs(core: string, excluded: string | string[] = []) {
   const root = await containedPath(canonicalFuturePath(core), 'embedded');
   const tree = await buildInventory(root, true, excluded), sdk: string[] = [];
-  for (const relative of ['packages/sdk/src', 'packages/ui-kit/src', 'packages/app-icon/src', 'packages/react/src']) {
+  for (const relative of ['packages/runtime/src', 'packages/sdk/src', 'packages/ui-kit/src', 'packages/app-icon/src', 'packages/react/src']) {
     const source = await containedPath(canonicalFuturePath(core), relative).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
     sdk.push(source ? (await buildInventory(source)).fingerprint : 'missing');
   }
-  for (const relative of ['package.json', 'pnpm-lock.yaml', 'tools/fetch-deps/deps.lock.json', 'packages/sdk/package.json', 'packages/ui-kit/package.json', 'packages/react/package.json', 'packages/control-panel/package.json', 'packages/control-panel/src/browser-build.ts', 'packages/control-panel/src/project-build.ts', 'packages/control-panel/src/embedded-inputs.ts', 'packages/control-panel/src/embedded-workspace.ts', 'packages/control-panel/src/embedded-project-state.ts', 'packages/control-panel/src/embedded-source-refresh.ts', 'packages/control-panel/src/embedded-project-output.ts', 'packages/control-panel/src/service-artifacts.ts', 'packages/control-panel/src/component-resolver.ts', 'packages/control-panel/src/plugin-manager.ts']) {
+  for (const relative of ['packages/runtime/package.json', 'packages/control-panel/src/app-runtime.ts', 'package.json', 'pnpm-lock.yaml', 'tools/fetch-deps/deps.lock.json', 'packages/sdk/package.json', 'packages/ui-kit/package.json', 'packages/react/package.json', 'packages/control-panel/package.json', 'packages/control-panel/src/browser-build.ts', 'packages/control-panel/src/project-build.ts', 'packages/control-panel/src/embedded-inputs.ts', 'packages/control-panel/src/embedded-workspace.ts', 'packages/control-panel/src/embedded-project-state.ts', 'packages/control-panel/src/embedded-source-refresh.ts', 'packages/control-panel/src/embedded-project-output.ts', 'packages/control-panel/src/service-artifacts.ts', 'packages/control-panel/src/component-resolver.ts', 'packages/control-panel/src/plugin-manager.ts']) {
     const file = await containedPath(canonicalFuturePath(core), relative).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
     if (file && (await fs.lstat(file)).nlink !== 1) throw new Error('Core build input uses a hard link');
     sdk.push(file ? inputHash(await fs.readFile(file, 'utf8')) : 'missing');
@@ -128,6 +129,10 @@ export async function prepareEmbeddedSnapshot(core: string, workspace: string, r
   if (before.fingerprint !== (await embeddedInputs(core, excluded)).fingerprint || (await buildInventory(snapshot, true, excluded)).fingerprint !== before.sourceFingerprint) throw new Error('Bundled inputs changed while copying; rebuild again');
   const config = path.join(work, 'user.npmrc'), globalConfig = path.join(work, 'global.npmrc');
   await fs.writeFile(config, '', { flag: 'wx' }); await fs.writeFile(globalConfig, '', { flag: 'wx' });
+  if (before.files.includes('pnpm-workspace.yaml')) {
+    const declaration = await embeddedDeclaration(core, snapshot);
+    if (declaration.patterns.includes(RUNTIME_PACKAGE)) await copyAppRuntime(core, workspace, path.join(snapshot, RUNTIME_PACKAGE));
+  }
   return { ...embeddedSnapshotRunner(core, workspace, work, snapshot), markWorking };
 }
 
@@ -142,8 +147,13 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
     if (process.platform === 'win32') await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, env });
     else await ctx.run('corepack', ['pnpm', ...args], { cwd, env });
   };
+  const verifyRuntime = async () => {
+    const declaration = await embeddedDeclaration(core, snapshot);
+    if (declaration.patterns.includes(RUNTIME_PACKAGE)) await assertAppRuntime(core, await containedPath(snapshot, RUNTIME_PACKAGE));
+  };
   return { work, snapshot, env,
     async install(ctx: JobContext) {
+      await verifyRuntime();
       ctx.line('Installing the frozen public embedded workspace in a writable snapshot (dependency lifecycle scripts disabled).');
       await pnpm(ctx, ['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], snapshot);
       const inspect = async (dir: string) => {
@@ -157,12 +167,15 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
         }
       };
       await inspect(snapshot);
+      await verifyRuntime();
     },
     async run(ctx: JobContext, relative: string, script: string) {
       if (!scriptName(script)) throw new Error('Invalid embedded package script');
+      await verifyRuntime();
       const cwd = await containedPath(snapshot, relative);
       assertWritablePath(core, workspace, cwd);
       await pnpm(ctx, ['run', script], cwd);
+      await verifyRuntime();
       assertWritablePath(core, workspace, path.join(snapshot, relative));
     },
   };

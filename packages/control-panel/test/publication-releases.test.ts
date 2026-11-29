@@ -100,7 +100,7 @@ test('release capability validation: legacy publishers load unchanged, incomplet
   assert.throws(() => normalizeReleaseCatalog({ revision: '', releases: [] }), /malformed/);
   const ok = normalizeReleaseCatalog({ revision: 'r1', releases: [{ releaseId: 'a', version: null, digest: 'b'.repeat(64), createdMs: 5 }], liveReleaseId: 'a' });
   assert.deepEqual(ok, { revision: 'r1', releases: [{ releaseId: 'a', version: null, digest: 'b'.repeat(64), createdMs: 5 }], requestedReleaseId: null, liveReleaseId: 'a', legacyLive: false });
-  assert.equal(normalizeReleaseCatalog({ revision: 'r1', releases: [{ releaseId: 'a', version: '1.0.0', digest: 'b'.repeat(64), createdMs: 5, url: 'https://example.test/.xrb-releases/x/a/' }] }).releases[0]!.url, 'https://example.test/.xrb-releases/x/a/', 'a preview URL is kept');
+  assert.equal(normalizeReleaseCatalog({ revision: 'r1', releases: [{ releaseId: 'a', version: '1.0.0', digest: 'b'.repeat(64), createdMs: 5, url: 'https://example.test/.app-releases/x/a/' }] }).releases[0]!.url, 'https://example.test/.app-releases/x/a/', 'a preview URL is kept');
   assert.throws(() => normalizeReleaseCatalog({ revision: 'r1', releases: [{ releaseId: 'a', version: '1.0.0', digest: 'b'.repeat(64), createdMs: 5, url: 'http://insecure.test/' }] }), /malformed/, 'only HTTPS preview URLs are accepted');
 });
 

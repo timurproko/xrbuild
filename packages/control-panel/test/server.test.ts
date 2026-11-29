@@ -156,8 +156,8 @@ test('rejects a foreign Host and cross-origin writes over HTTP', async () => {
 test('browser previews use the project icon as their favicon', async () => {
   const page = await request('GET', '/preview/demo/');
   assert.equal(page.status, 200, page.body);
-  assert.match(page.body, /<link rel="icon" type="image\/png" href="\.\/xrb-app-icon\.png\?v=[0-9a-f]{12}" data-xrb-app-icon>/);
-  const icon = await fetch(`http://127.0.0.1:${port}/preview/demo/xrb-app-icon.png`);
+  assert.match(page.body, /<link rel="icon" type="image\/png" href="\.\/app-icon\.png\?v=[0-9a-f]{12}" data-app-icon>/);
+  const icon = await fetch(`http://127.0.0.1:${port}/preview/demo/app-icon.png`);
   assert.equal(icon.status, 200);
   assert.deepEqual(Buffer.from(await icon.arrayBuffer()).subarray(0, 8), Buffer.from('89504e470d0a1a0a', 'hex'));
 });
@@ -184,7 +184,7 @@ test('publication API delegates verified WebXR builds and confirms removal', asy
   await write('projects/Apps/published/dist/index.html', '<h1>stale</h1>');
   await write('plugins/fixture-publisher/xrb-plugin.json', JSON.stringify({ title: 'Publisher', type: 'publisher', version: '0.1.0' }));
   await write('plugins/fixture-publisher/package.json', JSON.stringify({ name: 'publisher', xrBuild: { publisher: './publisher.mjs' } }));
-  await write('plugins/fixture-publisher/publisher.mjs', `import fs from 'node:fs/promises'; import path from 'node:path'; import {fileURLToPath} from 'node:url'; const state=path.join(path.dirname(fileURLToPath(import.meta.url)),'state.json'); export const publisher={name:'fixture',origin:'https://example.test',routePrefix:'apps',validate(){return []},async status(p){const live=await fs.readFile(state,'utf8').then(JSON.parse,()=>null);const published=live?.id===p.id&&live?.slug===p.slug;return {state:published?'published':'unpublished',selectedUrl:'https://example.test/apps/'+p.slug+'/',deployedUrl:published?'https://example.test/apps/'+p.slug+'/':undefined}},async publish(o){const html=await fs.readFile(path.join(o.app,'index.html'),'utf8');if(!html.includes('data-xrb-app-icon'))throw new Error('published build has no project favicon');await fs.access(path.join(o.app,'xrb-app-icon.png'));await fs.writeFile(state,JSON.stringify(o.publication));o.log('published');return {url:'https://example.test/apps/'+o.publication.slug+'/'}},async unpublish(o){await fs.rm(state,{force:true});o.log('unpublished');return {}}};`);
+  await write('plugins/fixture-publisher/publisher.mjs', `import fs from 'node:fs/promises'; import path from 'node:path'; import {fileURLToPath} from 'node:url'; const state=path.join(path.dirname(fileURLToPath(import.meta.url)),'state.json'); export const publisher={name:'fixture',origin:'https://example.test',routePrefix:'apps',validate(){return []},async status(p){const live=await fs.readFile(state,'utf8').then(JSON.parse,()=>null);const published=live?.id===p.id&&live?.slug===p.slug;return {state:published?'published':'unpublished',selectedUrl:'https://example.test/apps/'+p.slug+'/',deployedUrl:published?'https://example.test/apps/'+p.slug+'/':undefined}},async publish(o){const html=await fs.readFile(path.join(o.app,'index.html'),'utf8');if(!html.includes('data-app-icon'))throw new Error('published build has no project favicon');await fs.access(path.join(o.app,'app-icon.png'));await fs.writeFile(state,JSON.stringify(o.publication));o.log('published');return {url:'https://example.test/apps/'+o.publication.slug+'/'}},async unpublish(o){await fs.rm(state,{force:true});o.log('unpublished');return {}}};`);
   await write('plugins/publisher-two/xrb-plugin.json', JSON.stringify({ title: 'Publisher Two', type: 'publisher', version: '0.1.0' }));
   await write('plugins/publisher-two/package.json', JSON.stringify({ name: 'publisher-two', xrBuild: { publisher: './publisher.mjs' } }));
   await write('plugins/publisher-two/publisher.mjs', `import fs from 'node:fs/promises'; import path from 'node:path'; import {fileURLToPath} from 'node:url'; const state=path.join(path.dirname(fileURLToPath(import.meta.url)),'state.json'); export const publisher={name:'fixture-two',origin:'https://second.example.test',routePrefix:'apps',validate(){return []},async status(p){const live=await fs.readFile(state,'utf8').then(JSON.parse,()=>null);const published=live?.id===p.id&&live?.slug===p.slug;return {state:published?'published':'unpublished',selectedUrl:'https://second.example.test/apps/'+p.slug+'/',deployedUrl:published?'https://second.example.test/apps/'+p.slug+'/':undefined}},async publish(o){await fs.writeFile(state,JSON.stringify(o.publication));o.log('published second');return {url:'https://second.example.test/apps/'+o.publication.slug+'/'}},async unpublish(o){await fs.rm(state,{force:true});o.log('unpublished second');return {}}};`);
@@ -196,7 +196,7 @@ test('publication API delegates verified WebXR builds and confirms removal', asy
   assert.equal(published.state, 'done');
   assert.match(published.lines.join('\n'), /Building current source before publishing/);
   const publishedHtml = await fs.readFile(path.join(repo, 'projects/Apps/published/dist/index.html'), 'utf8');
-  assert.match(publishedHtml, /data-xrb-app-icon/);
+  assert.match(publishedHtml, /data-app-icon/);
   assert.match(publishedHtml, /<h1>built automatically<\/h1>/);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(repo, 'plugins/fixture-publisher/state.json'), 'utf8')), { id: manifest.publication.id, slug: 'published' }, 'publisher plugins receive only the selected identity');
   const liveProject = (await request('GET', '/api/projects/published')).json;
@@ -320,9 +320,9 @@ test('simultaneous publication requests queue and each publishes its finalized p
     async publish(options) {
       order.push(`${options.publication.slug}:start`);
       const html = await fs.readFile(path.join(options.app, 'index.html'), 'utf8');
-      assert.match(html, /<link rel="icon" type="image\/png" href="\.\/xrb-app-icon\.png\?v=[0-9a-f]{12}" data-xrb-app-icon>/);
+      assert.match(html, /<link rel="icon" type="image\/png" href="\.\/app-icon\.png\?v=[0-9a-f]{12}" data-app-icon>/);
       if (options.publication.slug === 'queue-second') assert.match(html, /second-current/, 'a queued publish rebuilds source changed after a valid receipt');
-      publishedIcons.set(options.publication.slug, await fs.readFile(path.join(options.app, 'xrb-app-icon.png')));
+      publishedIcons.set(options.publication.slug, await fs.readFile(path.join(options.app, 'app-icon.png')));
       if (options.publication.slug === 'queue-first') { reachedFirst(); await firstGate; }
       order.push(`${options.publication.slug}:end`);
       return { url: `https://example.test/apps/${options.publication.slug}/` };
@@ -793,7 +793,7 @@ test('creates a manifest for an app folder without one', async () => {
 test('serves a project entry folder for the icon studio, nothing outside it', async () => {
   const r = await request('GET', '/preview/demo/');
   assert.equal(r.status, 200);
-  assert.match(r.body, /data-xrb-app-icon/);
+  assert.match(r.body, /data-app-icon/);
   assert.match(r.body, /<h1>demo<\/h1>/);
   // The URL parser already folds %2e%2e segments (404: no such project); encoded backslashes
   // reach the static server, which refuses them (403). Either way nothing is served.
@@ -866,7 +866,7 @@ test('archived projects are full projects under "archive/<id>"; archive and unar
   assert.equal((await request('GET', '/api/projects/archive/old-check')).status, 200);
   assert.equal((await request('GET', '/api/projects/archive/old-check/icon')).status, 200);
   const archivedPreview = (await request('GET', '/preview/archive/old-check/')).body;
-  assert.match(archivedPreview, /data-xrb-app-icon/);
+  assert.match(archivedPreview, /data-app-icon/);
   assert.match(archivedPreview, /old/);
   assert.equal((await request('POST', '/api/projects/archive/old-check/archive', { body: '{}' })).status, 409, 'already archived');
 
@@ -874,7 +874,7 @@ test('archived projects are full projects under "archive/<id>"; archive and unar
   assert.equal(r.status, 200, r.body);
   assert.equal(r.json.id, 'old-check');
   const restoredHtml = await fs.readFile(path.join(repo, 'projects/Tests/old-check/index.html'), 'utf8');
-  assert.match(restoredHtml, /data-xrb-app-icon/);
+  assert.match(restoredHtml, /data-app-icon/);
   assert.match(restoredHtml, /old/);
   assert.deepEqual((await request('GET', '/api/projects')).json.archived.filter((p: any) => !p.readOnly).map((p: any) => p.id), []);
 
@@ -957,7 +957,7 @@ test('separate project and integration roots keep project discovery out of the p
       body: JSON.stringify({ folder: 'split-app', name: 'Split app' }),
     });
     assert.equal(created.status, 200, await created.text());
-    await fs.access(path.join(projects, 'projects', 'unsorted', 'split-app', 'xrb-project.json'));
+    await fs.access(path.join(projects, 'projects', 'unsorted', 'split-app', 'app.json'));
     const imported = await fetch(`http://127.0.0.1:${splitPort}/api/plugins/manage/private-plugin/samples/demo/import`, {
       method: 'POST', headers: { origin: `http://127.0.0.1:${splitPort}`, 'content-type': 'application/json' },
       body: JSON.stringify({ folder: 'private-demo', name: 'Private Demo Copy' }),
@@ -1169,18 +1169,18 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     const builtToken = 'built-preview-token-1234';
     const builtPreview = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', flat: true, fullscreen: true, monitor: 1, token: builtToken }) });
     assert.equal(builtPreview.status, 200, builtPreview.body);
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-camera'), 'orthographic');
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-mouse'), '1');
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-cursor'), 'ring');
-    const closeScope = { route: '/preview/browser-run/', token: builtToken, session: new URL(builtPreview.json.url).searchParams.get('xrb-preview-session') };
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-camera'), 'orthographic');
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-mouse'), '1');
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-cursor'), 'ring');
+    const closeScope = { route: '/preview/browser-run/', token: builtToken, session: new URL(builtPreview.json.url).searchParams.get('app-preview-session') };
     for (const bad of [{ ...closeScope, token: 'foreign-token-1234' }, { ...closeScope, route: '/preview/foreign/' }, { ...closeScope, session: 'old-session-123456' }])
       assert.equal((await request('POST', '/api/preview/close', { body: JSON.stringify(bad) })).status, 409);
     assert.equal((await request('POST', '/api/preview/close', { origin: 'https://foreign.test', body: JSON.stringify(closeScope) })).status, 403);
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-preview-route'), '/preview/browser-run/');
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-preview-token'), builtToken);
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-preview-panel'), new URL(panel.url).origin);
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-panel'), panel.url);
-    assert.equal(new URL(builtPreview.json.url).searchParams.get('xrb-project'), 'browser-run');
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-preview-route'), '/preview/browser-run/');
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-preview-token'), builtToken);
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-preview-panel'), new URL(panel.url).origin);
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-panel'), panel.url);
+    assert.equal(new URL(builtPreview.json.url).searchParams.get('app-project'), 'browser-run');
     const projectionPath = `/api/preview/projection?route=${encodeURIComponent('/preview/browser-run/')}&token=${builtToken}`;
     assert.equal((await request('GET', projectionPath)).json.projection, 'orthographic');
     const changedProjection = await request('POST', '/api/preview/projection', { body: JSON.stringify({ route: '/preview/browser-run/', token: builtToken, projection: 'perspective' }) });
@@ -1213,8 +1213,8 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     await write('projects/Apps/browser-run/xrb-project.json', JSON.stringify({ name: 'browser-run', kind: 'app', entry: 'dist', target: 'webxr', scripts: { dev: 'dev' }, inputs: ['keyboard'], display: 'desktop' }));
     const noMouse = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', token: 'no-mouse-preview-1234' }) });
     assert.equal(noMouse.status, 200, noMouse.body);
-    assert.equal(new URL(noMouse.json.url).searchParams.get('xrb-mouse'), '0', 'deselecting Mouse disables the shared cursor on the next launch');
-    assert.equal((await request('POST', '/api/preview/close', { body: JSON.stringify({ route: closeScope.route, token: 'no-mouse-preview-1234', session: new URL(noMouse.json.url).searchParams.get('xrb-preview-session') }) })).status, 409, 'windowed previews cannot close through Escape');
+    assert.equal(new URL(noMouse.json.url).searchParams.get('app-mouse'), '0', 'deselecting Mouse disables the shared cursor on the next launch');
+    assert.equal((await request('POST', '/api/preview/close', { body: JSON.stringify({ route: closeScope.route, token: 'no-mouse-preview-1234', session: new URL(noMouse.json.url).searchParams.get('app-preview-session') }) })).status, 409, 'windowed previews cannot close through Escape');
     await request('POST', '/api/run/stop', { body: '{}' });
 
     const relaunched = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', fullscreen: true, token: builtToken }) });
@@ -1234,12 +1234,12 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       const dev = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'dev', token: 'preview-token-1234' }) });
       assert.equal(dev.status, 200, dev.body);
       assert.equal(new URL(dev.json.url).origin, 'http://127.0.0.1:54321');
-      assert.equal(new URL(dev.json.url).searchParams.get('xrb-preview-route'), '/preview/browser-run/');
-      assert.equal(new URL(dev.json.url).searchParams.get('xrb-preview-token'), 'preview-token-1234');
-      assert.equal(new URL(dev.json.url).searchParams.get('xrb-panel'), panel.url);
-      assert.equal(new URL(dev.json.url).searchParams.get('xrb-project'), 'browser-run');
-      assert.equal(new URL(dev.json.url).searchParams.get('xrb-mouse'), '0', 'dev previews respect the same input selection');
-      assert.equal(new URL(dev.json.url).searchParams.get('xrb-cursor'), 'ring');
+      assert.equal(new URL(dev.json.url).searchParams.get('app-preview-route'), '/preview/browser-run/');
+      assert.equal(new URL(dev.json.url).searchParams.get('app-preview-token'), 'preview-token-1234');
+      assert.equal(new URL(dev.json.url).searchParams.get('app-panel'), panel.url);
+      assert.equal(new URL(dev.json.url).searchParams.get('app-project'), 'browser-run');
+      assert.equal(new URL(dev.json.url).searchParams.get('app-mouse'), '0', 'dev previews respect the same input selection');
+      assert.equal(new URL(dev.json.url).searchParams.get('app-cursor'), 'ring');
       assert.equal(previewed.projectId, 'browser-run');
       assert.equal(previewed.devScript, 'dev');
       assert.equal(previewed.mode, 'dev');
@@ -1270,8 +1270,12 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     assert.ok(started?.hostExe.endsWith('xrb-host.exe'));
     assert.ok(started?.hostArgs.includes('--title=native-run'));
     assert.match(started?.handProfileRunId, /^[a-zA-Z0-9-]{16,80}$/);
-    assert.equal(started?.builtUrl, `https://app.local/index.html?xrb-panel=${encodeURIComponent(`http://127.0.0.1:${port}/`)}&xrb-project=native-run&xrb-mouse=1&xrb-cursor=ring-dot&xrb-hand=off&xrb-hand-profile-run=${started.handProfileRunId}`,
-      'panel native runs carry workspace, Mouse selection and profile-run binding while still serving the built app at app.local');
+    const built = new URL(started!.builtUrl!);
+    assert.equal(built.href.split('?')[0], 'https://app.local/index.html');
+    const expected = new URLSearchParams({ panel: `http://127.0.0.1:${port}/`, project: 'native-run', mouse: '1', cursor: 'ring-dot', hand: 'off', 'hand-profile-run': started!.handProfileRunId! });
+    assert.equal(built.searchParams.size, 12);
+    for (const [key, value] of expected) for (const namespace of ['app', 'xrb']) assert.equal(built.searchParams.get(`${namespace}-${key}`), value,
+      `native runs carry workspace, input selection and profile binding for ${namespace} bundles`);
     const config = JSON.parse(await fs.readFile(started.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice(9), 'utf8'));
     assert.equal(config.handProfileRun.runId, started.handProfileRunId);
     assert.deepEqual(config.handProfileRun.profile, { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} });

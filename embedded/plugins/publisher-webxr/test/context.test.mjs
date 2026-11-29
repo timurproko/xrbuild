@@ -83,7 +83,7 @@ test('local HTTP serving exposes only owned routes, inventoried releases and ver
   const f=await fixture(t);await fs.writeFile(path.join(f.configRoot,'localhost-key.pem'),'not-a-real-private-key');await fs.writeFile(path.join(f.configRoot,'localhost-cert.pem'),'not-a-real-certificate');let handler;
   const p=await local(f.context,{startServer:async({handle})=>{handler=handle;return{close(cb){cb();}};}});t.after(()=>p.close());const c=await p.releases.catalog(pub());const release=await p.releases.publish({app:f.app,publication:pub(),version:'1.0.0',expectedRevision:c.revision});
   async function get(url){let status,body;await handler({url},{writeHead(code){status=code;},end(value){body=String(value);}});return{status,body};}
-  assert.equal((await get('/apps/demo-1/')).body,'one');assert.equal((await get(`/releases/${pub().id}/${release.releaseId}/`)).body,'one');const listing=await get('/.xrb-publications.json');assert.equal(listing.status,200);assert.equal(JSON.parse(listing.body).version,1);
+  assert.equal((await get('/apps/demo-1/')).body,'one');assert.equal((await get(`/releases/${pub().id}/${release.releaseId}/`)).body,'one');const listing=await get('/.app-publications.json');assert.equal(listing.status,200);assert.equal(JSON.parse(listing.body).version,1);
   for(const url of ['/apps/unknown/','/apps/demo-1/%2e%2e/%2e%2e/config.json',`/releases/${pub().id}/unknown/`,'/inventory.json','/../config/plugins/publisher-webxr/localhost-key.pem'])assert.equal((await get(url)).status,404);
 });
 

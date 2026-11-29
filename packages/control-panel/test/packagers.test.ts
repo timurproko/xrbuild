@@ -174,7 +174,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   t.after(async () => { await panel.debugTools.close(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
   const cardsDir = path.join(repo, 'overlay-cards'), chartsDir = path.join(repo, 'overlay-charts');
   await fs.mkdir(cardsDir); await fs.mkdir(chartsDir);
-  await fs.writeFile(path.join(cardsDir, 'cards.mjs'), 'export const cardClass="xrb-debug-card";');
+  await fs.writeFile(path.join(cardsDir, 'cards.mjs'), 'export const cardClass="app-debug-card";');
   await fs.writeFile(path.join(cardsDir, 'client.mjs'), 'export const client=true;');
   await fs.writeFile(path.join(cardsDir, 'topic-sources.mjs'), 'export const source=true;');
   await fs.writeFile(path.join(chartsDir, 'index.js'), 'export const chart=true;');
@@ -190,7 +190,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   assert.equal(out.config.debug.charts, './app-debug/charts/index.js');
   assert.deepEqual(out.config.debug.preset.cards, ['core.cameras']);
   assert.deepEqual(out.debugFiles.sort(), ['cards.mjs', 'charts', 'client.mjs', 'topic-sources.mjs'], 'the target receives the complete checked debug inventory');
-  assert.ok(done.lines.some(line => line.includes('warning: app/app-debug/cards.mjs:')));
+  assert.ok(!done.lines.some(line => line.startsWith('warning: app/')), 'neutral debug assets produce no app-branding warnings');
 });
 
 test('a package resolves old multiple input names to only the global Hand source alongside the platform', async () => {

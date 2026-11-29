@@ -9,6 +9,8 @@ import * as jsx from 'react/jsx-runtime';
 import * as THREE from 'three';
 import * as Fiber from '@react-three/fiber';
 import * as bridge from '../src/index.ts';
+import * as runtime from '../../runtime/src/index.ts';
+import * as runtimeReact from '../../runtime/src/react/index.ts';
 import * as sdk from '../../sdk/src/index.ts';
 import * as kit from '../../ui-kit/src/index.ts';
 import * as themeChoices from '../../ui-kit/src/theme-choices.ts';
@@ -39,6 +41,11 @@ export async function componentApp(root, options = {}) {
   const context = createContext({ window, document:{body:state.container}, console, URL, URLSearchParams, AbortController,
     performance:{now:()=>now}, fetch:options.fetch ?? (async()=>Response.json({version:1,publications:[]})), Response, location, ...timers });
   const dependencies = { react:{...React,default:React}, 'react/jsx-runtime':jsx, three:THREE,
+    '@app/runtime':runtime, '@app/runtime/ui':kit, '@app/runtime/ui/react':controls, '@app/runtime/ui/theme-choices':themeChoices,
+    '@app/runtime/react':{...runtimeReact,mountApp(container,children,config){
+      app=runtime.createApp(state.renderer,{...config,runtime:{...config.runtime,...options.input},autoStart:false});
+      handle=runtimeReact.mountApp(container,children,{...config,app});return handle;
+    }},
     '@react-three/fiber':Fiber, '@xr-build/sdk':sdk, '@xr-build/ui-kit':kit, '@xr-build/ui-kit/react':controls, '@xr-build/ui-kit/theme-choices':themeChoices,
     '@xr-build/react':{...bridge,mountXrbApp(container,children,config){
       app=sdk.createXrbApp(state.renderer,{...config,xrb:{...config.xrb,...options.input},autoStart:false});
@@ -50,7 +57,7 @@ export async function componentApp(root, options = {}) {
   const cache=new Map();
   async function load(name, parent=path.join(root,'src/main.tsx')) {
     if(options.aliases?.[name])name=options.aliases[name];
-    if(name==='@xr-build/ui-kit-app')name=path.join(core,'embedded/projects/core/ui-kit/src/index.ts');
+    if(name==='@xr-build/ui-kit-app'||name==='@app/ui-components')name=path.join(core,'embedded/projects/core/ui-kit/src/index.ts');
     const key=dependencies[name]?name:path.resolve(path.dirname(parent),name);
     if(cache.has(key))return cache.get(key);
     if(dependencies[name]) {
@@ -66,7 +73,7 @@ export async function componentApp(root, options = {}) {
     const source=await readFile(key,'utf8');
     if(key.endsWith('.json')){const module=new SyntheticModule(['default'],function(){this.setExport('default',JSON.parse(source));},{context});cache.set(key,module);return module;}
     const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX},fileName:key}).outputText;
-    const module=new SourceTextModule(code,{context,identifier:key,initializeImportMeta(meta){meta.env={VITE_XRB_LOCAL_PUBLICATIONS:{},...options.env};}});
+    const module=new SourceTextModule(code,{context,identifier:key,initializeImportMeta(meta){meta.env={VITE_XRB_LOCAL_PUBLICATIONS:{},VITE_APP_LOCAL_PUBLICATIONS:{},...options.env};}});
     // Return unlinked children: the VM links the shared graph exactly once. Recursively
     // linking here races when two app barrels import the same still-linking producer.
     cache.set(key,module);return module;

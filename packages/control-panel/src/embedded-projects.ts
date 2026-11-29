@@ -6,6 +6,8 @@ import { HttpError } from './http.ts';
 import { assertEditableProject, assertWritablePath } from './project-access.ts';
 import { defaultEntry, discoverAll, liveId, MANIFEST, UNSORTED, validateManifest, type Manifest, type Project } from './projects.ts';
 import { PROJECT_FOLDER } from './workspace.ts';
+import { copyAppRuntime } from './app-runtime.ts';
+import { buildInventory } from './embedded-inputs.ts';
 
 /** Project-owned asset/directory, including its complete parent chain. */
 export async function projectPath(p: Project, relative: string): Promise<string> {
@@ -75,7 +77,7 @@ export async function copyBundledProject(core: string, projects: string, p: Proj
   const files: string[] = [];
   const scan = async (relative = '') => {
     for (const entry of await fs.readdir(path.join(source, relative), { withFileTypes: true })) {
-      if (omitted(entry.name, !!manifest.scripts?.build) || entry.name.toLowerCase() === MANIFEST && !relative) continue;
+      if (omitted(entry.name, !!manifest.scripts?.build) || [MANIFEST, 'xrb-project.json'].includes(entry.name.toLowerCase()) && !relative) continue;
       const next = relative ? `${relative}/${entry.name}` : entry.name;
       if (p.manifest?.host?.recordHands && path.resolve(source, next) === path.resolve(source, p.manifest.host.recordHands)) continue;
       const file = await projectPath(p, next), stat = await fs.lstat(file);
@@ -87,6 +89,32 @@ export async function copyBundledProject(core: string, projects: string, p: Proj
   await scan(); // Validate everything before reserving any destination.
   if (manifest.icon && !files.includes(path.posix.normalize(manifest.icon))) delete manifest.icon;
   let packageText: string | undefined;
+  let needsRuntime = false;
+  const libraries = new Map<string, { source: string; files: string[]; declaration: any; folder: string }>();
+  const portableDependencies = async (declaration: any, base: string) => {
+    for (const group of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+      for (const [name, locator] of Object.entries(declaration[group] ?? {})) {
+        if (typeof locator !== 'string' || !locator.startsWith('workspace:')) continue;
+        if (name === '@app/runtime') { needsRuntime = true; declaration[group][name] = `file:${base}runtime`; continue; }
+        let library = libraries.get(name);
+        if (!library) {
+          for (const candidate of await discoverAll(p.workingRoot ?? path.join(core, 'embedded'))) {
+            if (!candidate.manifest?.componentLibrary) continue;
+            const pkg = JSON.parse(await fs.readFile(await projectFile(candidate, 'package.json'), 'utf8'));
+            if (pkg.name !== name) continue;
+            const tree = await buildInventory(candidate.dir, true);
+            const folder = `libraries/${name.replace(/^@/, '').replaceAll('/', '-')}`;
+            library = { source: candidate.dir, files: tree.files.filter(file => file.startsWith('src/')), declaration: pkg, folder };
+            libraries.set(name, library);
+            await portableDependencies(pkg, '../../');
+            break;
+          }
+          if (!library) throw new HttpError(409, `Cannot copy undeclared app library ${name}`);
+        }
+        declaration[group][name] = `file:${base}${library.folder}`;
+      }
+    }
+  };
   const packageFile = files.find(file => file.toLowerCase() === 'package.json');
   if (packageFile) {
     let declaration;
@@ -96,6 +124,7 @@ export async function copyBundledProject(core: string, projects: string, p: Proj
     declaration.name = folder;
     delete declaration.publishConfig;
     declaration.private = true;
+    await portableDependencies(declaration, './');
     packageText = JSON.stringify(declaration, null, 2) + '\n';
   }
   assertWritablePath(core, projects, destination);
@@ -109,6 +138,17 @@ export async function copyBundledProject(core: string, projects: string, p: Proj
     await fs.mkdir(path.dirname(to), { recursive: true });
     if (relative === packageFile) await fs.writeFile(to, packageText!, { flag: 'wx' });
     else await fs.copyFile(from, to, constants.COPYFILE_EXCL);
+  }
+  if (needsRuntime) await copyAppRuntime(core, projects, path.join(destination, 'runtime'));
+  for (const library of libraries.values()) {
+    const target = path.join(destination, library.folder);
+    assertWritablePath(core, projects, target); await fs.mkdir(target, { recursive: true });
+    for (const relative of library.files) {
+      const from = await projectFile({ ...p, dir: library.source }, relative), to = path.join(target, relative);
+      assertWritablePath(core, projects, to); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(from, to, constants.COPYFILE_EXCL);
+    }
+    const { name, version, type, exports, dependencies, peerDependencies } = library.declaration;
+    await fs.writeFile(path.join(target, 'package.json'), JSON.stringify({ name, version, type, exports, private: true, dependencies, peerDependencies }, null, 2) + '\n', { flag: 'wx' });
   }
   assertWritablePath(core, projects, path.join(destination, MANIFEST));
   await fs.writeFile(path.join(destination, MANIFEST), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });

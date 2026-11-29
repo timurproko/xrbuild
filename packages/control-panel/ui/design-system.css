@@ -263,7 +263,7 @@ button.xrb-swatch[data-swatch="grey"] { background: var(--c-grey); }
 button.xrb-swatch:hover:not(:disabled), button.xrb-swatch:focus-visible { transform: scale(1.15); outline: none; }
 button.xrb-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fg); }
 button.xrb-tool-button { width: 100%; height: 34px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; --fill: transparent; --edge: var(--line); }
-button.xrb-tool-button [data-xrb-icon] { display: inline-flex; align-items: center; }
+button.xrb-tool-button [data-app-icon], button.xrb-tool-button [data-xrb-icon] { display: inline-flex; align-items: center; }
 button.xrb-tool-button svg { display: block; flex: none; }
 .xrb-path { font-family: var(--font-mono); font-size: .76rem; font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: 0; }
 a.xrb-path { text-decoration: none; cursor: pointer; }

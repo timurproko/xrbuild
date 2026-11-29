@@ -6,7 +6,7 @@ import {plain,read} from './ownership.mjs';
 export function jobLog(log,secret){const scrub=m=>String(m).split(secret).join('***');return{verbose:false,debug(){},info:m=>log(scrub(m)),warn:m=>log('warning: '+scrub(m)),error:m=>log('error: '+scrub(m)),setVerbose(){}};}
 export function twaManifestData(o,options={}){return{
  ...options,packageId:o.packageId,host:o.host,name:o.title,launcherName:o.title.slice(0,12).trim(),display:'standalone',themeColor:'#000000',navigationColor:'#000000',backgroundColor:'#000000',enableNotifications:false,
- startUrl:o.scopePath+'?xrb-xr=enter',iconUrl:o.iconUrl,splashScreenFadeOutDuration:300,signingKey:{path:o.keystore,alias:o.alias},appVersion:o.version,appVersionCode:o.versionCode,shortcuts:[],generatorApp:'xr-build',fallbackType:'customtabs',features:{},fullScopeUrl:'https://'+o.host+o.scopePath,orientation:'landscape',fingerprints:[],
+ startUrl:o.scopePath+'?app-xr=enter',iconUrl:o.iconUrl,splashScreenFadeOutDuration:300,signingKey:{path:o.keystore,alias:o.alias},appVersion:o.version,appVersionCode:o.versionCode,shortcuts:[],generatorApp:'xr-build',fallbackType:'customtabs',features:{},fullScopeUrl:'https://'+o.host+o.scopePath,orientation:'landscape',fingerprints:[],
 };}
 async function gradle(command,dir,env,log){
  const args=['assembleRelease','--offline','--no-daemon','--stacktrace'];

@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Optional React components through the SDK-owned rendering runtime",
+  "description": "Deprecated core alias for @app/runtime/react",
+  "dependencies": { "@app/runtime": "workspace:*" },
   "exports": { ".": "./src/index.ts" },
   "scripts": {
     "test": "tsx --test test/*.test.tsx",

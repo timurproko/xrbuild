@@ -19,13 +19,13 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
   // Presets: Default, saved presets, and Custom while the values match none. Saved in this browser.
   const presetRow = section => renderField('Preset', `<span class="hands-preset-row" data-preset-row="${section}">
       <select data-preset="${section}" aria-label="${section === 'geometry' ? 'Transform' : 'Display'} preset"></select>
-      <button type="button" class="xrb-icon-button" data-preset-save="${section}" aria-label="Save as preset" data-xrb-icon="plus" data-no-tooltip></button>
-      <button type="button" class="xrb-icon-button" data-preset-delete="${section}" aria-label="Delete preset" data-xrb-icon="trash" data-no-tooltip></button>
+      <button type="button" class="xrb-icon-button" data-preset-save="${section}" aria-label="Save as preset" data-app-icon="plus" data-no-tooltip></button>
+      <button type="button" class="xrb-icon-button" data-preset-delete="${section}" aria-label="Delete preset" data-app-icon="trash" data-no-tooltip></button>
     </span>
     <span class="hands-preset-name" data-preset-name-row="${section}" hidden>
       <input type="text" data-preset-name="${section}" aria-label="Preset name" placeholder="Preset name" maxlength="40">
-      <button type="button" class="xrb-icon-button" data-preset-confirm="${section}" aria-label="Save preset" data-xrb-icon="check" data-no-tooltip></button>
-      <button type="button" class="xrb-icon-button" data-preset-cancel="${section}" aria-label="Cancel" data-xrb-icon="close" data-no-tooltip></button>
+      <button type="button" class="xrb-icon-button" data-preset-confirm="${section}" aria-label="Save preset" data-app-icon="check" data-no-tooltip></button>
+      <button type="button" class="xrb-icon-button" data-preset-cancel="${section}" aria-label="Cancel" data-app-icon="close" data-no-tooltip></button>
     </span>`, { tag: 'div' });
   // What the skeleton shows is one multi-select; hidden checkboxes stay the saved fields behind it.
   const DISPLAY = { showJoints: 'Joints', showBones: 'Bones', showPinchGrabIndicator: 'Pinch/grab' };

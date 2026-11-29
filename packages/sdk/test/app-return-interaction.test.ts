@@ -78,7 +78,7 @@ for (const host of [false, true]) for (const world of [false, true]) for (const 
       emit('pointerup', center);
       await new Promise((resolve) => setTimeout(resolve, 80));
       assert.equal(new URL(destination).pathname, '/launcher/', 'release navigates back');
-      assert.equal(new URL(destination).searchParams.get('xrb-camera'), finalProjection);
+      assert.equal(new URL(destination).searchParams.get('app-camera'), finalProjection);
       app.xrb.bindMouse();
       app.xrb.bindMouse();
       assert.equal(listeners.get('pointerdown')?.size, 1, 'legacy explicit binding never duplicates handlers');

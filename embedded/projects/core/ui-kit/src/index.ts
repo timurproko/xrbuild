@@ -2,4 +2,4 @@
 export { UiKitScene, type UiKitSceneProps } from './scene.tsx';
 export { uiKitTheme } from './theme.ts';
 export { componentLibrary } from './parameters.ts';
-export * from '@xr-build/ui-kit/react';
+export * from '@app/runtime/ui/react';

@@ -9,12 +9,13 @@ import { readJson as readOwnedJson } from './ownership.mjs';
 
 
 const INVENTORY_FILE = '.xrb-publications.json';
+const PUBLIC_INVENTORY = '.app-publications.json';
 const MARKER_FILE = '.xrb-publication.json';
 /** Publisher-owned release namespace at the site root: `<RELEASES_DIR>/<publicationId>/<releaseId>/` snapshots and `catalog.json`. */
 const RELEASES_DIR = '.xrb-releases';
 const CATALOG_FILE = 'catalog.json';
 const ASSET_LINKS_FILE = path.join('.well-known', 'assetlinks.json');
-const forbiddenNames = new Set(['.git', '.github', '.npmrc', '.yarnrc', '.gitconfig', '.xrbuild', '.xrb-publication.json', '.xrb-publications.json', '.xrb-releases', 'node_modules', 'xrb-project.json', 'pnpm-lock.yaml', 'package.json', 'claude.md']);
+const forbiddenNames = new Set(['.git', '.github', '.npmrc', '.yarnrc', '.gitconfig', '.xrbuild', '.xrb-publication.json', '.app-publications.json', '.xrb-publications.json', '.app-releases', '.xrb-releases', 'node_modules', 'app.json', 'xrb-project.json', 'pnpm-lock.yaml', 'package.json', 'claude.md']);
 const forbiddenExtensions = new Set(['.key', '.map', '.p12', '.pem', '.pfx']);
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 const RELEASE_ID = /^[a-z0-9]{1,16}-[0-9a-f]{12}$/;
@@ -459,7 +460,9 @@ export function createProductionPublisher(rawConfig, dependencies = {}) {
   async function writeMetadata(dir, inventory) {
     const site = siteDirectory(dir);
     await fs.mkdir(site, { recursive: true });
-    await fs.writeFile(path.join(site, INVENTORY_FILE), JSON.stringify(inventory, null, 2) + '\n');
+    const text = JSON.stringify(inventory, null, 2) + '\n';
+    await fs.writeFile(path.join(site, INVENTORY_FILE), text);
+    await fs.writeFile(path.join(site, PUBLIC_INVENTORY), text);
     const links = assetLinks(inventory, await readAssociations());
     const assetFile = path.join(site, ASSET_LINKS_FILE);
     await fs.mkdir(path.dirname(assetFile), { recursive: true });

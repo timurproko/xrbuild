@@ -16,7 +16,7 @@ test('a new workspace gets the standard layout and a starter app the panel lists
   const ws = await tmp();
   assert.equal(await isWorkspace(ws), false);
   const added = await createWorkspace(REPO, ws);
-  assert.ok(added.includes('.gitignore') && added.includes('pnpm-workspace.yaml') && added.includes(`projects/unsorted/${STARTER_APP}/xrb-project.json`));
+  assert.ok(added.includes('.gitignore') && added.includes('pnpm-workspace.yaml') && added.includes(`projects/unsorted/${STARTER_APP}/app.json`));
   assert.deepEqual(await fs.readdir(path.join(ws, 'projects')), ['.gitkeep', 'unsorted']);
   assert.equal(await isWorkspace(ws), true);
   for (const d of ['projects', 'plugins']) assert.ok((await fs.stat(path.join(ws, d))).isDirectory());
@@ -26,16 +26,16 @@ test('a new workspace gets the standard layout and a starter app the panel lists
   assert.deepEqual(projects.map((p) => [p.id, p.manifest?.name, p.manifest?.kind]), [[STARTER_APP, 'Hello XR', 'app']]);
   const pkg = JSON.parse(await fs.readFile(path.join(ws, 'projects', 'unsorted', STARTER_APP, 'package.json'), 'utf8'));
   assert.equal(pkg.name, STARTER_APP);
-  assert.equal(pkg.dependencies['@xr-build/sdk'], undefined, 'the SDK comes from the core, not a dependency');
+  assert.equal(pkg.dependencies['@app/runtime'], 'file:./runtime', 'the runtime is a standalone dependency');
   const main = await fs.readFile(path.join(ws, 'projects', 'unsorted', STARTER_APP, 'src', 'main.tsx'), 'utf8');
   const scene = await fs.readFile(path.join(ws, 'projects', 'unsorted', STARTER_APP, 'src', 'scene.tsx'), 'utf8');
-  assert.match(main, /mountXrbApp/);
+  assert.match(main, /mountApp/);
   assert.match(scene, /iconTheme\.(?:main|ring|rim)/);
   assert.equal(pkg.dependencies.react, '19.3.1');
   assert.equal(pkg.exports['.'], './src/index.ts');
   assert.doesNotMatch(main, /new THREE\.(?:PerspectiveCamera|OrthographicCamera)|addEventListener\('resize'|setAnimationLoop|xrb\.render/);
   const theme = await fs.readFile(path.join(ws, 'projects', 'unsorted', STARTER_APP, 'src', 'icon-theme.js'), 'utf8');
-  assert.match(theme, /import manifest from '\.\.\/xrb-project\.json'/);
+  assert.match(theme, /import manifest from '\.\.\/app\.json'/);
   assert.match(theme, /manifest\.iconColor/);
   const vite = await fs.readFile(path.join(ws, 'projects', 'unsorted', STARTER_APP, 'vite.config.js'), 'utf8');
   assert.doesNotMatch(vite, /XRB_CAMERA_PROJECTION|__XRB_CAMERA_PROJECTION__/);
@@ -45,7 +45,7 @@ test('a separate project repository omits private integration folders', async ()
   const ws = await tmp();
   const added = await createProjectWorkspace(REPO, ws);
   assert.ok(added.includes('pnpm-workspace.yaml'));
-  assert.ok(added.includes(`projects/unsorted/${STARTER_APP}/xrb-project.json`));
+  assert.ok(added.includes(`projects/unsorted/${STARTER_APP}/app.json`));
   await assert.rejects(fs.access(path.join(ws, 'plugins')));
   assert.deepEqual((await fs.readFile(path.join(ws, 'pnpm-workspace.yaml'), 'utf8')).trim().split(/\r?\n/), ['packages:', '  - projects/*/*', "  - '!projects/archive/**'"]);
 });
@@ -65,7 +65,7 @@ test('creating into an existing folder only adds what is missing', async () => {
 test('a new project takes its name, and an existing folder or a bad name is refused', async () => {
   const ws = await tmp();
   await createProject(REPO, ws, 'globe', 'Globe <Demo>');
-  const m = JSON.parse(await fs.readFile(path.join(ws, 'projects', 'unsorted', 'globe', 'xrb-project.json'), 'utf8'));
+  const m = JSON.parse(await fs.readFile(path.join(ws, 'projects', 'unsorted', 'globe', 'app.json'), 'utf8'));
   assert.equal(m.name, 'Globe <Demo>');
   assert.match(await fs.readFile(path.join(ws, 'projects', 'unsorted', 'globe', 'index.html'), 'utf8'), /<title>Globe &lt;Demo&gt;<\/title>/);
   await assert.rejects(createProject(REPO, ws, 'globe'), ProjectRefused);
@@ -94,7 +94,7 @@ test('New project retains the canonical template after embedded starter retireme
   assert.equal(catalog.projects.filter(p => p.origin === 'bundled').length, 7);
   assert.equal(await fs.readFile(preserved, 'utf8'), 'preserve personal state');
   const plan = await embeddedWorkspacePlan(REPO);
-  assert.equal(plan.packages.length, 6); assert.ok(!plan.packages.some(p => p.relative === 'projects/unsorted/test'));
+  assert.equal(plan.packages.length, 7); assert.ok(!plan.packages.some(p => p.relative === 'projects/unsorted/test'));
 });
 
 test('a plugin sample imports as an independent project in the plugins section', async t => {

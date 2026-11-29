@@ -99,7 +99,9 @@ test('workspace plugins: preferences, metadata, safe icons and settings', async 
     await fs.mkdir(path.join(dir, 'samples', 'bad'));
     await fs.writeFile(path.join(dir, 'samples', 'bad', 'xrb-project.json'), '{}');
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Tracker', type: 'input', version: '0.1.0', panel: { samples: [{ id: 'bad', path: 'samples/bad' }] } }));
-    await assert.rejects(pluginMeta(workspace, 'input-tracker'), /invalid xrb-project.json/);
+    await assert.rejects(pluginMeta(workspace, 'input-tracker'), /invalid xrb-project\.json/);
+    await fs.writeFile(path.join(dir, 'samples', 'bad', 'app.json'), '{}');
+    await assert.rejects(pluginMeta(workspace, 'input-tracker'), /invalid app\.json/);
   } finally {
     await fs.rm(workspace, { recursive: true, force: true });
   }

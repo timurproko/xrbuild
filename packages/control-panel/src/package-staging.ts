@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
-import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, copyContent, verifyContent, RUNTIME_MANIFEST } from './package-content.ts';
@@ -74,7 +74,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     if (generatedIcon) tag = tag.replace(/(["'])\.\/xrb-app-icon\.png(\?[^"']*)?\1/i, (_match, quote, query = '') => `${quote}./app-icon.png${query}${quote}`);
     return tag.replace(/\bdata-xrb-app-icon\b/gi, 'data-app-icon');
   }).replace(/<meta\b[^>]*>/gi, tag => tag.replace(/(\bname=["'])xrb-app-card(["'])/gi, '$1app-card$2').replace(/\bdata-xrb-description\b/gi, 'data-app-description'));
-  if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, neutral);
+  if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true);
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   if (runtime) await copyContent(runtime, path.join(folder, 'runtime'));

@@ -106,7 +106,7 @@ test('hooks reject use outside the bridge without starting an SDK runtime', asyn
   try {
     await root.configure({ gl: componentRenderer(f.renderer), frameloop: 'never', dpr: 1 });
     root.render(<Catch><Probe /></Catch>); await settle();
-    assert.match(error!.message, /require mountXrbApp/);
+    assert.match(error!.message, /require mountApp/);
     assert.equal(f.app.isRunning, false);
     await new Promise<void>((resolve) => unmountComponentAtNode(f.renderer.domElement, () => resolve()));
   } finally { console.error = log; f.app.dispose(); }

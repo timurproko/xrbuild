@@ -1,5 +1,5 @@
 import type { PluginSetting, SettingValue } from './plugin-manager.ts';
-import { validMeshCapabilities, type MeshCapability } from '../../sdk/src/hand-mesh-protocol.ts';
+import { validMeshCapabilities, type MeshCapability } from '../../runtime/src/hand-mesh-protocol.ts';
 export interface HandMeshSetting extends PluginSetting { changeMode?: 'live' | 'reprepare' }
 
 /** One optional mesh producer, never an input provider or skeleton modifier. */

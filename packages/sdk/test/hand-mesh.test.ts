@@ -58,7 +58,7 @@ test('mesh visual maps the final pose once, respects appearance and disposes top
   panel.update({ mode: 'world', center: new THREE.Vector3(1, 2, 3), scale: 2 }, camera);
   const original = visual.children.length; visual.updateMeshes([], panel); assert.equal(visual.children.length, original);
   visual.applyAppearance({ boneColorLinear: [.1, .2, .3], opacity: .6 }); visual.updateMeshes([surface()], panel);
-  const group = visual.getObjectByName('xrb-hand-mesh')!, mesh = group.children[0] as THREE.Mesh;
+  const group = visual.getObjectByName('app-hand-mesh')!, mesh = group.children[0] as THREE.Mesh;
   assert.deepEqual((mesh.geometry.getAttribute('position').array as Float32Array), surface().positions);
   assert.deepEqual(group.matrix.elements, panel.toWorld.elements);
   const material = mesh.material as THREE.MeshStandardMaterial; assert.equal(material.opacity, 1); assert.equal(material.transparent, false); assert.equal(material.side, THREE.FrontSide); assert.equal(material.color.g, .2);
