@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { Xrb, type XrbView } from '../src/index.ts';
+import { AppDebug, Xrb, type XrbView } from '../src/index.ts';
 import { wantsAutoEnter, type XrMode } from '../src/webxr.ts';
 
 const g = globalThis as Record<string, unknown>;
@@ -94,6 +94,14 @@ test('without WebXR the page keeps the desktop view and has no headset mode', as
   assert.equal(xrb.stereo, false);
   await xrb.enterXR();  // nothing to enter
   assert.equal(xrb.presenting, false);
+  assert.ok(Object.hasOwn(xrb, 'debug'), 'debug is initialized on the Xrb instance, not its prototype');
+  assert.ok(xrb.debug instanceof AppDebug);
+  assert.equal(xrb.debug.declare('app.example.counters', {
+    title: 'Counters', group: 'Game', kind: 'metrics', fields: [{ key: 'score', label: 'Score' }],
+  }), false, 'the documented API is available without a host');
+  assert.equal(xrb.debug.publish('app.example.counters', { score: 42 }), false);
+  assert.throws(() => xrb.debug.declare('core.frame', { title: 'Frame', group: 'Game', kind: 'metrics', fields: [] }), /namespace/);
+  xrb.dispose();
 });
 
 test('a headset offering passthrough enters an immersive-ar session with optional hand tracking', async () => {

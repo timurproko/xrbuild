@@ -20,7 +20,7 @@ test('README imports from the SDK exist', () => {
 test('README xrb.<member> uses exist on Xrb', () => {
   const members = new Set([...code.matchAll(/\bxrb\.(\w+)/g)].map((m) => m[1]));
   const own = ['currentHands', 'sceneHands', 'currentEyes', 'fps', 'renderMs', 'handsObject', 'cursorObject', 'hands', 'view', 'pointer',
-    'interaction', 'channel', 'host', 'display', 'icon'];  // instance fields, not on the prototype
+    'interaction', 'channel', 'host', 'display', 'icon', 'debug'];  // instance fields, not on the prototype
   for (const m of members) assert.ok(m in sdk.Xrb.prototype || own.includes(m), `README uses xrb.${m}`);
   for (const m of ['platform', 'onPlatform', 'handCapabilities', 'handStatus']) assert.ok(members.has(m) || README.includes(`xrb.${m}`), `README documents xrb.${m}`);
 });
