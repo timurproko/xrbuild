@@ -36,6 +36,9 @@ void produce(Input* input) noexcept {
     using Clock = std::chrono::steady_clock;
     const auto origin = Clock::now();
     auto rateStart = origin;
+    auto nextDebug = origin;
+    const bool debugAvailable = input->host->size >= offsetof(XrbHost, debug_watched) + sizeof(input->host->debug_watched)
+      && input->host->publish_debug && input->host->debug_watched;
     uint64_t tick = 0;
     uint32_t rateFrames = 0;
     float hz = 0;
@@ -56,6 +59,15 @@ void produce(Input* input) noexcept {
         if (elapsed >= 1) { hz = float(rateFrames / elapsed); rateFrames = 0; rateStart = begin; }
         const std::string text = "SYNTHETIC ONLY / " + input->config.scenario + (rejected ? " / invalid poses rejected" : " / panel metres; no camera");
         status(*input, XRB_INPUT_RUNNING, hz, text.c_str());
+      }
+      // Diagnostics never construct values or publish when no board watches the topic.
+      if (debugAvailable && begin >= nextDebug) {
+        nextDebug = begin + std::chrono::milliseconds(250);
+        if (input->host->debug_watched(input->host->ctx, "synthetic")) {
+          char values[128];
+          std::snprintf(values, sizeof(values), "{\"sampleHz\":%.2f,\"scenarioStep\":%llu}", double(hz), static_cast<unsigned long long>(tick - 1));
+          input->host->publish_debug(input->host->ctx, "synthetic", values);
+        }
       }
       std::unique_lock<std::mutex> lock(input->mutex);
       const auto deadline = origin + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(double(tick) / input->config.hz));

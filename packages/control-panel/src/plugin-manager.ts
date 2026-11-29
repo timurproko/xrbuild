@@ -9,6 +9,7 @@ import { MANIFEST, validateManifest, type ProjectKind } from './projects.ts';
 import { handProviderDeclarations, type HandProviderDeclaration } from './hand-provider-contract.ts';
 import { handMeshDeclaration, type HandMeshDeclaration } from './hand-mesh-contract.ts';
 import { pythonDeclaration, type PythonDeclaration } from './python-env.ts';
+import { debugTopicDeclarations, type PluginDebugTopic } from './debug-topic-contract.ts';
 
 export const PLUGIN_PREFS = 'xrb-plugins.json';
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
@@ -42,7 +43,7 @@ export const PLUGIN_TYPES = ['display', 'input', 'platform', 'publisher', 'post-
 export type PluginType = typeof PLUGIN_TYPES[number];
 export const PLUGIN_PANEL_TARGETS = ['webxr'] as const;
 export type PluginPanelTarget = typeof PLUGIN_PANEL_TARGETS[number];
-export interface PluginMeta { handMesh?: HandMeshDeclaration; /** Core-provisioned Python environment the plugin's setup may ask for. */ python?: PythonDeclaration; handProviders?: HandProviderDeclaration[]; title?: string; type?: PluginType; version?: string; hidden?: boolean; /** legacy display title */ name?: string; description?: string; settingsDescription?: string; icon?: string; glyph?: string; screenName?: string; displayMode?: string; settings?: PluginSetting[]; panelSettings?: PluginSetting[]; panelTools?: unknown[]; panelTargets?: PluginPanelTarget[]; panelProviderNames?: Record<string, string>; panelHiddenProviders?: string[]; panelSamples?: PluginSample[]; /** User-owned config/plugins/<id>/config.json schema. */ config?: PluginSetting[]; exports?: Record<string, string>; references?: Record<string, { plugin: string; export: string }> }
+export interface PluginMeta { debugTopics?: PluginDebugTopic[]; debugWarnings?: string[]; handMesh?: HandMeshDeclaration; /** Core-provisioned Python environment the plugin's setup may ask for. */ python?: PythonDeclaration; handProviders?: HandProviderDeclaration[]; title?: string; type?: PluginType; version?: string; hidden?: boolean; /** legacy display title */ name?: string; description?: string; settingsDescription?: string; icon?: string; glyph?: string; screenName?: string; displayMode?: string; settings?: PluginSetting[]; panelSettings?: PluginSetting[]; panelTools?: unknown[]; panelTargets?: PluginPanelTarget[]; panelProviderNames?: Record<string, string>; panelHiddenProviders?: string[]; panelSamples?: PluginSample[]; /** User-owned config/plugins/<id>/config.json schema. */ config?: PluginSetting[]; exports?: Record<string, string>; references?: Record<string, { plugin: string; export: string }> }
 export interface PluginPrefs { disabled: string[]; settings: Record<string, Record<string, SettingValue>>; panelSettings: Record<string, Record<string, SettingValue>>; origins?: Record<string, 'bundled' | 'workspace'> }
 const empty = (): PluginPrefs => ({ disabled: [], settings: {}, panelSettings: {} });
 
@@ -282,6 +283,7 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
   for (const field of config ?? []) if (field.shownWhen && !settings.some(setting => setting.key === field.shownWhen && setting.type === 'boolean'))
     throw new Error(`${id}: config.${field.key} shownWhen must name a boolean runtime setting`);
   return {
+    ...debugTopicDeclarations(id, raw.debugTopics),
     title: typeof raw.title === 'string' ? raw.title.trim() : undefined,
     type: raw.type,
     version: raw.version,

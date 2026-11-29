@@ -252,11 +252,12 @@ static void testPluginCatalog() {
   EXPECT(oldRejected);
   // Unknown name: the available ones can be listed.
   EXPECT(c.find(XRB_ROLE_INPUT, "missing") == nullptr);
-  EXPECT(c.names(XRB_ROLE_INPUT) == "tinput");
+  EXPECT(c.names(XRB_ROLE_INPUT).find("tinput") != std::string::npos);
+  EXPECT(c.find(XRB_ROLE_INPUT, "legacy") != nullptr);
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.0\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"1.1\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;
@@ -316,6 +317,10 @@ static void testProviderFailures() {
   EXPECT(!providers::createInput("missing", c, "{}", &sink, &in, &err));
   EXPECT(err.find("no input provider named \"missing\"") != std::string::npos && err.find("none") != std::string::npos &&
          err.find("tinput") != std::string::npos);
+  // A DLL compiled against the frozen earlier header loads, creates and runs unchanged.
+  EXPECT(providers::createInput("legacy", c, "{}", &sink, &in, &err));
+  EXPECT(providers::startInput(in, sink) && lastStatus == "legacy running");
+  in.reset();
   // A plugin input that runs: one status, one frame with hand 7.
   EXPECT(providers::createInput("tinput", c, "{}", &sink, &in, &err) && !in.builtin);
   EXPECT(providers::startInput(in, sink) && lastState == XRB_INPUT_RUNNING && frames == 1 && firstId == 7);
@@ -488,7 +493,7 @@ static void testDebugValidation() {
   using channel::DebugResult;
   EXPECT(channel::kDebug == 9 && channel::kDebugControl == 106);
   EXPECT(channel::validDebugTopic("core.frame") && channel::validDebugTopic("app.my-game.score_2"));
-  EXPECT(!channel::validDebugTopic("plugin.x.y") && !channel::validDebugTopic("core.") && !channel::validDebugTopic("core.Frame"));
+  EXPECT(channel::validDebugTopic("plugin.x.y") && !channel::validDebugTopic("core.") && !channel::validDebugTopic("core.Frame"));
   EXPECT(!channel::validDebugTopic("core.a..b") && !channel::validDebugTopic("core.-a") && !channel::validDebugTopic("app.a."));
   EXPECT(channel::validDebugTopic("app." + std::string(60, 'a')) && !channel::validDebugTopic("app." + std::string(61, 'a')));
 
@@ -537,7 +542,9 @@ static void testDebugValidation() {
   std::string many = "{\"op\":\"watch\",\"topics\":[";
   for (int i = 0; i < 70; i++) many += (i ? ",\"app.t" : "\"app.t") + std::to_string(i) + "\"";
   EXPECT(d.accept(many + "]}").topics.size() == channel::kDebugMaxWatch);
-  // Topic cap: 64 declared topics; a 65th new one is rejected, a known one may still be re-declared.
+  // Topic cap includes all reserved core names; a 65th is rejected, re-declaring remains valid.
+  for (const char* topic : channel::kDebugReservedCoreTopics)
+    EXPECT(d.accept(declareJson(topic), false).kind == DebugResult::kDeclared);
   while (d.topicCount() < channel::kDebugMaxTopics) d.accept(declareJson("app.fill" + std::to_string(d.topicCount())));
   r = d.accept(declareJson("app.one-too-many"));
   EXPECT(r.kind == DebugResult::kRejected && r.reason == "too-many-topics");
@@ -724,7 +731,7 @@ static void testDebugChannelLoopback() {
   const std::string declTest = declareJson("core.test", "record"), data1 = dataJson("core.test", "{\"fps\":1}"),
                     data2 = dataJson("core.test", "{\"fps\":2}");
   EXPECT(srv.publishDebug(declTest) && srv.publishDebug(data1));
-  EXPECT(!srv.publishDebug(declareJson("plugin.x.y")) && !srv.publishDebug(dataJson("core.nobody")));
+  EXPECT(srv.publishDebug(declareJson("plugin.x.y")) && !srv.publishDebug(dataJson("core.nobody")));
   EXPECT(!srv.publishDebug("{\"op\":\"watch\",\"topics\":[\"core.test\"]}"));  // the host does not watch
 
   const std::string watchedNone = "{\"op\":\"watched\",\"topics\":[]}", watchedTest = "{\"op\":\"watched\",\"topics\":[\"core.test\"]}";

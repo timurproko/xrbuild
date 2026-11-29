@@ -12,6 +12,8 @@
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
 import { FrameTopic } from './debug-frame.ts';
+import { AppDebug } from './debug.ts';
+export { AppDebug, type AppDebugDeclaration } from './debug.ts';
 import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { resolveCursorStyle, type CursorStyle } from './cursor-style.ts';
@@ -125,6 +127,8 @@ export class Xrb {
   readonly host: HostInfo | null;
   readonly display: DisplayInfo;
   readonly channel: HostChannel | null;
+  /** Declare/publish data-only topics in app.* for the Debug module. Invalid input throws TypeError. */
+  readonly debug: AppDebug;
   readonly hands: HandInput;
   readonly view: StereoRenderer;
   readonly pointer: PointerEmulation | null;
@@ -233,6 +237,7 @@ export class Xrb {
     this.display = this.host?.display ?? (this.xrOptions.panel ? virtualDisplay(DEFAULT_DISPLAY, this.xrOptions.panel) : DEFAULT_DISPLAY);
     this.displayLatencyMs = options.displayLatencyMs ?? 8;
     this.channel = this.host ? new HostChannel(this.host) : null;
+    this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
     this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;
     this.hands = new HandInput(options.hands);

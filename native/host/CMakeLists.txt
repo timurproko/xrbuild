@@ -94,6 +94,11 @@ target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STA
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests xrb-host)  # runs from the same folder as libcef.dll
 
+add_library(xrb_test_legacy SHARED "${XRB_PLUGIN_SDK}/tests/legacy_plugin.c")
+set_target_properties(xrb_test_legacy PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/test-plugins/legacy"
+  RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/test-plugins/legacy")
+add_dependencies(host-tests xrb_test_legacy)
+
 # Test plugins (C, DLL CRT): <out>\test-plugins\<name>\xrb_test_<name>.dll, found by host-tests.
 foreach(tp "input;1;tinput;1" "display;2;tdisplay;1" "platform;3;tplatform;1" "oldabi;1;oldabi;99")
   list(GET tp 0 tp_id)

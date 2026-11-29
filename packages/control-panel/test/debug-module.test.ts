@@ -364,6 +364,19 @@ test('Debug page, menu entry, modules and workspace presets with the plugin enab
     assert.equal(status.available, true, status.reason);
     assert.equal((await fetch(base + '/debug/')).status, 200);
     for (const module of [status.board, status.cards, status.client, status.presets, status.style, status.charts]) assert.equal((await fetch(base + module)).status, 200, module);
+    assert.equal((await fetch(base + '/debug/tools/topic-sources.mjs')).status, 200);
+    const fixture = path.join(root, 'plugins', 'topic-fixture'); await fs.mkdir(fixture, { recursive: true });
+    await fs.writeFile(path.join(fixture, 'xrb-plugin.json'), JSON.stringify({ title: 'Topic fixture', type: 'plugin', version: '1.0.0',
+      settings: [{ key: 'quality', label: 'Quality', type: 'number' }],
+      debugTopics: [{ topic: 'counter', title: 'Counter', group: 'Fixture', kind: 'metrics', fields: [{ key: 'count' }] }, { topic: 'invalid', title: 'Invalid', group: 'Fixture', kind: 'chart', fields: [] }] }));
+    const topics = await fetch(base + '/api/debug/topics');
+    assert.equal(topics.status, 200);
+    const source = (await topics.json()).plugins.find((p: any) => p.id === 'topic-fixture');
+    assert.equal(source.title, 'Topic fixture'); assert.equal(source.topics[0].topic, 'plugin.topic-fixture.counter');
+    const managed = await fetch(base + '/api/plugins/manage').then(r => r.json());
+    const plugin = managed.plugins.find((p: any) => p.id === 'topic-fixture');
+    assert.match(plugin.warnings.join(' '), /debugTopics\[1\]/);
+    assert.equal(plugin.problem, null, 'invalid topic warnings do not hide the plugin settings'); assert.equal(plugin.settings.length, 1);
     assert.equal((await fetch(base + '/debug/tools/preset-store.mjs')).status, 404, 'only browser modules are served');
     const navigation = await fetch(base + '/api/navigation').then(r => r.json());
     assert.ok(navigation.tools.some((t: any) => t.id === 'debug'));
@@ -391,6 +404,7 @@ test('with the Debug plugin disabled or absent there is no page module, menu ent
     const navigation = await fetch(base + '/api/navigation').then(r => r.json());
     assert.equal(navigation.tools.some((t: any) => t.id === 'debug'), false);
     assert.equal((await fetch(base + '/api/debug/presets')).status, 404);
+    assert.equal((await fetch(base + '/api/debug/topics')).status, 404);
     assert.equal((await fetch(base + '/debug/tools/cards.mjs')).status, 404);
     assert.equal((await fetch(base + '/charts/index.js')).status, 200, 'charts do not depend on the Debug module');
   });

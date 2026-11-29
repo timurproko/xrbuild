@@ -2,6 +2,7 @@
 import type { DebugOverlayConfig } from '../../sdk/src/debug-overlay.ts';
 import { validShortcut } from '../ui/shortcut.js';
 import { handProfile } from '../../sdk/src/hand-profile.ts';
+import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
 import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -131,12 +132,12 @@ export async function appContent(root: string, staticProjectRoot = false): Promi
 export function assertDebugAssets(app: ContentPlan, debug?: DebugOverlayConfig) {
   const files = app.files.map(file => file.relative).filter(file => /^(?:xrb|app)-debug\//i.test(file)).sort();
   const root = debug ? portableDebugConfig(debug).module.slice(2, -'/cards.mjs'.length) : '';
-  const expected = debug ? [`${root}/cards.mjs`, `${root}/charts/index.js`, `${root}/client.mjs`] : [];
+  const expected = debug ? [`${root}/cards.mjs`, `${root}/charts/index.js`, `${root}/client.mjs`, `${root}/topic-sources.mjs`] : [];
   if (JSON.stringify(files) !== JSON.stringify(expected)) throw new Error('Package debug files disagree with the frozen configuration');
 }
 
 export async function debugContent(cardsDir: string, chartsDir: string) {
-  return { cards: await plan(cardsDir, ['cards.mjs', 'client.mjs']), charts: await plan(chartsDir, ['index.js']) };
+  return { cards: await plan(cardsDir, ['cards.mjs', 'client.mjs', 'topic-sources.mjs']), charts: await plan(chartsDir, ['index.js']) };
 }
 
 /** Strict portable shape: never copy launch URLs, local paths or incidental workspace metadata. */
@@ -189,7 +190,7 @@ export async function stagedContentFingerprint(root: string): Promise<string> {
 }
 
 /** Only selected provider configuration; do not ship incidental project state. */
-export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; debug?: DebugOverlayConfig } }) {
+export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
   if (!o.config) throw new Error('the desktop package needs the effective host configuration');
   const selection = o.selection, selected = new Set([selection.input, ...(selection.inputs ?? []), selection.display, selection.platform].filter(Boolean));
   for (const id of selected) if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error('Invalid package provider identity');
@@ -212,7 +213,14 @@ export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand
     throw new Error('Package configuration must contain portable JSON values');
   };
   const plugins = Object.fromEntries(Object.entries(o.config.plugins).filter(([key]) => selected.has(key)).map(([key, value]) => [key, inspect(value)]));
-  const config = { ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  const debugTopics: PluginDebugConfig = {};
+  for (const [provider, entry] of Object.entries(o.config.debugTopics ?? {})) {
+    if (!selected.has(provider)) continue;
+    const checked = debugTopicDeclarations(entry.id, entry.topics);
+    if (checked.debugWarnings.length) throw new Error('Invalid packaged debug topics');
+    debugTopics[provider] = { id: entry.id, topics: checked.debugTopics };
+  }
+  const config = { ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

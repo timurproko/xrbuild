@@ -173,6 +173,14 @@ int main() {
   };
   // What the host does with provider callbacks (any thread).
   providers::Sink sink;
+  debugtopics::PluginTopics pluginTopics;
+  pluginTopics.send = [&](const std::string& message) { return chan.publishDebug(message); };
+  pluginTopics.isWatched = [&](const std::string& topic) { return chan.debugWatched(topic); };
+  pluginTopics.warn = [](const std::string& text) { LOGI("[debug warn] %s", text.c_str()); };
+  sink.debug = [&](const std::string& source, const std::string& topic, const std::string& values) {
+    pluginTopics.publish(source, topic, values, channel::hostTimeMs());
+  };
+  sink.debugWatched = [&](const std::string& source, const std::string& topic) { return pluginTopics.watched(source, topic); };
   sink.log = [](const std::string& source, int level, const std::string& text) {
     // "[<plugin> debug]": the panel hides a plugin's debug output unless asked for.
     LOGI("[%s%s] %s", source.c_str(), level >= XRB_LOG_ERROR ? " error" : level == XRB_LOG_WARN ? " warn" : level <= XRB_LOG_DEBUG ? " debug" : "",
@@ -263,6 +271,19 @@ int main() {
     std::string inputNames;
     for (const auto& name : sel.inputs) inputNames += (inputNames.empty() ? "" : ", ") + name;
     LOGI("[host] display %s, inputs %s, platform %s", sel.display.c_str(), inputNames.empty() ? "none" : inputNames.c_str(), sel.platform.empty() ? "none" : sel.platform.c_str());
+    // Only selected native providers receive the manifest's declarations. Provider names may
+    // differ from the owning manifest id; that mapping is supplied by the panel/package.
+    const auto debugConfig = fileCfg.find("debugTopics");
+    if (debugConfig != fileCfg.end() && debugConfig->is_object()) {
+      std::vector<std::string> selected = sel.inputs;
+      selected.insert(selected.end(), {sel.display, sel.displayFallback, sel.platform});
+      for (const auto& source : selected) {
+        const auto entry = debugConfig->find(source);
+        if (entry == debugConfig->end() || !entry->is_object()) continue;
+        const auto topics = entry->find("topics");
+        if (topics != entry->end()) pluginTopics.configure(source, jsonOr(*entry, "id", ""), topics->dump());
+      }
+    }
     auto configFor = [&](const std::string& name) {
       nlohmann::json c = hostcfg::pluginConfig(fileCfg, name, args);
       std::wstring pluginDir = dir;

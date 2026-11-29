@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { AppDebug, type AppDebugDeclaration } from '../src/debug.ts';
+import { type DebugData, type DebugDeclaration } from '../src/protocol.ts';
+const declaration: AppDebugDeclaration = { title: 'Counters', group: 'Game', kind: 'metrics', fields: [{ key: 'score', label: 'Score' }] };
+test('app debug declares data-only topics, copies input and publishes watched values on the host clock', () => {
+  const sent: Array<DebugData | DebugDeclaration> = [], watched = new Set<string>();
+  const debug = new AppDebug({ debugWatched: watched, sendDebug(message) { sent.push(message); return true; } }, () => 1234);
+  const input = structuredClone(declaration);
+  assert.equal(debug.declare('app.example.counters', input), true);
+  input.fields[0].label = 'Changed';
+  assert.equal((sent[0] as DebugDeclaration).fields[0].label, 'Score');
+  assert.equal(debug.publish('app.example.counters', { score: 1 }), false);
+  assert.equal(sent.length, 1, 'no traffic without watchers');
+  watched.add('app.example.counters');
+  const values = { score: 2 };
+  assert.equal(debug.publish('app.example.counters', values), true); values.score = 3;
+  assert.deepEqual(sent[1], { op: 'data', topic: 'app.example.counters', t: 1234, values: { score: 2 } });
+});
+test('app debug rejects namespaces, bad declarations, undeclared topics, invalid values and oversized payloads', () => {
+  const debug = new AppDebug(null);
+  for (const topic of ['core.frame', 'plugin.tracker.device', 'app.Bad', 'app.', 'app.' + 'a'.repeat(61)]) assert.throws(() => debug.declare(topic, declaration), TypeError);
+  assert.throws(() => debug.declare('app.example', { ...declaration, kind: 'chart' as any }), /declaration/);
+  assert.throws(() => debug.declare('app.example', { ...declaration, fields: [{ key: '1bad' }] }), /declaration/);
+  assert.throws(() => debug.declare('app.example', { ...declaration, fields: [{ key: 'score', label: 'x'.repeat(16384) }] }), /16 KiB/);
+  assert.throws(() => debug.publish('app.example', { score: 1 }), /Declare/);
+  assert.equal(debug.declare('app.example', declaration), false, 'a normal browser has no host');
+  for (const values of [{ score: NaN }, { score: Infinity }, { score: true }, { score: 'x'.repeat(201) }, { score: {} }]) assert.throws(() => debug.publish('app.example', values as any), /values/);
+  assert.throws(() => debug.publish('core.frame', {}), /namespace/);
+  const huge = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`field${i}`, 'x'.repeat(200)]));
+  assert.throws(() => debug.publish('app.example', huge), /16 KiB/);
+  assert.equal(debug.publish('app.example', { score: null }), false);
+});
