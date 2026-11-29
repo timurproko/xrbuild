@@ -54,7 +54,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
         }
       };` });
     const ready = `!!document.querySelector('#run-debug-profile #act-debug:not(:disabled)')`;
-    await navigate(`${server.url}?project=sample`, `!!document.querySelector('#act-debug')`);
+    await navigate(`${server.url}?project=sample`, ready);
     assert.equal(await evaluate(`import('/debug/tools/cards.mjs').then(x=>x.loadCards('/charts/index.js')).then(()=>true).catch(e=>String(e))`), true);
     await wait(`${ready} || __errors.length>0`);
     assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
@@ -128,21 +128,34 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     await choose('empty');
     assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /no cards/);
     await evaluate(`document.querySelector('#projects [data-id="headset"]').click()`);
-    await wait(`document.querySelector('#act-debug').disabled`);
-    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
-    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /headset/);
+    await wait(`document.querySelector('#run-card').hidden`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug')`), null);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), true);
+    await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
+    await wait(`!!document.querySelector('#act-debug') && !document.querySelector('#run-card').hidden`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'empty', 'supported apps restore their saved profile');
     assert.deepEqual(await evaluate(`__errors`), []);
   });
   assert.equal(server.panel.jobs.list().length, 0, 'viewing and profile changes start no jobs');
 });
 
-for (const mode of ['disabled', 'absent']) test(`app Debug card stays visible when its module is ${mode}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden when its module is ${mode}`,  { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
   const server = await fixture(t, mode);
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`${server.url}?project=sample`, `!!document.querySelector('#act-debug:disabled') && document.querySelector('#run-debug-empty').textContent.includes('unavailable')`);
-    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
-    assert.equal(await evaluate(`document.querySelector('#run-debug-open')`), null);
+    await navigate(`${server.url}?project=sample`, `document.querySelectorAll('#projects .proj').length===3 && document.querySelector('#run-card').hidden`);
+    await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), true);
+    assert.equal(await evaluate(`document.querySelector('#act-debug')`), null);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`), '');
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 0);
+    // Lifecycle warnings must remain visible without resurrecting an unavailable Debug heading.
+    const run = { ...server.panel.runner.state(), warning: 'Host needs attention.' };
+    server.hub.send('run', run);
+    for (let i = 0; i < 100 && await evaluate(`document.querySelector('#run-warning').hidden`); i++) await sleep(20);
+    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
+    assert.equal(await evaluate(`document.querySelector('.run-debug-heading').hidden`), true);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), true);
+    assert.match(await evaluate(`document.querySelector('#run-warning').textContent`), /Host needs attention/);
   });
   assert.equal(server.panel.jobs.list().length, 0);
 });

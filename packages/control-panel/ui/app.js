@@ -2548,8 +2548,8 @@ function renderRun() {
 }
 
 // ---- Debug card ---------------------------------------------------------------------------
-// The selected app always keeps its Debug card and header profile choice. Only supported apps with a
-// preset watch topics, and only from their own running host; None and unavailable states stay visible.
+// Supported apps keep their Debug card and header profile choice, including when stopped or set to None.
+// Unavailable Debug is hidden; presets watch topics only from the selected app's own running host.
 const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, key: '', loading: null };
 const debugPresetKey = (p) => `panel.debugPreset.${preferenceId(p)}`;
 const debugChoice = (p) => { try { return localStorage.getItem(debugPresetKey(p)) ?? ''; } catch { return ''; } };
@@ -2585,7 +2585,8 @@ function renderDebugCard(p, running) {
   const box = $('#run-debug'), r = state.run;
   const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
   debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
-  const profile = $('#run-debug-profile'), markup = p ? debugSelect(p) : '';
+  $('.run-debug-heading').hidden = !resolved;
+  const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
   // Status events arrive frequently: do not replace a focused/open dropdown on each update.
   if (profile.dataset.markup !== markup) { profile.innerHTML = markup; profile.dataset.markup = markup; }
   const key = preset ? JSON.stringify([p.id, preset.cards]) : '';
@@ -2594,19 +2595,15 @@ function renderDebugCard(p, running) {
     if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client });
   }
   const message = $('#run-debug-empty');
-  message.hidden = !p || !!preset?.cards.length;
-  message.textContent = !p ? '' : !debugView.status ? 'Loading debug profiles…'
-    : !debugView.status.available ? 'Debug is unavailable. Enable the Debug plugin in Plugins.'
-    : isHeadset(p.manifest) ? 'Debug is not available for headset apps.'
-    : !resolved ? 'Debug profiles are unavailable.'
-    : !preset ? 'Debug is off. Select a profile to show diagnostic cards.'
+  message.hidden = !resolved || !!preset?.cards.length;
+  message.textContent = !resolved ? '' : !preset ? 'Debug is off. Select a profile to show diagnostic cards.'
     : 'This profile has no cards. Add cards on the Debug page.';
-  return !!p;
+  return !!resolved;
 }
 /** The per-app Debug preset choice: the global default, a preset or None. */
 function debugSelect(p) {
   const resolved = resolvedDebug(p);
-  if (!resolved) return '<label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" disabled><option>Unavailable</option></select></label>';
+  if (!resolved) return '';
   const doc = debugView.presets, choice = debugChoice(p), fallback = doc.presets.find((x) => x.id === doc.defaultPreset);
   const value = choice === 'none' ? 'none' : resolved?.fallback || !choice ? '' : choice;
   const options = [['', `Default (${fallback?.name ?? 'first'})`], ...doc.presets.map((x) => [x.id, x.name]), ['none', 'None']];

@@ -1,13 +1,14 @@
 # Debug
 
 The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
-and save as a **preset**. Each app keeps a permanent **Debug** card across Develop, Publish, Build and Settings.
+and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.
 Its header's right-hand dropdown selects the preset, whose cards show live values while that app runs
 and empty values while stopped.
 
-Debug comes from the embedded **Debug** plugin. With the plugin disabled in **Plugins**, its menu entry and page
-are unavailable; the app's Debug card stays visible with an explanation and a disabled profile selector.
-Unsupported headset apps also keep the card with an explanation. Opening the page starts nothing and writes nothing.
+Debug comes from the embedded **Debug** plugin. When Debug is unavailable, the app page hides the entire Debug
+block instead of showing an unavailable selector or rebuild/enable explanation. Disabled or absent plugins and
+unsupported headset apps also hide it. Supported apps still keep it while stopped or set to None.
+Opening the Debug page starts nothing and writes nothing.
 
 ## The board
 
