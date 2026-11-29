@@ -14,6 +14,24 @@ import { decodeMessage } from '../../sdk/src/protocol.ts';
 import { handsMessage, openHand } from '../../sdk/test/fixtures.ts';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+test('packaged apps read neutral hand metadata while legacy in-panel aliases remain supported', () => {
+  const g = globalThis as any;
+  const keys = ['innerWidth', 'innerHeight', 'location', '__XRB_HOST__', '__APP_HAND_POLICY__', '__APP_HAND_PROFILE__', '__APP_HAND_PROFILE_FROZEN__'];
+  const previous = Object.fromEntries(keys.map(k => [k, g[k]]));
+  Object.assign(g, { innerWidth: 1280, innerHeight: 720, location: { href: 'https://example.test/', search: '' }, __XRB_HOST__: undefined, __APP_HAND_POLICY__: 'webxr', __APP_HAND_PROFILE__: handProfile({ sizeFactor: .65 }), __APP_HAND_PROFILE_FROZEN__: true });
+  const renderer = { domElement: { style: {}, addEventListener() {}, removeEventListener() {} }, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {} } as any;
+  const app = createXrbApp(renderer, { autoStart: false, xrb: { pointer: false } });
+  try {
+    const runtime = app.xrb as any;
+    assert.equal(runtime.managedHandPolicy, true);
+    assert.equal(runtime.handIngress.ready, true);
+    assert.equal(runtime.handIngress.profile.sizeFactor, .65);
+  } finally {
+    app.dispose();
+    for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});
+
 test('Apply crosses the real isolated preview API and SDK subscription into a running managed fake-provider app', async () => {
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-app-'));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'); await fs.mkdir(core);

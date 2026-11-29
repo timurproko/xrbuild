@@ -18,8 +18,9 @@ function deferred() {
 }
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/plugin-sources-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'plugin-sources-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (relative: string, data: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' ? data : JSON.stringify(data)); return file; };
   for (const [owner, origin] of [['core/embedded', 'Bundled'], ['user', 'Workspace']]) {
     await write(`${owner}/plugins/shared/xrb-plugin.json`, { title: `${origin} fixture`, type: 'publisher', version: '1.0.0', config: [{ key: 'active', label: 'Active', type: 'boolean', default: false }] });
@@ -213,6 +214,28 @@ test('linked lock leaves are refused without modifying their targets', async t =
   assert.equal(await fs.readFile(target, 'utf8'), 'preserve lock target');
   assert.deepEqual(await fs.readFile(file), saved); assert.equal(changes, 0);
   await fs.unlink(lock);
+});
+
+test('Windows delete-pending preference locks are retryable refusals without touching existing state', { skip: process.platform !== 'win32' }, async t => {
+  const f = await fixture(t), file = path.join(f.workspace, 'xrb-plugins.json'), lock = `${file}.lock`;
+  const saved = await fs.readFile(file); await fs.writeFile(lock, 'other writer');
+  const open = fs.open, denied = Object.assign(new Error('Delete-pending lock'), { code: 'EPERM' });
+  const mocked = t.mock.method(fs, 'open', async (target, flags, mode) => {
+    if (String(target) === lock && flags === 'wx') throw denied;
+    return open(target, flags, mode);
+  });
+  let changes = 0;
+  try {
+    await assert.rejects(updatePluginPrefs(f.workspace, () => { changes++; }, f.core), error => error instanceof Error && /lock exists/.test(error.message) && error.cause === denied);
+    assert.equal(changes, 0);
+    assert.deepEqual(await fs.readFile(file), saved);
+    assert.equal(await fs.readFile(lock, 'utf8'), 'other writer');
+    assert.equal((await fs.readdir(f.workspace)).some(name => name.endsWith('.tmp')), false);
+  } finally { mocked.mock.restore(); }
+  await fs.unlink(lock);
+  await updatePluginPrefs(f.workspace, prefs => { changes++; prefs.settings.recovered = { value: true }; }, f.core);
+  assert.equal(changes, 1); assert.deepEqual((await readPluginPrefs(f.workspace)).settings.recovered, { value: true });
+  await assert.rejects(fs.access(lock));
 });
 
 test('independent preference writers preserve unrelated settings without lost updates', async t => {

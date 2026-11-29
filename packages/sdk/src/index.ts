@@ -211,7 +211,7 @@ export class Xrb {
     this.renderer = renderer;
     this.host = getHostInfo();
     const launch = new URLSearchParams(globalThis.location?.search ?? '');
-    this.managedHandPolicy = launch.has('xrb-hand') || (globalThis as { __XRB_HAND_POLICY__?: unknown }).__XRB_HAND_POLICY__ !== undefined;
+    this.managedHandPolicy = launch.has('xrb-hand') || ((globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ ?? (globalThis as { __XRB_HAND_POLICY__?: unknown }).__XRB_HAND_POLICY__) !== undefined;
     this.mouseEnabled = options.mouse !== false && this.host?.mouseEnabled !== false && launch.get('xrb-mouse') !== '0';
     this.cursorStyle = resolveCursorStyle(launch.get('xrb-cursor') ?? options.cursor);
     this.cursorObject = new MouseCursor({ style: this.cursorStyle });
@@ -239,7 +239,7 @@ export class Xrb {
     const host = this.host;
     this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;
     this.hands = new HandInput(options.hands);
-    this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __XRB_HAND_POLICY__?: unknown }).__XRB_HAND_POLICY__));
+    this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ ?? (globalThis as { __XRB_HAND_POLICY__?: unknown }).__XRB_HAND_POLICY__));
     this.interaction = new Interactor(options.interaction);
     const mesh = !this.icon && this.handIngress.policy === 'native' ? meshRuntime(this.host?.handMeshRuntimeJson) : null;
     if (mesh) this.meshClient = new HandMeshClient(mesh);
@@ -293,8 +293,8 @@ export class Xrb {
   }
 
   private configureHandProfile(): void {
-    const g = globalThis as { __XRB_HAND_PROFILE__?: unknown; __XRB_HAND_PROFILE_FROZEN__?: boolean };
-    const scope = !this.host && !g.__XRB_HAND_PROFILE_FROZEN__ ? previewHandScope(globalThis.location?.search ?? '') : null;
+    const g = globalThis as { __APP_HAND_PROFILE__?: unknown; __APP_HAND_PROFILE_FROZEN__?: boolean; __XRB_HAND_PROFILE__?: unknown; __XRB_HAND_PROFILE_FROZEN__?: boolean };
+    const scope = !this.host && !(g.__APP_HAND_PROFILE_FROZEN__ ?? g.__XRB_HAND_PROFILE_FROZEN__) ? previewHandScope(globalThis.location?.search ?? '') : null;
     const expectedNative = this.host && new URLSearchParams(globalThis.location?.search ?? '').has('xrb-hand-profile-run');
     if (expectedNative && !this.host?.handProfileRunId) {
       this.handIngress.ready = false; this.showHandProblem('Rebuild the host and relaunch to use Hands adjustments.', true); return;
@@ -318,7 +318,7 @@ export class Xrb {
       this.channel?.onHandProfile(value => this.handProfileReceiver?.receive(value));
       if (scope) this.handProfileTransport = subscribeHandProfile(scope.endpoint, value => this.handProfileReceiver?.receive(value));
     } else {
-      try { apply(handProfile(this.host?.handProfileJson ? JSON.parse(this.host.handProfileJson) : g.__XRB_HAND_PROFILE__), false); }
+      try { apply(handProfile(this.host?.handProfileJson ? JSON.parse(this.host.handProfileJson) : g.__APP_HAND_PROFILE__ ?? g.__XRB_HAND_PROFILE__), false); }
       catch (error) { this.handIngress.ready = false; this.showHandProblem(`Hands profile: ${(error as Error).message}`, true); }
     }
   }

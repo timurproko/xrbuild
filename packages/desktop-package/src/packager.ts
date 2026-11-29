@@ -1,9 +1,10 @@
-import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PackagerBuildOptions } from '../../control-panel/src/packagers.ts';
-import { appContent, hostContent, pluginContent, copyContent, verifyContent, iconContent, plainPath, portableHostConfig, assertDebugAssets, assertPackageDestination, stagedContentFingerprint } from '../../control-panel/src/package-content.ts';
+import { copyContent, plainPath, assertDebugAssets, assertPackageDestination, stagedContentFingerprint, type ContentPlan } from '../../control-panel/src/package-content.ts';
+import { buildDelivery } from '../../control-panel/src/build-pipeline.ts';
+import { archiveVerifiedFolder } from '../../control-panel/src/target-access.ts';
 
 const invalidFile = /[\\/:*?"<>|\x00-\x1f]/g;
 const safeName = (value: string) => {
@@ -11,32 +12,40 @@ const safeName = (value: string) => {
   return /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(name) ? `app-${name}` : name;
 };
 
-function archive(folder: string, file: string): Promise<void> {
-  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  const command = `$ErrorActionPreference='Stop'; Compress-Archive -Path (Join-Path ${quote(folder)} '*') -DestinationPath ${quote(file)} -CompressionLevel Optimal`;
-  return new Promise((resolve, reject) => {
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true }, (error, _stdout, stderr) => {
-      if (error) reject(new Error(`could not create the desktop package: ${stderr.trim() || error.message}`));
-      else resolve();
-    });
-  });
+async function inputFolder(o: PackagerBuildOptions) {
+  const root = path.join(path.dirname(o.workDir), 'package-inputs');
+  await assertPackageDestination(root, [o.app, o.runtimeDir, ...Object.values(o.pluginDirs ?? {}), ...(o.icon ? [o.icon] : []), ...(o.debug ? [o.debug.cardsDir, o.debug.chartsDir] : [])].filter(Boolean));
+  await fs.mkdir(root, { recursive: true });
+  return path.join(await fs.mkdtemp(path.join(root, 'desktop-')), 'inputs');
+}
+
+function stagedContent(o: PackagerBuildOptions, prefix: string): ContentPlan {
+  if (!o.stagedTree) throw new Error('Desktop target requires a verified staged tree');
+  return { root: path.join(o.stagedTree.root, prefix), files: Object.entries(o.stagedTree.files)
+    .filter(([file]) => file.startsWith(`${prefix}/`))
+    .map(([file, hash]) => ({ relative: file.slice(prefix.length + 1), hash })) };
 }
 
 /** Materialises the portable folder before it is zipped. Exported for focused tests. */
 export async function stageDesktopPackage(o: PackagerBuildOptions, folder: string): Promise<{ id: string; title: string; version: string }> {
   if (!o.runtimeDir) throw new Error('the desktop package needs the host runtime');
-  const config = portableHostConfig(o);
+  if (!o.stagedTree) {
+    // Compatibility entry point still uses the same pipeline; only the format-only target sees inputs.
+    let metadata!: { id: string; title: string; version: string };
+    await buildDelivery({ name: 'desktop-package', async build(staged) { metadata = await stageDesktopPackage(staged, folder); return { file: folder, sizeBytes: 0 }; } }, { ...o, out: folder }, await inputFolder(o));
+    return metadata;
+  }
+  const config = JSON.parse(await fs.readFile(path.join(o.stagedTree.root, 'config.json'), 'utf8'));
   const title = o.identity.title || o.projectName;
   const id = o.identity.id || safeName(title);
   const version = o.identity.version || '0.1.0';
   if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Package version must be dotted numbers');
-  const runtime = await hostContent(o.runtimeDir), app = await appContent(o.app);
+  const runtime = stagedContent(o, 'runtime'), app = stagedContent(o, 'app');
   assertDebugAssets(app, config.debug);
-  const plugins = await Promise.all(o.plugins.map(async name => ({ name, content: await pluginContent(o.pluginDirs?.[name] ?? path.join(o.runtimeDir, 'plugins', name)) })));
+  const plugins = o.plugins.map(name => ({ name, content: stagedContent(o, `plugins/${name}`) }));
   const sources = [o.runtimeDir, o.app, ...plugins.map(plugin => plugin.content.root), ...(o.icon ? [o.icon] : [])];
-  const iconHash = o.icon ? await iconContent(o.icon) : null;
   await assertPackageDestination(folder, sources);
-  await fs.mkdir(path.dirname(folder), { recursive: true });
+  // The pipeline/target caller owns the destination parent.
   // Reserve an entirely new folder. Never reset or recursively delete caller data.
   await fs.mkdir(folder);
   await copyContent(runtime, folder);
@@ -46,10 +55,8 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ id, title, version, executable: 'xrb-host.exe' }, null, 2) + '\n', { flag: 'wx' });
   if (o.icon) {
     await fs.copyFile(o.icon, path.join(folder, 'app-icon.png'), constants.COPYFILE_EXCL);
-    if (await iconContent(o.icon) !== iconHash || await iconContent(path.join(folder, 'app-icon.png')) !== iconHash) throw new Error('Package icon changed during staging');
   }
   await fs.writeFile(path.join(folder, 'README.txt'), `${title} ${version}\r\n\r\nExtract the whole folder, then run xrb-host.exe.\r\n`, { flag: 'wx' });
-  await Promise.all([verifyContent(runtime), verifyContent(app), ...plugins.map(plugin => verifyContent(plugin.content))]);
   return { id, title, version };
 }
 
@@ -69,7 +76,8 @@ export const packager = {
     if (typeof identity.version !== 'string' || !/^\d+(\.\d+){1,3}$/.test(identity.version)) errors.push({ field: 'version', message: 'the version must be dotted numbers' });
     return errors;
   },
-  async build(o: PackagerBuildOptions) {
+  async build(o: PackagerBuildOptions): Promise<{ file: string; sizeBytes: number }> {
+    if (!o.stagedTree) return buildDelivery(packager, o, await inputFolder(o));
     const sources = [o.runtimeDir, o.app, ...Object.values(o.pluginDirs ?? {}), ...(o.icon ? [o.icon] : [])];
     await assertPackageDestination(o.workDir, sources); await assertPackageDestination(o.out, sources);
     await fs.mkdir(o.workDir, { recursive: true });
@@ -80,7 +88,7 @@ export const packager = {
     await plainPath(file, true);
     o.log(`desktop folder: ${stage}`);
     const staged = await stagedContentFingerprint(stage);
-    await archive(stage, temporary);
+    await archiveVerifiedFolder(stage, temporary);
     if (await stagedContentFingerprint(stage) !== staged) throw new Error('Package staging changed during archive creation');
     await plainPath(temporary);
     // Exclusive atomic publication on the same filesystem. Existing versions are preserved.

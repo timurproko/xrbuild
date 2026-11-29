@@ -18,6 +18,8 @@ import { fixture, settle } from './fixture.ts';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+// Consumers in separately installed embedded workspaces must use the renderer's React for hooks/act.
+export { React as componentReact };
 
 export async function componentApp(root, options = {}) {
   Object.assign(globalThis, { innerWidth: 800, innerHeight: 450 });
@@ -73,7 +75,17 @@ export async function componentApp(root, options = {}) {
   const module=await load(`./${options.entry??'main.tsx'}`);await link(module);await module.evaluate();await settle();
   return {...state,window,classes,location,exports:module.namespace,get app(){return app;},get handle(){return handle;},pending,
     async importEntry(entry='index.ts'){const imported=await load(`./${entry}`);if(imported.status==='unlinked')await link(imported);if(imported.status!=='evaluated')await imported.evaluate();return imported.namespace;},
-    clock(value){now=value;},async fire(delay){for(const [id,timer]of [...pending])if(timer.delay===delay){if(!timer.repeat)pending.delete(id);timer.fn();}await settle();},
+    clock(value){now=value;},async fire(delay){
+      const previous=globalThis.IS_REACT_ACT_ENVIRONMENT;globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+      try{
+        // A fixed sleep can expire while Fiber is still rendering a time-sliced update.
+        // Flush the renderer's React queue before tests inspect timer-driven scene changes.
+        await React.act(async()=>{
+          for(const [id,timer]of [...pending])if(timer.delay===delay){if(!timer.repeat)pending.delete(id);timer.fn();}
+          await settle();
+        });
+      }finally{if(previous===undefined)delete globalThis.IS_REACT_ACT_ENVIRONMENT;else globalThis.IS_REACT_ACT_ENVIRONMENT=previous;}
+    },
     async dispose(){await handle?.dispose();app?.dispose();},
   };
 }
