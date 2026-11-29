@@ -72,7 +72,7 @@ The primary menu SHALL offer Debug when the debug plugin is enabled. The page SH
 
 #### Scenario: Plugin disabled
 - **WHEN** the debug plugin is absent or disabled
-- **THEN** the menu has no Debug entry and the app page shows no Debug card
+- **THEN** the menu has no Debug entry and the selected app's Debug card remains visible with an unavailable explanation and no active profile selector or editor link
 
 ### Requirement: Debug presets are stored in the workspace
 
@@ -92,7 +92,7 @@ Presets SHALL be stored in the selected workspace, not the browser. The presets 
 
 ### Requirement: Each app selects a debug preset
 
-An app's personal run settings SHALL offer the global default, any preset, or None. The app page SHALL show the app's resolved preset live in a Debug card in place of the Analytics card and Cameras toggle.
+An app's personal run settings SHALL offer the global default, any preset, or None through a dropdown on the right of its Debug card header, not in Develop controls. The selected app's Debug card SHALL remain visible across workflow tabs and run states. Unsupported apps SHALL show an unavailable explanation without enabling debug. Choices SHALL retain existing per-app persistence and launch/package semantics.
 
 #### Scenario: App with its own preset
 - **WHEN** an app selects Cameras and is started
@@ -100,11 +100,31 @@ An app's personal run settings SHALL offer the global default, any preset, or No
 
 #### Scenario: App set to None
 - **WHEN** an app selects None
-- **THEN** its page shows no Debug card and nothing watches debug topics for it
+- **THEN** its Debug card and header dropdown remain visible with an off explanation, and nothing watches debug topics for it
 
 #### Scenario: Selected preset was deleted
 - **WHEN** an app's selected preset no longer exists
 - **THEN** the app uses the global default and its setting shows that fallback
+
+#### Scenario: App stopped or another workflow tab selected
+- **WHEN** the app is stopped or the person switches between Develop, Publish, Build and Settings
+- **THEN** its Debug card and dropdown remain available and preset cards show their no-data states
+
+#### Scenario: Uncluttered header
+- **WHEN** the app's Debug card is shown
+- **THEN** its header offers the dropdown with an accessible name but no visible Profile label or Open Debug link
+
+#### Scenario: Widget headings
+- **WHEN** debug widgets are rendered on the app page, Debug page or hosted overlay
+- **THEN** each widget header shows its title without the repeated source-group subtitle, and the Debug library retains source grouping
+
+#### Scenario: Change profile while running
+- **WHEN** a person selects another profile in the Debug header while the selected app runs
+- **THEN** its page immediately shows that profile and saves the choice for future launches and packages without changing the running overlay snapshot
+
+#### Scenario: Another app is running
+- **WHEN** a person selects an app other than the running app
+- **THEN** the Debug header and cards belong to the selected app and do not display the other app's live data
 
 ### Requirement: A shortcut toggles the debug overlay in any hosted app
 
