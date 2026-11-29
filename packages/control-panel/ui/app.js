@@ -1917,6 +1917,7 @@ function renderDetail(force = false) {
   const el = $('#detail');
   const p = selected();
   const toolsMenu = $('#project-tools-menu');
+  const toolsHadFocus = document.activeElement === $('#project-tools');
   if (!toolsMenu.hidden && (!p?.manifest || toolsMenu.dataset.project !== p.id)) closeMenu();
   if (!p && state.view === 'archive') {
     el.innerHTML = '';
@@ -2031,6 +2032,8 @@ function renderDetail(force = false) {
   if (toolsButton && !toolsMenu.hidden) {
     openFloating(toolsMenu, { anchor: toolsButton, focus: false });
     toolsButton.setAttribute('aria-expanded', 'true');
+  } else if (toolsButton && toolsHadFocus) {
+    toolsButton.focus({ preventScroll: true });
   }
   // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
   $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await api('POST', `${projectUrl(p.id)}/open-folder`); }));

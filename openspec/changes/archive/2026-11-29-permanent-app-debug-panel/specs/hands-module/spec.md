@@ -2,11 +2,11 @@
 
 ### Requirement: Unified hands presets menu
 
-Hands SHALL offer one presets menu from a stacked-presets icon at the end of the side panel's tab bar, on the Setup, Transform, Display and Mesh tabs only. A preset SHALL store the skeleton provider and every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in the selected workspace, and presets saved earlier in a browser SHALL be imported once.
+Hands SHALL offer one presets menu from an outlined-sliders icon at the end of the side panel's tab bar, on the Setup, Transform, Display and Mesh tabs only. A preset SHALL store the skeleton provider and every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in the selected workspace, and presets saved earlier in a browser SHALL be imported once.
 
 #### Scenario: Where the presets menu shows
 - **WHEN** the person switches between the Hands side-panel tabs
-- **THEN** the shared stacked-presets icon shows on Setup, Transform, Display and Mesh, is hidden on Log and retains its Presets accessible label
+- **THEN** the shared outlined-sliders icon shows on Setup, Transform, Display and Mesh, is hidden on Log and retains its Presets accessible label
 
 #### Scenario: Older presets
 - **WHEN** the browser holds presets saved before presets moved to the workspace, including older per-tab presets

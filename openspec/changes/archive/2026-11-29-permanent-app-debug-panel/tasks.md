@@ -44,7 +44,7 @@
 - [x] 6.9 Stack Machine meters vertically as CPU, GPU, RAM and VRAM, match distinct theme-aware meter/history colors, preserve numeric severity warnings and fit normalized histories to the full graph height without changing absolute meter scales.
 - [x] 6.10 Center unconstrained flat sparklines without changing explicit scales or gaps, and share Renderer row columns for equal graph widths.
 - [x] 6.11 Give Frame matching labeled one-decimal fps/frame-time readouts and fixed FPS precision in averages/lows; bottom-align Frame/Machine histories with matching graph height and balanced padding, preserving threshold colors and real samples.
-- [x] 6.12 Match Hands preset controls to shared UI conventions with a gear icon using the standard trailing header inset, right-aligned selected checks and the exact No plugins installed. Mesh empty state, preserving all preset actions and persistence.
+- [x] 6.12 Match Hands preset controls to shared UI conventions with the approved outlined-sliders icon using the standard trailing header inset, right-aligned selected checks and the exact No plugins installed. Mesh empty state, preserving all preset actions and persistence.
 - [x] 6.13 Report missing Hands provider launch validation through a deduplicated non-blocking toast with an Open Hands action, preserving rejected launches and detailed dialogs for unexpected errors.
 - [x] 6.14 Fit Apps, Plugins, Settings, Design, Hands and Debug sidebars to their content with viewport caps and scrolling; preserve sticky positioning, resizing and independent widths.
 - [x] 6.15 Center the app Debug title, switch and dropdown with balanced spacing; expose compact dropdowns as reusable shared flags with gallery states, documentation and right-edge popup alignment, including the Design case picker.
@@ -56,22 +56,22 @@
 
 ## 7. Shared icon-triggered preset menus
 
-- [ ] 7.1 Extract reusable preset menu interaction and styling; use a dedicated stacked-presets icon, right-edge checks, keyboard navigation, inline names and context actions.
-- [ ] 7.2 Adapt Hands without changing Default protection, import, revision checks, editor drains or reset safety.
-- [ ] 7.3 Replace Debug's Presets form/tab with the same header icon menu beside Library and Overlay; preserve selection, rename/add/duplicate/delete, default assignment, reset and conflict handling.
-- [ ] 7.4 Cover shared menu behavior and saved settings in browser tests, and update gallery/documentation/specs and acceptance outcomes.
+- [x] 7.1 Extract reusable preset menu interaction and styling; use the approved outlined-sliders icon, right-edge checks, keyboard navigation, inline names and context actions.
+- [x] 7.2 Adapt Hands without changing Default protection, import, revision checks, editor drains or reset safety.
+- [x] 7.3 Replace Debug's Presets form/tab with the same header icon menu beside Library and Overlay; preserve selection, rename/add/duplicate/delete, default assignment, reset and conflict handling.
+- [x] 7.4 Cover shared menu behavior and saved settings in browser tests, and update gallery/documentation/specs and acceptance outcomes.
 
 ## 8. Explicit per-app Debug settings
 
 - [x] 8.1 Keep Debug preset and enable switch only in the permanent card header; remove duplicate app Settings controls without changing component edits or saved choices.
-- [ ] 8.2 Default fresh preferences to Off, retain explicit legacy choices and remembered profiles, and pass none or the selected preset to launch/package requests without changing frozen running overlays.
-- [ ] 8.3 Cover Off defaults, absence of duplicate Settings controls, persistence and launch payloads with browser tests and matching docs/specs.
+- [x] 8.2 Default fresh preferences to Off, retain explicit legacy choices and remembered profiles, and pass none or the selected preset to launch/package requests; section 14 scopes explicit live changes while packages remain independent.
+- [x] 8.3 Cover Off defaults, absence of duplicate Settings controls, persistence and launch payloads with browser tests and matching docs/specs.
 
 ## 9. Unified shared range components
 
-- [ ] 9.1 Provide native range enhancement and automatic dynamic installation with shared track/thumb/hover/focus geometry, preserving bounds, keyboard, disabled and change behavior.
-- [ ] 9.2 Reuse plain, filled and hue variants throughout the UI, with consistent line height and a softer fill distinct from the thumb; show gallery variants and document the component.
-- [ ] 9.3 Cover programmatic updates, disabled/bounded ranges, shared geometry and hover/focus in browser/unit checks.
+- [x] 9.1 Provide native range enhancement and automatic dynamic installation with shared track/thumb/hover/focus geometry, preserving bounds, keyboard, disabled and change behavior.
+- [x] 9.2 Reuse plain, filled and hue variants throughout the UI, with consistent line height and a softer fill distinct from the thumb; show gallery variants and document the component.
+- [x] 9.3 Cover programmatic updates, disabled/bounded ranges, shared geometry and hover/focus in browser/unit checks.
 
 ## 10. Capture preview controls
 
@@ -80,17 +80,16 @@
 - [x] 10.3 Provide separate camera and IR/RGB selectors using actual published stream identities; never substitute another device or mode for missing data.
 - [x] 10.4 Cover multi-camera/mode selection, empty and disconnected states in targeted unit/browser checks and documentation.
 
-## 11. Stereo Panel capture diagnostics
+## Deferred private-provider integration (outside this core delivery)
 
-- [ ] 11.1 Inspect the Stereo Panel provider's available tracking telemetry and expose its most useful real measurements under Capture without hardware activation or fabricated values; keep private provider changes in their owning repository.
-- [ ] 11.2 Cover source availability and telemetry grouping with targeted tests and document any provider-side dependency.
+Stereo Panel capture telemetry remains unimplemented: its separately owned private provider declares no debug topics or publisher. That provider must add real measurements and its own source-availability tests in a separate managed change before core can display them. This pull request includes no private provider code, hardware activation or fabricated fallback telemetry.
 
 ## 12. Independent configurable widget instances
 
 - [x] 12.1 Replace palette checkboxes with draggable, keyboard-addable items; allow repeated topics with independent stable instance IDs, order, deletion and configuration, preserving legacy presets.
 - [x] 12.2 Configure Camera and IR/RGB in a Debug-only gear dropdown before close, persist each instance's choices, and render configured output without controls in app Debug cards and frozen overlays.
 - [x] 12.3 Use Camera singular, aligned palette grips/labels, shared section-heading typography and Hands-matched spacing; use shared empty-note styling with Drag widgets here. and No widgets added. copy.
-- [ ] 12.4 Reconcile docs/specs and cover repeated drag/drop, saved distinct configurations, snapshot/packaging compatibility and preserved source filtering.
+- [x] 12.4 Reconcile docs/specs and cover repeated drag/drop, saved distinct configurations, snapshot/packaging compatibility and preserved source filtering.
 
 ## 13. Snapped widget widths (one or two grid blocks)
 
@@ -100,22 +99,22 @@
 
 ## 14. Explicit live overlay preset selection
 
-- [ ] 14.1 Make an explicit app-header preset change update that same app's current running overlay without relaunching or retargeting another app; support Off and preserve packaged/offline snapshots.
-- [ ] 14.2 Keep instance configuration, binary widths and selected camera modes consistent between the app card and selected live overlay, with lifecycle/disposal safeguards and focused coverage.
-- [ ] 14.3 Update launch-snapshot requirements/docs to distinguish explicit live selection from unrelated preset edits and offline behavior.
+- [x] 14.1 Make an explicit app-header preset change update that same app's current running overlay without relaunching or retargeting another app; support Off and preserve packaged/offline snapshots.
+- [x] 14.2 Keep instance configuration, binary widths and selected camera modes consistent between the app card and selected live overlay, with lifecycle/disposal safeguards and focused coverage.
+- [x] 14.3 Update launch-snapshot requirements/docs to distinguish explicit live selection from unrelated preset edits and offline behavior.
 
 ## 15. Shared overlay defaults and live controls
 
-- [ ] 15.1 Use shared overlay defaults across presets, replace screen Fill placement with Center (preserving legacy preferences), and add linked percentage stepper/slider for precise opacity on Debug.
-- [ ] 15.2 Expose position, size and opacity controls for an enabled overlay during a run, scoped to that run without rewriting shared defaults or packaged snapshots.
-- [ ] 15.3 Move shortcut configuration from Settings to Debug Overlay with a reusable click-to-record button, readable keys, cancellation and inline validation instead of an editable text field/native validity popup; retain saved shortcuts and revision protection.
-- [ ] 15.4 Cover global defaults, live options, center placement, precision, shortcut capture and compatibility, and reconcile docs/specs.
+- [x] 15.1 Use shared overlay defaults across presets, replace screen Fill placement with Center (preserving legacy preferences), and add linked percentage stepper/slider for precise opacity on Debug.
+- [x] 15.2 Expose position, size and opacity controls for an enabled overlay during a run, scoped to that run without rewriting shared defaults or packaged snapshots.
+- [x] 15.3 Move shortcut configuration from Settings to Debug Overlay with a reusable click-to-record button, readable keys, cancellation and inline validation instead of an editable text field/native validity popup; retain saved shortcuts and revision protection.
+- [x] 15.4 Cover global defaults, live options, center placement, precision, shortcut capture and compatibility, and reconcile docs/specs.
 
 ## 16. Settings save-state and shared stepper consistency
 
 - [x] 16.1 Show a right-aligned Not saved label for explicit-save configuration cards only while values differ from saved values; preserve unrelated group drafts and clear the label on reversion or successful save.
 - [x] 16.2 Replace filled stepper triangles with open dropdown-matched chevrons and neutral foreground hover colors; render shortcuts as Ctrl+D rather than Ctrl+KeyD without changing stored key codes.
-- [ ] 16.3 Reconcile UI docs/specs and cover unsaved state, stepper visual consistency and readable shortcut display.
+- [x] 16.3 Reconcile UI docs/specs and cover unsaved state, stepper visual consistency and readable shortcut display.
 
 ## 17. Ordered presets and consistent inline names
 

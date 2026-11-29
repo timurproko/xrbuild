@@ -10,11 +10,11 @@ The app's Debug card can disappear when debugging is off, and its profile select
 - Move the existing per-app preset dropdown into the right side of the Debug header without a tooltip, visible Profile label or Open Debug link.
 - Remove repeated group subtitles and no-app-running notes from widgets while preserving library grouping and actionable diagnostics.
 - Share the Debug page's responsive widget grid and preset ordering with the app's Debug card, adapting columns to available width.
-- Preserve saved choices, default/deleted-preset fallback, launch/package selection and frozen running overlays; connect only to the selected app's own run.
+- Preserve saved choices, first-preset/deleted-preset fallback and launch/package selection; explicit header or toolbar choices may change only the same managed running overlay, while packages and unrelated runs stay independent.
 - Combine Debug's Presets, Library and Overlay into one right sidebar with shared tabs. Show lowercase lifecycle status only in the header after maintenance indicators, without repeated board titles or running text.
 - Load the self-contained Debug module from checked source without requiring installed application-component rebuilds, while retaining installed-runtime checks for other modules.
 
-- Give Debug a framed widget area, quiet library checkboxes, a centered dedicated background-session Play/Stop control and a resizable right sidebar matching Hands.
+- Give Debug a framed widget area, a quiet repeatable-widget palette, a centered dedicated background-session Play/Stop control and a resizable right sidebar matching Hands.
 - Match app/editor preset lists and add an app Debug enable switch that disables profile selection and shows only Debug is off. while retaining the previous profile.
 - Use shared close-icon sizing, pointer-versus-keyboard switch focus, stable longest-option profile sizing and balanced header spacing. Hide disabled-plugin Library entries without altering saved cards, and show centered drag grips with filled destination-slot previews and persistent idle Run-button chrome.
 - Stack Machine meters vertically as CPU, GPU, RAM and VRAM with matching distinct bar/trace colors and full-height observed-range histories; use stable one-decimal Frame readouts, bottom-aligned graphs, centered flat sparklines and equal Renderer graph widths.

@@ -21,7 +21,7 @@ test('Calibration uses shared loading, aligned controls and no purpose copy', { 
       await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, name + '.png'), Buffer.from(data, 'base64'));
     };
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=window.fetch; window.fetch=(url,...args)=>url==='/api/calibration'?new Promise(resolve=>{window.releaseCalibration=()=>resolve(originalFetch(url,...args));}):originalFetch(url,...args);` });
-    await browser.navigate(`http://127.0.0.1:${port}/calibration/`, 'typeof releaseCalibration === "function"');
+    await browser.navigate(`http://127.0.0.1:${port}/calibration/`, 'typeof releaseCalibration === "function"', { loading: true });
     // Loading is delayed now; hold initialization past the shared threshold before checking it.
     for(let i=0;i<40&&await browser.evaluate("document.getElementById('calibration-loading').hidden");i++) await new Promise(resolve=>setTimeout(resolve,25));
     assert.equal(await browser.evaluate("document.getElementById('calibration-loading').hidden"), false);

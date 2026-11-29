@@ -549,11 +549,15 @@ The Mesh tab SHALL follow Display and offer an Add layer single-choice picker of
 
 ### Requirement: Resizable side panel
 
-A splitter between the viewer and the side panel SHALL resize the panel by pointer drag or arrow keys, remember the width and redraw the viewer without blank frames. Hands and Debug SHALL share a 340-pixel default panel width independent of initial stacked layouts, retain independent saved widths and clamp resizing to the shared compact sidebar minimum of 270 pixels. Tabs SHALL prefer labels, then switch together to Setup gear, Transform 3D axes, Display eye, Mesh hand and Log console icons. Only if the icons cannot fit SHALL tabs move into a more menu, keeping the selected tab visible and retaining accessible names.
+A shared splitter SHALL resize Hands and Debug sidebars by pointer or keyboard, retain independent saved widths and redraw without blank frames. Both SHALL default to 340px, clamp to the 270px compact minimum and preserve defaults across stacked layouts. Hands tabs SHALL prefer labels, then shared icons, then overflow only when icons cannot fit, retaining selection and accessible names.
 
 #### Scenario: Narrow side panel
 - **WHEN** the person drags the splitter until not every tab fits
 - **THEN** all tabs first become icons without an overflow button, and only further narrowing moves the last tabs into the more menu; choosing one there selects it
+
+#### Scenario: Icon identities
+- **WHEN** Hands tabs switch from labels to icons
+- **THEN** Setup uses a gear, Transform uses 3D axes, Display uses an eye, Mesh uses a hand and Log uses a console
 
 ### Requirement: Viewer display menu
 
@@ -589,7 +593,7 @@ Hands SHALL offer one presets menu from a sliders icon at the end of the side pa
 
 ### Requirement: Presets menu contents
 
-The presets menu SHALL list Default first and then the saved presets, with a check on the selected preset, then Add preset below a line, then Reset to defaults below another line. A saved preset SHALL offer Rename, Duplicate and Delete on right-click; Default SHALL offer only Duplicate.
+The presets menu SHALL list presets in persisted draggable order, with the first serving as the implicit app default and a right-edge check on the selected preset, then Add preset below a line, then Reset to defaults below another line. Alt+ArrowUp/ArrowDown SHALL provide keyboard reordering; reorder SHALL preserve selection and revisions. A saved preset SHALL offer Rename, Duplicate and Delete on right-click; Default SHALL offer only Duplicate.
 
 #### Scenario: Saving custom values as a preset
 - **WHEN** the person chooses Add preset and confirms a name
@@ -609,7 +613,7 @@ The presets menu SHALL list Default first and then the saved presets, with a che
 
 #### Scenario: Deleting the selected preset
 - **WHEN** the person deletes the preset that is selected
-- **THEN** Default becomes the selected preset
+- **THEN** the first remaining preset becomes selected, with the protected Default still available
 
 ### Requirement: Viewer grid opacity default
 

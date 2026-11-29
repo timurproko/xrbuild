@@ -236,7 +236,7 @@ The Apps Input dropdown SHALL display Hands for the existing hand-input option. 
 
 ### Requirement: Module navigation paints its shell independently
 
-Switching among Apps, Hands, Debug, Calibration, Plugins, Settings and developer-only Design SHALL show the shared header without waiting for slow data requests or remote fonts. A shared Loading presentation SHALL appear only after 400 milliseconds and remain until critical content initialization and required document resources settle. Pending content SHALL preserve layout measurements while hidden and inert, without blocking shell navigation or independent background status scans. During pending loads only the title and page menu SHALL remain visible in the header; status/maintenance labels, FPS and all other header controls SHALL return only after readiness.
+Apps, Hands, Debug, Calibration, Plugins, Settings and Design SHALL paint their shared header independently. Pending headers SHALL show only title and page menu. Shared Loading SHALL appear only after 400 ms and persist until critical content and required resources settle. Pending content SHALL preserve layout while hidden and inert, without blocking menu navigation or independent background status scans.
 
 #### Scenario: Delayed module data
 
