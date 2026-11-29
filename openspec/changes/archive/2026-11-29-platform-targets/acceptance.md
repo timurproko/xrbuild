@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "Headset signing preserves existing identities and versioned output, keeps generations and caches under the output root, and never installs tools or activates a device implicitly.",
     "Target documentation describes payload-manifest resolution, the compatibility period, explicit tool provisioning and the unchanged nested-local-package source-staging limitation."
   ],
-  "archiveDigest": "e58aba02a279121e2447df686f9cf7f735fd5727cfa9e3ccbba21fc14a58a105",
-  "specDigest": "81498224dec11b2709f3d246352b1e00e9debe75320250e706427fbb415d3700",
+  "archiveDigest": "e385de0032c02f572b84ada39ff2bb34eacddc51ff1acca4720d3706b7ec897c",
+  "specDigest": "725a3f798c9fdaefce15c4ce7fb9fd75cd5a46fcf6841a84edd1278ea5a89ec9",
   "tasksDigest": "7acdee67517362f8b417b6a497b9895aace02888c257f240ca990e53f90dcec2",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
