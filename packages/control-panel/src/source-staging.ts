@@ -6,6 +6,7 @@ import { buildInventory } from './embedded-inputs.ts';
 import { assertPackageDestination, digest, plainPath, stagedContentFingerprint } from './package-content.ts';
 import { prepareDelivery } from './build-pipeline.ts';
 import { verifyDelivery } from './delivery-gates.ts';
+import { writeSourceStart } from './source-start.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 
 export interface StagedSourceTree {
@@ -50,15 +51,27 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   if (typeof manager !== 'string' || !/^pnpm@9\.\d+\.\d+(?:\+sha\d+\.[a-zA-Z0-9]+)?$/.test(manager)) throw new Error('Source export requires an exact pnpm 9 packageManager');
   // Only canonical lock metadata is portable. Hooks, patches, catalogs and overrides need explicit migration.
   if (Object.keys(lock).some(key => !['lockfileVersion', 'settings', 'importers', 'packages', 'snapshots'].includes(key))) throw new Error('Custom lockfile configuration is not portable');
-  const packages: Array<{ from: string; to: string; pkg: any; importer: any; inventory: Awaited<ReturnType<typeof buildInventory>> }> = [];
+  const packages: Array<{ from: string; to: string; pkg: any; importer: any; exclusions: string[]; inventory: Awaited<ReturnType<typeof buildInventory>> }> = [];
   const bySource = new Map<string, string>(), importers: Record<string, any> = {};
-  const add = async (from: string, to: string): Promise<string> => {
+  const add = async (from: string, to: string, lockedVersion?: string): Promise<string> => {
     const previous = bySource.get(from); if (previous) return previous;
     if (!inside(owner, from)) throw new Error('Local source dependency escapes its owning workspace');
     await plainPath(from);
     const pkg = await readJson(path.join(from, 'package.json'));
     const key = slash(path.relative(lockRoot, from)) || '.';
-    const original = lock.importers?.[key];
+    let original = lock.importers?.[key];
+    if (!original && lockedVersion?.startsWith('file:')) {
+      const snapshot = lock.snapshots?.[`${pkg.name}@${lockedVersion}`];
+      if (!snapshot) throw new Error(`${key}: missing locked local package snapshot`);
+      original = {};
+      // A file dependency installs production dependencies, not its author's development tools.
+      delete pkg.devDependencies;
+      for (const group of ['dependencies', 'optionalDependencies']) for (const [name, specifier] of Object.entries(pkg[group] ?? {})) {
+        const version = snapshot[group]?.[name];
+        if (!version) throw new Error(`${key}: missing locked local dependency ${name}`);
+        (original[group] ??= {})[name] = { specifier, version };
+      }
+    }
     if (!original) throw new Error(`${key}: missing frozen lockfile importer`);
     const importer = structuredClone(original);
     if (Object.keys(importer).some(key => !groups.includes(key as typeof groups[number]))) throw new Error(`${key}: unsupported lockfile importer configuration`);
@@ -74,7 +87,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
         const dependency = path.resolve(from, reference);
         if (inside(from, dependency) && dependency !== from) local.push(slash(path.relative(from, dependency)));
         const destination = name === '@app/runtime' ? 'vendor/runtime' : `vendor/package-${packages.length}-${bySource.size}`;
-        const target = await add(dependency, destination);
+        const target = await add(dependency, destination, version);
         const relative = slash(path.posix.relative(to, target)) || '.';
         pkg[group][name] = `workspace:*`;
         entry.specifier = 'workspace:*'; entry.version = `link:${relative}`;
@@ -83,8 +96,9 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     // No ambient install hooks/configuration or exports of unrelated generated state.
     if (pkg.pnpm || pkg.workspaces) throw new Error(`${key}: custom package-manager configuration requires migration`);
     if (to === '.') pkg.packageManager = manager;
+    if (pkg.name === '@app/runtime') local.push('test');
     const inventory = await buildInventory(from, true, local);
-    packages.push({ from, to, pkg, importer, inventory }); importers[to] = importer;
+    packages.push({ from, to, pkg, importer, exclusions: local, inventory }); importers[to] = importer;
     return to;
   };
   await add(source, '.');
@@ -107,7 +121,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     for (const name of item.inventory.files) {
       if (['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'].includes(name)) continue;
       if (name.split('/').some(segment => segment.startsWith('.'))) continue;
-      if (item.to === '.' && /^(?:vendor|native)(?:\/|$)|^(?:config\.json|start\.(?:cmd|sh))$/i.test(name)) throw new Error(`${name}: reserved export destination`);
+      if (item.to === '.' && /^(?:vendor|native)(?:\/|$)|^(?:config\.json|start\.(?:cmd|sh|mjs))$/i.test(name)) throw new Error(`${name}: reserved export destination`);
       const relative = item.to === '.' && name === 'README.md' ? 'README.app.md' : name;
       const target = path.join(folder, item.to, relative);
       await fs.mkdir(path.dirname(target), { recursive: true }); await fs.copyFile(path.join(item.from, name), target, fs.constants.COPYFILE_EXCL);
@@ -129,8 +143,10 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
       await fs.copyFile(path.join(staged.stagedTree!.root, name), target, fs.constants.COPYFILE_EXCL);
     }
   }
-  for (const item of packages) if ((await buildInventory(item.from, true, packages.filter(other => other.from !== item.from && inside(item.from, other.from)).map(other => slash(path.relative(item.from, other.from))))).fingerprint !== item.inventory.fingerprint) throw new Error('App sources changed during staging; retry');
+  for (const item of packages) if ((await buildInventory(item.from, true, item.exclusions)).fingerprint !== item.inventory.fingerprint) throw new Error('App sources changed during staging; retry');
   if (await digest(lockFile) !== lockHash) throw new Error('Lockfile changed during staging; retry');
+  const nativeRequired = !!options.native && (options.native.handPolicy === 'native' || options.native.selection.display !== 'desktop' || !!options.native.selection.platform || (options.native.selection.inputs ?? [options.native.selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
+  await writeSourceStart(folder, nativeRequired, !!options.native);
   return verifySourceTree(folder, options.log);
 }
 

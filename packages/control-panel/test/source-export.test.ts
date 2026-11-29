@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { writeSourceStart } from '../src/source-start.ts';
 import { parse } from 'yaml';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { exportSource, archiveSourceDelivery } from '../src/source-export.ts';
@@ -35,6 +38,7 @@ test('source producer vendors only the frozen app closure and does not change so
   const tree = await prepareSourceDelivery(f.options, f.folder);
   assert.ok(Object.isFrozen(tree)); assert.ok(Object.isFrozen(tree.files));
   assert.ok(tree.files['src/main.js']); assert.ok(tree.files['vendor/runtime/src/index.js']);
+  for (const name of ['start.cmd', 'start.sh', 'start.mjs', 'README.md']) assert.ok(tree.files[name]);
   assert.ok(!Object.keys(tree.files).some(name => /node_modules|dist|\.env/.test(name)));
   const lock = parse(await fs.readFile(path.join(tree.root, 'pnpm-lock.yaml'), 'utf8'));
   assert.deepEqual(Object.keys(lock.importers).sort(), ['.', 'vendor/runtime']);
@@ -53,6 +57,44 @@ test('source target archives verified input and refuses changed trees', { skip: 
   assert.match(await readZipEntry(zip.file, 'vendor/runtime/package.json'), /@app\/runtime/);
   await fs.writeFile(path.join(tree.root, 'src/main.js'), 'changed');
   await assert.rejects(archiveSourceDelivery(tree, out, work, () => {}), /changed/);
+});
+
+test('generated Windows launcher installs frozen dependencies and selects browser/native paths', async t => {
+  const f = await sourceFixture(t), tree = await prepareSourceDelivery(f.options, f.folder);
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const run = (command: string, args: string[]) => { calls.push({ command, args }); return { status: 0 }; };
+  const browser = await import(pathToFileURL(path.join(tree.root, 'start.mjs')).href);
+  browser.runStart([], run, 'win32');
+  assert.deepEqual(calls.map(call => call.args.at(-1)), ['corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile', 'corepack pnpm run dev --open']);
+  assert.throws(() => browser.runStart(['--native'], run, 'win32'), /no native runtime/);
+  assert.throws(() => browser.runStart(['--bad'], run, 'win32'), /Use/);
+  assert.throws(() => browser.runStart([], () => ({ status: 1 }), 'win32'), /failed/);
+  const cmd = await fs.readFile(path.join(tree.root, 'start.cmd'), 'utf8');
+  assert.match(cmd, /where node/); assert.match(cmd, /node "%~dp0start.mjs" %\*/); assert.match(cmd, /exit \/b %errorlevel%/);
+  assert.match(await fs.readFile(path.join(tree.root, 'start.sh'), 'utf8'), /node \.\/start.mjs --browser/);
+  const nativeRoot = path.join(f.root, 'native-script'); await fs.mkdir(nativeRoot);
+  await fs.copyFile(path.join(tree.root, 'package.json'), path.join(nativeRoot, 'package.json'));
+  await writeSourceStart(nativeRoot, true, true);
+  const native = await import(pathToFileURL(path.join(nativeRoot, 'start.mjs')).href);
+  calls.length = 0; native.runStart([], run, 'win32');
+  assert.match(calls[1].args.at(-1)!, /run build$/);
+  assert.equal(calls[2].command, path.join(nativeRoot, 'native', 'app-host.exe'));
+  assert.deepEqual(calls[2].args, [`--app-dir=${path.join(nativeRoot, 'dist')}`, `--config=${path.join(nativeRoot, 'config.json')}`]);
+  assert.throws(() => native.runStart([], run, 'linux'), /requires Windows/);
+  calls.length = 0; native.runStart(['--browser'], run, 'linux');
+  assert.deepEqual(calls.at(-1), { command: 'corepack', args: ['pnpm', 'run', 'dev', '--open'] });
+});
+
+test('file-package locks convert to portable workspace links and install frozen', { skip: process.platform !== 'win32' }, async t => {
+  const f = await sourceFixture(t);
+  await f.put('app/package.json', JSON.stringify({ name: 'sample', private: true, packageManager: 'pnpm@9.15.9', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
+  const pnpm = (args: string[], cwd: string) => {
+    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, encoding: 'utf8', windowsHide: true });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  };
+  pnpm(['install', '--lockfile-only', '--ignore-scripts'], f.source);
+  const tree = await prepareSourceDelivery(f.options, f.folder);
+  pnpm(['install', '--frozen-lockfile', '--ignore-scripts', '--offline'], tree.root);
 });
 
 test('source producer includes only selected native payloads and refuses binary branding', async t => {

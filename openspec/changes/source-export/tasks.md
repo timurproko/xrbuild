@@ -7,8 +7,8 @@
 
 ## 2. Root start scripts run the export anywhere
 
-- [ ] 2.1 Generate `start.cmd` and `start.sh` and a neutral README.
-- [ ] 2.2 Cover the browser and native paths of `start.cmd` with a script test.
+- [x] 2.1 Generate `start.cmd` and `start.sh` and a neutral README.
+- [x] 2.2 Cover the browser and native paths of `start.cmd` with a script test.
 
 ## 3. Staged native files use neutral names
 
