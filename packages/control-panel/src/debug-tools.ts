@@ -1,4 +1,8 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { DebugOverlayConfig } from '../../sdk/src/debug-overlay.ts';
+import { readUserPluginConfigState } from './plugin-config.ts';
+import { validShortcut } from '../ui/shortcut.js';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolvePluginCatalog } from './extension-catalog.ts';
@@ -6,7 +10,7 @@ import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext } from './plugin-service.ts';
 
 export const DEBUG_EXPORT = 'debug-module';
-interface Instance { handle(req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean>; status?(): unknown; close?(): unknown }
+interface Instance { overlayDirectory?(): string; resolvePreset?(choice?: string): Promise<DebugOverlayConfig['preset'] | null>; handle(req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean>; status?(): unknown; close?(): unknown }
 
 /**
  * The Debug module: the core owns the /debug/ page, its route and menu entry; the enabled plugin that exports
@@ -41,11 +45,35 @@ export class DebugTools {
     })().finally(() => { this.pending = null; });
     return this.pending;
   }
+  async shortcut(): Promise<string> {
+    const catalog = await resolvePluginCatalog(this.workspace, this.core);
+    const owners = catalog.selected.filter(plugin => plugin.meta.exports?.[DEBUG_EXPORT]);
+    if (owners.length !== 1) return 'Ctrl+KeyD';
+    const state = await readUserPluginConfigState(this.workspace, owners[0].id, owners[0].meta.config ?? []);
+    const value = state.values.shortcut ?? 'Ctrl+KeyD';
+    if (!validShortcut(value)) throw new Error('Invalid Debug overlay shortcut.');
+    return value as string;
+  }
+  async resolve(choice: string | undefined, panelUrl: string): Promise<DebugOverlayConfig | undefined> {
+    if (choice === 'none') return undefined;
+    let instance: Instance;
+    try { instance = await this.get(); } catch (error) { if ((error as { code?: string }).code === 'plugin-unavailable') return undefined; throw error; }
+    const preset = await instance.resolvePreset?.(choice);
+    if (!preset) return undefined;
+    return { shortcut: await this.shortcut(), module: new URL('/debug/tools/cards.mjs', panelUrl).href, charts: new URL('/charts/index.js', panelUrl).href, preset: structuredClone(preset) };
+  }
+  async packageSnapshot(choice?: string) {
+    const config = await this.resolve(choice, 'http://127.0.0.1/');
+    if (!config) return undefined;
+    const cardsDir = (await this.get()).overlayDirectory?.();
+    if (!cardsDir) throw new Error('The Debug plugin cannot provide portable overlay files.');
+    return { config: { ...config, module: './xrb-debug/cards.mjs', charts: './xrb-debug/charts/index.js' }, cardsDir, chartsDir: path.join(this.core, 'packages/charts/src') };
+  }
   async available(): Promise<boolean> { try { await this.get(); return true; } catch { return false; } }
   async status() {
     try {
       await this.get();
-      return { available: true, board: '/debug/tools/board.mjs', cards: '/debug/tools/cards.mjs', client: '/debug/tools/client.mjs', presets: '/debug/tools/presets.mjs', style: '/debug/tools/debug.css', charts: '/charts/index.js' };
+      return { available: true, shortcut: await this.shortcut(), board: '/debug/tools/board.mjs', cards: '/debug/tools/cards.mjs', client: '/debug/tools/client.mjs', presets: '/debug/tools/presets.mjs', style: '/debug/tools/debug.css', charts: '/charts/index.js' };
     } catch (error) {
       const failure = error as Error & { code?: string };
       return { available: false, code: failure.code ?? 'plugin-load-failed', reason: failure.message };

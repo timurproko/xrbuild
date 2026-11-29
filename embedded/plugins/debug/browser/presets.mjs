@@ -20,7 +20,8 @@ export const BUILTIN_PRESETS = Object.freeze([
   Object.freeze({ id: 'everything', name: 'Everything', cards: Object.freeze(['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system', 'core.cameras']) }),
 ]);
 export const BUILTIN_IDS = new Set(BUILTIN_PRESETS.map(p => p.id));
-const copy = (preset) => ({ id: preset.id, name: preset.name, cards: [...preset.cards] });
+export const DEFAULT_OVERLAY = Object.freeze({ position: 'top', opacity: 0.7, size: 'medium' });
+const copy = (preset) => ({ id: preset.id, name: preset.name, cards: [...preset.cards], overlay: { ...(preset.overlay ?? DEFAULT_OVERLAY) } });
 
 export function defaultPresets() {
   return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy) };
@@ -36,12 +37,16 @@ export function validatePresets(value) {
   const ids = new Set(), presets = [];
   for (const preset of value.presets) {
     if (!preset || typeof preset !== 'object' || Array.isArray(preset)) fail('a preset is not an object');
-    if (Object.keys(preset).some(key => !['id', 'name', 'cards'].includes(key))) fail('unknown preset field');
+    if (Object.keys(preset).some(key => !['id', 'name', 'cards', 'overlay'].includes(key))) fail('unknown preset field');
     if (!validPresetId(preset.id) || ids.has(preset.id)) fail('preset ids must be distinct lower-case names');
     if (!validName(preset.name)) fail('a preset name is empty or too long');
     if (!Array.isArray(preset.cards) || preset.cards.length > MAX_CARDS || !preset.cards.every(validTopic) || new Set(preset.cards).size !== preset.cards.length) fail('cards must be distinct topic names');
     ids.add(preset.id);
-    presets.push({ id: preset.id, name: preset.name.trim(), cards: [...preset.cards] });
+    const overlay = preset.overlay ?? DEFAULT_OVERLAY;
+    if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'opacity', 'size'].includes(key)) ||
+      !['top', 'bottom', 'left', 'right', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) ||
+      typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid overlay options');
+    presets.push({ ...copy(preset), name: preset.name.trim() });
   }
   if (!validPresetId(value.defaultPreset) || !ids.has(value.defaultPreset)) fail('the default preset does not exist');
   return { version: PRESETS_VERSION, defaultPreset: value.defaultPreset, presets };
@@ -72,16 +77,16 @@ export function uniqueName(name, presets) {
 // ---- edits: each returns a new valid document
 
 const withPresets = (doc, presets, defaultPreset = doc.defaultPreset) => validatePresets({ version: PRESETS_VERSION, defaultPreset, presets });
-export function addPreset(doc, name, cards = []) {
+export function addPreset(doc, name, cards = [], overlay = DEFAULT_OVERLAY) {
   if (doc.presets.length >= MAX_PRESETS) throw new Error('At most 64 presets.');
   const label = uniqueName(String(name).trim() || 'Preset', doc.presets);
   const id = presetId(label, doc.presets.map(p => p.id));
-  return { document: withPresets(doc, [...doc.presets, { id, name: label, cards: [...cards] }]), id };
+  return { document: withPresets(doc, [...doc.presets, { id, name: label, cards: [...cards], overlay: { ...overlay } }]), id };
 }
 export function duplicatePreset(doc, id) {
   const source = doc.presets.find(p => p.id === id);
   if (!source) throw new Error('No such preset.');
-  return addPreset(doc, `${source.name} copy`, source.cards);
+  return addPreset(doc, `${source.name} copy`, source.cards, source.overlay);
 }
 export function renamePreset(doc, id, name) {
   if (!validName(name)) throw new Error('Enter a name of up to 60 characters.');
@@ -94,6 +99,8 @@ export function deletePreset(doc, id) {
 }
 export function setDefaultPreset(doc, id) { return withPresets(doc, doc.presets, id); }
 export function setCards(doc, id, cards) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: [...cards] } : p)); }
+
+export function setOverlay(doc, id, overlay) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, overlay: { ...overlay } } : p)); }
 
 // ---- board order
 

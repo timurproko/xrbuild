@@ -22,6 +22,8 @@ export interface HostInfo {
   handProfileJson?: string;
   /** Optional authenticated desktop-run mesh endpoint; absent from portable output. */
   handMeshRuntimeJson?: string;
+  /** Frozen debug configuration; absent for None and browser-only launches. */
+  debugJson?: string;
   /** Page-scoped native shell bridge; the host rejects non-fullscreen close requests. */
   requestClose?(): void;
   setCursorStyle?(style: 'system' | 'ring' | 'ring-dot'): void;

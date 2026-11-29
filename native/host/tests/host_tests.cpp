@@ -415,8 +415,30 @@ static void testRecordReplay() {
 }
 
 #include "shell_policy.h"
+#include "debug_shortcut.h"
 
 static void testShellPolicy() {
+  using nlohmann::json;
+  EXPECT(DebugShortcut::fromConfig(json::object()).key == 0);
+  for (const auto& invalid : {"Escape", "KeyD", "Shift+KeyD", "Ctrl+Escape", "Ctrl+Ctrl+KeyD", "F25"})
+    EXPECT(DebugShortcut::fromConfig({{"debug", {{"shortcut", invalid}}}}).key == 0);
+  auto shortcut = DebugShortcut::fromConfig({{"debug", {{"shortcut", "Ctrl+KeyD"}}}});
+  bool toggled = false;
+  EXPECT(!shortcut.consume('D', true, false, false, false, false, &toggled));
+  EXPECT(!shortcut.consume('D', true, true, true, false, false, &toggled));
+  EXPECT(!shortcut.consume('D', true, true, false, false, false, &toggled, false, true));
+  EXPECT(shortcut.consume('D', true, true, false, false, false, &toggled) && toggled && shortcut.visible);
+  EXPECT(shortcut.consume('D', true, true, false, false, true, &toggled) && !toggled);
+  EXPECT(shortcut.consume('D', false, false, false, false, false, &toggled) && !toggled);
+  EXPECT(shortcut.consume('D', true, true, false, false, false, &toggled) && toggled && !shortcut.visible);
+  EXPECT(DebugShortcut::fromConfig({{"debug", {{"shortcut", "F12"}}}}).key == 0x7b);
+  EXPECT(DebugShortcut::fromConfig({{"debug", {{"shortcut", "Ctrl+Space"}}}}).key == 0x20);
+  EXPECT(DebugShortcut::fromConfig({{"debug", {{"shortcut", "Alt+ArrowUp"}}}}).key == 0x26);
+  EXPECT(DebugShortcut::fromConfig({{"debug", {{"shortcut", "Ctrl+Backquote"}}}}).key == 0xc0);
+  EXPECT(DebugShortcut::fromConfig({{"debug", {{"shortcut", "Ctrl+Numpad1"}}}}).key == 0x61);
+  auto enter = DebugShortcut::fromConfig({{"debug", {{"shortcut", "Ctrl+NumpadEnter"}}}});
+  EXPECT(!enter.consume(0x0d, true, true, false, false, false, &toggled));
+  EXPECT(enter.consume(0x0d, true, true, false, false, false, &toggled, true) && toggled);
   PageShell shell;
   EXPECT(!shell.mayClose(true, "page-a", "page-a", "first"));
   EXPECT(!shell.registerPage("page-a", "page-b", "first"));

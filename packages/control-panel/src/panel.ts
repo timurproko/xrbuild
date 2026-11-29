@@ -17,6 +17,7 @@ import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-
 import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
 import { metadataText } from './embedded-inputs.ts';
+import { DebugTools } from './debug-tools.ts';
 import { stagePackagerInputs } from './package-staging.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness } from './service-artifacts.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discovery.ts';
@@ -325,6 +326,7 @@ export class Panel {
   readonly instanceId = randomUUID();
   /** loopback URL supplied to panel-launched native apps for local workspace navigation */
   panelUrl: string | null = null;
+  readonly debugTools: DebugTools;
   /** when this process started: code changed on disk after it needs a restart (panelFreshness) */
   startedMs = Math.floor(performance.timeOrigin);
   /** the last panel freshness scan, reused briefly so several open pages do not repeat it */
@@ -346,6 +348,7 @@ export class Panel {
     assertUserRoot(repo, projects);
     this.repo = repo;
     this.workspace = workspace;
+    this.debugTools = new DebugTools(repo, workspace);
     this.desktopSetup = new DesktopSetup(repo, workspace);
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
@@ -1530,7 +1533,8 @@ export class Panel {
     });
   }
 
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[] }): Promise<Job> {
+  async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
+    validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     if (await this.preparationNeeded(buildTargetOf(this.manifestOf(p)) !== 'webxr')) {
       p = await this.prepareProject(p);
@@ -1547,7 +1551,7 @@ export class Panel {
       return this.startJob('package', p.id, recipe.title, recipe.work);
     });
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[] }) {
+  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }) {
     const m = this.editableManifest(p);
     const packaging = this.packagingOf(m);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
@@ -1582,6 +1586,7 @@ export class Panel {
       if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
       pluginDirs = Object.fromEntries(plugins.map((n) => [n, built[n]]));
     }
+    const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && packager.standalone) delete config.plugins[packaging.platform];
     const publicationPublisher = headset && m.publication ? publisherFor(this.publishers, m.publication.publisher) : null;
@@ -1604,7 +1609,7 @@ export class Panel {
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const staged = await stagePackagerInputs({
-        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs }), plugins, selection, handPolicy: selection.handPolicy, projectName: m.name, identity, config, launchUrl,
+        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs }), plugins, selection, handPolicy: selection.handPolicy, debug, projectName: m.name, identity, config, launchUrl,
         icon: packageIcon, iconColor: m.iconColor,
         out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       }, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
@@ -1808,12 +1813,12 @@ export class Panel {
   }
 
   /** flat: Orthographic managed camera; non-desktop displays also start mono and may switch live. */
-  async run(p: Project, mode: RunMode, flat?: boolean, cameraView?: boolean, desktop?: { fullscreen?: boolean; monitor?: number }, prepared?: JobContext): Promise<void | Job> {
+  async run(p: Project, mode: RunMode, flat?: boolean, cameraView?: boolean, desktop?: { fullscreen?: boolean; monitor?: number }, prepared?: JobContext, debugPreset?: string): Promise<void | Job> {
     if (p.manifest && buildTargetOf(p.manifest) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
     if (!prepared && await this.preparationNeeded(true)) {
       if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
       return this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, async ctx => {
-        await this.run(p, mode, flat, cameraView, desktop, ctx);
+        await this.run(p, mode, flat, cameraView, desktop, ctx, debugPreset);
         return { launched: true };
       });
     }
@@ -1840,13 +1845,13 @@ export class Panel {
         await this.prepareCatalogIcons(p, prepared);
         const settings = p.readOnly ? await readProjectRunSettings(this.repo, this.workspace, p) : null;
         const screen = desktop || settings ? { fullscreen: desktop?.fullscreen ?? settings?.values.fullscreen ?? false, monitor: desktop?.monitor ?? settings?.values.monitor ?? 0 } : undefined;
-        await this.runNative(settings ? withRunSettings(p, settings) : p, mode, flat ?? settings?.values.flat ?? p.runDefaults?.flat ?? false, cameraView ?? false, screen);  // Saved Cameras toggles are ignored: the Debug module's camera topic turns streams on.
+        await this.runNative(settings ? withRunSettings(p, settings) : p, mode, flat ?? settings?.values.flat ?? p.runDefaults?.flat ?? false, cameraView ?? false, screen, debugPreset ?? settings?.values.debugPreset);  // Saved Cameras toggles are ignored: the Debug module's camera topic turns streams on.
       }, release => this.holdProjectRun(release));
     }
     finally { this.preparingNativeRun = false; }
   }
 
-  private async runNative(p: Project, mode: RunMode, flat: boolean, cameraView: boolean, desktop?: { fullscreen: boolean; monitor: number }): Promise<void> {
+  private async runNative(p: Project, mode: RunMode, flat: boolean, cameraView: boolean, desktop?: { fullscreen: boolean; monitor: number }, debugPreset?: string): Promise<void> {
     const m = this.manifestOf(p);
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
@@ -1856,6 +1861,7 @@ export class Panel {
     if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
     if (this.runner.busy) throw new HttpError(409, `${this.runner.projectId} is running: stop it first`);
     const selection = await this.effectiveSelection(m, 'native');
+    const debug = await this.debugTools.resolve(debugPreset, this.panelUrl ?? 'http://127.0.0.1:5180/');
     this.activeHandSource = selection.handSource;
     const chosen = [...selection.inputs ?? [], selection.display, selection.platform].filter((n) => n && !BUILTIN_PROVIDERS.has(n));
     const missing = await this.missingPlugins(chosen);
@@ -1882,10 +1888,10 @@ export class Panel {
         this.applyMeshChoice(state, registry);
       } catch (error) { this.meshStatus = `Skeleton fallback: ${(error as Error).message}`; await this.stopMesh(); }
     }
-    const nativeSelection = { ...selection, ...(meshRuntime ? { handMeshRuntime: meshRuntime } : {}) };
+    const nativeSelection = { ...selection, ...(debug ? { debug } : {}), ...(meshRuntime ? { handMeshRuntime: meshRuntime } : {}) };
     try {
       await this.runner.start({
-        projectId: p.id, mode, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
           ? `https://app.local/index.html?xrb-panel=${encodeURIComponent(this.panelUrl)}&xrb-project=${encodeURIComponent(p.id)}&xrb-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&xrb-cursor=${cursor}&xrb-hand=${selection.handPolicy}&xrb-hand-profile-run=${nativeHands.envelope.runId}` : undefined,
@@ -2106,7 +2112,7 @@ export class Panel {
             if (p.origin === 'bundled') p = await this.reloadPreparedProject(p);
           }
           return this.run(p, runMode, p.readOnly && flat === undefined ? undefined : flat === true, p.readOnly && cameraView === undefined ? undefined : cameraView === true,
-            { fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true, monitor: p.readOnly && monitor === undefined ? undefined : screen }, ctx);
+            { fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true, monitor: p.readOnly && monitor === undefined ? undefined : screen }, ctx, debugPreset);
         });
         if (await this.preparationNeeded(true)) {
           if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
