@@ -2,13 +2,13 @@
 
 ## 1. Machine topic
 
-- [ ] 1.1 Add the host sampler for CPU, memory, GPU load and video memory that runs only while `core.machine` is watched; test start, stop and the two-sample warm-up with a fake counter source.
-- [ ] 1.2 Omit unreadable counters, log each failure once and keep publishing the rest; test with failing counters.
+- [x] 1.1 Add the host sampler for CPU, memory, GPU load and video memory that runs only while `core.machine` is watched; test start, stop and the two-sample warm-up with a fake counter source.
+- [x] 1.2 Omit unreadable counters, log each failure once and keep publishing the rest; test with failing counters.
 
 ## 2. System record
 
-- [ ] 2.1 Publish `core.system` once after start with machine and provider details and replay it to late clients; test the record contents with fixed inputs.
-- [ ] 2.2 Republish when the display view changes; test the 2D/3D switch.
+- [x] 2.1 Publish `core.system` once after start with machine and provider details and replay it to late clients; test the record contents with fixed inputs.
+- [x] 2.2 Republish when the display view changes; test the 2D/3D switch.
 
 ## 3. Renderer topic
 

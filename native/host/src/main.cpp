@@ -30,6 +30,8 @@
 #include "app_scheme.h"
 #include "args.h"
 #include "debug_topics.h"
+#include "machine_counters_win.h"
+#include "machine_topics.h"
 #include "hand_recording.h"
 #include "../../provider-session/acquisition.h"
 #include "host_channel.h"
@@ -147,6 +149,8 @@ int main() {
   std::atomic<bool> quit{false};
   int exitCode = 0;
   const bool iconRender = !args.renderIcon.empty();
+  // core.machine: samples on its own thread and publishes into the channel; stopped before the channel.
+  machine::MachineTopic machineTopic;
   // Declared before the providers: their callbacks publish here, and they are destroyed after them.
   channel::Server chan;
   HandRecorder recorder;
@@ -448,12 +452,32 @@ int main() {
       pageReport = r;
       lastPageFrameMs = channel::hostTimeMs();
     };
-    chan.onDebugWatch = [&](const std::vector<std::string>&) { updateCameraStream(); };
+    chan.onDebugWatch = [&](const std::vector<std::string>&) {
+      updateCameraStream();
+      machineTopic.wake();
+    };
     if (!chan.start()) throw std::runtime_error("host channel: cannot open a loopback socket");
     // The host's own debug topics: core.session (published below while watched) and core.cameras (the
     // image streams themselves travel as kDebugImage; watching the topic switches them on).
     chan.publishDebug(debugtopics::sessionDeclaration());
     if (args.cameraView) chan.publishDebug(debugtopics::camerasDeclaration());
+    // core.machine: once a second while watched, on its own thread (the counters can take milliseconds).
+    chan.publishDebug(machine::machineDeclaration());
+    machineTopic.start(machine::windowsCounters(), [&chan] { return chan.debugWatched("core.machine"); },
+                       [&chan](const std::string& data) { chan.publishDebug(data); }, [] { return channel::hostTimeMs(); },
+                       [](const std::string& line) { LOGI("%s", line.c_str()); });
+    // core.system: once now and again when the view changes; the channel replays it to later watchers.
+    machine::SystemInfo systemInfo;
+    machine::fillMachineInfo(presenter.hwnd(), &systemInfo);
+    systemInfo.display = display.name;
+    systemInfo.input = inputNames.empty() ? "none" : inputNames;
+    auto publishSystem = [&] {
+      systemInfo.windowW = presenter.clientW(), systemInfo.windowH = presenter.clientH();
+      systemInfo.view = stereo ? "3D" : "2D";
+      chan.publishDebug(machine::systemData(systemInfo, channel::hostTimeMs()));
+    };
+    chan.publishDebug(machine::systemDeclaration());
+    publishSystem();
     // Tools (the control panel) read the channel address and the status lines from stdout.
     const bool statusOut = args.status == "stdout";
     if (statusOut) {
@@ -648,6 +672,7 @@ int main() {
           presenter.hideCursor = !sel.mouse || sceneCursor;
           presenter.leftHalf = dinfo.mono_left_half && !stereo;
           publishView();
+          publishSystem();
           viewSwitching = true;
           viewBlackUntilMs = GetTickCount64() + kViewSwitchBlackMs;
         }
@@ -733,6 +758,7 @@ int main() {
     inputsStopped = true;
     if (platform) platform.api->stop(platform.self);
     recorder.close();
+    machineTopic.stop();
     chan.stop();
     client->close();
     for (int i = 0; i < 300 && !client->closed(); i++) {
@@ -746,6 +772,7 @@ int main() {
     cefApp = nullptr;
     CefShutdown();
   } catch (const std::exception& e) {
+    machineTopic.stop();
     LOGI("[host] ERROR %s", e.what());
     exitCode = 1;
   }
