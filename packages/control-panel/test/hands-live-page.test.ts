@@ -36,7 +36,10 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
   try {
     const registry = await discoverHandProviders(REPO, workspace, inventory); assert.ok(registry.providers.some(p => p.id === 'fixture'), JSON.stringify(registry));
     await withBrowser(async ({ navigate, evaluate, send }) => {
-      const wait = async (expression: string) => { for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+      const wait = async (expression: string) => {
+        for (let i = 0; i < 120; i++) { if (await evaluate(expression)) return; await sleep(50); }
+        assert.fail(`${expression}\n${JSON.stringify(await evaluate(`({button:document.querySelector('#hands-start-stop')?.outerHTML,state:document.querySelector('#hands-live-state')?.outerHTML,log:document.querySelector('#hands-log')?.textContent.slice(-2000),errors:window.scriptErrors,active:window.livePage?.session.active,stopping:window.livePage?.session.stopping})`))}\n${JSON.stringify(app.panel.handSessions.status())}`);
+      };
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.scriptErrors=[];addEventListener('error',e=>scriptErrors.push(e.message));addEventListener('unhandledrejection',e=>scriptErrors.push(String(e.reason)));` });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-start-stop')`);
       await wait(`!document.querySelector('#hands-start-stop').disabled`).catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await evaluate(`({errors:window.scriptErrors, button:document.querySelector('#hands-start-stop').outerHTML, state:document.querySelector('#hands-live-state').outerHTML, title:document.querySelector('#hands-start-stop').title, message:document.querySelector('#hands-message').textContent, error:document.querySelector('#hands-view-error').textContent, provider:document.querySelector('#hands-provider').value})`))); });
@@ -122,7 +125,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       assert.equal(await evaluate(`document.querySelector('#hands-log').hidden`), false);
       await fs.writeFile(path.join(proof, 'hands-rejection-diagnostic.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       await sleep(1200); assert.equal(await evaluate('livePage.session.active'), true, 'healthy frames reset transient rejection rate');
-      await evaluate(`document.querySelector('#hands-start-stop').click()`); await wait(`document.querySelector('#hands-start-stop').textContent==='Start'`);
+      await evaluate(`document.querySelector('#hands-start-stop').click()`); await wait(`document.querySelector('#hands-start-stop').textContent==='Start' && !document.querySelector('#hands-start-stop').disabled`);
       stream = 'stall-recover'; await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Running'`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Stalled'`);
@@ -130,7 +133,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       assert.equal(await evaluate('livePage.view.testState.drag.held'), false);
       await fs.writeFile(path.join(proof, 'hands-stalled.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       await wait(`document.querySelector('#hands-live-state').textContent==='Running' && Number(document.querySelector('#hands-tracking-fps').textContent)>0`);
-      await evaluate(`document.querySelector('#hands-start-stop').click()`); await wait(`document.querySelector('#hands-start-stop').textContent==='Start'`);
+      await evaluate(`document.querySelector('#hands-start-stop').click()`); await wait(`document.querySelector('#hands-start-stop').textContent==='Start' && !document.querySelector('#hands-start-stop').disabled`);
       stream = 'stall'; await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Stalled'`);
       for (let i = 0; i < 300 && app.panel.handSessions.busy; i++) await sleep(50);
