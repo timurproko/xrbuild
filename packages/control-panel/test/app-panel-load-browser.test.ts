@@ -35,6 +35,8 @@ test('real Apps load renders cards and icons, and Open JSON uses each selected m
       const meta = await (await fetch(`${server.url}api/projects/${id}`)).json() as { manifestFile: string };
       assert.equal(meta.manifestFile, file);
       await evaluate(`document.querySelector('#projects .proj[data-id="${id}"]').click()`);
+      for (let i = 0; i < 100 && !await evaluate(`!!document.querySelector('#project-tools')`); i++) await sleep(30);
+      await evaluate(`document.querySelector('#project-tools').click()`);
       for (let i = 0; i < 100 && !await evaluate(`document.querySelector('#open-manifest')?.getAttribute('href')?.endsWith('/${file}')`); i++) await sleep(30);
       assert.ok(await evaluate(`decodeURIComponent(document.querySelector('#open-manifest').href).endsWith('/${file}')`));
     }

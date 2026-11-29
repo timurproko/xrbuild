@@ -874,6 +874,7 @@ const closeMenu = () => {
   document.querySelectorAll('.menu:not(.dropdown-list)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#publication-links')?.setAttribute('aria-expanded', 'false');
+  $('#project-tools')?.setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
 
@@ -911,6 +912,7 @@ $('#version-menu').addEventListener('click', (event) => {
 });
 $('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuTarget.input?.focus(); }));
 $('#publication-links-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#publication-links-menu'), () => { closeMenu(); $('#publication-links')?.focus(); }));
+$('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
 $('#sec-menu').addEventListener('click', action(async (e) => {
   const act = e.target.closest('button')?.dataset.act;
@@ -946,7 +948,7 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   [l.sections[index], l.sections[to]] = [l.sections[to], l.sections[index]];
   await saveLayout(l);
 }));
-addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, .dropdown')) closeMenu(); });
+addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, #project-tools, .dropdown')) closeMenu(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
@@ -1609,6 +1611,32 @@ function openPublicationLinks(button, p) {
   button.setAttribute('aria-expanded', 'true');
 }
 
+async function startSourceExport(p) {
+  const pending = settingsWriter.entry(p.id);
+  await pending?.running;
+  if (pending?.error) throw pending.error;
+  const job = await api('POST', `${projectUrl(p.id)}/export-source`);
+  showProgressDialog('source', job);
+}
+
+function openProjectTools(button, p) {
+  const menu = $('#project-tools-menu');
+  if (!menu.hidden) return closeMenu();
+  closeMenu();
+  const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
+  menu.dataset.project = p.id;
+  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export…</button>` + (p.origin === 'bundled'
+    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON</button>'
+    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON</a>`);
+  $('#export-source').addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
+  $('#open-manifest').addEventListener('click', action(async () => {
+    closeMenu();
+    if (p.origin === 'bundled') await api('POST', `${projectUrl(p.id)}/open-manifest`);
+  }));
+  openFloating(menu, { anchor: button });
+  button.setAttribute('aria-expanded', 'true');
+}
+
 function publicationFields(p) {
   // Publication is a WebXR deployment workflow, independent of the package target selected above.
   if (p.manifest?.kind !== 'app') return { button: '', fields: '' };
@@ -1892,6 +1920,8 @@ function renderDetail(force = false) {
   state.dirty = false;
   const el = $('#detail');
   const p = selected();
+  const toolsMenu = $('#project-tools-menu');
+  if (!toolsMenu.hidden && (!p?.manifest || toolsMenu.dataset.project !== p.id)) closeMenu();
   if (!p && state.view === 'archive') {
     el.innerHTML = '';
     syncRunDock(null);
@@ -1925,10 +1955,7 @@ function renderDetail(force = false) {
       <button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
-  const manifestButton = m && p.origin === 'bundled'
-    ? `<button type="button" class="xrb-icon-button" id="open-manifest" aria-label="Open JSON">${iconSvg('code')}</button>`
-    : m ? `<a href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}" class="xrb-icon-button" id="open-manifest" title="Open ${esc(p.dir)}/${esc(p.manifestFile ?? 'app.json')} in VS Code" aria-label="Open JSON">${iconSvg('code')}</a>`
-    : '';
+  const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
   // One click to the version chosen in Live version: an inspected release opens its archive, published or not;
   // otherwise the selected destination's live app, whenever it is published and reachable.
   const selectedPublisherName = m?.publication?.publisher ?? '';
@@ -2001,7 +2028,14 @@ function renderDetail(force = false) {
     setRevealed(block, block.dataset.publicationEffect === 'enter', { elapsed: Number(block.dataset.publicationElapsed) || 0 });
   }
 
-  if (p.origin === 'bundled') $('#open-manifest')?.addEventListener('click', action(() => api('POST', `${projectUrl(p.id)}/open-manifest`)));
+  const toolsButton = $('#project-tools');
+  toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
+  // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
+  // accessible state in sync without moving keyboard focus out of the existing menu items.
+  if (toolsButton && !toolsMenu.hidden) {
+    openFloating(toolsMenu, { anchor: toolsButton, focus: false });
+    toolsButton.setAttribute('aria-expanded', 'true');
+  }
   // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
   $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await api('POST', `${projectUrl(p.id)}/open-folder`); }));
   $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
@@ -3700,15 +3734,16 @@ function renderProgressDialog() {
   const running = !progressError && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!progressError || job?.state === 'failed';
   const setup = progressKind === 'setup';
+  const source = progressKind === 'source';
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   $('#job-progress-title').textContent = running
-    ? (setup ? 'Setting up package tools' : 'Building package')
-    : failed ? (setup ? 'Package setup failed' : 'Package build failed')
-      : (setup ? 'Package tools ready' : 'Package built');
+    ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
+    : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
+      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built');
   $('#job-progress-message').textContent = progressError || (running
-    ? (setup ? 'Installing prerequisites…' : 'Preparing the package…')
+    ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : 'Preparing the package…')
     : job?.state === 'failed' ? job.error || 'See job output below.'
-      : setup ? 'You can build the package now.' : 'The package is ready.');
+      : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   const output = $('#job-progress-output');
   output.textContent = job?.lines?.length ? job.lines.slice(setup ? -200 : -20).join('\n')
     : progressError || 'Waiting for output…';
@@ -3791,7 +3826,10 @@ $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').
 $('#job-progress-retry').addEventListener('click', () => {
   const job = state.jobs.get(progressJobId);
   $('#job-progress').close();
-  if (job?.projectId === selected()?.id) $('#act-package-setup, #act-package')?.click();
+  if (job?.projectId === selected()?.id) {
+    if (progressKind === 'source') void startSourceExport(selected()).catch(report);
+    else $('#act-package-setup, #act-package')?.click();
+  }
 });
 $('#job-progress').addEventListener('cancel', (event) => { if ($('#job-progress-actions').classList.contains('is-building')) event.preventDefault(); });
 $('#jobs-clear').addEventListener('click', action(async (e) => {

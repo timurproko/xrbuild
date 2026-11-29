@@ -56,24 +56,24 @@ function authorPath(text: string, binary: boolean) {
   return false;
 }
 
-async function scan(file: string, relative: string, hash: string) {
+async function scan(file: string, relative: string, hash: string, strict = false) {
   const handle = await fs.open(file, 'r');
-  let marker = markerName(relative), author = false, tail = Buffer.alloc(0);
-  const binary = !/\.(?:html?|js|mjs|cjs|css|json|map|txt|md|xml|svg|webmanifest)$/i.test(relative);
+  let marker = strict ? MARKER.test(relative) : markerName(relative), author = false, tail = Buffer.alloc(0);
+  const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
   try {
     for await (const chunk of handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 })) {
       const bytes = Buffer.concat([tail, chunk]);
       // Copy odd-offset UTF-16 bytes before decoding: some Windows Node versions corrupt
       // the heap when a large resource buffer is decoded from an unaligned address.
       const texts = [bytes.toString('latin1'), bytes.toString('utf16le'), Buffer.from(bytes.subarray(1)).toString('utf16le')];
-      marker ||= texts.some(text => markerText(text, relative)); author ||= REVIEWED_RUNTIME_PATH_HASHES[relative] !== hash && texts.some(text => authorPath(text, binary));
+      marker ||= texts.some(text => strict ? MARKER.test(text) : markerText(text, relative)); author ||= REVIEWED_RUNTIME_PATH_HASHES[relative.replace(/^native\//, 'runtime/')] !== hash && texts.some(text => authorPath(text, binary));
       tail = Buffer.from(bytes.subarray(-4096));
     }
   } finally { await handle.close(); }
   return { marker, author };
 }
 
-export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>): Promise<DeliveryFinding[]> {
+export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package'): Promise<DeliveryFinding[]> {
   const findings: DeliveryFinding[] = [], actual = new Set<string>();
   const visit = async (directory: string, prefix = '') => {
     await plainPath(directory);
@@ -86,13 +86,13 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
         const hash = await digest(file);
         if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
         else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
-        const leaks = await scan(file, relative, hash);
-        if (leaks.marker) findings.push({ path: relative, reason: 'build-tool marker outside reviewed host/ABI exceptions' });
+        const leaks = await scan(file, relative, hash, profile === 'source');
+        if (leaks.marker) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside reviewed host/ABI exceptions' });
         if (leaks.author) findings.push({ path: relative, reason: 'absolute author path' });
-        if (relative.startsWith('plugins/') && /\.dll$/i.test(relative)) {
+        if (/^(?:native\/)?plugins\//.test(relative) && /\.dll$/i.test(relative)) {
           try {
             for (const name of peImports(await fs.readFile(file))) {
-              const candidates = [`${path.posix.dirname(relative)}/${name}`, `runtime/${name}`].map(file => file.toLowerCase());
+              const candidates = [`${path.posix.dirname(relative)}/${name}`, `${profile === 'source' ? 'native' : 'runtime'}/${name}`].map(file => file.toLowerCase());
               if (!systemLibrary(name) && !Object.keys(declared).some(file => candidates.includes(file.toLowerCase()))) findings.push({ path: relative, reason: `unresolved library import ${name} (own folder, runtime or operating system required)` });
             }
           } catch (error) { findings.push({ path: relative, reason: (error as Error).message }); }
@@ -104,7 +104,7 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
   for (const file of Object.keys(declared)) if (!actual.has(file)) findings.push({ path: file, reason: 'missing declared file' });
   return findings;
 }
-export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}) {
-  const findings = await deliveryFindings(root, declared);
+export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package') {
+  const findings = await deliveryFindings(root, declared, profile);
   if (findings.length) throw new DeliveryGateError(findings);
 }

@@ -3,7 +3,7 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
-export type JobKind = 'run' | 'preview-run' | 'web-build' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh';
+export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh';
 export type JobState = 'queued' | 'running' | 'done' | 'failed';
 export type JobOperation = 'publish' | 'update' | 'activate' | 'delete-release' | 'unpublish';
 
@@ -158,6 +158,7 @@ export class JobRunner extends EventEmitter {
    */
   conflict(kind: JobKind, projectId: string | null): string | null {
     for (const j of this.active()) {
+      if (kind === 'source-export' || j.kind === 'source-export') return `${j.title} is active: source export cannot overlap other jobs`;
       if (kind === 'desktop-setup' || j.kind === 'desktop-setup') return `${j.title} is active: desktop setup cannot overlap other jobs`;
       if (kind === 'cache-cleanup' || j.kind === 'cache-cleanup') return `${j.title} is active: cache maintenance cannot overlap other jobs`;
       if (['run', 'preview-run'].includes(kind) || ['run', 'preview-run'].includes(j.kind)) return `${j.title} is active: run preparation cannot overlap other jobs`;

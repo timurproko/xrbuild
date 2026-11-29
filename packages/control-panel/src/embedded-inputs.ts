@@ -52,8 +52,8 @@ export async function embeddedDeclaration(core: string, workspaceRoot?: string) 
   return { root, declaration, packageManager: declaration.packageManager as string, patterns: patterns as string[] };
 }
 
-/** Length-delimited content/membership digest; never follow links or accept hard-linked files. */
-export async function buildInventory(root: string, filtered = false, excluded: string | string[] = []) {
+/** Length-delimited digest. No symlinks; hardlinks require an explicit closed-link auditor (source export only). */
+export async function buildInventory(root: string, filtered = false, excluded: string | string[] = [], validateLinkedFile?: (file: string) => Promise<void>, includePath?: (relative: string) => boolean) {
   const exclusions = typeof excluded === 'string' ? [excluded] : excluded;
   const rootStat = await fs.lstat(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Build tree root must be a plain directory');
@@ -62,10 +62,11 @@ export async function buildInventory(root: string, filtered = false, excluded: s
     const dir = await containedPath(root, relative || '.');
     for (const name of (await fs.readdir(dir)).sort()) {
       const next = relative ? `${relative}/${name}` : name;
-      if (filtered && (omit(name) || exclusions.some(value => value && (next === value || next.startsWith(`${value}/`))))) continue;
+      if (filtered && ((includePath ? !includePath(next) : omit(name)) || exclusions.some(value => value && (next === value || next.startsWith(`${value}/`))))) continue;
       if (filtered && ['.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs'].includes(name.toLowerCase())) throw new Error('Custom package-manager configuration requires an editable copy');
       const file = await containedPath(root, next), stat = await fs.lstat(file);
-      if (stat.isSymbolicLink() || stat.isFile() && stat.nlink !== 1 || !stat.isFile() && !stat.isDirectory()) throw new Error('Build tree contains a link or unsupported entry');
+      if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink !== 1 && !validateLinkedFile) || (!stat.isFile() && !stat.isDirectory())) throw new Error('Build tree contains a link or unsupported entry');
+      if (stat.isFile() && stat.nlink !== 1) await validateLinkedFile!(file);
       digest.update(`${next}\0${stat.isDirectory() ? 'd' : 'f'}\0${stat.isFile() ? stat.size : 0}\0`);
       if (stat.isDirectory()) { hashes[next] = 'directory'; directories.push(next); await visit(next); }
       else {
@@ -73,10 +74,12 @@ export async function buildInventory(root: string, filtered = false, excluded: s
         const handle = await fs.open(file, 'r');
         try {
           const opened = await handle.stat();
-          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1 || opened.size !== stat.size) throw new Error('Build input changed while opening');
+          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== stat.nlink || opened.size !== stat.size) throw new Error('Build input changed while opening');
           let size = 0; const content = createHash('sha256');
           for await (const bytes of handle.createReadStream({ autoClose: false })) { digest.update(bytes); content.update(bytes); size += bytes.length; }
-          if (size !== stat.size) throw new Error('Build input changed while reading');
+          const after = await handle.stat();
+          if (size !== stat.size || after.ino !== stat.ino || after.dev !== stat.dev || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.nlink !== stat.nlink) throw new Error('Build input changed while reading');
+          if (after.nlink !== 1) await validateLinkedFile!(file);
           hashes[next] = content.digest('hex');
         } finally { await handle.close(); }
       }

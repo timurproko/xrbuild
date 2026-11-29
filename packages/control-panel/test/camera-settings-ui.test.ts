@@ -45,8 +45,9 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /setAppRunOption\('flat', p, e\.target\.checked\)/);
   assert.doesNotMatch(app, /removeItem\(legacyRunOptionKey\('flat'/);
   assert.match(app, /displayOptions \? `<div class="settings-tools"><span class="display-options">\$\{displayOptions\}/);
-  assert.match(app, /const manifestButton = m[\s\S]*id="open-manifest"[\s\S]*aria-label="Open JSON"/);
-  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Folder and Open JSON sit at the identity row\'s right edge');
+  assert.match(app, /const manifestButton = m[\s\S]*id="project-tools"[\s\S]*aria-label="Project tools"[\s\S]*iconSvg\('settings'\)/);
+  assert.match(app, /function openProjectTools[\s\S]*id="open-manifest"[\s\S]*Open JSON/);
+  assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'Folder and Project tools sit at the identity row\'s right edge');
   assert.match(app, /const actionRow = heroButton \? `<div class="project-actions">\$\{heroButton\}<\/div>` : '';/, 'the primary action row sits below the surface content');
   assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/);
   assert.match(app, /const projectActions =[\s\S]*id="out-path"[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/);
