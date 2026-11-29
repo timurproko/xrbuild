@@ -301,6 +301,7 @@ for (const theme of ['light', 'dark']) {
     const view = lib.mountCards(root, ['core.machine'], { client });
     const card = root.children[0];
     assert.match(card.textContent, /CPU/); assert.match(card.textContent, /Video memory/);
+    assert.doesNotMatch(card.textContent, /Whole machine|whole adapter/, 'machine meters have no explanatory footer');
     const meterTexts = () => card.all().filter((e: any) => e.className === 'app-chart app-chart-meter').map((m: any) => m.textContent);
     const na = () => card.all().filter((e: any) => e.className === 'app-debug-machine-na' && !e.hidden).length;
     assert.equal(na(), 0, 'no data yet is empty, not unavailable');

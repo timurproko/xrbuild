@@ -92,15 +92,19 @@ The Debug page SHALL place Presets, Library and Overlay in one right-hand sideba
 
 ### Requirement: Debug workspace supports app control and adjustable panels
 
-The Debug page SHALL frame its widget grid like the app's Debug card, omit idle library-checkbox notices, and offer a centered Play/Stop control for the app selected on Apps. Starts SHALL preserve remembered launch choices and use managed jobs; Stop SHALL control the current run. Its right sidebar SHALL support bounded pointer and keyboard resizing, a reset action and independently persisted width.
+The Debug page SHALL frame its widget grid like the app's Debug card, omit idle library-checkbox notices, and offer a centered Play/Stop control with exact Start/Stop tooltips for its own background diagnostic session. Start SHALL launch only the dedicated empty, hidden, input-free app through a managed job, never an Apps selection. Stop SHALL control only that session. Its right sidebar SHALL support bounded pointer and keyboard resizing, a reset action and independently persisted width.
 
 #### Scenario: Start and stop
-- **WHEN** a person presses Play with an eligible app selected or Stop during a managed run
-- **THEN** the existing managed launch or stop runs, pending states disable repeated actions, failures remain visible and widgets follow the run
+- **WHEN** a person presses Play or Stop on Debug
+- **THEN** the dedicated background session starts or stops, pending states disable repeated actions, failures remain visible and widgets receive real host and empty-renderer metrics
 
-#### Scenario: No eligible app selected
-- **WHEN** no runnable app is selected and no app is running
-- **THEN** Play is disabled rather than starting a fallback app or device
+#### Scenario: Independent of Apps selection
+- **WHEN** no app is selected or an arbitrary app is selected on Apps
+- **THEN** Debug starts only its empty background app, without a visible app window, user-project creation, devices or settings changes
+
+#### Scenario: Another app is running
+- **WHEN** an ordinary app or conflicting operation owns the host
+- **THEN** Debug refuses to replace or stop it and requires it to be stopped explicitly
 
 #### Scenario: Adjustable sidebar
 - **WHEN** a person drags the divider, uses arrow keys or double-clicks to reset its width
@@ -121,7 +125,7 @@ The self-contained Debug module and its browser assets SHALL load from checked c
 
 ### Requirement: Debug pages share a responsive widget grid
 
-The app's Debug card and the dedicated Debug page SHALL arrange widgets with the same responsive grid rules, spacing and selected preset order. The grid SHALL fit the available container width without horizontal overflow. App-page widgets SHALL remain read-only while the Debug page retains its editing controls.
+The app's Debug card and the dedicated Debug page SHALL arrange widgets with the same responsive grid rules, spacing and selected preset order. The grid SHALL fit the available container width without horizontal overflow and stretch each row's widgets to the tallest card. App-page widgets SHALL remain read-only while the Debug page retains its editing controls.
 
 #### Scenario: Wide and narrow containers
 - **WHEN** either page has room for multiple widget columns or is narrowed below one normal widget width
@@ -138,6 +142,10 @@ All debug widgets SHALL keep their empty values and layouts without repeating a 
 #### Scenario: Idle widgets
 - **WHEN** no app is running and core, app or plugin widgets are shown
 - **THEN** their layouts remain with empty values and no repeated no-app-running note or empty note row
+
+#### Scenario: Machine card
+- **WHEN** the Machine widget is shown
+- **THEN** its meters and graph remain without the explanatory whole-machine footer
 
 #### Scenario: Actionable source issue
 - **WHEN** a widget's plugin is disabled or a running app does not publish its topic

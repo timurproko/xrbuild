@@ -53,7 +53,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
           __sockets.push(socket);setTimeout(()=>socket.onopen?.(),0);return socket;
         }
       };` });
-    const ready = `!!document.querySelector('#run-debug-profile #act-debug:not(:disabled)')`;
+    const ready = `!!document.querySelector('#run-debug-profile #act-debug') && !!document.querySelector('#act-debug-enabled')`;
     await navigate(`${server.url}?project=sample`, ready);
     assert.equal(await evaluate(`import('/debug/tools/cards.mjs').then(x=>x.loadCards('/charts/index.js')).then(()=>true).catch(e=>String(e))`), true);
     await wait(`${ready} || __errors.length>0`);
@@ -77,10 +77,10 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     }
     for (const width of [1280, 720, 420]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-      assert.ok(await evaluate(`{const h=document.querySelector('.run-debug-heading').getBoundingClientRect(),s=document.querySelector('#act-debug').getBoundingClientRect();s.right<=h.right+1&&s.left>=h.left&&s.bottom<=h.bottom+1;}`), `profile stays inside header at ${width}px`);
+      assert.ok(await evaluate(`{const h=document.querySelector('.run-debug-heading').getBoundingClientRect(),s=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();s.right<=h.right+1&&s.left>=h.left&&s.bottom<=h.bottom+1;}`), `profile stays inside header at ${width}px`);
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    const choose = async (value: string) => evaluate(`{const s=document.querySelector('#act-debug');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    const choose = async (value: string) => evaluate(`{const toggle=document.querySelector('#act-debug-enabled');if(${JSON.stringify(value)}==='none'){if(toggle.checked)toggle.click();}else{if(!toggle.checked)toggle.click();const s=document.querySelector('#act-debug');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));}}`);
     await choose('cameras');
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 2);
     assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), 'cameras');
@@ -90,23 +90,24 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     (server.panel.runner as any).s = run; server.hub.send('run', run);
     await wait(`__sockets.length===1 && __sockets[0].sent.length>0`);
     assert.deepEqual(await evaluate(`__sockets[0].sent.at(-1).topics.sort()`), ['core.cameras', 'core.frame']);
-    await evaluate(`globalThis.__profileNode=document.querySelector('#act-debug');__profileNode.focus()`);
+    await evaluate(`globalThis.__profileNode=document.querySelector('#run-debug-profile .dropdown-btn');__profileNode.focus()`);
     server.hub.send('status', { pageFps: 60 }); await sleep(100);
-    assert.ok(await evaluate(`document.querySelector('#act-debug')===__profileNode && document.activeElement===__profileNode`), 'live renders preserve the focused dropdown');
+    assert.ok(await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn')===__profileNode && document.activeElement===__profileNode`), 'live renders preserve the focused dropdown');
     await choose('none');
-    assert.ok(await evaluate(`!document.querySelector('#run-card').hidden && !document.querySelector('#act-debug').disabled`));
-    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /Debug is off/);
+    assert.ok(await evaluate(`!document.querySelector('#run-card').hidden && document.querySelector('#act-debug').disabled && document.querySelector('#run-debug-profile .dropdown-btn').disabled`));
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`), 'Debug is off.');
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'cameras', 'off retains the selected profile');
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 0);
     assert.equal(await evaluate(`__sockets[0].closed`), true);
     assert.equal(server.panel.runner.state().debugPreset, 'performance', 'page selection does not mutate the frozen overlay');
     await choose('performance'); await wait(`__sockets.length===2`);
     await evaluate(`document.querySelector('#projects [data-id="other"]').click()`);
     await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='other'`);
-    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), '');
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'performance');
     assert.equal(await evaluate(`__sockets[1].closed`), true, 'selecting another app disconnects the running app');
     assert.doesNotMatch(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
     await choose('none');
-    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), 'performance');
+    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), null, 'choosing the default keeps following the global default');
     assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.other')`), 'none');
     await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
     await wait(`document.querySelector('#act-debug').value==='performance' && __sockets.length===3`);
@@ -116,11 +117,11 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
 
     await evaluate(`localStorage.setItem('panel.debugPreset.sample','deleted-profile')`);
     await navigate(`${server.url}?project=sample`, ready);
-    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), '');
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'performance');
     assert.match(await evaluate(`document.querySelector('#act-debug').selectedOptions[0].textContent`), /previous profile deleted/);
     assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-tooltip], #run-debug-profile [title]')`), null, 'deleted-profile fallback is explained without a tooltip');
     await choose('none');
-    await navigate(`${server.url}?project=sample`, `${ready} && document.querySelector('#act-debug').value==='none'`);
+    await navigate(`${server.url}?project=sample`, `${ready} && document.querySelector('#act-debug').disabled && !document.querySelector('#act-debug-enabled').checked`);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, 'None stays accessible after reload');
 
     const store = await fetch(`${server.url}api/debug/presets`).then(r => r.json());
@@ -160,11 +161,13 @@ test('app and Debug pages use the same responsive card grid and quiet idle widge
           const cards=Array.from(grid.children).map(c=>c.getBoundingClientRect());
           return {columns:style.gridTemplateColumns.split(' ').length,gap:style.gap,align:style.alignItems,
             fits:cards.every(c=>c.left>=bounds.left-1&&c.right<=bounds.right+1),
+            even:cards.every(c=>cards.every(other=>Math.abs(other.top-c.top)>1||Math.abs(other.height-c.height)<1)),
             rows:cards.map(c=>cards.findIndex(other=>Math.abs(other.top-c.top)<1)),widths:cards.map(c=>Math.round(c.width))};
         })()`);
         assert.equal(layout.columns, columns, `${route || 'app'} at ${width}px`);
         assert.equal(layout.fits, true, 'narrow grids do not overflow');
-        assert.equal(layout.align, 'start');
+        assert.equal(layout.align, 'stretch');
+        assert.equal(layout.even, true, 'cards in the same row have equal heights');
         routeLayouts.push(layout);
       }
       layouts.push(routeLayouts);
@@ -306,6 +309,43 @@ test('Debug centered Start/Stop follows the selected app and managed lifecycle w
     await wait(`document.querySelector('#debug-start-stop').getAttribute('aria-label')==='Start' && document.querySelector('#debug-start-stop').disabled`);
   });
   assert.equal(server.panel.jobs.list().length, 0, 'browser fixture intercepted explicit actions; opening Debug performed no work');
+});
+
+test('app Debug switch preserves legacy off choices and uses the editor profile list', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('fixture-seeded')){localStorage.setItem('fixture-seeded','1');localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','none');}` });
+    const ready = `!!document.querySelector('#act-debug-enabled') && !!document.querySelector('#run-debug-profile .dropdown-btn')`;
+    await navigate(server.url, ready);
+    assert.equal(await evaluate(`document.querySelector('#act-debug-enabled').checked`), false);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`), 'Debug is off.');
+    assert.equal(await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').disabled`), true);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 0);
+    assert.equal(await evaluate(`document.querySelector('#act-debug option[value="none"], #act-debug option[value=""]')`), null);
+    await evaluate(`document.querySelector('#act-debug-enabled').focus();document.querySelector('#act-debug-enabled').click()`);
+    assert.equal(await evaluate(`document.activeElement.id`), 'act-debug-enabled', 'switch focus survives toggling');
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 5);
+    await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
+    await evaluate(`Array.from(document.querySelectorAll('[role="listbox"] [role="option"]')).find(b=>b.textContent==='Cameras').click()`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'cameras');
+    await evaluate(`document.querySelector('#act-debug-enabled').click()`);
+    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), 'none');
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'cameras');
+    await navigate(server.url, ready);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'cameras');
+    assert.equal(await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').disabled`), true);
+    await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
+    assert.equal(await evaluate(`document.querySelector('[role="listbox"]')`), null);
+    await evaluate(`document.querySelector('#act-debug-enabled').click()`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'cameras');
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 2);
+    const appOptions = await evaluate(`Array.from(document.querySelector('#act-debug').options).map(o=>[o.value,o.textContent])`);
+    const bounds = await evaluate(`(()=>{const t=document.querySelector('#act-debug-enabled').getBoundingClientRect(),d=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();return t.right<=d.left})()`);
+    assert.equal(bounds, true, 'the enable switch sits to the left of the dropdown');
+    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-preset') && !document.querySelector('#debug-root').hidden`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelector('#debug-preset').options).map(o=>[o.value,o.textContent])`), appOptions);
+    assert.equal(await evaluate(`!!document.querySelector('#debug-preset').closest('.xrb-select')`), true, 'both pages use shared dropdowns');
+  });
 });
 
 for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden when its module is ${mode}`,  { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {

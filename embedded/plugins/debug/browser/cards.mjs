@@ -43,7 +43,8 @@ export const CORE_TOPICS = Object.freeze({
 
 const STYLE_ID = 'app-debug-cards-style';
 const STYLE = `
-.app-debug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--app-debug-grid-gap,16px);align-items:start}
+.app-debug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--app-debug-grid-gap,16px);align-items:stretch}
+.app-debug-grid>.app-debug-card{align-content:start}
 .app-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
 .app-debug-card-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 .app-debug-card-title{font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#5b6677)}
@@ -257,7 +258,7 @@ export function createCards(charts) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.machine'].fields.find(f => f.key === key);
         root = el(doc, 'div', 'app-debug-machine');
         const grid = el(doc, 'div', 'app-debug-machine-meters'), chart = el(doc, 'div', 'app-debug-machine-chart');
-        root.append(grid, chart, el(doc, 'p', 'app-debug-card-note', 'Whole machine; GPU and video memory are the whole adapter, not only this app.'));
+        root.append(grid, chart);
         element.appendChild(root);
         const meters = METERS.map((m) => {
           const cell = el(doc, 'div', 'app-debug-machine-meter'), na = el(doc, 'span', 'app-debug-machine-na', 'unavailable');

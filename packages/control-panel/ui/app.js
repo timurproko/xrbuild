@@ -8,7 +8,7 @@ import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './p
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse} from './navigation.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
-import {enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel} from './design-system.js';
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -2550,11 +2550,22 @@ function renderRun() {
 // ---- Debug card ---------------------------------------------------------------------------
 // Supported apps keep their Debug card and header profile choice, including when stopped or set to None.
 // Unavailable Debug is hidden; presets watch topics only from the selected app's own running host.
-const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, key: '', loading: null };
+const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, selectDispose: null, key: '', loading: null };
 const debugPresetKey = (p) => `panel.debugPreset.${preferenceId(p)}`;
 const debugChoice = (p) => { try { return localStorage.getItem(debugPresetKey(p)) ?? ''; } catch { return ''; } };
+const debugLastPresetKey = (p) => `panel.debugLastPreset.${preferenceId(p)}`;
+function debugProfileChoice(p) {
+  const choice = debugChoice(p);
+  if (choice !== 'none') return choice;
+  try { const last = localStorage.getItem(debugLastPresetKey(p)); return last && last !== 'none' ? last : ''; } catch { return ''; }
+}
 function setDebugChoice(p, value) {
-  try { if (value) localStorage.setItem(debugPresetKey(p), value); else localStorage.removeItem(debugPresetKey(p)); } catch { /* storage unavailable */ }
+  try {
+    const previous = debugChoice(p);
+    if (value !== 'none') localStorage.setItem(debugLastPresetKey(p), value);
+    else if (previous !== 'none') localStorage.setItem(debugLastPresetKey(p), previous);
+    if (value) localStorage.setItem(debugPresetKey(p), value); else localStorage.removeItem(debugPresetKey(p));
+  } catch { /* storage unavailable */ }
 }
 async function loadDebug() {
   debugView.loading ??= (async () => {
@@ -2588,7 +2599,13 @@ function renderDebugCard(p, running) {
   $('.run-debug-heading').hidden = !resolved;
   const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
   // Status events arrive frequently: do not replace a focused/open dropdown on each update.
-  if (profile.dataset.markup !== markup) { profile.innerHTML = markup; profile.dataset.markup = markup; }
+  if (profile.dataset.markup !== markup) {
+    debugView.selectDispose?.(); profile.innerHTML = markup; profile.dataset.markup = markup;
+    const select = profile.querySelector('select');
+    debugView.selectDispose = select ? enhanceSelect(select) : null;
+    const button = profile.querySelector('.dropdown-btn');
+    if (button) button.dataset.noTooltip = '';
+  }
   const key = preset ? JSON.stringify([p.id, preset.cards]) : '';
   if (key !== debugView.key || !!preset !== !!debugView.mounted) {
     debugView.mounted?.dispose(); debugView.mounted = null; box.replaceChildren(); debugView.key = key;
@@ -2596,25 +2613,27 @@ function renderDebugCard(p, running) {
   }
   const message = $('#run-debug-empty');
   message.hidden = !resolved || !!preset?.cards.length;
-  message.textContent = !resolved ? '' : !preset ? 'Debug is off. Select a profile to show diagnostic cards.'
+  message.textContent = !resolved ? '' : !preset ? 'Debug is off.'
     : 'This profile has no cards. Add cards on the Debug page.';
   return !!resolved;
 }
-/** The per-app Debug preset choice: the global default, a preset or None. */
+/** Match the editor's named profile list; the separate switch retains the compatible None launch choice. */
 function debugSelect(p) {
-  const resolved = resolvedDebug(p);
-  if (!resolved) return '';
-  const doc = debugView.presets, choice = debugChoice(p), fallback = doc.presets.find((x) => x.id === doc.defaultPreset);
-  const value = choice === 'none' ? 'none' : resolved?.fallback || !choice ? '' : choice;
-  const defaultLabel = `Default (${fallback?.name ?? 'first'})${resolved.fallback ? ' — previous profile deleted' : ''}`;
-  const options = [['', defaultLabel], ...doc.presets.map((x) => [x.id, x.name]), ['none', 'None']];
-  return `<label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  if (!resolvedDebug(p)) return '';
+  const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
+  const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
+  const options = doc.presets.map((x) => [x.id, `${x.name}${x.id === doc.defaultPreset ? ' (default)' : ''}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
+  return `<span class="run-debug-controls"><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
 }
 $('#run-debug-profile').addEventListener('change', (e) => {
   const p = selected();
-  if (!p || e.target.id !== 'act-debug') return;
-  setDebugChoice(p, e.target.value);
+  if (!p) return;
+  const restoreSwitchFocus = e.target.id === 'act-debug-enabled' && document.activeElement === e.target;
+  if (e.target.id === 'act-debug-enabled') setDebugChoice(p, e.target.checked ? debugProfileChoice(p) : 'none');
+  else if (e.target.id === 'act-debug' && !e.target.disabled) setDebugChoice(p, e.target.value === debugView.presets.defaultPreset ? '' : e.target.value);
+  else return;
   renderRun();
+  if (restoreSwitchFocus) $('#act-debug-enabled')?.focus({ preventScroll: true });
 });
 
 // Header metrics and the mirrored Run/Stop control share one visibility decision, both when

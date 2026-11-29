@@ -21,5 +21,12 @@
 
 ## 4. App Debug enable switch and matching profiles
 
-- [ ] 4.1 Replace the app dropdown's Default/None entries with the same named preset list as Debug, add a left-hand design-system enable switch and disable the dropdown while off; cover list parity and disabled behavior in browser tests.
-- [ ] 4.2 Preserve legacy None preferences and remembered per-app profiles across off/on, show exactly Debug is off., retain launch/package None semantics and test reload, app switching, fallback and stopped/running states.
+- [x] 4.1 Replace the app dropdown's Default/None entries with the same named preset list as Debug, add a left-hand design-system enable switch and disable the dropdown while off; cover list parity and disabled behavior in browser tests.
+- [x] 4.2 Preserve legacy None preferences and remembered per-app profiles across off/on, show exactly Debug is off., retain launch/package None semantics and test reload, app switching, fallback and stopped/running states.
+- [x] 4.3 Stretch widgets to equal heights within each row and remove the Machine explanatory footer; cover row geometry and retained meters in focused tests.
+
+## 5. Dedicated background diagnostic session
+
+- [ ] 5.1 Add an input-free hidden host mode and an empty background renderer using the existing SDK debug publishers; cover argument parsing and forced device-free provider selection in native tests.
+- [ ] 5.2 Add explicit background-session status/start/stop endpoints using the managed runner, core-only host preparation, conflict checks and cleanup; cover that no selected or user app is launched or modified.
+- [ ] 5.3 Replace selected-app header actions with dedicated session actions and exact Start/Stop tooltips; test lifecycle and conflict UI, document behavior and smoke-test real native metrics when the toolchain permits.

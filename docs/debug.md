@@ -3,7 +3,7 @@
 The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
 and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.
 Its header's right-hand dropdown selects the preset without a tooltip. Cards use the same responsive grid,
-spacing and preset order as the Debug page, with fewer columns in narrower space. They show live values while
+spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. They show live values while
 that app runs and empty values while stopped, without repeated “No app is running” messages.
 
 Debug comes from the embedded **Debug** plugin. When Debug is unavailable, the app page hides the entire Debug
@@ -92,9 +92,11 @@ applies the current built-ins.
 
 ## Per-app preset
 
-The Debug card's header dropdown offers **Default** (the global default preset), any preset, or
-**None**. None keeps the card and dropdown visible with an off message, and nothing watches debug topics for
-that app. Empty profiles explain how to add cards on the Debug page. If the chosen preset is deleted,
+The Debug card's header dropdown lists the same named profiles as the editor, marking the global default.
+The switch on its left turns debugging off: no widgets are shown, the dropdown is disabled, and the card says
+only **Debug is off.** Turning it back on restores that app's previous profile. Existing saved None choices
+remain off until enabled, and launch/package behavior still uses `debugPreset: none` while off.
+Empty profiles explain how to add cards on the Debug page. If the chosen preset is deleted,
 the app uses the global default and the choice explains the fallback. The choice is saved per app in this browser
 and sent with Run and Build package (`debugPreset`). Changing it updates the page immediately, including while
 running, but does not change the frozen running overlay. Selecting another app shows that app's choice and never
