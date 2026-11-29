@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "The gear menu preserves Open JSON and runs Export as a logged job that opens its output folder.",
     "Native branding has no exception; legacy branded binaries are refused until genuinely neutral payloads are supplied."
   ],
-  "archiveDigest": "42b74f254d4dca4786764e41bddfdbe3a0fc60a68630797052cd305c349bf720",
-  "specDigest": "257340f1fdf93c6c8dbb01a3e10a121023599e77fbb4e175d59f32157cb5e87c",
+  "archiveDigest": "f8b331899a7088b85e727939430dc4280af9c747a4408b5c88f6b61f301b8f81",
+  "specDigest": "8574d406e28f1daea46712c4a0c378c40d14eb089fbbbd4b9cd06a9366d9956e",
   "tasksDigest": "bd056f3e539764af4e14c23d49c5e892c55bfc24e155999a4f451334566944fc",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
