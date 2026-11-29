@@ -61,9 +61,11 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
     assert.equal(await evaluate(`document.querySelectorAll('#detail #act-debug').length`), 0);
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 5);
-    assert.match(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
+    assert.doesNotMatch(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
     assert.equal(await evaluate(`document.querySelector('#run-debug-open')`), null);
     assert.equal(await evaluate(`document.querySelector('.run-debug-choice').textContent.includes('Profile')`), false);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').getAttribute('aria-label')`), 'Debug profile');
+    assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-tooltip], #run-debug-profile [title]')`), null, 'the profile control has no tooltip');
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card-head .app-debug-card-group').length`), 0);
 
     for (const surface of ['display', 'publish', 'build', 'components']) {
@@ -102,7 +104,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='other'`);
     assert.equal(await evaluate(`document.querySelector('#act-debug').value`), '');
     assert.equal(await evaluate(`__sockets[1].closed`), true, 'selecting another app disconnects the running app');
-    assert.match(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
+    assert.doesNotMatch(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
     await choose('none');
     assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), 'performance');
     assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.other')`), 'none');
@@ -115,7 +117,8 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     await evaluate(`localStorage.setItem('panel.debugPreset.sample','deleted-profile')`);
     await navigate(`${server.url}?project=sample`, ready);
     assert.equal(await evaluate(`document.querySelector('#act-debug').value`), '');
-    assert.match(await evaluate(`document.querySelector('.run-debug-choice').dataset.tooltip`), /deleted/);
+    assert.match(await evaluate(`document.querySelector('#act-debug').selectedOptions[0].textContent`), /previous profile deleted/);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-tooltip], #run-debug-profile [title]')`), null, 'deleted-profile fallback is explained without a tooltip');
     await choose('none');
     await navigate(`${server.url}?project=sample`, `${ready} && document.querySelector('#act-debug').value==='none'`);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, 'None stays accessible after reload');
@@ -137,6 +140,38 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.deepEqual(await evaluate(`__errors`), []);
   });
   assert.equal(server.panel.jobs.list().length, 0, 'viewing and profile changes start no jobs');
+});
+
+test('app and Debug pages use the same responsive card grid and quiet idle widgets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    const layouts: unknown[][] = [];
+    for (const [route, selector] of [['', '#run-debug'], ['debug/', '#debug-board']]) {
+      await navigate(server.url + route, `!document.querySelector('${selector}')?.hidden && document.querySelectorAll('${selector} > .app-debug-card').length===5`);
+      assert.doesNotMatch(await evaluate(`document.querySelector('${selector}').textContent`), /No app is running/);
+      assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${selector} > .app-debug-card')).map(c=>c.dataset.topic)`), ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']);
+      const routeLayouts: unknown[] = [];
+      for (const [width, columns] of [[1000, 3], [650, 2], [280, 1]]) {
+        const layout = await evaluate(`(()=>{
+          const grid=document.querySelector('${selector}');grid.style.width='${width}px';
+          const style=getComputedStyle(grid),bounds=grid.getBoundingClientRect();
+          const cards=Array.from(grid.children).map(c=>c.getBoundingClientRect());
+          return {columns:style.gridTemplateColumns.split(' ').length,gap:style.gap,align:style.alignItems,
+            fits:cards.every(c=>c.left>=bounds.left-1&&c.right<=bounds.right+1),
+            rows:cards.map(c=>cards.findIndex(other=>Math.abs(other.top-c.top)<1)),widths:cards.map(c=>Math.round(c.width))};
+        })()`);
+        assert.equal(layout.columns, columns, `${route || 'app'} at ${width}px`);
+        assert.equal(layout.fits, true, 'narrow grids do not overflow');
+        assert.equal(layout.align, 'start');
+        routeLayouts.push(layout);
+      }
+      layouts.push(routeLayouts);
+    }
+    assert.deepEqual(layouts[0], layouts[1], 'same available width produces identical columns, gaps, card widths and row grouping');
+    assert.ok(await evaluate(`document.querySelectorAll('#debug-board .debug-remove').length===5`), 'board editing controls remain exclusive to the Debug page');
+  });
 });
 
 for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden when its module is ${mode}`,  { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {

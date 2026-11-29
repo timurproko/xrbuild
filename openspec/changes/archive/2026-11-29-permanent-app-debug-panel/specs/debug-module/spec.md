@@ -50,7 +50,7 @@ An app's personal run settings SHALL offer the global default, any preset, or No
 
 #### Scenario: Uncluttered header
 - **WHEN** the app's Debug card is shown
-- **THEN** its header offers the dropdown with an accessible name but no visible Profile label or Open Debug link
+- **THEN** its header offers the dropdown with an accessible name but no tooltip, visible Profile label or Open Debug link
 
 #### Scenario: Widget headings
 - **WHEN** debug widgets are rendered on the app page, Debug page or hosted overlay
@@ -63,3 +63,29 @@ An app's personal run settings SHALL offer the global default, any preset, or No
 #### Scenario: Another app is running
 - **WHEN** a person selects an app other than the running app
 - **THEN** the Debug header and cards belong to the selected app and do not display the other app's live data
+
+## ADDED Requirements
+
+### Requirement: Debug pages share a responsive widget grid
+
+The app's Debug card and the dedicated Debug page SHALL arrange widgets with the same responsive grid rules, spacing and selected preset order. The grid SHALL fit the available container width without horizontal overflow. App-page widgets SHALL remain read-only while the Debug page retains its editing controls.
+
+#### Scenario: Wide and narrow containers
+- **WHEN** either page has room for multiple widget columns or is narrowed below one normal widget width
+- **THEN** both pages use the same number of columns for the same available width, reducing to one fitting column in narrow space
+
+#### Scenario: Preset order
+- **WHEN** the selected preset contains Frame, Session, Machine, Renderer and System in that order
+- **THEN** both page grids place widgets in that row-major order without app-page remove or drag controls
+
+### Requirement: Idle debug widgets omit repetitive run-state notices
+
+All debug widgets SHALL keep their empty values and layouts without repeating a no-app-running message when idle. Actionable source diagnostics SHALL remain visible, and the Debug page's shared run status and library explanations SHALL remain available.
+
+#### Scenario: Idle widgets
+- **WHEN** no app is running and core, app or plugin widgets are shown
+- **THEN** their layouts remain with empty values and no repeated no-app-running note or empty note row
+
+#### Scenario: Actionable source issue
+- **WHEN** a widget's plugin is disabled or a running app does not publish its topic
+- **THEN** the widget continues to explain that source issue

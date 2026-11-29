@@ -354,8 +354,7 @@ input.rename:focus-visible, .sec-input:focus-visible { outline: none; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 
 /* Persistent app Debug card with profile selection at the header's right edge. */
-.run-debug { display: grid; gap: 10px; }
-.run-debug .xrb-debug-card { padding: 10px 12px; }
+.run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
 .run-debug-heading.xrb-card-heading { height: auto; padding-block: 6px; }
 #run-debug-profile { min-width: 0; max-width: 100%; margin-left: auto; }
 .run-debug-choice { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: .8rem; color: var(--muted); }

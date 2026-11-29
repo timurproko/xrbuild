@@ -335,15 +335,23 @@ test('renderer and system cards render recorded messages with the generic cards'
   view.dispose();
 });
 
-test('cards show empty values without an app and an unavailable reason for unpublished topics', () => {
+test('idle widgets keep empty layouts without repeated no-app notes and retain actionable reasons', () => {
   const lib = createCards(charts), root = doc();
-  const idle = { ...fakeClient(), connected: false };
-  const view = lib.mountCards(root, ['core.frame', 'app.gone'], { client: idle });
-  const [frame, gone] = root.children;
-  assert.equal(frame.dataset.state, 'unavailable');
-  assert.match(frame.textContent, /No app is running/);
-  assert.match(frame.textContent, /1% low/, 'the core card keeps its layout with empty values');
-  assert.match(gone.textContent, /No app is running/);
+  const idle = { ...fakeClient(), connected: false, plugins: [{ id: 'fixture', title: 'Fixture', enabled: true,
+    topics: [{ topic: 'plugin.fixture.value', title: 'Value', kind: 'record', fields: [{ key: 'value' }] }] }] };
+  const view = lib.mountCards(root, [...Object.keys(CORE_TOPICS), 'app.gone', 'plugin.fixture.value'], { client: idle });
+  for (const card of root.children) {
+    assert.equal(card.dataset.state, 'unavailable', 'idle cards remain visually dimmed');
+    assert.doesNotMatch(card.textContent, /No app is running|No data yet/);
+    assert.equal(card.children.at(-1).hidden, true, 'no empty note row remains');
+  }
+  assert.match(root.children[0].textContent, /1% low/, 'the frame card keeps its layout with empty values');
+  idle.plugins[0].enabled = false;
+  idle.emit('plugin.fixture.value', {});
+  assert.match(root.children.at(-1).textContent, /This plugin is disabled/);
+  idle.connected = true;
+  idle.emit('core.frame', {});
+  assert.match(root.children[0].textContent, /rebuild it with the current SDK/, 'running-app diagnostics remain visible');
   view.dispose();
   assert.equal(defaultReason('app.gone', { running: true, declared: false }), 'Nothing in the running app publishes this topic.');
   assert.match(defaultReason('core.cameras', { running: true, declared: false }), /camera images/);

@@ -2,8 +2,9 @@
 
 The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
 and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.
-Its header's right-hand dropdown selects the preset, whose cards show live values while that app runs
-and empty values while stopped.
+Its header's right-hand dropdown selects the preset without a tooltip. Cards use the same responsive grid,
+spacing and preset order as the Debug page, with fewer columns in narrower space. They show live values while
+that app runs and empty values while stopped, without repeated “No app is running” messages.
 
 Debug comes from the embedded **Debug** plugin. When Debug is unavailable, the app page hides the entire Debug
 block instead of showing an unavailable selector or rebuild/enable explanation. Disabled or absent plugins and
@@ -13,8 +14,8 @@ Opening the Debug page starts nothing and writes nothing.
 ## The board
 
 - **Library** (right): every card that can be shown, grouped by source (Performance, Input, the running app). Tick
-  a card to add it at the end of the board; untick it to remove it. A card that has no live data says why: no app
-  is running, the running app does not publish it, or its input sends no camera images.
+  a card to add it at the end of the board; untick it to remove it. The library explains unavailable sources.
+  Widget cards show actionable reasons such as an unpublished topic or missing camera images while an app runs.
 - **Board** (left): the active preset's cards. Drag a card onto another to give it that position; **×** removes
   it. Every edit saves at once into the active preset.
 - With no app running the board keeps its cards with empty values and stays editable. When an app starts, the

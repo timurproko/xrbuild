@@ -43,6 +43,7 @@ export const CORE_TOPICS = Object.freeze({
 
 const STYLE_ID = 'app-debug-cards-style';
 const STYLE = `
+.app-debug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--app-debug-grid-gap,16px);align-items:start}
 .app-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
 .app-debug-card-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 .app-debug-card-title{font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#5b6677)}
@@ -328,7 +329,8 @@ export function createCards(charts) {
       if (event.image) { seen = true; card?.update({ image: event.image }); }
       else if (live && event.values) { seen = true; lastValues = event.values; card?.update(event.values); }
       else if (!live) { seen = false; lastValues = null; card?.update(null); }
-      note.textContent = reason ?? (seen || declaration?.kind === 'images' ? '' : 'No data yet.');
+      // Keep idle layouts dimmed, without repeating the page's run state in every widget.
+      note.textContent = reason === 'No app is running.' ? '' : reason ?? (seen || declaration?.kind === 'images' ? '' : 'No data yet.');
       note.hidden = !note.textContent;
     };
     const unsubscribe = client ? client.subscribe(topic, render) : (render({ declaration: null, values: null }), () => {});

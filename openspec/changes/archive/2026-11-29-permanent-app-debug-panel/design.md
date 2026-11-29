@@ -14,9 +14,10 @@ See proposal.md for motivation. The app uses static Debug card markup, a dynamic
 
 - Move the existing selector into a right-aligned header slot instead of introducing another setting. Preserve the preference key and existing resolution helper.
 - Update selector markup only when its app/options/value change. Frequent status renders must not close an open dropdown or accumulate change listeners.
-- Keep the outer card for supported apps with available Debug, even with None. Hide the entire Debug block while loading, unavailable or unsupported; keep independent run warnings and errors visible without the Debug heading. Keep only the accessible dropdown in the header, without an Open Debug link or visible Profile label. The app menu still opens the Debug page.
+- Keep the outer card for supported apps with available Debug, even with None. Hide the entire Debug block while loading, unavailable or unsupported; keep independent run warnings and errors visible without the Debug heading. Keep only the accessible dropdown in the header, without a tooltip, Open Debug link or visible Profile label. Deleted-profile fallback remains explicit in the selected option caption. The app menu still opens the Debug page.
 - Use the selected app for both the header and cards; connect only if its id matches the managed running app. Dispose cards and disconnect when None/unavailable.
-- Remove source-group subtitles from the shared widget header renderer, not topic declarations, so library grouping remains intact on the Debug page and all card consumers use the cleaner headers.
+- Remove source-group subtitles and repeated idle run-state notes from the shared widget renderer, not topic declarations or source-reason helpers, so library grouping and diagnostics remain intact.
+- Give both page containers the shared card library's responsive grid class. Use the same 300px minimum widget width, clamped to available space, gap token, start alignment and preset order. Keep overlay positioning independent and the Debug page's editing controls intact.
 - Retain existing launch and package resolution. The header changes the page immediately, not the already frozen in-app overlay.
 
 ## Risks / Trade-offs

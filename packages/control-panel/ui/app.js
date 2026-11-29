@@ -2606,9 +2606,9 @@ function debugSelect(p) {
   if (!resolved) return '';
   const doc = debugView.presets, choice = debugChoice(p), fallback = doc.presets.find((x) => x.id === doc.defaultPreset);
   const value = choice === 'none' ? 'none' : resolved?.fallback || !choice ? '' : choice;
-  const options = [['', `Default (${fallback?.name ?? 'first'})`], ...doc.presets.map((x) => [x.id, x.name]), ['none', 'None']];
-  const tip = resolved.fallback ? 'The chosen preset was deleted; the default preset is used.' : 'Choose debug cards for this page and future launches and packages. The running overlay does not change.';
-  return `<label class="run-debug-choice" data-tooltip="${esc(tip)}"><select id="act-debug" aria-label="Debug profile">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const defaultLabel = `Default (${fallback?.name ?? 'first'})${resolved.fallback ? ' — previous profile deleted' : ''}`;
+  const options = [['', defaultLabel], ...doc.presets.map((x) => [x.id, x.name]), ['none', 'None']];
+  return `<label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 }
 $('#run-debug-profile').addEventListener('change', (e) => {
   const p = selected();
