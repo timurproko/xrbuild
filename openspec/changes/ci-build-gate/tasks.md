@@ -6,4 +6,4 @@
 
 ## 2. Negative fixtures prove the gates refuse leaks
 
-- [ ] 2.1 Add fixtures with a planted marker, an absolute path and an undeclared file, each expected to fail the gate.
+- [x] 2.1 Add fixtures with a planted marker, an absolute path and an undeclared file, each expected to fail the gate.

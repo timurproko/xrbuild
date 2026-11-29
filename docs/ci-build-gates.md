@@ -8,6 +8,7 @@ The **Public build targets and leak gates** Windows CI job runs on every pull re
 - Actual Vite builds, Desktop ZIPs through `buildDelivery`, and Source ZIPs through `exportSource`. Both producers must pass completeness and leak verification before their real archive targets run.
 - Version 2 declared fixture plugin payloads: provider DLL, non-system helper DLL and model asset. The dependency import must resolve; an unselected file must not enter either ZIP.
 - Both source ZIPs are extracted into separate folders, installed frozen with dependency hooks disabled, and rebuilt. Desktop app script bytes must match their authored build output.
+- Ten negative cases cover both gate profiles: planted UTF-16 binary markers, absolute author paths, files injected after declaration capture, missing declared payloads, and unresolved non-system DLL imports. Each asserts the precise finding (or resolve diagnostic) and preserves an existing output sentinel. Expected refusals pass; a gate that accepts a planted fault fails the job.
 
 Native files are small, non-executable PE fixtures. No CEF download, private workspace, native toolchain, app instance, server or device is involved. This lane does **not** replace the nightly real compiled host/provider package acceptance test. Platform targets with user-provisioned tools remain outside this job.
 
@@ -15,7 +16,7 @@ The template has no authored lockfile. The fixture initializes one with hooks di
 
 ## Diagnostics and timing
 
-Each preparation and app/target case writes a JSON report with status, duration, pipeline logs, and any gate findings (staged path and reason). CI uploads only these reports on failure, retaining them for seven days, not author snapshots or payload ZIPs. CI has a twelve-minute job limit and an eight-minute fixture limit. The job runs in parallel with the existing test lanes; it performs no full host build. Reports record fixture durations so runner overhead can be distinguished from build time.
+Each preparation and app/target case writes a JSON report with status, duration, pipeline logs, and any gate findings (staged path and reason). CI uploads only these reports on failure, retaining them for seven days, not author snapshots or payload ZIPs. CI has a twelve-minute job limit and an eight-minute fixture limit. The job runs in parallel with the existing test lanes; it performs no full host build. The complete focused run measured 55 seconds locally, including the negative cases and the sample's component/lifecycle tests. Budget approximately **2–3 additional Windows runner minutes** per CI run for this job including checkout, root installation and Corepack setup (estimate, not a hosted timing). It runs in parallel, so it adds no fixed 2–3 minutes to the existing ready-PR critical path. Reports record fixture durations so runner overhead can be distinguished from build time.
 
 ## Focused local run (Windows)
 

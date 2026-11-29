@@ -13,8 +13,9 @@ import { rebuildBundledProject, resolveProjectOutput, projectBuildRoot } from '.
 import { parseEmbeddedArgs } from '../../../tools/embedded/embedded.ts';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/embedded-operations-')), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'embedded-operations-')), core = path.join(root, 'core'), user = path.join(root, 'user'), embedded = path.join(core, 'embedded');
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const write = async (relative: string, value: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   await write('core/embedded/package.json', { name: 'embedded-fixture', private: true, packageManager: 'pnpm@9.15.9', scripts: { prepare: 'node -e "process.exit(71)"', build: 'node -e "process.exit(72)"', test: 'node -e "process.exit(73)"' } });
@@ -45,6 +46,8 @@ async function fixture(t: TestContext) {
   const ctx: JobContext = { line(line) { lines.push(line); }, async run(command, args, options) {
     const cwd = String(options?.cwd); calls.push({ args, cwd });
     assert.ok(cwd.startsWith(path.join(user, 'build'))); assert.equal(options?.env?.XRB_CORE, core);
+    assert.equal(options?.env?.APP_TEST_SUPPORT, core);
+    assert.equal(options?.env?.APP_TEST_ROOT, options?.env?.XRB_TEST_ROOT);
     assert.equal(options?.env?.npm_config_enable_pre_post_scripts, 'false');
     const testRoot = String(options?.env?.XRB_TEST_ROOT);
     assert.equal(path.basename(path.dirname(testRoot)), 'tests');

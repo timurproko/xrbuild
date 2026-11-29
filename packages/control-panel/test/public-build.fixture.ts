@@ -9,9 +9,10 @@ import { REPO } from '../src/env.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
 import { embeddedInputs, prepareEmbeddedSnapshot, buildStateDirectory } from '../src/embedded-inputs.ts';
 import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
-import { buildDelivery } from '../src/build-pipeline.ts';
+import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
 import { exportSource } from '../src/source-export.ts';
-import { DeliveryGateError } from '../src/delivery-gates.ts';
+import { DeliveryGateError, verifyDelivery } from '../src/delivery-gates.ts';
+import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { runProcess } from '../src/jobs.ts';
 import { readZipEntry } from '../src/packages.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
@@ -51,7 +52,7 @@ async function fixtureNative(root: string, app: string, log: (line: string) => v
   await fs.writeFile(path.join(plugin, 'unused.txt'), 'not selected');
   await fs.writeFile(path.join(plugin, 'xrb-runtime.json'), JSON.stringify({ version: 2, files: [{ from: 'bin', include: ['tracker.dll', 'helper.dll', 'data/model.bin'], redistributable: true }] }));
   const selection = { display: 'desktop', input: 'tracker', inputs: ['tracker'], platform: '' };
-  return { app, runtimeDir, plugins: ['tracker'], pluginDirs: { tracker: plugin }, selection, config: { ...selection, plugins: {} },
+  return { app, runtimeDir, plugins: ['tracker'], pluginDirs: { tracker: plugin }, pluginPayloads: { tracker: { sourceRoot: plugin, dependencyRoot: root } }, selection, config: { ...selection, plugins: {} },
     projectName: 'Public app', identity: { id: 'public-app', title: 'Public app', version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log };
 }
 
@@ -59,6 +60,18 @@ async function extract(zip: string, folder: string) {
   await fs.mkdir(folder);
   const result = spawnSync(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32/tar.exe'), ['-xf', zip, '-C', folder], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+}
+
+async function minimalSource(root: string) {
+  const source = path.join(root, 'source');
+  await fs.mkdir(path.join(source, 'src'), { recursive: true }); await fs.mkdir(path.join(source, 'runtime'));
+  await fs.writeFile(path.join(source, 'package.json'), JSON.stringify({ name: 'gate-fixture', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime' } }));
+  await fs.writeFile(path.join(source, 'src/main.js'), 'export const value = 42;');
+  await fs.writeFile(path.join(source, 'index.html'), '<html>Gate fixture</html>');
+  await fs.writeFile(path.join(source, 'runtime/package.json'), JSON.stringify({ name: '@app/runtime', version: '1.0.0', type: 'module', exports: './index.js' }));
+  await fs.writeFile(path.join(source, 'runtime/index.js'), 'export const value = 42;');
+  await fs.writeFile(path.join(source, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .:\n    dependencies:\n      '@app/runtime':\n        specifier: file:./runtime\n        version: link:runtime\n  runtime: {}\npackages: {}\nsnapshots: {}\n`);
+  return source;
 }
 
 // Not enrolled by *.test.ts: this lane performs its own installs and is called explicitly by CI.
@@ -132,6 +145,65 @@ test('public template and embedded apps pass desktop and source targets', { time
         assert.ok(scripts.length > 0, 'real Vite output required');
         for (const file of scripts) assert.deepEqual(await fs.readFile(path.join(relocated, 'app', file)), await fs.readFile(path.join(native.app, file)), `authored script preserved: ${file}`);
       }
+    }));
+  }
+});
+
+// A refusal must be the intended gate finding, never just any thrown setup/target error.
+test('public build gates refuse planted leaks for desktop and source profiles', { timeout: 60000 }, async t => {
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'negative-targets-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  for (const target of ['desktop', 'source'] as const) for (const kind of ['marker', 'absolute-path', 'undeclared', 'missing-payload', 'missing-import'] as const) {
+    await t.test(`${target} refuses ${kind}`, async () => report(`negative-${target}-${kind}`, async log => {
+      const folder = path.join(root, `${target}-${kind}`), app = path.join(folder, 'app');
+      await fs.mkdir(path.join(app, 'assets'), { recursive: true });
+      await fs.writeFile(path.join(app, 'index.html'), '<html>Gate fixture</html>');
+      const native = await fixtureNative(folder, app, log), source = await minimalSource(folder);
+      await fs.mkdir(native.out); await fs.writeFile(path.join(native.out, 'keep.txt'), 'existing output');
+      const stage = path.join(folder, 'verified');
+      let expectedPath: string, reason: RegExp;
+      if (kind === 'marker') {
+        // Scan binary UTF-16 as well as filenames/text; neither profile may silently allow it.
+        if (target === 'desktop') await fs.appendFile(path.join(native.pluginDirs!.tracker, 'helper.dll'), Buffer.from('unreviewed XRBuild payload', 'utf16le'));
+        else await fs.writeFile(path.join(source, 'src/planted.bin'), Buffer.from('unreviewed XRBuild payload', 'utf16le'));
+        expectedPath = target === 'desktop' ? 'plugins/tracker/helper.dll' : 'src/planted.bin'; reason = /build-tool marker/;
+      } else if (kind === 'absolute-path') {
+        const relative = target === 'desktop' ? 'assets/planted.js' : 'src/main.js';
+        await fs.writeFile(path.join(target === 'desktop' ? app : source, relative), 'const origin="C:/Users/author/private/source.js";');
+        expectedPath = target === 'desktop' ? `app/${relative}` : relative; reason = /absolute author path/;
+      } else if (kind === 'missing-payload') {
+        await fs.unlink(path.join(native.pluginDirs!.tracker, 'data/model.bin'));
+        expectedPath = 'data/model.bin'; reason = /missing declared payload/;
+      } else if (kind === 'missing-import') {
+        await fs.writeFile(path.join(native.pluginDirs!.tracker, 'tracker.dll'), peFixture(['absent.dll']));
+        // Source performs the native package-profile gate before its stricter final source gate.
+        expectedPath = 'plugins/tracker/tracker.dll'; reason = /unresolved library import absent.dll/;
+      } else {
+        expectedPath = 'injected.txt'; reason = /undeclared file outside the closure/;
+      }
+      const deliver = async () => {
+        if (kind === 'undeclared') {
+          // Inject after declaration capture, rather than making the planted file part of the closure.
+          const tree = target === 'desktop'
+            ? (await prepareDelivery(native, stage)).stagedTree!
+            : await prepareSourceDelivery({ sourceDir: source, dependencyRoot: source, native, log }, stage);
+          await fs.writeFile(path.join(tree.root, expectedPath), 'not in the selected closure');
+          await verifyDelivery(tree.root, tree.files, log, target === 'source' ? 'source' : 'package');
+        } else if (target === 'desktop') await buildDelivery(packager, native, stage);
+        else await exportSource({ sourceDir: source, dependencyRoot: source, native, log }, stage, native.out, native.workDir);
+      };
+      await assert.rejects(deliver, (error: unknown) => {
+        if (kind === 'missing-payload') {
+          assert.match(String(error), /Plugin tracker: entry 0: missing declared payload data\/model.bin/);
+        } else {
+          assert.ok(error instanceof DeliveryGateError, 'must fail at the content gate, not an unrelated error');
+          assert.ok(error.findings.some(finding => finding.path === expectedPath && reason.test(finding.reason)), JSON.stringify(error.findings));
+        }
+        log(`refused ${expectedPath}: ${String(error)}`); return true;
+      });
+      assert.deepEqual(await fs.readdir(native.out), ['keep.txt']);
+      assert.equal(await fs.readFile(path.join(native.out, 'keep.txt'), 'utf8'), 'existing output');
     }));
   }
 });
