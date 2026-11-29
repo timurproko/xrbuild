@@ -13,13 +13,13 @@
   <link rel="stylesheet" href="/design-system.css">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body class="workspace-pending" data-xrb-scrollbar="none">
+<body class="workspace-pending" data-page-shell-pending data-xrb-scrollbar="none">
   <header class="top xrb-app-bar">
     <h1 class="xrb-brand">XR Build <button id="panel-menu-button" class="panel-menu-button xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Apps</button></h1>
     <span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>restart</span>
     <span id="host-chip" class="chip" data-maintenance="rebuild" hidden></span>
     <span id="update-chip" class="chip update" data-maintenance="update" hidden></span>
-    <span id="run-state" class="chip" role="status" hidden></span>
+    <span id="run-state" class="chip" role="status" data-header-status hidden></span>
     <span class="spacer"></span>
     <!-- Page fps and hands Hz of the running app, shown here once the Running card scrolled out of view -->
     <div id="stats-dock" class="stats-dock" hidden></div>
@@ -27,7 +27,7 @@
     <div id="run-dock" class="run-dock" hidden><div class="run-project"><button type="button" class="xrb-run-button"></button></div></div>
   </header>
 
-  <main id="dashboard" class="xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--activity" data-loading>
+  <main id="dashboard" class="xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--activity" data-page-content data-page-pending data-loading>
     <nav id="projects" class="xrb-workspace-sidebar" aria-label="Projects"></nav>
 
     <div id="workspace-content" class="xrb-workspace-flow">
@@ -39,11 +39,12 @@
 
     <aside id="side" class="xrb-card-stack">
       <section class="card" id="run-card" hidden>
-        <div class="row xrb-card-heading"><h2>Debug</h2><span id="run-debug-preset" class="muted run-debug-preset"></span><span class="spacer"></span><a id="run-debug-open" class="small" href="/debug/" data-tooltip="Compose and edit debug presets on the Debug page.">Open Debug</a></div>
+        <div class="row xrb-card-heading run-debug-heading"><h2>Debug</h2><span class="spacer"></span><span id="run-debug-profile"></span></div>
         <div id="run-warning" class="warning" hidden></div>
         <p id="run-note" class="empty-note" hidden></p>
         <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
-        <div id="run-debug" class="run-debug"></div>
+        <div id="run-debug" class="run-debug app-debug-grid"></div>
+        <p id="run-debug-empty" class="empty-note" hidden></p>
       </section>
       <section class="card activity-card" id="log-card">
         <div class="xrb-tab-toolbar">
@@ -82,12 +83,12 @@
     </div>
   </main>
 
-  <main id="plugins-manager" class="plugins-manager xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" hidden>
+  <main id="plugins-manager" class="plugins-manager xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" data-page-content data-page-pending hidden>
     <nav id="plugin-nav" class="xrb-workspace-sidebar" aria-label="Installed plugins"></nav>
     <section id="plugin-details"><div id="plugin-detail"></div></section>
   </main>
 
-  <main id="global-settings" class="global-settings xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" hidden>
+  <main id="global-settings" class="global-settings xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" data-page-content data-page-pending hidden>
     <nav id="settings-nav" class="xrb-workspace-sidebar" aria-label="Settings filters"></nav>
     <section id="settings-details"><div id="settings-content"></div></section>
   </main>

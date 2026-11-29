@@ -1,3 +1,4 @@
+import {pageLoading} from '/page-loading.js';
 import {setPageIdentity} from '/design-system.js';
 import {initializeComponentDocument, mountComponentCatalog} from './components.js';
 import {mountToolNavigation, panelOrigin} from '/navigation.js';
@@ -70,6 +71,7 @@ async function mainCatalog() {
   })();
 }
 async function render() {
+  return pageLoading.track(async () => {
   const sequence = ++renderSequence;
   const entry = cases[picker.value], nav = document.querySelector('#states'), frame = document.querySelector('#preview');
   document.body.dataset.case = picker.value;
@@ -100,8 +102,10 @@ async function render() {
     catch (error) {document.querySelector('#design-main').textContent = error.message;catalogWork = null;}
   } else {
     catalog?.hide();
-    frame.title = `${entry.title} preview`;frame.src = `${entry.preview}?${values}`;
+    frame.title = `${entry.title} preview`;
+    await new Promise(resolve=>{frame.addEventListener('load',resolve,{once:true});frame.src = `${entry.preview}?${values}`;});
   }
+  });
 }
 picker.addEventListener('change', () => {selected = cases[picker.value].defaultState;render();});
-initializeComponentDocument(document);render();
+initializeComponentDocument(document);await render();void pageLoading.finish();

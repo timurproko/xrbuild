@@ -15,13 +15,29 @@ import { debugScratchRoot } from './helpers/debug-scratch.ts';
 test('debug inventories require the topic helper under both legacy and pipeline roots', () => {
   for (const root of ['xrb-debug', 'app-debug']) {
     const debug = { shortcut: 'Ctrl+KeyD', module: `./${root}/cards.mjs`, charts: `./${root}/charts/index.js`, preset: { cards: ['core.frame'] } };
-    const files = ['cards.mjs', 'charts/index.js', 'client.mjs', 'topic-sources.mjs'].map(file => ({ relative: `${root}/${file}`, hash: '' }));
+    const files = ['cards.mjs', 'charts/index.js', 'client.mjs', 'dom-controls.mjs', 'topic-sources.mjs'].map(file => ({ relative: `${root}/${file}`, hash: '' }));
     assert.doesNotThrow(() => assertDebugAssets({ root: '', files }, debug));
     assert.throws(() => assertDebugAssets({ root: '', files: files.filter(file => !file.relative.endsWith('topic-sources.mjs')) }, debug), /disagree/);
     const other = root === 'xrb-debug' ? 'app-debug' : 'xrb-debug';
     assert.throws(() => assertDebugAssets({ root: '', files: [...files, { relative: `${other}/cards.mjs`, hash: '' }] }, debug), /disagree/);
     assert.throws(() => assertDebugAssets({ root: '', files }), /disagree/, 'None rejects either reserved inventory');
   }
+});
+
+test('portable Debug configs preserve independent instance settings and binary widths without reference aliases', () => {
+  const source = { shortcut:'Ctrl+KeyD', module:'./app-debug/cards.mjs', charts:'./app-debug/charts/index.js', preset:{cards:[
+    {id:'first',topic:'core.cameras',width:'fill' as const,camera:{device:'Camera 2',mode:'rgb' as const}},
+    {id:'second',topic:'core.cameras',width:'block' as const,camera:{device:'Camera 2',mode:'ir' as const}},
+  ]} };
+  const frozen = portableDebugConfig(source);
+  assert.deepEqual(frozen.preset.cards, source.preset.cards);
+  source.preset.cards[0].camera.device='Changed later';
+  assert.equal((frozen.preset.cards[0] as any).camera.device,'Camera 2');
+  for(const cards of [
+    [{id:'bad',topic:'core.cameras',width:'400px'}],
+    [{id:'same',topic:'core.cameras'},{id:'same',topic:'core.frame'}],
+    [{id:'bad',topic:'core.cameras',camera:{device:'Camera 2',mode:'depth'}}],
+  ]) assert.throws(()=>portableDebugConfig({...source,preset:{cards}} as any),/preset/);
 });
 
 test('host packages freeze the app preset and ship only the standalone card/client/chart inventory; None ships none', async () => {
@@ -42,7 +58,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
       assert.equal(staged.config!.debug!.module, './app-debug/cards.mjs');
       assert.equal(staged.config!.debug!.charts, './app-debug/charts/index.js');
       const declared = Object.keys(staged.stagedTree!.files).filter(file => file.startsWith('app/app-debug/')).sort();
-      assert.deepEqual(declared, ['app/app-debug/cards.mjs', 'app/app-debug/charts/index.js', 'app/app-debug/client.mjs', 'app/app-debug/topic-sources.mjs']);
+      assert.deepEqual(declared, ['app/app-debug/cards.mjs', 'app/app-debug/charts/index.js', 'app/app-debug/client.mjs', 'app/app-debug/dom-controls.mjs', 'app/app-debug/topic-sources.mjs']);
       assert.doesNotMatch(await fs.readFile(path.join(staged.stagedTree!.root, 'config.json'), 'utf8'), /xrb[-_]/i);
       await stageDesktopPackage(staged, staged.out);
       return { file: staged.out, sizeBytes: 0 };
@@ -55,9 +71,9 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     assert.equal(frozen.debug.shortcut, 'Ctrl+KeyD');
     assert.equal(frozen.debug.module, './app-debug/cards.mjs');
     assert.equal(frozen.debug.charts, './app-debug/charts/index.js');
-    for (const [relative, source] of [['cards.mjs', 'embedded/plugins/debug/browser/cards.mjs'], ['client.mjs', 'embedded/plugins/debug/browser/client.mjs'], ['topic-sources.mjs', 'embedded/plugins/debug/browser/topic-sources.mjs'], ['charts/index.js', 'packages/charts/src/index.js']])
+    for (const [relative, source] of [['cards.mjs', 'embedded/plugins/debug/browser/cards.mjs'], ['client.mjs', 'embedded/plugins/debug/browser/client.mjs'], ['topic-sources.mjs', 'embedded/plugins/debug/browser/topic-sources.mjs'], ['charts/index.js', 'packages/charts/src/index.js'], ['dom-controls.mjs','packages/control-panel/ui/dom-controls.js']])
       assert.equal(await fs.readFile(path.join(root, 'package/app/app-debug', relative), 'utf8'), await fs.readFile(path.join(REPO, source), 'utf8'));
-    assert.deepEqual((await fs.readdir(path.join(root, 'package/app/app-debug'))).sort(), ['cards.mjs', 'charts', 'client.mjs', 'topic-sources.mjs']);
+    assert.deepEqual((await fs.readdir(path.join(root, 'package/app/app-debug'))).sort(), ['cards.mjs', 'charts', 'client.mjs', 'dom-controls.mjs', 'topic-sources.mjs']);
     assert.doesNotMatch(JSON.stringify(frozen.debug), /127\.0\.0\.1|https?:|configDir|workspace|[A-Z]:[\\/]/);
     // The module and charts import without a panel or any dependency package.
     const cards = await import(pathToFileURL(path.join(root, 'package/app/app-debug/cards.mjs')).href);

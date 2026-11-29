@@ -1,43 +1,71 @@
-import { overlayEyes, type DebugOverlayConfig, type OverlayMount } from './debug-overlay.ts';
+import { overlayEyes, overlayColumns, type DebugOverlayConfig, type OverlayMount, type DebugOverlayOptions, type DebugOverlayLiveControls } from './debug-overlay.ts';
 
-export async function mountOverlay(config: DebugOverlayConfig, channelUrl: string, stereo: boolean): Promise<OverlayMount> {
+export async function mountOverlay(config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null): Promise<OverlayMount> {
   const moduleUrl = new URL(config.module, location.href).href;
-  const clientUrl = new URL('client.mjs', moduleUrl).href;
-  const chartsUrl = new URL(config.charts, location.href).href;
-  const [library, clients, charts] = await Promise.all([
-    import(/* @vite-ignore */ moduleUrl), import(/* @vite-ignore */ clientUrl), import(/* @vite-ignore */ chartsUrl),
+  const [library, clients, charts, ui] = await Promise.all([
+    import(/* @vite-ignore */ moduleUrl), import(/* @vite-ignore */ new URL('client.mjs', moduleUrl).href), import(/* @vite-ignore */ new URL(config.charts, location.href).href), import(/* @vite-ignore */ new URL('dom-controls.mjs',moduleUrl).href),
   ]);
-  const cards = library.createCards(charts);
-  // One socket and one aggregate topic watch shared by both eyes.
-  const client = clients.createDebugClient();
-  const root = document.createElement('div');
-  root.className = 'app-debug-overlay';
-  root.setAttribute('aria-hidden', 'true');
-  root.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
-  const style = document.createElement('style');
-  style.textContent = '.app-debug-overlay *{pointer-events:none!important;user-select:none}.app-debug-overlay .app-debug-card{background:var(--overlay-surface);color:#edf1f8;--muted:#b8c2d2;--line:#697386;--ok:#74d6a0;--warn:#ffd16b;--err:#ff8b87}';
-  root.append(style);
-  document.body.append(root);
-  const options = config.preset.overlay ?? { position: 'top', opacity: .7, size: 'medium' };
-  const scale = options.size === 'small' ? .75 : options.size === 'large' ? 1.25 : 1;
-  root.style.setProperty('--overlay-surface', `rgba(18,24,35,${options.opacity})`);
-  let mounts: { dispose(): void }[] = [], regions: HTMLElement[] = [];
-  const clear = () => { for (const mount of mounts) mount.dispose(); mounts = []; for (const eye of regions) eye.remove(); regions = []; };
-  const rebuild = (isStereo: boolean) => {
-    clear();
-    for (const region of overlayEyes(isStereo)) {
-      const eye = document.createElement('div');
-      eye.style.cssText = `position:absolute;top:0;bottom:0;left:${region.left};width:${region.width};overflow:hidden;`;
-      const sheet = document.createElement('div');
-      sheet.style.cssText = `position:absolute;display:grid;gap:8px;padding:8px;box-sizing:border-box;zoom:${scale};max-height:100%;overflow:hidden;`;
-      const column = options.position === 'left' || options.position === 'right';
-      if (column) sheet.style.cssText += `top:0;${options.position}:0;width:38%;grid-template-columns:minmax(0,1fr);`;
-      else sheet.style.cssText += `left:0;right:0;${options.position === 'bottom' ? 'bottom:0' : 'top:0'};grid-template-columns:repeat(${Math.max(1, config.preset.cards.length)},minmax(0,1fr));${options.position === 'fill' ? 'bottom:0;align-content:stretch;' : ''}`;
-      eye.append(sheet); root.append(eye); regions.push(eye);
-      mounts.push(cards.mountCards(sheet, config.preset.cards, { client, running: () => true }));
-    }
+  const cards=library.createCards(charts),client=clients.createDebugClient();
+  const currentPreset={id:config.preset.id??'current',name:config.preset.name??'Current'};
+  const presetChoices=live?await live.list().catch(()=>[currentPreset]):[currentPreset];
+  if(!presetChoices.some(choice=>choice.id===currentPreset.id))presetChoices.push(currentPreset);
+  const host=document.createElement('div');host.className='app-debug-overlay-host';host.style.cssText='position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
+  const shadow=host.attachShadow({mode:'open'}),root=document.createElement('div');root.className='app-debug-overlay';root.style.cssText='position:absolute;inset:0;pointer-events:none;';
+  const style=document.createElement('style');style.textContent=`
+:host{all:initial}
+.app-debug-overlay{--fg:#e3e8ef;--muted:#97a2b3;--surface:#161c25;--surface-2:#1d2531;--line:#2b3441;--accent:#8aa5ff;--accent-soft:#1b2948;--ok:#74d6a0;--warn:#ffd16b;--err:#ff8b87;--field-hover-line:#667384;--font-sans:system-ui,sans-serif;--font-mono:ui-monospace,Consolas,monospace;--control-font-size:14px;font:16px var(--font-sans);color:var(--fg);color-scheme:dark}
+.app-debug-overlay *{pointer-events:none!important;user-select:none;box-sizing:border-box}
+.app-debug-overlay [hidden]{display:none!important}
+.app-debug-overlay .app-debug-card{background:var(--overlay-surface);border-color:var(--overlay-border);color:var(--fg)}
+.app-debug-overlay-controls,.app-debug-overlay-controls *{pointer-events:auto!important;user-select:auto}
+.app-debug-overlay-controls{position:absolute;top:8px;left:50%;transform-origin:0 0;z-index:2;display:flex;align-items:center;gap:16px;width:max-content;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);font:13px var(--font-sans);flex-wrap:wrap}
+.app-debug-overlay-controls label{display:flex;align-items:center;gap:8px;white-space:nowrap;color:var(--muted)}
+.app-debug-overlay-controls .app-control-field>span{color:var(--muted)}
+.app-debug-overlay-controls input[type=range]{width:120px}
+.app-debug-overlay-controls .app-number-control{width:86px}
+.app-debug-overlay-controls :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+`;
+  shadow.append(style,root);document.body.append(host);ui.installControlStyles(shadow);
+  let options:DebugOverlayOptions={...(config.preset.overlay??{position:'top',opacity:.7,size:'medium'})};
+  let mounts:{dispose():void}[]=[],regions:HTMLElement[]=[],sheets:HTMLElement[]=[];
+  type Picker={element:HTMLElement;button:HTMLButtonElement;dispose():void;setValue(value:string):void;setPlacement?(value:DebugOverlayOptions):void};
+  let controls:{bar:HTMLElement;position:Picker;size:Picker;preset:Picker;range:HTMLInputElement;percent:HTMLInputElement;stopRange():void;stopNumber():void}[]=[];
+  const sync=()=>{
+    root.style.setProperty('--overlay-surface',`rgba(22,28,37,${options.opacity})`);
+    root.style.setProperty('--overlay-border',`rgba(43,52,65,${options.opacity})`);
+    for(const item of controls){item.position.setPlacement?.(options);item.size.setValue(options.size);const opacity=String(options.opacity),percent=String(Math.round(options.opacity*100));if(item.range.value!==opacity)item.range.value=opacity;if(item.percent.value!==percent)item.percent.value=percent;}
   };
-  rebuild(stereo);
-  client.connect(channelUrl);
-  return { rebuild, dispose() { clear(); client.close(); root.remove(); } };
+  const layout=()=>{
+    const scale=options.size==='small'?.75:options.size==='large'?1.25:1,{position,align}=ui.placement(options);
+    for(const item of controls){item.bar.style.transform=`scale(${scale}) translateX(-50%)`;item.bar.style.maxWidth=`${Math.max(1,(item.bar.parentElement!.clientWidth-16)/scale)}px`;}
+    const barHeight=Math.max(0,...controls.map(item=>item.bar.getBoundingClientRect().height));
+    for(const sheet of sheets){
+      const eye=sheet.parentElement!,maxColumns=overlayColumns(eye.clientWidth,scale),slots=config.preset.cards.reduce((sum,card)=>sum+(typeof card==='object'&&card.width==='fill'?2:1),0),columns=Math.max(1,Math.min(maxColumns,slots));
+      const block=(eye.clientWidth/scale-16-(maxColumns-1)*8)/maxColumns,width=16+columns*block+(columns-1)*8;
+      const x=align==='left'?'0':align==='right'?'100%':'50%',tx=align==='left'?'0':align==='right'?'-100%':'-50%';
+      const y=position==='top'?`${barHeight+16}px`:position==='bottom'?'100%':'50%',ty=position==='top'?'0':position==='bottom'?'-100%':'-50%';
+      sheet.style.cssText=`position:absolute;display:grid;gap:8px;padding:8px;box-sizing:border-box;left:${x};top:${y};width:${width}px;max-height:${Math.max(1,(eye.clientHeight-barHeight-24)/scale)}px;overflow:hidden;transform-origin:0 0;transform:scale(${scale}) translate(${tx},${ty});grid-template-columns:repeat(${columns},minmax(0,1fr));`;
+    }
+    sync();
+  };
+  const change=(patch:Partial<DebugOverlayOptions>)=>{options={...options,...patch};if(Object.keys(patch).every(key=>key==='opacity'))sync();else layout();onOptions?.({...options});};
+  const toolbar=(eye:HTMLElement)=>{
+    const bar=document.createElement('div');bar.className='app-debug-overlay-controls';bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','Debug overlay options');
+    const preset=ui.overlaySelect(document,'Preset',presetChoices,(id:string)=>live?.select(id),live?()=>live.list():undefined,{ariaLabel:'Overlay preset'});preset.setValue(config.preset.id??'current');preset.button.disabled=!live;bar.append(preset.element);
+    const position=ui.positionPicker(document,options,(value:Partial<DebugOverlayOptions>)=>change(value),{ariaLabel:'Overlay position'});bar.append(position.element);
+    const size=ui.overlaySelect(document,'Size',['small','medium','large'].map(id=>({id,name:id[0].toUpperCase()+id.slice(1)})),(id:string)=>change({size:id}),undefined,{ariaLabel:'Overlay size'});bar.append(size.element);
+    const background=document.createElement('label'),range=document.createElement('input'),percent=document.createElement('input');background.append('Opacity',range,percent,'%');
+    range.type='range';range.min='0';range.max='1';range.step='.01';range.setAttribute('aria-label','Overlay opacity');
+    percent.type='number';percent.min='0';percent.max='100';percent.step='1';percent.setAttribute('aria-label','Overlay opacity percent');
+    range.addEventListener('input',()=>change({opacity:Number(range.value)}));
+    const precise=()=>{if(percent.value!==''&&percent.validity.valid)change({opacity:Number(percent.value)/100});};percent.addEventListener('input',precise);percent.addEventListener('change',precise);
+    bar.append(background);eye.append(bar);
+    const stopRange=ui.enhanceRangeDrag(range),stopNumber=ui.enhanceNumberControl(percent,{label:'opacity'});
+    for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','keydown','wheel'])bar.addEventListener(type,event=>event.stopPropagation());
+    controls.push({bar,position,size,preset,range,percent,stopRange,stopNumber});resize.observe(bar);
+  };
+  const clear=()=>{for(const item of controls){resize.unobserve(item.bar);item.stopRange();item.stopNumber();item.position.dispose();item.size.dispose();item.preset.dispose();}for(const mount of mounts)mount.dispose();mounts=[];for(const eye of regions)eye.remove();regions=[];sheets=[];controls=[];};
+  const rebuild=(isStereo:boolean)=>{clear();for(const region of overlayEyes(isStereo)){const eye=document.createElement('div');eye.style.cssText=`position:absolute;top:0;bottom:0;left:${region.left};width:${region.width};overflow:hidden;`;const sheet=document.createElement('div');sheet.className='app-debug-grid';sheet.setAttribute('aria-hidden','true');eye.append(sheet);root.append(eye);regions.push(eye);sheets.push(sheet);toolbar(eye);mounts.push(cards.mountCards(sheet,config.preset.cards,{client,running:()=>true,cameraSettings:config.preset.camera}));}layout();};
+  const resize=new ResizeObserver(layout);resize.observe(root);rebuild(stereo);client.connect(channelUrl);
+  return{rebuild,dispose(){resize.disconnect();clear();client.close();host.remove();}};
 }

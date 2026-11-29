@@ -53,6 +53,14 @@ test('pinch drives pointerdown / move / up / click on the element under the poin
   assert.equal(events[5].buttons, 0);
 });
 
+test('hand pointer reaches controls inside an isolated overlay shadow root',()=>{
+  const events:string[]=[],inner={dispatchEvent(e:Event){events.push(e.type);return true;}};
+  const canvas={getBoundingClientRect:()=>({left:0,top:0,width:1000,height:500}),dispatchEvent(){assert.fail('overlay events must not target the scene canvas');return true;}};
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'document');Object.defineProperty(globalThis,'document',{configurable:true,value:{elementFromPoint:()=>({shadowRoot:{elementFromPoint:()=>inner}})}});
+  try{const pointer=new PointerEmulation({element:canvas,mouseEvents:false,createEvent:type=>new Event(type)});pointer.update([hand(1,[0,0,0],true)],[0,0,.6],D);pointer.update([hand(1,[0,0,0])],[0,0,.6],D);assert.ok(events.includes('pointerdown'));assert.ok(events.includes('click'));}
+  finally{if(previous)Object.defineProperty(globalThis,'document',previous);else delete (globalThis as any).document;}
+});
+
 test('small movement while pinched does not move the pointer (click slop)', () => {
   const xs: number[] = [];
   const el = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }), dispatchEvent: (e: Event) => { xs.push((e as unknown as { clientX: number }).clientX); return true; } };

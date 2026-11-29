@@ -1,14 +1,16 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
+import { pageLoading } from './page-loading.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
+import { mountNameEditor } from './name-editor.js';
 import {installJobLogCopy, readJobLog} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse} from './navigation.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
-import {enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel} from './design-system.js';
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -173,6 +175,10 @@ function report(e) {
     // Waiting cannot clear this cause; offer the one action that does.
     void ask({ title: 'Restart needed', message: rawMessage, ok: 'Restart', cancel: 'Close' })
       .then((yes) => { if (yes) return restartPanel(); }).catch(report);
+    return;
+  }
+  if (e?.status === 409 && rawMessage === 'Hand requires a provider choice in Hands') {
+    toast({ id: 'hands-provider-required', title: 'Provider required', message: rawMessage, tone: 'warn', actions: [{ label: 'Open Hands', href: '/hands/' }] });
     return;
   }
   const rawDetails = !blocked && e?.data?.details && !e.data.details.needsConfirm ? e.data.details : '';
@@ -416,7 +422,7 @@ async function loadProjects() {
   }
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
-  renderRunLog();
+  renderRun();
   syncEmptyProjectUi();
   $('#dashboard').removeAttribute('data-loading');
 }
@@ -1042,18 +1048,14 @@ function startRename(id) {
   const nameEl = document.querySelector(`.proj[data-id="${CSS.escape(id)}"] .name`);
   if (!p?.manifest || !nameEl) return;
   state.renaming = true;
-  const input = document.createElement('input');
-  input.className = 'rename';
-  input.value = p.manifest.name;
-  input.setAttribute('aria-label', 'Project name');
-  nameEl.replaceChildren(input);
-  input.focus();
-  input.select();
-  let done = false;
-  const finish = async (save) => {
-    if (done) return;
-    done = true;
-    const name = input.value.trim();
+  const font = getComputedStyle(nameEl), height = nameEl.getBoundingClientRect().height;
+  const finish = async (save, name) => {
+    if (!save) {
+      state.renaming = false;
+      renderProjects();
+      document.querySelector(`.proj[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     try {
       if (save && name && name !== p.manifest.name) {
         const m = structuredClone(p.manifest);
@@ -1067,15 +1069,9 @@ function startRename(id) {
       await loadProjects();
     }
   };
-  // The input sits inside the project button: keep its clicks and keys to itself.
-  for (const t of ['click', 'mousedown', 'keyup']) input.addEventListener(t, (e) => e.stopPropagation());
-  input.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-    if (e.key === ' ') e.stopPropagation();
-  });
-  input.addEventListener('blur', () => finish(true));
+  const editor = mountNameEditor(nameEl, { value: p.manifest.name, label: 'Project name', font, alignText: true, onCommit: name => void finish(true, name), onCancel: () => void finish(false) });
+  editor.input.classList.add('rename');
+  nameEl.querySelector('.xrb-name-editor').style.marginBlock = `${(height - 28) / 2}px`;
 }
 
 // ---- project detail -----------------------------------------------------------------------
@@ -1128,7 +1124,7 @@ function field(label, name, value, opts = {}) {
 // Shared design-system dropdown behavior is state-model agnostic; this panel only supplies values.
 installIcons(document);
 installDropdowns(document);
-installNumberSteppers(document);
+installNumberSteppers(document); installRanges(document);
 installTooltips(document);
 installTabs(document);
 enhanceHelpText(document);
@@ -1188,7 +1184,7 @@ function runButtons(p, busy) {
         <input type="checkbox" checked disabled> Fullscreen</label>`;
   const viewBox = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : running ? 'Switch the display and managed camera between 2D and 3D while the app runs.' : 'Start the display and managed camera in 2D.'}">
         <input type="checkbox" id="act-flat" ${flat ? 'checked' : ''} ${flatLocked ? 'disabled' : ''}> 2D</label>`;
-  return { button, dev: box, view: `${fullBox}${viewBox}${debugSelect(p)}` };
+  return { button, dev: box, view: `${fullBox}${viewBox}` };
 }
 
 /** Standalone WebXR runs in a managed browser preview; packaged headset tabs remain build-only. */
@@ -1237,7 +1233,7 @@ function startProjectRun(p) {
   }
   const displayDisabled = (state.plugins?.disabled ?? []).some((plugin) => plugin.role === 'display' && plugin.name === m?.display);
   const desktop = displayDisabled || (m?.display ?? 'desktop') === 'desktop';
-  const debugPreset = resolvedDebug(p)?.id;
+  const debugPreset = resolvedDebug(p)?.id ?? 'none';
   const fullscreen = checked('act-fullscreen', desktop ? fullscreenMode(p) : true);
   const monitor = displayDisabled ? 0 : Number(m?.plugins?.desktop?.monitor ?? 0);
   return startManagedRun(p, mode, flat, () => api('POST', `${projectUrl(p.id)}/run`, {
@@ -1921,6 +1917,7 @@ function renderDetail(force = false) {
   const el = $('#detail');
   const p = selected();
   const toolsMenu = $('#project-tools-menu');
+  const toolsHadFocus = document.activeElement === $('#project-tools');
   if (!toolsMenu.hidden && (!p?.manifest || toolsMenu.dataset.project !== p.id)) closeMenu();
   if (!p && state.view === 'archive') {
     el.innerHTML = '';
@@ -1950,9 +1947,9 @@ function renderDetail(force = false) {
   const publicationLink = m ? publicationHeroLink(p) : '';
   const workflowTabs = m ? `<div class="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id="project-workflow-${p.id}">
       <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Develop</button>
+      <button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>
       ${hasProjectPublishers(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
       <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length ? '' : 'disabled'}>Build</button>
-      <button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
   const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
@@ -1993,11 +1990,11 @@ function renderDetail(force = false) {
     ? `${displayField(m, { monitorsOnly: headset })}${inputField(m)}`
     : '';
   const live = componentsSurface ? runOverrides(p)?.componentSettings : null;
-  const componentFields = componentsSurface ? (p.componentGroups ?? []).map(group => `<div class="xrb-stack component-settings-group"><h2>${esc(group.label)}</h2><div class="settings-grid">${Object.entries(group.parameters).map(([name, parameter]) => field(esc(parameter.label), `componentSettings.${group.id}.${name}`, live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`).join('') : '';
+  const componentFields = componentsSurface ? (p.componentGroups ?? []).map(group => `<div class="xrb-stack component-settings-group xrb-section-divider"><h2>${esc(group.label)}</h2><div class="settings-grid">${Object.entries(group.parameters).map(([name, parameter]) => field(esc(parameter.label), `componentSettings.${group.id}.${name}`, live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`).join('') : '';
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
   const presets = p.handPresets ?? [{ id: 'default', name: 'Default' }];
-  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : 'default';
+  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0].id;
   const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Hand preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, disabled: projectRunning(p) })}</div></div>`;
   const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${componentFields}</form>` : publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
@@ -2035,6 +2032,8 @@ function renderDetail(force = false) {
   if (toolsButton && !toolsMenu.hidden) {
     openFloating(toolsMenu, { anchor: toolsButton, focus: false });
     toolsButton.setAttribute('aria-expanded', 'true');
+  } else if (toolsButton && toolsHadFocus) {
+    toolsButton.focus({ preventScroll: true });
   }
   // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
   $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await api('POST', `${projectUrl(p.id)}/open-folder`); }));
@@ -2052,7 +2051,7 @@ function renderDetail(force = false) {
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async () => {
     try {
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim(), ...(resolvedDebug(p)?.id ? { debugPreset: resolvedDebug(p).id } : {}) });
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim(), debugPreset: resolvedDebug(p)?.id ?? 'none' });
       if (job) showProgressDialog('package', job);
     } catch (error) {
       if (!(error instanceof ApiError) || !error.data?.details?.needsSetup) throw error;
@@ -2127,7 +2126,6 @@ function renderDetail(force = false) {
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
   });
-  $('#act-debug')?.addEventListener('change', (e) => { setDebugChoice(p, e.target.value); renderRun(); });
   $('#act-flat')?.addEventListener('change', (e) => {
     setAppRunOption('flat', p, e.target.checked);
     if (headset) {
@@ -2559,7 +2557,7 @@ function renderRun() {
   const r = state.run;
   const s = state.status;
   const running = r && r.phase !== 'idle';
-  const project = allProjects().find((p) => p.id === (running ? r.projectId : state.selected));
+  const project = selected();
   const pageError = running && !s?.pageFps && state.runLog.findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
   const warn = $('#run-warning');
   warn.hidden = !r?.warning;
@@ -2572,25 +2570,38 @@ function renderRun() {
   note.classList.toggle('app-error', !!pageError);
   const debugShown = renderDebugCard(project, running);
   $('#run-card').hidden = !debugShown && warn.hidden && note.hidden;
-  // Not started / Starting / Running / Stopping / Stopped, worded like the Hands session chip (no ellipses).
+  // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
   if (runState) runState.hidden = !r;
-  if (runState) runState.textContent = !r || (r.phase === 'idle' && !r.startedMs) ? 'Not started'
-    : r.phase === 'starting' && s?.pageFps != null ? 'Running' : { starting: 'Starting', running: 'Running', stopping: 'Stopping' }[r.phase] ?? 'Stopped';
+  if (runState) runState.textContent = lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps });
   renderStatsDock(running ? s : null);
   renderRunLog();
 }
 
 // ---- Debug card ---------------------------------------------------------------------------
-// The app page shows the app's debug preset live while it runs, with the Debug module's card library and
-// topic client (served by the plugin that exports the debug module). The card is hidden when that plugin is
-// absent or disabled, for WebXR headset apps, and when the app chose None: then nothing watches its topics.
-const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, key: '', loading: null };
+// Supported apps keep their Debug card and header profile choice, including when stopped or set to None.
+// Unavailable Debug is hidden; presets watch topics only from the selected app's own running host.
+const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, selectDispose: null, key: '', loading: null };
 const debugPresetKey = (p) => `panel.debugPreset.${preferenceId(p)}`;
-const debugChoice = (p) => { try { return localStorage.getItem(debugPresetKey(p)) ?? ''; } catch { return ''; } };
+const debugChoice = (p) => { try {
+  const saved = localStorage.getItem(debugPresetKey(p));
+  // Older explicit default selections left an empty remembered profile; retain that opt-in.
+  return saved ?? (localStorage.getItem(debugLastPresetKey(p)) === '' ? '' : 'none');
+} catch { return 'none'; } };
+const debugLastPresetKey = (p) => `panel.debugLastPreset.${preferenceId(p)}`;
+function debugProfileChoice(p) {
+  const choice = debugChoice(p);
+  if (choice !== 'none') return choice;
+  try { const last = localStorage.getItem(debugLastPresetKey(p)); return last && last !== 'none' ? last : ''; } catch { return ''; }
+}
 function setDebugChoice(p, value) {
-  try { if (value) localStorage.setItem(debugPresetKey(p), value); else localStorage.removeItem(debugPresetKey(p)); } catch { /* storage unavailable */ }
+  try {
+    const previous = debugChoice(p);
+    if (value !== 'none') localStorage.setItem(debugLastPresetKey(p), value);
+    else if (previous !== 'none') localStorage.setItem(debugLastPresetKey(p), previous);
+    localStorage.setItem(debugPresetKey(p), value);
+  } catch { /* storage unavailable */ }
 }
 async function loadDebug() {
   debugView.loading ??= (async () => {
@@ -2620,25 +2631,55 @@ function resolvedDebug(p) {
 function renderDebugCard(p, running) {
   const box = $('#run-debug'), r = state.run;
   const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
-  debugView.client?.connect(preset && running && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
-  const key = preset ? JSON.stringify(preset.cards) : '';
+  debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
+  $('.run-debug-heading').hidden = !resolved;
+  const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
+  // Status events arrive frequently: do not replace a focused/open dropdown on each update.
+  if (profile.dataset.markup !== markup) {
+    debugView.selectDispose?.(); profile.innerHTML = markup; profile.dataset.markup = markup;
+    const select = profile.querySelector('select');
+    debugView.selectDispose = select ? enhanceSelect(select) : null;
+    const button = profile.querySelector('.dropdown-btn');
+    if (button) button.dataset.noTooltip = '';
+  }
+  const key = preset ? JSON.stringify([p.id, preset.cards, preset.camera]) : '';
   if (key !== debugView.key || !!preset !== !!debugView.mounted) {
     debugView.mounted?.dispose(); debugView.mounted = null; box.replaceChildren(); debugView.key = key;
-    if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client });
+    if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client, cameraSettings: preset.camera });
   }
-  $('#run-debug-preset').textContent = preset ? `· ${preset.name}${resolved.fallback ? ' (default)' : ''}` : '';
-  return !!preset;
+  const message = $('#run-debug-empty');
+  message.hidden = !resolved || !!preset?.cards.length;
+  message.textContent = !resolved ? '' : !preset ? 'Debug is off.'
+    : 'No widgets added.';
+  return !!resolved;
 }
-/** The per-app Debug preset choice: the global default, a preset or None. */
+/** Match the editor's named profile list; the separate switch retains the compatible None launch choice. */
 function debugSelect(p) {
-  const resolved = resolvedDebug(p);
-  if (!resolved && !(debugChoice(p) === 'none' && debugView.presets && !isHeadset(p?.manifest))) return '';
-  const doc = debugView.presets, choice = debugChoice(p), fallback = doc.presets.find((x) => x.id === doc.defaultPreset);
-  const value = choice === 'none' ? 'none' : resolved?.fallback || !choice ? '' : choice;
-  const options = [['', `Default (${fallback?.name ?? 'first'})`], ...doc.presets.map((x) => [x.id, x.name]), ['none', 'None']];
-  const tip = resolved?.fallback ? 'The chosen preset was deleted; the default preset is used.' : 'Debug cards shown on this page while the app runs.';
-  return `<label class="run-debug-choice" data-tooltip="${esc(tip)}">Debug <select id="act-debug" aria-label="Debug preset">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  if (!resolvedDebug(p)) return '';
+  const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
+  const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
+  const options = doc.presets.map((x) => [x.id, `${x.name}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
+  return `<span class="run-debug-controls" data-no-tooltip><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact data-xrb-align="end" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
 }
+let liveDebugWrites = Promise.resolve();
+function syncRunningDebugOverlay(p) {
+  const run = state.run;
+  if (run?.phase !== 'running' || run.projectId !== p.id || !run.channelUrl) return;
+  const body = { projectId: p.id, channelUrl: run.channelUrl, startedMs: run.startedMs, preset: resolvedDebug(p)?.id ?? 'none' };
+  liveDebugWrites = liveDebugWrites.then(() => api('POST', '/api/debug/overlay', body)).catch(error => {
+    if (error.status !== 409) toast({ id: 'live-debug-overlay', title: 'Debug', message: `Could not update the running Debug overlay: ${error.message}`, tone: 'warn' });
+  });
+}
+$('#run-debug-profile').addEventListener('change', (e) => {
+  const p = selected();
+  if (!p) return;
+  const restoreSwitchFocus = e.target.id === 'act-debug-enabled' && document.activeElement === e.target;
+  if (e.target.id === 'act-debug-enabled') setDebugChoice(p, e.target.checked ? debugProfileChoice(p) : 'none');
+  else if (e.target.id === 'act-debug' && !e.target.disabled) setDebugChoice(p, e.target.value === debugView.presets.defaultPreset ? '' : e.target.value);
+  else return;
+  renderRun(); syncRunningDebugOverlay(p);
+  if (restoreSwitchFocus) $('#act-debug-enabled')?.focus({ preventScroll: true });
+});
 
 // Header metrics and the mirrored Run/Stop control share one visibility decision, both when
 // rebinding the current action and when it crosses above the sticky bar.
@@ -3296,7 +3337,7 @@ function renderManagedPlugins() {
   </form>` : ''}
   <div class="card"><p class="plugin-description">${esc(description)}</p>
     ${(p.warnings ?? []).map(warning => `<p class="xrb-help" role="status"><span class="state warn">Warning</span> ${esc(warning)}</p>`).join('')}</div>
-  ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, '$1<div class="settings-owner-heading xrb-card-heading"><h2>Settings</h2></div>') : ''}
+  ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, `$1<div class="settings-owner-heading xrb-card-heading"><h2>Settings</h2>${configDirtyLabel(p)}</div>`) : ''}
   ${samples.length ? `<div class="card"><h2>Sample projects</h2><div class="plugin-sample-list">${samples.map((sample) =>
     `<div class="plugin-sample"><div><h3>${esc(sample.name)}</h3>${sample.description ? `<p class="xrb-help">${esc(sample.description)}</p>` : ''}</div>
       <button type="button" class="action-button" data-import-sample="${esc(sample.id)}">Import</button></div>`).join('')}</div></div>` : ''}`;
@@ -3381,14 +3422,25 @@ function pluginSettingsCard(plugin) {
 
 /** Unsaved typed configuration values per plugin; they survive switch changes and redraws until saved. */
 const pluginConfigDrafts = new Map();
+function configIsDirty(plugin) {
+  const draft = pluginConfigDrafts.get(plugin.id) ?? {};
+  return (plugin.config ?? []).some(setting => Object.hasOwn(draft, setting.key) && draft[setting.key] !== (plugin.configValues?.[setting.key] ?? setting.default));
+}
+function configDirtyLabel(plugin) { return `<span class="xrb-unsaved-label" data-settings-unsaved role="status" ${configIsDirty(plugin) ? '' : 'hidden'}>Not saved</span>`; }
+function refreshConfigDirty(plugin) {
+  for (const card of document.querySelectorAll('[data-settings-owner]')) if (card.dataset.settingsOwner === plugin.id) {
+    const label = card.querySelector('[data-settings-unsaved]'); if (label) label.hidden = !configIsDirty(plugin);
+  }
+}
 
+const debugShortcutField = (plugin, setting) => plugin.id?.split(':').at(-1) === 'debug' && setting.key === 'shortcut';
 /** Fields whose controlling runtime setting is on; a field without `shownWhen` is always shown. */
 function shownConfigFields(plugin) {
-  return (plugin.config ?? []).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
+  return (plugin.config ?? []).filter(setting => !debugShortcutField(plugin, setting)).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
 }
 /** Configuration fields a runtime setting controls (`''` for fields shown regardless of settings). */
 function configGroupFields(plugin, group) {
-  return (plugin.config ?? []).filter((setting) => (setting.shownWhen ?? '') === group);
+  return (plugin.config ?? []).filter(setting => !debugShortcutField(plugin, setting)).filter((setting) => (setting.shownWhen ?? '') === group);
 }
 const configFormId = (plugin, group) => `plugin-config-${plugin.id}-${group || 'general'}`;
 const configDisabled = (plugin) => !plugin.enabled || !!plugin.configProblem;
@@ -3453,7 +3505,7 @@ function rememberConfigDraft(event) {
   const owner = event.target.form?.dataset?.pluginConfig;
   const plugin = owner && state.managedPlugins.find((candidate) => candidate.id === owner);
   const setting = plugin?.config?.find((item) => item.key === event.target.name);
-  if (setting) pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: configControlValue(setting, event.target) });
+  if (setting) { pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: configControlValue(setting, event.target) }); refreshConfigDirty(plugin); }
 }
 
 async function savePluginConfig(form) {
@@ -3471,7 +3523,10 @@ async function savePluginConfig(form) {
   try {
     const saved = await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`, { values, revision: plugin.configRevision });
     plugin.configValues = saved.values; plugin.configRevision = saved.revision;
-    pluginConfigDrafts.delete(plugin.id);
+    const draft = { ...pluginConfigDrafts.get(plugin.id) };
+    for (const [key, value] of Object.entries(values)) if (draft[key] === value) delete draft[key];
+    if (Object.keys(draft).length) pluginConfigDrafts.set(plugin.id, draft); else pluginConfigDrafts.delete(plugin.id);
+    refreshConfigDirty(plugin);
     if (status) { status.hidden = false; status.className = 'state ok'; status.textContent = 'saved'; }
     // Services refreshed: the destination's ready/not configured chip may have changed.
     await loadManagedPlugins().catch(() => {});
@@ -3503,7 +3558,7 @@ function settingsOwnerSection(id, title, card, status = '') {
 
 function pluginSettingsSection(plugin) {
   const status = `<span id="plugin-settings-status-${esc(plugin.id)}" class="state ${plugin.enabled ? 'ok' : 'none'}" ${plugin.enabled ? 'hidden' : ''}>${plugin.enabled ? '' : 'disabled'}</span>`;
-  return settingsOwnerSection(plugin.id, managerName(plugin), pluginSettingsCard(plugin), status);
+  return settingsOwnerSection(plugin.id, managerName(plugin), pluginSettingsCard(plugin), configDirtyLabel(plugin) + status);
 }
 
 /** Plugin settings live on both Settings and Plugins: redraw whichever page is open. */
@@ -3513,7 +3568,7 @@ function renderGlobalSettings() {
   // Provider scans may finish before the requested settings module/preferences arrive.
   // Do not expose default preferences or discard route intent from an incomplete inventory.
   if (!state.settingsReady) return;
-  const plugins = state.managedPlugins.filter((plugin) => !plugin.problem && ((plugin.settings?.length ?? 0) || (plugin.panelSettings?.length ?? 0) || (plugin.config?.length ?? 0)));
+  const plugins = state.managedPlugins.filter((plugin) => !plugin.problem && ((plugin.settings?.length ?? 0) || (plugin.panelSettings?.length ?? 0) || shownConfigFields(plugin).length));
   const defaultFilter = plugins.length ? 'all' : 'control-panel';
   const filters = new Set([...(plugins.length ? ['all'] : []), 'control-panel', ...plugins.map((plugin) => plugin.id)]);
   const requestedModule = new URLSearchParams(location.search).get('module');
@@ -3625,6 +3680,7 @@ async function savePluginSettings(form) {
 }
 
 async function showPage(page) {
+  return pageLoading.track(async () => {
   closeMenu();
   if (page === 'plugins') {
     state.dashboardScroll = scrollY;
@@ -3651,6 +3707,7 @@ async function showPage(page) {
     renderProjects(); renderDetail(true); syncEmptyProjectUi();
     scrollTo(0, state.dashboardScroll);
   }
+  });
 }
 
 function syncPanelIdentity() {
@@ -3871,8 +3928,12 @@ document.addEventListener('contextmenu', (event) => event.preventDefault());
 
 // ---- live events --------------------------------------------------------------------------
 
+let panelEvents = null;
+addEventListener('pageshow', event => { if(event.persisted)connect(); });
 function connect() {
-  const es = new EventSource('/api/events');
+  panelEvents?.close();
+  const es = panelEvents = new EventSource('/api/events');
+  addEventListener('pagehide', () => es.close(), { once: true });
   listenForToasts(es);
   const on = (type, fn) => es.addEventListener(type, (e) => fn(JSON.parse(e.data)));
   on('run', (r) => {
@@ -3969,11 +4030,11 @@ const identityReady = Promise.all([
 ]).catch(report);
 const pageReady = showPage(initialPage).catch(report);
 void loadNavigation().catch(report);
-void loadDebug().catch(() => {});
+const debugDataReady = loadDebug().catch(() => {});
 addEventListener('focus', () => { void loadDebug().catch(() => {}); });
 void loadRemoteUpdates().catch(() => {});
-void identityReady.then(async () => {
-  await Promise.all([loadProjects(), loadRun()]);
+const projectDataReady = identityReady.then(() => Promise.all([loadProjects(), loadRun()]));
+void projectDataReady.then(async () => {
   // Keep the HTTP/1 connection pool available for interactions rather than launching
   // every scan at once (the SSE stream also owns a connection).
   await Promise.all([loadPackages(), loadHost(), loadPanelFreshness()]);
@@ -3981,7 +4042,8 @@ void identityReady.then(async () => {
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
 }).catch(report);
 await pageReady;
-document.body.classList.remove('workspace-pending');
+if (initialPage === 'projects') await Promise.all([projectDataReady.catch(report),debugDataReady]);
+void pageLoading.finish().then(() => document.body.classList.remove('workspace-pending'));
 document.body.removeAttribute('data-xrb-scrollbar');
 connect();
 // A View job link needs the retained job map, not merely the page frame. Keep

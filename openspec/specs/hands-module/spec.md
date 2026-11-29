@@ -549,11 +549,19 @@ The Mesh tab SHALL follow Display and offer an Add layer single-choice picker of
 
 ### Requirement: Resizable side panel
 
-A splitter between the viewer and the side panel SHALL resize the panel by pointer drag or arrow keys, remember the width and redraw the viewer without blank frames. Tabs that do not fit SHALL move into a more menu at the end of the tab bar, keeping the selected tab visible.
+Hands and Debug SHALL share a 340-pixel default sidebar width independent of initial stacked layout measurements and retain independent saved widths, with the shared 270-pixel compact minimum. Hands tabs SHALL use labels when they fit, then gear, 3D-axes, eye, hand and console icons for Setup, Transform, Display, Mesh and Log. Only when icons cannot fit SHALL tabs overflow into the more menu, retaining the selected tab and accessible names.
 
 #### Scenario: Narrow side panel
 - **WHEN** the person drags the splitter until not every tab fits
-- **THEN** the last tabs move into the more menu, and choosing one there selects it
+- **THEN** labels first become icons, and only further narrowing moves tabs into the more menu; choosing one there selects it while preserving accessible names
+
+#### Scenario: Icon identities
+- **WHEN** Hands tabs switch from labels to icons
+- **THEN** Setup uses a gear, Transform uses 3D axes, Display uses an eye, Mesh uses a hand and Log uses a console
+
+#### Scenario: Compact tabs
+- **WHEN** the sidebar narrows past the space needed by text labels
+- **THEN** all five icons remain available without a more button until even the icons cannot fit
 
 ### Requirement: Viewer display menu
 
@@ -573,11 +581,11 @@ Start SHALL stay clickable when the only obstacle is the provider choice: no ava
 
 ### Requirement: Unified hands presets menu
 
-Hands SHALL offer one presets menu from a sliders icon at the end of the side panel's tab bar, on the Setup, Transform, Display and Mesh tabs only. A preset SHALL store the skeleton provider and every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in the selected workspace, and presets saved earlier in a browser SHALL be imported once.
+Hands SHALL offer one presets menu from an outlined-sliders icon at the end of the side panel's tab bar, on the Setup, Transform, Display and Mesh tabs only. A preset SHALL store the skeleton provider and every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in the selected workspace, and presets saved earlier in a browser SHALL be imported once.
 
 #### Scenario: Where the presets menu shows
 - **WHEN** the person switches between the Hands side-panel tabs
-- **THEN** the presets icon shows on Setup, Transform, Display and Mesh and is hidden on Log
+- **THEN** the shared outlined-sliders icon shows on Setup, Transform, Display and Mesh, is hidden on Log and retains its Presets accessible label
 
 #### Scenario: Older presets
 - **WHEN** the browser holds presets saved before presets moved to the workspace, including older per-tab presets
@@ -589,7 +597,7 @@ Hands SHALL offer one presets menu from a sliders icon at the end of the side pa
 
 ### Requirement: Presets menu contents
 
-The presets menu SHALL list Default first and then the saved presets, with a check on the selected preset, then Add preset below a line, then Reset to defaults below another line. A saved preset SHALL offer Rename, Duplicate and Delete on right-click; Default SHALL offer only Duplicate.
+The shared menu SHALL list presets in persisted draggable order, with the first implicitly default and no default suffix/action. Selection SHALL use right-edge checks. Inline names SHALL use Apply/Cancel without widening the menu. Add preset and Reset to defaults SHALL follow separators. Saved presets SHALL offer Rename, Duplicate and Delete on right-click; protected Default SHALL offer only Duplicate.
 
 #### Scenario: Saving custom values as a preset
 - **WHEN** the person chooses Add preset and confirms a name
@@ -607,9 +615,13 @@ The presets menu SHALL list Default first and then the saved presets, with a che
 - **WHEN** the person right-clicks a saved preset and chooses Rename, Duplicate or Delete
 - **THEN** that preset is renamed, copied under a new unique name or removed, without changing any other preset's values
 
+#### Scenario: Keyboard ordering
+- **WHEN** a person presses Alt+ArrowUp or Alt+ArrowDown on a preset row
+- **THEN** the persisted order changes through revision protection without changing the selected preset
+
 #### Scenario: Deleting the selected preset
 - **WHEN** the person deletes the preset that is selected
-- **THEN** Default becomes the selected preset
+- **THEN** the first remaining preset becomes the selected preset
 
 ### Requirement: Viewer grid opacity default
 
@@ -666,3 +678,11 @@ A running app SHALL keep the preset values it loaded at start. A saved edit to a
 #### Scenario: Deleting the running app's preset
 - **WHEN** the preset a running app started with is deleted
 - **THEN** the app keeps running with the values it loaded and later preset edits do not reach it
+
+### Requirement: Concise empty Mesh state
+
+The Hands Mesh tab SHALL say exactly "No plugins installed." when no post-processing plugins are installed, without changing saved settings or provider selection.
+
+#### Scenario: No installed mesh plugins
+- **WHEN** the Mesh tab opens without installed post-processing plugins
+- **THEN** its empty note reads "No plugins installed." and no installation or settings write is implied

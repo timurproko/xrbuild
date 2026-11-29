@@ -1,38 +1,89 @@
 // The small launch hook is eager; the DOM renderer and the card/chart libraries are not.
+export interface DebugCameraOptions { device: string | null; mode: 'ir' | 'rgb' }
+export type DebugWidget = string | { id: string; topic: string; width?: 'block' | 'fill'; camera?: DebugCameraOptions };
+export function validCameraOptions(value: unknown): value is DebugCameraOptions {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const camera = value as Record<string, unknown>;
+  return Object.keys(camera).every(key => ['device', 'mode'].includes(key)) && (camera.mode === 'ir' || camera.mode === 'rgb') &&
+    (camera.device === null || typeof camera.device === 'string' && camera.device.length > 0 && camera.device.length <= 128 && !/[\x00-\x1f\x7f]/.test(camera.device));
+}
+export function validDebugWidget(value: unknown): value is DebugWidget {
+  const topic = (t: unknown) => typeof t === 'string' && t.length <= 64 && /^(core|app|plugin)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$/.test(t);
+  if (typeof value === 'string') return topic(value);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const widget = value as Record<string, unknown>;
+  return Object.keys(widget).every(key => ['id', 'topic', 'width', 'camera'].includes(key)) &&
+    typeof widget.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(widget.id) && topic(widget.topic) &&
+    (widget.width === undefined || widget.width === 'block' || widget.width === 'fill') && (widget.camera === undefined || validCameraOptions(widget.camera));
+}
 export interface DebugOverlayConfig {
+  /** Managed-run shortcut registration without enabling or showing widgets. Not a package snapshot. */
+  available?: boolean;
   shortcut: string;
   module: string;
   charts: string;
-  preset: { id?: string; name?: string; cards: string[]; overlay?: { position: string; opacity: number; size: string } };
+  preset: { id?: string; name?: string; cards: DebugWidget[]; camera?: DebugCameraOptions; overlay?: { position: string; align?: string; opacity: number; size: string } };
 }
 export interface OverlayMount { rebuild(stereo: boolean): void; dispose(): void }
-export type OverlayLoader = (config: DebugOverlayConfig, channelUrl: string, stereo: boolean) => Promise<OverlayMount>;
+export type DebugOverlayOptions = { position: string; align?: string; opacity: number; size: string };
+export interface DebugOverlayLiveControls { list(): Promise<{id:string;name:string}[]>; select(id:string): Promise<void>; dispose(): void }
+export type OverlayLoader = (config: DebugOverlayConfig, channelUrl: string, stereo: boolean, onOptions?: (options: DebugOverlayOptions) => void, live?: DebugOverlayLiveControls | null) => Promise<OverlayMount>;
 
 export class DebugOverlay {
   private visible = false;
+  private hostVisibility = false;
+  toggle(): Promise<void> { return this.config ? this.setVisible(!this.visible) : Promise.resolve(); }
+  hostVisible(visible: boolean): Promise<void> { if (visible === this.hostVisibility) return Promise.resolve(); this.hostVisibility = visible; return this.toggle(); }
+  handleShortcut(event: KeyboardEvent): Promise<void> | null {
+    if (!this.config || this.disposed || event.repeat || event.metaKey) return null;
+    const keys=this.config.shortcut.split('+'),code=keys.pop();
+    if(code!==event.code||keys.includes('Ctrl')!==event.ctrlKey||keys.includes('Alt')!==event.altKey||keys.includes('Shift')!==event.shiftKey)return null;
+    event.preventDefault();event.stopImmediatePropagation();return this.toggle();
+  }
   private disposed = false;
   private mount: OverlayMount | null = null;
   private pending: Promise<void> | null = null;
   private stereo: boolean;
-  private readonly config: DebugOverlayConfig;
+  private config: DebugOverlayConfig | null;
+  private revision = 0;
+  private optionsOverride: DebugOverlayOptions | null = null;
+  private liveControls: DebugOverlayLiveControls | null = null;
+  setLiveControls(controls: DebugOverlayLiveControls | null): void { this.liveControls = controls; }
   private readonly url: string;
   private readonly load: OverlayLoader;
-  constructor(config: DebugOverlayConfig, channelUrl: string, stereo: boolean,
-    load: OverlayLoader = async (c, u, s) => (await import('./debug-overlay-dom.ts')).mountOverlay(c, u, s)) {
-    this.config = config; this.url = channelUrl; this.stereo = stereo; this.load = load;
+  constructor(config: DebugOverlayConfig | null, channelUrl: string, stereo: boolean,
+    load: OverlayLoader = async (c, u, s, onOptions, live) => (await import('./debug-overlay-dom.ts')).mountOverlay(c, u, s, onOptions, live)) {
+    this.config = config?.available === false ? null : config; this.url = channelUrl; this.stereo = stereo; this.load = load;
+  }
+  /** Only explicit managed app selection replaces the launch snapshot; offline config remains untouched. */
+  setConfig(config: DebugOverlayConfig | null): Promise<void> {
+    this.config = config ? structuredClone(config) : null;
+    this.revision++; this.mount?.dispose(); this.mount = null; this.pending = null;
+    if (!config) this.visible = false;
+    return this.visible ? this.setVisible(true) : Promise.resolve();
   }
   setVisible(visible: boolean): Promise<void> {
     this.visible = visible;
-    if (!visible || this.disposed) { this.mount?.dispose(); this.mount = null; return Promise.resolve(); }
+    if (!visible || this.disposed) { this.revision++; this.mount?.dispose(); this.mount = null; this.pending = null; return Promise.resolve(); }
+    if (!this.config) return Promise.resolve();
     if (this.mount || this.pending) return this.pending ?? Promise.resolve();
-    this.pending = this.load(this.config, this.url, this.stereo).then(mount => {
-      if (this.disposed || !this.visible) mount.dispose();
+    const revision = this.revision;
+    const config = this.optionsOverride ? { ...this.config, preset: { ...this.config.preset, overlay: { ...this.optionsOverride } } } : this.config;
+    const pending = this.load(config, this.url, this.stereo, options => { if (!this.disposed) this.optionsOverride = { ...options }; }, this.liveControls).then(mount => {
+      if (this.disposed || !this.visible || revision !== this.revision) mount.dispose();
       else { this.mount = mount; mount.rebuild(this.stereo); }
-    }).finally(() => { this.pending = null; });
-    return this.pending;
+    }).finally(() => { if (this.pending === pending) this.pending = null; });
+    this.pending = pending;
+    return pending;
   }
   setStereo(stereo: boolean): void { this.stereo = stereo; this.mount?.rebuild(stereo); }
-  dispose(): void { this.disposed = true; void this.setVisible(false); }
+  dispose(): void { this.disposed = true; this.liveControls?.dispose(); void this.setVisible(false); }
+}
+
+/** A stable block grid must not stretch a sparse preset to fill the display. */
+export function overlayColumns(eyeWidth: number, scale = 1, position = 'top'): number {
+  if (position === 'left' || position === 'right') return 1;
+  return Math.max(1, Math.min(4, Math.floor(Math.max(0, eyeWidth) / (300 * scale))));
 }
 
 /** Full-page eye regions: identical eye-local coordinates produce screen-depth stereo. */

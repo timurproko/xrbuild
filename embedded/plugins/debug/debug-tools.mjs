@@ -9,7 +9,7 @@ import { resolveAppPreset } from './browser/presets.mjs';
 
 const BROWSER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'browser');
 /** Browser modules: the card library and topic client are standalone (the later in-app overlay loads them). */
-export const BROWSER_FILES = Object.freeze({ 'cards.mjs': 'text/javascript', 'client.mjs': 'text/javascript', 'board.mjs': 'text/javascript', 'presets.mjs': 'text/javascript', 'debug.css': 'text/css', 'topic-sources.mjs': 'text/javascript' });
+export const BROWSER_FILES = Object.freeze({ 'cards.mjs': 'text/javascript', 'client.mjs': 'text/javascript', 'board.mjs': 'text/javascript', 'presets.mjs': 'text/javascript', 'debug.css': 'text/css', 'topic-sources.mjs': 'text/javascript', 'dom-controls.mjs': 'text/javascript' });
 const MAX_BODY = 128 * 1024;
 
 function send(res, status, value) {
@@ -34,6 +34,7 @@ export function createDebugTools(context) {
   return {
     store,
     overlayDirectory() { return BROWSER; },
+    async listPresets() { return (await store.read()).document.presets.map(({id,name}) => ({id,name})); },
     async resolvePreset(choice) { return resolveAppPreset((await store.read()).document, choice).preset; },
     status() { return { presets: store.file }; },
     async handle(req, res) {
@@ -43,7 +44,7 @@ export function createDebugTools(context) {
         const name = url.pathname.slice('/debug/tools/'.length);
         if (!Object.hasOwn(BROWSER_FILES, name)) return false;
         if (!['GET', 'HEAD'].includes(method)) { res.writeHead(405).end(); return true; }
-        const source = await fs.readFile(path.join(BROWSER, name));
+        const source = await fs.readFile(name === 'dom-controls.mjs' ? context.controlsFile ?? path.join(context.core,'packages/control-panel/ui/dom-controls.js') : path.join(BROWSER, name));
         res.writeHead(200, { 'Content-Type': `${BROWSER_FILES[name]}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         res.end(method === 'HEAD' ? undefined : source);
         return true;

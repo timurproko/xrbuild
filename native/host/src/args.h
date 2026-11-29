@@ -14,6 +14,7 @@ struct HostArgs {
   int eyeW = 0, eyeH = 0;   // --eye-res=WxH per-eye page resolution (default: panel resolution)
   int windowW = 1520, windowH = 856;  // --window=WxH outer-window target for windowed previews
   bool gpu = true;          // --gpu=0       Chromium software compositing (diagnostic)
+  bool background = false;  // --background=on  hidden diagnostic renderer; desktop only, no input or platform
   double exitAfter = 0;     // --exit-after=S  quit after S seconds (smoke tests)
   std::wstring recordHands;      // --record-hands=<file.hands>  record the HANDS/STATUS stream
   bool cameraView = false;       // --camera-view=on enables the input provider's debug images for this run

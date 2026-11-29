@@ -3,18 +3,19 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Settings uses normal dropdowns, comes last, autosaves and never changes platform settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Settings follows Develop, uses shared section dividers and normal dropdowns, autosaves and never changes platform settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-surface="components"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-surface]')).map(x=>x.textContent.trim())`), ['Develop', 'Build', 'Settings']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-surface]')).map(x=>x.textContent.trim())`), ['Develop', 'Settings', 'Build']);
     await until(`!document.querySelector('#settings [aria-busy="true"]')`);
     const develop = await evaluate(`document.querySelector('#settings').innerHTML`);
     await evaluate(`document.querySelector('[data-surface="components"]').click()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]')`);
     assert.equal(await evaluate(`document.querySelector('#settings h2').textContent`), 'Hands');
+    assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#settings .component-settings-group'));return groups.length===2&&!groups[0].classList.contains('xrb-section-divider')&&groups.slice(1).every(g=>g.classList.contains('xrb-section-divider')&&getComputedStyle(g).borderTopStyle==='solid'&&getComputedStyle(g).borderTopWidth==='1px'&&getComputedStyle(g).paddingTop===getComputedStyle(document.documentElement).getPropertyValue('--xrb-space-stack').trim())})()`), 'only later groups use the shared full-width divider with standard spacing');
     assert.equal(await evaluate(`document.querySelectorAll('#settings .dropdown').length`), 2);
     assert.equal(await evaluate(`!!document.querySelector('#act-run,#act-package,#act-publish,#settings .xrb-help')`), false);
     await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').parentElement.querySelector('.dropdown-btn').click()`);

@@ -1921,7 +1921,7 @@ export class Panel {
     if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
     if (this.runner.busy) throw new HttpError(409, `${this.runner.projectId} is running: stop it first`);
     const selection = await this.effectiveSelection(m, 'native');
-    const debug = await this.debugTools.resolve(debugPreset, this.panelUrl ?? 'http://127.0.0.1:5180/');
+    const debug = await this.debugTools.nativeConfig(debugPreset, this.panelUrl ?? 'http://127.0.0.1:5180/');
     this.activeHandSource = selection.handSource;
     const chosen = [...selection.inputs ?? [], selection.display, selection.platform].filter((n) => n && !BUILTIN_PROVIDERS.has(n));
     const missing = await this.missingPlugins(chosen);
@@ -2321,6 +2321,7 @@ export class Panel {
     if (api[0] === 'hands' && api[1] === 'presets') {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, handPresetsList(await readHandPresetsState(this.repo, this.workspace))); return true; }
       const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'selected' && method === 'PUT' ? 'select'
+        : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
         : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
       if (!action) return false;
       if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview) throw new HttpError(409, 'Wait for Hands preparation before saving presets');

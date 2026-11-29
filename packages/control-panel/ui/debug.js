@@ -1,11 +1,16 @@
+import { pageLoading } from './page-loading.js';
 import { mountToolNavigation } from './navigation.js';
-import { installTooltips, installOverlayScrollbars } from './design-system.js';
+import { installTooltips, installOverlayScrollbars, installTabs, installIcons, installRanges, installNumberSteppers, mountPositionPicker, enhanceSelects, installDropdowns } from './design-system.js';
 import { toast, closeToast } from './toast.js';
+import { mountRightPanelSplitter } from './right-panel-splitter.js';
+import { mountDebugRun } from './debug-run.js';
+import { mountPresetMenu } from './preset-menu.js';
+import { mountShortcutRecorder } from './shortcut.js';
 
 // The core Debug page: shell, route and menu entry. The board, card library and presets come from the plugin
 // that exports the debug module; without it the page says so and offers Plugins.
 const root = document.getElementById('debug-root');
-const disposers = [mountToolNavigation(document.getElementById('debug-menu-button'), document.getElementById('debug-menu'), { origin: location.origin, current: 'debug', tools: [{ id: 'debug', label: 'Debug', url: new URL('/debug/', location.origin).href }] }), installTooltips(), installOverlayScrollbars(document)];
+const disposers = [mountToolNavigation(document.getElementById('debug-menu-button'), document.getElementById('debug-menu'), { origin: location.origin, current: 'debug', tools: [{ id: 'debug', label: 'Debug', url: new URL('/debug/', location.origin).href }] }), installTooltips(), installOverlayScrollbars(document), installRanges(document), installNumberSteppers(document), installTabs(), installIcons(), enhanceSelects(), installDropdowns()];
 let disposed = false;
 addEventListener('pagehide', () => { disposed = true; disposers.reverse().forEach(dispose => dispose?.()); }, { once: true });
 const notify = (message, tone = 'warn') => toast({ id: 'debug-notice', title: 'Debug', message, tone, timeoutMs: tone === 'warn' ? 8000 : 4000 });
@@ -17,9 +22,13 @@ try {
     closeToast('debug-availability');
     const { mountDebugBoard } = await import(status.board);
     if (!disposed) {
-      const dispose = await mountDebugBoard(root, { notify });
-      if (disposed) dispose(); else { disposers.push(dispose); root.hidden = false; }
+      const dispose = await mountDebugBoard(root, { notify, presetMenu: mountPresetMenu, shortcutRecorder: mountShortcutRecorder, positionPicker: mountPositionPicker });
+      if (disposed) dispose(); else {
+        disposers.push(dispose); root.hidden = false;
+        disposers.push(mountRightPanelSplitter(root, document.getElementById('debug-splitter'), { key: 'xrb.debug.panelWidth', property: '--debug-panel-w', panel: '#debug-sidebar', resizingClass: 'debug-resizing' }));
+        disposers.push(mountDebugRun(root, { notify }));
+      }
     }
   }
 } catch (error) { if (!disposed) notify(error.message); }
-finally { document.getElementById('debug-loading').hidden = true; }
+finally { void pageLoading.finish(); }

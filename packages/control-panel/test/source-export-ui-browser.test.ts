@@ -74,6 +74,10 @@ test('gear menu preserves JSON, keyboard dismissal and source export progress', 
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await until(`document.querySelector('#project-tools-menu').hidden`);
     assert.equal(await evaluate(`document.activeElement.id`), 'project-tools');
+    await evaluate(`window.dismissedToolsButton=document.querySelector('#project-tools')`);
+    f.server.hub.send('projects-changed', {});
+    await until(`document.querySelector('#project-tools') !== window.dismissedToolsButton`);
+    assert.equal(await evaluate(`document.activeElement.id`), 'project-tools','closed-menu trigger focus survives asynchronous project refresh');
     await evaluate(`document.querySelector('#project-tools').click()`);
     if (process.env.XRB_SOURCE_PROOF) {
       const picture = await send('Page.captureScreenshot', { format: 'png' });

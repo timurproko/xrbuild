@@ -1,5 +1,5 @@
 /* Gallery topology only. Shared workspace/header/sidebar/card primitives own sizing and rhythm. */
-.design-case-picker { width: 220px; max-width: 100%; margin-left: auto; }
+.design-case-picker { display: flex; justify-content: flex-end; min-width: 0; max-width: 100%; margin-left: auto; }
 .design-layout { width: 100%; }
 .design-stage, #design-main { min-width: 0; min-height: 0; }
 /* Only mocked workflow cases need a viewport-bounded iframe; Main uses ordinary document scrolling. */

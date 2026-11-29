@@ -7,6 +7,28 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
+test('explicit-save Settings cards show a right-aligned Not saved label until saved or reverted', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const root=await fs.mkdtemp(path.join(REPO,'.artifacts/settings-dirty-')),core=path.join(root,'core'),plugin=path.join(root,'plugins/mock');
+  await fs.mkdir(core);await fs.mkdir(plugin,{recursive:true});
+  await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Mock Headset',type:'platform',version:'1.0.0',config:[{key:'label',label:'Label',type:'text',default:'Original'},{key:'amount',label:'Amount',type:'number',default:2,min:0,max:10}]}));
+  const app=createServer({repo:core,workspace:root,port:await freePort()});await new Promise<void>(resolve=>app.server.listen(app.port,'127.0.0.1',resolve));
+  t.after(async()=>{await app.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5})});
+  await withBrowser(async({navigate,evaluate})=>{
+    const wait=async(expression:string)=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};
+    await navigate(app.url+'settings/',`!!document.querySelector('[data-settings-owner="mock"] [data-settings-unsaved]')`);
+    const hidden=()=>evaluate(`document.querySelector('[data-settings-owner="mock"] [data-settings-unsaved]').hidden`);
+    assert.equal(await hidden(),true);
+    await evaluate(`{const i=document.querySelector('[data-settings-owner="mock"] [name=label]');i.value='Changed';i.dispatchEvent(new Event('input',{bubbles:true}))}`);
+    assert.equal(await hidden(),false);
+    assert.equal(await evaluate(`document.querySelector('[data-settings-owner="mock"] [data-settings-unsaved]').textContent`),'Not saved');
+    assert.ok(await evaluate(`(()=>{const h=document.querySelector('[data-settings-owner="mock"] .settings-owner-heading'),b=h.querySelector('[data-settings-unsaved]');return b.getBoundingClientRect().left>h.querySelector('h2').getBoundingClientRect().right})()`));
+    await evaluate(`{const i=document.querySelector('[data-settings-owner="mock"] [name=label]');i.value='Original';i.dispatchEvent(new Event('input',{bubbles:true}))}`);assert.equal(await hidden(),true);
+    await evaluate(`{const i=document.querySelector('[data-settings-owner="mock"] [name=label]');i.value='Saved value';i.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-settings-owner="mock"] button[type=submit]').click()}`);
+    await wait(`document.querySelector('[data-settings-owner="mock"] [data-settings-unsaved]').hidden&&document.querySelector('[data-settings-owner="mock"] [name=label]').value==='Saved value'`);
+    await navigate(app.url+'settings/',`document.querySelector('[data-settings-owner="mock"] [name=label]')?.value==='Saved value'`);assert.equal(await hidden(),true);
+  });
+});
+
 test('first embedded and rapid ordinary input edits persist without a reload modal; conflicts show a toast with Retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
   await fs.mkdir(parent, { recursive: true });

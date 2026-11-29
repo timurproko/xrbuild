@@ -35,6 +35,7 @@ HostArgs parseArgs(int argc, wchar_t** argv) {
   if (rawFlag(argc, argv, L"eye-res", &v) && !parseSize(v, &a.eyeW, &a.eyeH)) LOGI("[host] ignoring bad --eye-res=%s", narrow(v).c_str());
   if (rawFlag(argc, argv, L"window", &v) && !parseSize(v, &a.windowW, &a.windowH)) LOGI("[host] ignoring bad --window=%s", narrow(v).c_str());
   if (rawFlag(argc, argv, L"gpu", &v)) a.gpu = v != L"0";
+  if (rawFlag(argc, argv, L"background", &v)) a.background = v == L"on" || v == L"1";
   if (rawFlag(argc, argv, L"exit-after", &v)) a.exitAfter = _wtof(v.c_str());
   if (rawFlag(argc, argv, L"icon", &v)) a.icon = v;
   if (rawFlag(argc, argv, L"status", &v)) a.status = narrow(v);

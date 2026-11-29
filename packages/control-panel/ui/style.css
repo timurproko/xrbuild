@@ -61,7 +61,10 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .proj .name { font-weight: 600; font-size: .95rem; display: flex; gap: 6px; align-items: center; }
 .proj .meta { font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Inline rename of a project: the name's own font in a field with the focus ring (no jump). */
-.proj .name input.rename { font-weight: 600; padding: 3px 8px; margin: -4px 0 -4px -9px; }
+.proj .text:has(.xrb-name-editor) { grid-column: 3 / -1; grid-row: 1; }
+.proj:has(.xrb-name-editor) > :is(.published, .pill:not(:has(.run-dot))) { visibility: hidden; }
+.proj .name .xrb-name-editor { min-width: 0; }
+.proj .name input.rename { font-weight: 400; }
 
 .unregistered { font-size: .82rem; color: var(--muted); padding: 6px 2px; }
 
@@ -289,7 +292,7 @@ dialog.ask .log { max-height: 200px; }
 /* Keep header geometry fixed when a clear action is unavailable. */
 #log-clear[hidden], #jobs-clear[hidden] { display: grid !important; visibility: hidden; pointer-events: none; }
 .add-section-edit .sec-input { height: 35px; }
-input.rename:focus-visible, .sec-input:focus-visible { outline: none; }
+.sec-input:focus-visible { outline: none; }
 
 /* ---- icon studio: feature layout and loading state */
 .studio-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px; text-align: center; font-size: .88rem; color: var(--muted); }
@@ -353,9 +356,11 @@ input.rename:focus-visible, .sec-input:focus-visible { outline: none; }
 .publication-result > a { display: block; min-width: 0; overflow: hidden; color: var(--accent); font-family: var(--font-mono); font-size: .8rem; font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 
-/* Camera view in the Running card: the input provider's debug images, e.g. per camera infrared (with 2D boxes) and colour. */
-.run-debug { display: grid; gap: 10px; }
-.run-debug .xrb-debug-card { padding: 10px 12px; }
-.run-debug-preset { font-size: .78rem; }
-.run-debug-choice { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
-.run-debug-choice select { min-height: 28px; padding: 2px 8px; font-size: .8rem; }
+/* Persistent app Debug card with profile selection at the header's right edge. */
+.run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
+.run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
+#run-debug-profile { display: flex; align-items: center; min-width: 0; max-width: 100%; margin-left: auto; }
+.run-debug-controls { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.run-debug-controls > .xrb-switch { flex: none; }
+.run-debug-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: .8rem; color: var(--muted); }
+.run-debug-choice .dropdown { min-width: 0; max-width: 100%; }

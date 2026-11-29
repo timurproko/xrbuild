@@ -52,6 +52,17 @@ static void testArgs() {
   EXPECT(parseArgs(2, perspectiveArgs).cameraProjection == "perspective");
   EXPECT(parseArgs(2, orthographicArgs).cameraProjection == "orthographic");
   EXPECT(parseArgs(2, invalidArgs).cameraProjection == "perspective");
+  wchar_t background[] = L"--background=on", foreground[] = L"--background=off";
+  wchar_t* backgroundArgs[] = {exe, background};
+  wchar_t* foregroundArgs[] = {exe, foreground};
+  EXPECT(!parseArgs(1, backgroundArgs).background);
+  EXPECT(parseArgs(2, backgroundArgs).background);
+  EXPECT(!parseArgs(2, foregroundArgs).background);
+  HostArgs diagnostic = parseArgs(2, backgroundArgs);
+  diagnostic.input = "tracker"; diagnostic.display = "stereo-panel"; diagnostic.platform = "station";
+  const auto selected = hostcfg::selectRoles(nlohmann::json{{"inputs", {"tracker", "mouse", "keyboard"}}, {"display", "stereo-panel"}, {"platform", "station"}}, diagnostic);
+  EXPECT(selected.input == "none" && selected.inputs.empty() && selected.display == "desktop" && selected.platform.empty());
+  EXPECT(!selected.mouse && !selected.keyboard);
 }
 
 static void testFaviconPixels() {
@@ -924,7 +935,12 @@ static void testSystemRecord() {
   EXPECT(machine::formatGigabytes(1536ull << 20) == "1.5 GB");
 }
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "args") {
+    testArgs();
+    std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "argument tests passed", g_failures);
+    return g_failures ? 1 : 0;
+  }
   testDebugValidation();
   testDebugRetentionAndWatch();
   testDebugCoreTopics();

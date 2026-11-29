@@ -11,30 +11,30 @@
   <link rel="stylesheet" href="/design-system.css">
   <link rel="stylesheet" href="/debug/tools/debug.css">
 </head>
-<body>
+<body class="debug-tool-page" data-page-shell-pending>
   <header class="xrb-app-bar xrb-app-bar--wrap">
     <h1 class="xrb-brand">XR Build <button id="debug-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Debug</button></h1>
+    <span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>restart</span>
+    <span id="host-chip" class="chip" data-maintenance="rebuild" hidden>rebuild</span>
+    <span id="update-chip" class="chip update" data-maintenance="update" hidden>update</span>
+    <span id="debug-live-state" class="chip" role="status" data-header-status hidden></span>
+    <div class="debug-header-run"><button type="button" id="debug-start-stop" class="xrb-run-button" aria-label="Start" disabled><span class="xrb-visually-hidden">Start</span></button></div>
   </header>
   <main class="xrb-workspace-layout">
-    <div id="debug-loading" class="xrb-loading-card" role="status" aria-labelledby="debug-loading-title"><div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3 id="debug-loading-title">Loading</h3><p class="muted">The page will show when it is ready.</p></div></div></div>
-    <div id="debug-root" class="debug-page" hidden>
-      <section class="xrb-card-stack" aria-label="Board">
-        <p id="debug-run" class="xrb-help debug-run" role="status"></p>
-        <div id="debug-board" class="debug-board"></div>
+    <div id="debug-loading" data-page-loading hidden class="xrb-loading-card" role="status" aria-labelledby="debug-loading-title"><div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3 id="debug-loading-title">Loading</h3><p class="muted">The page will show when it is ready.</p></div></div></div>
+    <div id="debug-root" data-page-content data-page-pending class="debug-page" hidden>
+      <section class="xrb-card debug-board-panel" aria-label="Debug widgets">
+        <div id="debug-board" class="debug-board app-debug-grid"></div>
       </section>
-      <aside class="xrb-card-stack">
-        <section class="xrb-card xrb-stack" aria-label="Presets">
-          <h2>Presets</h2>
-          <div id="debug-presets" class="xrb-stack"></div>
-        </section>
-        <section class="xrb-card xrb-stack" aria-label="Preset options">
-          <div class="xrb-tabs" role="tablist" aria-label="Preset options">
-            <button type="button" id="debug-library-tab" role="tab" aria-selected="true" aria-controls="debug-library">Library</button>
-            <button type="button" id="debug-overlay-tab" role="tab" aria-selected="false" aria-controls="debug-overlay" tabindex="-1">Overlay</button>
-          </div>
-          <div id="debug-library" class="debug-library" role="tabpanel" aria-labelledby="debug-library-tab"></div>
-          <div id="debug-overlay" class="xrb-stack" role="tabpanel" aria-labelledby="debug-overlay-tab" hidden></div>
-        </section>
+      <div id="debug-splitter" class="debug-splitter" role="separator" aria-orientation="vertical" aria-label="Resize Debug side panel" aria-controls="debug-sidebar" tabindex="0"></div>
+      <aside id="debug-sidebar" class="xrb-card debug-panel" aria-label="Debug presets and options">
+        <div class="xrb-tabs debug-panel-tabs" role="tablist" aria-label="Debug options" data-xrb-tabs-id="debug-options">
+          <button type="button" class="xrb-tab" id="debug-library-tab" role="tab" aria-selected="true" aria-controls="debug-library" tabindex="0">Widgets</button>
+          <button type="button" class="xrb-tab" id="debug-overlay-tab" role="tab" aria-selected="false" aria-controls="debug-overlay" tabindex="-1">Overlay</button>
+          <span id="debug-presets" class="debug-tab-action xrb-tab-action"></span>
+        </div>
+        <div id="debug-library" class="xrb-sidebar-content debug-library" role="tabpanel" aria-labelledby="debug-library-tab"></div>
+        <div id="debug-overlay" class="xrb-sidebar-content xrb-stack" role="tabpanel" aria-labelledby="debug-overlay-tab" hidden></div>
       </aside>
     </div>
   </main>

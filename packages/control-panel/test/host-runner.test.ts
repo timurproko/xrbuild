@@ -1,9 +1,51 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { test } from 'node:test';
-import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, parseHostLine } from '../src/host-runner.ts';
+import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, parseHostLine, taskkill } from '../src/host-runner.ts';
+
+test('graceful Stop closes a hidden owned window without a force timeout', { skip: process.platform !== 'win32', timeout: 30000 }, async () => {
+  const script = `Add-Type -ReferencedAssemblies System.Windows.Forms @'
+using System;
+using System.Windows.Forms;
+public static class HiddenHostFixture {
+  public static void Run() {
+    var window = new Form();
+    var handle = window.Handle;
+    window.FormClosed += (sender, args) => Application.ExitThread();
+    Console.WriteLine("@ready " + window.Visible);
+    Application.Run();
+    window.Dispose();
+    Console.WriteLine("@closed");
+  }
+}
+'@
+[HiddenHostFixture]::Run()`;
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
+  const exited = new Promise<number | null>(resolve => child.once('close', resolve));
+  let output = '', errorOutput = '';
+  child.stderr.on('data', bytes => { errorOutput += bytes; });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Hidden fixture did not initialize: ' + errorOutput)), 10000);
+      child.once('error', error => { clearTimeout(timer); reject(error); });
+      child.stdout.on('data', bytes => { output += bytes; if (output.includes('@ready False')) { clearTimeout(timer); resolve(); } });
+      child.once('close', code => { clearTimeout(timer); reject(new Error(`Fixture exited early (${code}): ${errorOutput}`)); });
+    });
+    await taskkill(child.pid!, false, true);
+    const code = await new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Graceful Stop failed to close the hidden window')), 8000);
+      void exited.then(code => { clearTimeout(timer); resolve(code); });
+    });
+    assert.equal(code, 0, errorOutput);
+    assert.match(output, /@closed/, 'the window message loop exited normally, not through process termination');
+  } finally {
+    if (child.exitCode === null && child.pid) await taskkill(child.pid, true);
+    await exited;
+  }
+});
 
 test('parses host stdout: channel, status, log', () => {
   assert.deepEqual(parseHostLine('@channel ws://127.0.0.1:5000/?token=ab'), { kind: 'channel', url: 'ws://127.0.0.1:5000/?token=ab' });
@@ -188,9 +230,9 @@ test('stop: gentle first, forced after the grace period, with a warning', async 
   const entry = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-entry-'));
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
   const host = await fakeHost(`setInterval(() => {}, 1000);`);  // ignores close requests
-  const kills: Array<{ pid: number; force: boolean }> = [];
-  const runner = new HostRunner(async () => [], async (pid, force) => {
-    kills.push({ pid, force });
+  const kills: Array<{ pid: number; force: boolean; hidden?: boolean }> = [];
+  const runner = new HostRunner(async () => [], async (pid, force, hidden) => {
+    kills.push({ pid, force, hidden });
     if (force) process.kill(pid);
   });
   await runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] });
@@ -199,6 +241,12 @@ test('stop: gentle first, forced after the grace period, with a warning', async 
   assert.equal(runner.state().phase, 'idle');
   assert.equal(runner.state().last?.forced, true);
   assert.match(runner.state().warning!, /replug/);
+  assert.equal(kills[0].hidden, false, 'ordinary app Stop retains the established path');
+  kills.length = 0;
+  await runner.start({ projectId: 'debug:background', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host, '--background=on'] });
+  await runner.stop(300);
+  assert.equal(kills[0].hidden, true, 'only explicit background hosts use hidden-window closure');
+  assert.deepEqual(kills.map(k => k.force), [false, true], 'a genuinely unresponsive hidden host still retains the force fallback');
 });
 
 test('exit code 3 right after start: another host is running', async () => {

@@ -41,13 +41,19 @@ test('ordering moves the same nodes into their existing slots, preserving unrela
   assert.deepEqual(f.counts(), { comments: 2, focused: 1 }, 'headers without matching menu actions are unchanged');
 });
 
+test('Design provides a maintenance anchor beside the title before its right-hand picker', async()=>{
+  const html=await fs.readFile(new URL('../ui/design-system.html',import.meta.url),'utf8'),header=html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)![0];
+  assert.match(header,/<\/h1>\s*<span class="spacer"><\/span>\s*<div class="design-case-picker">/);
+});
+
 test('panel and embedded hand default markup follow the same menu order before scripts initialize', async () => {
-  for (const file of ['../ui/index.html', '../ui/hands.html']) {
+  for (const file of ['../ui/index.html', '../ui/hands.html', '../ui/debug.html']) {
     const html = await fs.readFile(new URL(file, import.meta.url), 'utf8'), header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)![0];
     const ids = [...header.matchAll(/data-maintenance="([^"]+)"/g)].map(match => match[1]);
     // The panel labels every action; a tool page may leave out the workspace hint but keeps the same order.
     const expected = MAINTENANCE_ACTIONS.map(item => item.id).filter(id => file.startsWith('../ui/') || id !== 'update');
     assert.deepEqual(ids, expected, file);
     assert.ok(header.indexOf('id="panel-chip"') < header.indexOf('id="host-chip"'), file);
+    assert.ok(header.indexOf('data-maintenance="update"') < header.indexOf('data-header-status'), 'lifecycle status follows every maintenance label: ' + file);
   }
 });

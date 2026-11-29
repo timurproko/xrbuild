@@ -9,10 +9,10 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('Apps and Design Main use the same layout templates, card rhythm and document scrollbar track', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/design-layout-')), core = path.join(root, 'core');
-  await fs.mkdir(core); await fs.mkdir(path.join(root, 'projects/unsorted/demo'), { recursive: true });
+  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/design-layout-'));
+  await fs.mkdir(path.join(root, 'projects/unsorted/demo'), { recursive: true });
   await fs.writeFile(path.join(root, 'projects/unsorted/demo/xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app' }));
-  const port = await freePort(), panel = createServer({ repo: core, workspace: root, port, developerMode: true });
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace: root, port, developerMode: true });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true }); });
   for (let i = 0; i < 8; i++) await panel.panel.jobs.wait(panel.panel.jobs.start('web-build', null, `Fixture ${i}`, async ctx => ctx.line('Local job output')));
@@ -27,10 +27,10 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
     for (const width of [1900, 1280, 900, 390]) for (const theme of ['light', 'dark']) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
       await navigate(panel.url, `!!document.querySelector('#settings')`);
-      await evaluate(`window.xrbTheme.set('${theme}');document.querySelector('#activity-jobs-tab').click();scrollTo(0,0)`);
+      await evaluate(`window.xrbTheme.set('${theme}');document.querySelector('#activity-jobs-tab').click();const filler=document.createElement('div');filler.style.height='1200px';document.body.append(filler);scrollTo(0,0)`);
       await until(`!!document.querySelector('${pageBar}')`);
       const apps = await measure(false);
-      await navigate(`${panel.url}design?case=main&state=all`, `document.querySelector('#design-main')?.dataset.fixtureReady==='true'`);
+      await navigate(`${panel.url}design?case=main&state=all`, `document.querySelector('#design-main')?.dataset.fixtureReady==='true'&&!document.querySelector('[data-page-pending]')`);
       await until(`!!document.querySelector('${pageBar}')`);
       const design = await measure(true);
       assert.equal(design.shared, true);assert.equal(apps.shared, true);
@@ -40,7 +40,7 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
       assert.equal(await evaluate(`getComputedStyle(document.querySelector('.component-catalog')).padding`), '0px', 'no nested catalog padding');
       await evaluate(`document.querySelector('${pageBar}').dispatchEvent(new WheelEvent('wheel',{deltaY:100,cancelable:true}))`);
       assert.ok(await evaluate(`scrollY`)>0);
-      assert.equal(await evaluate(`document.documentElement.scrollWidth<=innerWidth+1`), true);
+      assert.ok(await evaluate(`(()=>{const s=getComputedStyle(document.documentElement),minimum=parseFloat(s.getPropertyValue('--sidebar-compact-w'))+parseFloat(s.getPropertyValue('--xrb-workspace-detail-min'))+parseFloat(s.getPropertyValue('--xrb-workspace-gap'))+2*parseFloat(s.getPropertyValue('--xrb-workspace-inline'));return document.documentElement.scrollWidth<=Math.max(innerWidth,minimum)+1&&(innerWidth>=minimum||document.documentElement.scrollWidth>=minimum)})()`),'narrow pages honor the shared side-by-side minimum without extra overflow');
     }
     await evaluate(`document.querySelector('[data-state="status"]').click()`);
     await until(`document.querySelector('#design-main').dataset.state==='status'`);

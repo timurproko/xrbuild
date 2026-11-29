@@ -38,11 +38,14 @@ export const CORE_TOPICS = Object.freeze({
     { key: 'cores', label: 'Cores' }, { key: 'memory', label: 'Memory' }, { key: 'os', label: 'System' },
     { key: 'display', label: 'Display' }, { key: 'view', label: 'View' }, { key: 'input', label: 'Input' },
   ] },
-  'core.cameras': { op: 'declare', topic: 'core.cameras', title: 'Cameras', group: 'Input', kind: 'images', fields: [] },
+  'core.cameras': { op: 'declare', topic: 'core.cameras', title: 'Camera', group: 'Input', kind: 'images', fields: [] },
 });
 
 const STYLE_ID = 'app-debug-cards-style';
 const STYLE = `
+.app-debug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--app-debug-grid-gap,16px);align-items:stretch}
+.app-debug-grid>.app-debug-card{align-content:stretch;grid-template-rows:auto minmax(0,1fr)}
+.app-debug-card[data-width=fill]{grid-column:span 2}
 .app-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
 .app-debug-card-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 .app-debug-card-title{font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#5b6677)}
@@ -53,24 +56,44 @@ const STYLE = `
 .app-debug-card[data-state="unavailable"] .app-debug-card-note{color:var(--warn,#9a6200)}
 .app-debug-value{font-family:var(--font-mono,ui-monospace,Consolas,monospace);font-variant-numeric:tabular-nums}
 .app-debug-good{color:var(--ok,#23724a)}.app-debug-warn{color:var(--warn,#9a6200)}.app-debug-bad{color:var(--err,#b0261d)}
-.app-debug-headline{display:flex;align-items:baseline;gap:6px}.app-debug-headline .app-debug-value{font-size:1.6rem;font-weight:600;line-height:1}
+.app-debug-frame{display:flex;flex-direction:column;height:100%;gap:12px}
+.app-debug-frame-chart,.app-debug-machine-chart{margin-top:auto;flex:none}
+.app-debug-frame .app-debug-facts{flex:1;align-content:space-between}.app-debug-headline-stat{display:grid;gap:2px;min-width:0}
+.app-debug-headline{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:6px}.app-debug-headline .app-debug-value{font-size:1.6rem;font-weight:600;line-height:1}
 .app-debug-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px 12px}
 .app-debug-fact{display:grid;gap:1px}.app-debug-fact span:last-child{font-size:.7rem;color:var(--muted,#5b6677)}
-.app-debug-metric{display:grid;grid-template-columns:minmax(80px,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;gap:8px}
+.app-debug-metrics{display:grid;grid-template-columns:minmax(0,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;column-gap:8px}
+.app-debug-metric{display:contents}
 .app-debug-metric-label{color:var(--muted,#5b6677)}
 .app-debug-record{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}.app-debug-record dt{color:var(--muted,#5b6677)}.app-debug-record dd{margin:0;text-align:right}
-.app-debug-machine{display:grid;gap:8px}.app-debug-machine-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 14px}
-.app-debug-machine-meter{display:grid;gap:2px}.app-debug-machine-na{font-size:.7rem;color:var(--warn,#9a6200)}
-.app-debug-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
-.app-debug-image{position:relative;display:grid;gap:2px}.app-debug-image canvas{width:100%;height:auto;border-radius:4px;background:#000}
-.app-debug-image span{font-size:.7rem;color:var(--muted,#5b6677)}
+.app-debug-card[data-topic="core.system"] .app-debug-record{gap:0;margin:0 -4px}
+.app-debug-card[data-topic="core.system"] .app-debug-record :is(dt,dd){padding:2px 4px}
+.app-debug-card[data-topic="core.system"] .app-debug-record :is(dt:nth-of-type(odd),dd:nth-of-type(odd)){background:color-mix(in srgb,var(--fg,#8793a6) 4%,transparent)}
+.app-debug-machine{display:flex;flex-direction:column;height:100%;gap:12px}.app-debug-machine-meters{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.app-debug-machine-meter{display:grid;gap:2px}.app-debug-card[data-state=available] .app-debug-machine-meter[data-state=unavailable]{opacity:.45}
+.app-debug-images{display:flex;flex-direction:column;gap:8px;min-width:0}
+.app-debug-card[data-kind=images] .app-debug-card-body{opacity:1}
+.app-debug-camera-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.app-debug-camera-controls label{display:grid;gap:6px;font-size:.8rem}
+.app-debug-widget-settings-button{display:grid;place-items:center;width:28px;height:28px;min-width:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted,#5b6677);cursor:pointer}
+.app-debug-widget-settings{position:fixed;inset:auto;margin:0;width:min(260px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:12px;box-sizing:border-box;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);z-index:1000}
+.app-debug-widget-settings[hidden]{display:none}
+.app-debug-camera-controls select{width:100%;min-width:0}
+.app-debug-image{position:relative;aspect-ratio:3/2;overflow:hidden;border-radius:6px;background:#0a0a0a;color:#d0d0d0}
+.app-debug-image canvas{display:block;width:100%;height:100%;object-fit:contain}
+.app-debug-image-label{position:absolute;top:8px;left:8px;font-size:.7rem;color:#d0d0d0;background:#0a0a0abf;border-radius:3px;padding:2px 4px}
+.app-debug-image-empty{position:absolute;inset:0;display:grid;place-items:center;font-size:.78rem;color:#999}
+.app-debug-image-empty[hidden]{display:none}
+.app-debug-image-caption{position:absolute;left:8px;right:8px;bottom:8px;height:1.4em;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.7rem;color:#d0d0d0;background:#0a0a0abf;border-radius:3px;padding:2px 4px}
+.app-debug-image-caption[hidden]{display:none}
 `;
-function installStyle(doc) {
-  if (!doc?.head || doc.getElementById?.(STYLE_ID)) return;
+function installStyle(doc, tree) {
+  const target = tree?.host ? tree : doc?.head;
+  if (!target || (tree?.host ? tree.getElementById?.(STYLE_ID) : doc.getElementById?.(STYLE_ID))) return;
   const style = doc.createElement('style');
   style.id = STYLE_ID;
   style.textContent = STYLE;
-  doc.head.appendChild(style);
+  target.appendChild(style);
 }
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -82,7 +105,7 @@ export function formatValue(value, unit = '') {
     const s = Math.max(0, Math.floor(value)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
     return h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`;
   }
-  const text = Math.abs(value) >= 100 || Number.isInteger(value) ? String(Math.round(value)) : value.toFixed(1);
+  const text = unit === 'fps' ? value.toFixed(1) : Math.abs(value) >= 100 || Number.isInteger(value) ? String(Math.round(value)) : value.toFixed(1);
   return unit ? `${text} ${unit}` : text;
 }
 
@@ -118,7 +141,7 @@ export function createCards(charts) {
           const row = el(doc, 'div', 'app-debug-metric'), value = el(doc, 'span', 'app-debug-value', '–'), chart = el(doc, 'div', 'app-debug-metric-chart');
           row.append(el(doc, 'span', 'app-debug-metric-label', field.label ?? field.key), value, chart);
           root.appendChild(row);
-          return { field, value, chart: graph(chart, { height: 22, capacity: 60, good: field.good, warn: field.warn, max: field.max, series: [{ key: field.key }] }) };
+          return { field, value, chart: graph(chart, { height: 22, capacity: 60, centerFlat: true, good: field.good, warn: field.warn, max: field.max, series: [{ key: field.key }] }) };
         });
       },
       update(values) {
@@ -126,7 +149,7 @@ export function createCards(charts) {
           const v = values?.[row.field.key];
           row.value.textContent = formatValue(v, row.field.unit);
           row.value.className = `app-debug-value${toneClass(row.field, v)}`;
-          row.chart.update({ [row.field.key]: finite(v) ? v : null });
+          if (values) row.chart.update({ [row.field.key]: finite(v) ? v : null }); else row.chart.clear();
         }
       },
       dispose() { for (const row of rows) row.chart.dispose(); rows = []; root?.remove(); root = null; },
@@ -152,50 +175,113 @@ export function createCards(charts) {
     };
   }
 
-  /** Images: one canvas per stream with the provider's boxes; "No stream" until a stream sends an image. */
+  /** Read-only camera selection. Labels identify devices; stream numbers alone never imply a device pair. */
   function imagesCard() {
-    let root = null, note = null, slots = new Map();
+    let root = null, camera = null, mode = null, canvas = null, label = null, empty = null, caption = null;
+    let selected = null, pixels = null, drawn = null, timer = null, gear = null, popup = null, cleanupSettings = () => {};
+    let choice = { device: null, mode: 'rgb' }, configure = null;
+    const streams = new Map(), cameras = new Map();
+    const source = image => {
+      const name = image.label.replace(/\b(?:infrared|ir|rgb|colou?r)\b/gi, '').replace(/^[\s:·_-]+|[\s:·_-]+$/g, '').trim();
+      return name || `Stream ${image.stream + 1}`;
+    };
+    const render = () => {
+      if (!root) return;
+      const stream = [...streams.values()].find(s => s.camera === selected && s.mode === choice.mode && s.image);
+      const image = stream?.image ?? null;
+      label.textContent = choice.mode.toUpperCase();
+      empty.hidden = !!image;
+      if (drawn === image) return;
+      drawn = image;
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      caption.textContent = ''; caption.hidden = true;
+      if (!image) { pixels = null; return; }
+      const w = image.width, h = image.height;
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; pixels = null; }
+      if (ctx) {
+        pixels ??= ctx.createImageData(w, h);
+        const px = pixels.data, src = image.pixels;
+        if (image.rgb) for (let i = 0, j = 0; i < w * h; i++, j += 3) { px[i * 4] = src[j]; px[i * 4 + 1] = src[j + 1]; px[i * 4 + 2] = src[j + 2]; px[i * 4 + 3] = 255; }
+        else for (let i = 0; i < w * h; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = src[i]; px[i * 4 + 3] = 255; }
+        ctx.putImageData(pixels, 0, 0);
+        const scaleX = image.fullWidth / w || 1, scaleY = image.fullHeight / h || 1, colors = charts.themeColors(root);
+        ctx.lineWidth = 2;
+        for (const box of image.boxes) {
+          ctx.strokeStyle = box.score >= 0.5 ? colors.ok : colors.warn;
+          ctx.strokeRect(box.x / scaleX, box.y / scaleY, box.w / scaleX, box.h / scaleY);
+        }
+      }
+      caption.hidden = false;
+      caption.textContent = `${image.label}${image.boxes.length ? ` · ${image.boxes.length} box${image.boxes.length === 1 ? '' : 'es'}` : ''}`;
+    };
+    const chooseCamera = () => { choice.device = camera.value || null; selected = choice.device ?? cameras.keys().next().value ?? null; render(); configure?.({ ...choice }); };
+    const chooseMode = () => { choice.mode = mode.value; render(); configure?.({ ...choice }); };
+    const options = () => {
+      if (!camera) return;
+      clear(camera);
+      const auto = el(root.ownerDocument, 'option', '', cameras.size ? 'Automatic' : 'No cameras'); auto.value = ''; camera.appendChild(auto);
+      if (choice.device && !cameras.has(choice.device)) { const missing = el(root.ownerDocument, 'option', '', `${choice.device} (unavailable)`); missing.value = choice.device; camera.appendChild(missing); }
+      for (const name of cameras.keys()) { const option = el(root.ownerDocument, 'option', '', name); option.value = name; camera.appendChild(option); }
+      camera.value = choice.device ?? ''; camera.disabled = !cameras.size && !choice.device;
+    };
     return {
-      mount(element) {
+      mount(element, declaration, { tools, cameraSettings, configureCamera } = {}) {
         const doc = element.ownerDocument;
+        choice = { device: cameraSettings?.device ?? null, mode: cameraSettings?.mode ?? 'rgb' }; selected = choice.device; configure = configureCamera;
         root = el(doc, 'div', 'app-debug-images');
-        note = el(doc, 'p', 'app-debug-card-note', 'No stream');
-        root.appendChild(note);
-        element.appendChild(root);
+        const controls = el(doc, 'div', 'app-debug-camera-controls'), preview = el(doc, 'div', 'app-debug-image');
+        controls.dataset.noTooltip = '';
+        camera = el(doc, 'select', 'app-debug-camera-select'); camera.setAttribute('aria-label', 'Camera');
+        mode = el(doc, 'select', 'app-debug-camera-mode'); mode.setAttribute('aria-label', 'Camera mode');
+        for (const name of ['RGB', 'IR']) { const option = el(doc, 'option', '', name); option.value = name.toLowerCase(); mode.appendChild(option); }
+        mode.value = choice.mode;
+        canvas = doc.createElement('canvas'); label = el(doc, 'span', 'app-debug-image-label');
+        empty = el(doc, 'span', 'app-debug-image-empty', 'No stream'); caption = el(doc, 'span', 'app-debug-image-caption'); caption.hidden = true;
+        controls.append(camera, mode); preview.append(canvas, label, empty, caption); root.append(preview); element.appendChild(root);
+        camera.addEventListener('change', chooseCamera); mode.addEventListener('change', chooseMode);
+        if (configure && tools) {
+          gear = el(doc, 'button', 'app-debug-widget-settings-button'); gear.type = 'button'; gear.textContent = '⚙';
+          gear.dataset.appIcon = 'settings'; gear.dataset.noTooltip = ''; gear.setAttribute('aria-label', 'Camera settings'); gear.setAttribute('aria-haspopup', 'dialog'); gear.setAttribute('aria-expanded', 'false');
+          popup = el(doc, 'div', 'app-debug-widget-settings'); popup.hidden = true; popup.setAttribute('role', 'dialog'); popup.setAttribute('aria-label', 'Camera settings'); popup.setAttribute('popover', 'manual');
+          const cameraField = el(doc, 'label', ''), modeField = el(doc, 'label', '');
+          cameraField.append(el(doc, 'span', '', 'Camera'), camera); modeField.append(el(doc, 'span', '', 'Mode'), mode); controls.replaceChildren(cameraField, modeField);
+          popup.appendChild(controls); doc.body.appendChild(popup); tools.insertBefore(gear, tools.firstChild);
+          const close = () => { if (popup?.matches?.(':popover-open')) popup.hidePopover(); if (popup) popup.hidden = true; gear?.setAttribute('aria-expanded', 'false'); };
+          const toggle = () => { if (!popup.hidden) { close(); return; } popup.hidden = false; popup.showPopover?.(); const r = gear.getBoundingClientRect(), box = popup.getBoundingClientRect(), win = doc.defaultView;
+            popup.style.left = `${Math.max(8, Math.min(r.right - box.width, (win?.innerWidth ?? 1024) - box.width - 8))}px`; popup.style.top = `${Math.max(8, Math.min(r.bottom + 6, (win?.innerHeight ?? 768) - box.height - 8))}px`; gear.setAttribute('aria-expanded', 'true'); };
+          const outside = event => { if (!popup?.contains?.(event.target) && !gear?.contains?.(event.target) && !event.target.closest?.('.dropdown-list')) close(); };
+          const key = event => { if (event.key === 'Escape' && !popup.hidden) { close(); gear.focus?.(); } };
+          gear.addEventListener('click', toggle); doc.addEventListener?.('pointerdown', outside); doc.addEventListener?.('focusin', outside); doc.addEventListener?.('keydown', key); doc.addEventListener?.('scroll', close, true);
+          cleanupSettings = () => { gear.removeEventListener('click', toggle); doc.removeEventListener?.('pointerdown', outside); doc.removeEventListener?.('focusin', outside); doc.removeEventListener?.('keydown', key); doc.removeEventListener?.('scroll', close, true); close(); popup.remove(); gear.remove(); };
+        }
+        options(); render();
+        // Expire stopped individual streams as well as clearing everything on channel disconnect.
+        timer = doc.defaultView?.setInterval?.(() => {
+          for (const entry of streams.values()) if (entry.image && Date.now() - entry.at > 2000) entry.image = null;
+          render();
+        }, 500);
       },
       update(values) {
-        const image = values?.image;
-        if (!image || !root) return;
-        const doc = root.ownerDocument;
-        note?.remove(); note = null;
-        let slot = slots.get(image.stream);
-        if (!slot) {
-          const box = el(doc, 'div', 'app-debug-image'), canvas = doc.createElement('canvas'), label = el(doc, 'span');
-          box.style.order = String(image.stream);
-          box.append(canvas, label);
-          root.appendChild(box);
-          slot = { canvas, label, data: null };
-          slots.set(image.stream, slot);
+        if (!root) return;
+        if (!values) { streams.clear(); cameras.clear(); selected = choice.device; options(); render(); return; }
+        const image = values.image;
+        if (!image || !Number.isInteger(image.stream) || image.stream < 0 || image.stream >= 8) return;
+        const name = source(image);
+        const previous = streams.get(image.stream);
+        streams.set(image.stream, { camera: name, mode: image.rgb ? 'rgb' : 'ir', image, at: Date.now() });
+        if (!cameras.has(name) || previous?.camera !== name) {
+          cameras.clear(); for (const entry of streams.values()) cameras.set(entry.camera, true);
+          if (!choice.device && !cameras.has(selected)) selected = name;
+          options();
         }
-        const { canvas } = slot, w = image.width, h = image.height;
-        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; slot.data = null; }
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          slot.data ??= ctx.createImageData(w, h);
-          const px = slot.data.data, src = image.pixels;
-          if (image.rgb) for (let i = 0, j = 0; i < w * h; i++, j += 3) { px[i * 4] = src[j]; px[i * 4 + 1] = src[j + 1]; px[i * 4 + 2] = src[j + 2]; px[i * 4 + 3] = 255; }
-          else for (let i = 0; i < w * h; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = src[i]; px[i * 4 + 3] = 255; }
-          ctx.putImageData(slot.data, 0, 0);
-          const scale = w ? image.fullWidth / w : 1, colors = charts.themeColors(root);
-          ctx.lineWidth = 2;
-          for (const b of image.boxes) {
-            ctx.strokeStyle = b.score >= 0.5 ? colors.ok : colors.warn;
-            ctx.strokeRect(b.x / scale, b.y / scale, b.w / scale, b.h / scale);
-          }
-        }
-        slot.label.textContent = `${image.label}${image.boxes.length ? ` · ${image.boxes.length} box${image.boxes.length === 1 ? '' : 'es'}` : ''}`;
+        render();
       },
-      dispose() { slots.clear(); root?.remove(); root = null; note = null; },
+      dispose() {
+        if (timer !== null) root?.ownerDocument.defaultView?.clearInterval?.(timer);
+        camera?.removeEventListener('change', chooseCamera); mode?.removeEventListener('change', chooseMode); cleanupSettings();
+        streams.clear(); cameras.clear(); root?.remove(); root = null; pixels = null; drawn = null;
+      },
     };
   }
 
@@ -206,8 +292,11 @@ export function createCards(charts) {
       mount(element, declaration) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.frame'].fields.find(f => f.key === key);
         root = el(doc, 'div', 'app-debug-frame');
-        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', '–'), frame = el(doc, 'span', 'app-debug-card-group', '– ms per frame');
-        headline.append(fps, el(doc, 'span', 'app-debug-card-group', 'fps'), frame);
+        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', '–'), frame = el(doc, 'span', 'app-debug-value', '–');
+        const rate = el(doc, 'div', 'app-debug-headline-stat'), timing = el(doc, 'div', 'app-debug-headline-stat');
+        rate.append(el(doc, 'span', 'app-debug-card-group', 'fps'), fps);
+        timing.append(el(doc, 'span', 'app-debug-card-group', 'ms per frame'), frame);
+        headline.append(rate, timing);
         const facts = el(doc, 'div', 'app-debug-facts'), cells = {};
         for (const key of ['avgFps', 'low1', 'low01', 'renderMs', 'latencyMs']) {
           const cell = el(doc, 'div', 'app-debug-fact'), value = el(doc, 'span', 'app-debug-value', '–');
@@ -216,23 +305,24 @@ export function createCards(charts) {
           cells[key] = { value, field: field(key) };
         }
         const chart = el(doc, 'div', 'app-debug-frame-chart');
-        root.append(headline, chart, facts);
+        root.append(headline, facts, chart);
         element.appendChild(root);
         const ms = field('frameMs');
-        frames = bars(chart, { height: 40, capacity: 120, good: ms?.good, warn: ms?.warn });
+        frames = bars(chart, { height: 36, capacity: 120, fitData: true, good: ms?.good, warn: ms?.warn });
         parts = { fps, frame, cells, fields: { fps: field('fps'), frameMs: ms } };
       },
       update(values) {
         if (!parts) return;
         const v = values ?? {};
-        parts.fps.textContent = formatValue(v.fps);
+        parts.fps.textContent = finite(v.fps) ? v.fps.toFixed(1) : '–';
         parts.fps.className = `app-debug-value${toneClass(parts.fields.fps, v.fps)}`;
-        parts.frame.textContent = `${formatValue(v.frameMs)} ms per frame`;
+        parts.frame.textContent = finite(v.frameMs) ? v.frameMs.toFixed(1) : '–';
+        parts.frame.className = `app-debug-value${toneClass(parts.fields.frameMs, v.frameMs)}`;
         for (const [key, cell] of Object.entries(parts.cells)) {
           cell.value.textContent = formatValue(v[key], cell.field?.unit);
           cell.value.className = `app-debug-value${toneClass(cell.field, v[key])}`;
         }
-        if (finite(v.frameMs)) frames.update(v.frameMs);
+        if (!values) frames.clear(); else if (finite(v.frameMs)) frames.update(v.frameMs);
       },
       dispose() { frames?.dispose(); frames = null; parts = null; root?.remove(); root = null; },
     };
@@ -246,28 +336,28 @@ export function createCards(charts) {
     let root = null, parts = null;
     const percent = (v) => `${Math.round(v)}%`;
     const METERS = [
-      { key: 'cpu', label: 'CPU', series: 'cpu', format: percent, showTotal: false, total: () => 100 },
-      { key: 'gpu', label: 'GPU', series: 'gpu', format: percent, showTotal: false, total: () => 100 },
-      { key: 'memoryUsed', label: 'Memory', series: 'memory', format: formatBytes, total: (v) => v.memoryTotal },
-      { key: 'videoMemoryUsed', label: 'Video memory', series: 'video', format: formatBytes, total: (v) => v.videoMemoryTotal },
+      { key: 'cpu', label: 'CPU', series: 'cpu', color: 'ok', format: percent, showTotal: false, total: () => 100 },
+      { key: 'gpu', label: 'GPU', series: 'gpu', color: 'accent', format: percent, showTotal: false, total: () => 100 },
+      { key: 'memoryUsed', label: 'RAM', series: 'memory', color: 'warn', format: formatBytes, total: (v) => v.memoryTotal },
+      { key: 'videoMemoryUsed', label: 'VRAM', series: 'video', color: 'violet', format: formatBytes, total: (v) => v.videoMemoryTotal },
     ];
     return {
       mount(element, declaration) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.machine'].fields.find(f => f.key === key);
         root = el(doc, 'div', 'app-debug-machine');
         const grid = el(doc, 'div', 'app-debug-machine-meters'), chart = el(doc, 'div', 'app-debug-machine-chart');
-        root.append(grid, chart, el(doc, 'p', 'app-debug-card-note', 'Whole machine; GPU and video memory are the whole adapter, not only this app.'));
+        root.append(grid, chart);
         element.appendChild(root);
         const meters = METERS.map((m) => {
           const cell = el(doc, 'div', 'app-debug-machine-meter'), na = el(doc, 'span', 'app-debug-machine-na', 'unavailable');
           na.hidden = true;
           grid.appendChild(cell);
           const f = field(m.key);
-          const chartMeter = meter(cell, { label: f?.label ?? m.label, good: f?.good, warn: f?.warn, format: m.format, showTotal: m.showTotal });
+          const chartMeter = meter(cell, { label: m.label, good: f?.good, warn: f?.warn, color: m.color, valueTone: true, format: m.format, showTotal: m.showTotal });
           cell.appendChild(na);
-          return { ...m, meter: chartMeter, na };
+          return { ...m, meter: chartMeter, na, element: cell };
         });
-        const history = graph(chart, { height: 36, capacity: 60, min: 0, max: 100, series: METERS.map(m => ({ key: m.series, label: m.label })) });
+        const history = graph(chart, { height: 36, capacity: 60, fitData: true, series: METERS.map(m => ({ key: m.series, label: m.label, color: m.color })) });
         parts = { meters, history };
       },
       update(values) {
@@ -276,11 +366,12 @@ export function createCards(charts) {
         for (const m of parts.meters) {
           const value = finite(v[m.key]) ? v[m.key] : null, total = m.total(v);
           m.meter.update(finite(total) ? { value, total } : value);
-          // Only a received sample without the field means unavailable; no data yet is just empty.
-          m.na.hidden = !values || value !== null;
+          // Missing measurements retain the same dimmed meter geometry, never a warning row.
+          m.na.hidden = true;
+          m.element.dataset.state = value === null ? 'unavailable' : 'available';
           points[m.series] = value !== null && finite(total) && total > 0 ? Math.min(100, value * 100 / total) : null;
         }
-        if (values) parts.history.update(points);
+        if (values) parts.history.update(points); else parts.history.clear();
       },
       dispose() { for (const m of parts?.meters ?? []) m.meter.dispose(); parts?.history.dispose(); parts = null; root?.remove(); root = null; },
     };
@@ -292,56 +383,70 @@ export function createCards(charts) {
   const cardFor = (topic, kind) => SPECIALISED[topic] ?? KINDS[kind] ?? null;
 
   /**
-   * One topic in a card frame: title, group, an optional tool row (the board adds remove/drag there), the card
+   * One topic in a card frame: title, an optional tool row (the board adds remove/drag there), the card
    * body and a note for empty or unavailable states. Subscribes to `client` and remounts when the declaration
    * changes. options: { client, running() -> boolean, unavailableReason(topic) -> string | null }
    */
-  function mountTopicCard(element, topic, { client, running = () => !!client?.connected, unavailableReason = defaultReason } = {}) {
+  function mountTopicCard(element, topic, { client, running = () => !!client?.connected, unavailableReason = defaultReason, cameraSettings, configureCamera, instanceId = topic, width = 'block' } = {}) {
     const doc = element.ownerDocument;
-    installStyle(doc);
+    installStyle(doc, element.getRootNode?.());
     const root = el(doc, 'section', 'app-debug-card');
-    root.dataset.topic = topic;
-    const head = el(doc, 'header', 'app-debug-card-head'), title = el(doc, 'span', 'app-debug-card-title', topic), group = el(doc, 'span', 'app-debug-card-group', ''), tools = el(doc, 'span', 'app-debug-card-tools');
-    head.append(title, group, tools);
+    root.dataset.topic = topic; root.dataset.instance = instanceId; root.dataset.width = width === 'fill' ? 'fill' : 'block';
+    const head = el(doc, 'header', 'app-debug-card-head'), title = el(doc, 'span', 'app-debug-card-title', topic), tools = el(doc, 'span', 'app-debug-card-tools');
+    head.append(title, tools);
     const body = el(doc, 'div', 'app-debug-card-body'), note = el(doc, 'p', 'app-debug-card-note', '');
     root.append(head, body, note);
     element.appendChild(root);
+    const fitWidth = () => {
+      const tracks = doc.defaultView?.getComputedStyle?.(element)?.gridTemplateColumns;
+      const count = tracks && tracks !== 'none' ? tracks.split(/\s+/).length : element.clientWidth >= 616 ? 2 : 1;
+      root.style.gridColumn = `span ${root.dataset.width === 'fill' && count > 1 ? 2 : 1}`;
+    };
+    const Observer = doc.defaultView?.ResizeObserver;
+    const widthObserver = Observer ? new Observer(fitWidth) : null;
+    widthObserver?.observe(element); fitWidth();
     let card = null, mountedWith = '', seen = false, lastValues = null;
     const remount = (declaration) => {
       const key = declaration ? JSON.stringify(declaration) : '';
       if (key === mountedWith) return;
       card?.dispose(); card = null; clear(body); mountedWith = key;
       if (!declaration) return;
-      title.textContent = declaration.title ?? topic;
-      group.textContent = declaration.group ?? '';
+      title.textContent = topic === 'core.cameras' ? 'Camera' : declaration.title ?? topic;
       const factory = cardFor(topic, declaration.kind);
       if (!factory) return;
       card = factory();
-      card.mount(body, declaration);
+      card.mount(body, declaration, { tools, cameraSettings, configureCamera });
       if (lastValues) card.update(lastValues);
     };
     const render = (event) => {
       const live = event.declaration, source = pluginTopic(topic, client?.plugins), declaration = live ?? source?.declaration ?? CORE_TOPICS[topic] ?? null;
       remount(declaration);
+      root.dataset.kind = declaration?.kind ?? '';
       const reason = source ? pluginReason(topic, { plugins: client.plugins, running: running(), declared: !!live, values: event.values })
         : unavailableReason(topic, { running: running(), declared: !!live });
-      root.dataset.state = reason ? 'unavailable' : 'available';
+      root.dataset.reason = reason ?? '';
+      root.setAttribute('aria-description', reason ?? '');
       if (event.image) { seen = true; card?.update({ image: event.image }); }
-      else if (live && event.values) { seen = true; lastValues = event.values; card?.update(event.values); }
-      else if (!live) { seen = false; lastValues = null; card?.update(null); }
-      note.textContent = reason ?? (seen || declaration?.kind === 'images' ? '' : 'No data yet.');
-      note.hidden = !note.textContent;
+      else if (live && event.values) { seen = Object.values(event.values).some(value => value !== null && value !== undefined); lastValues = event.values; card?.update(event.values); }
+      else if (!live || event.values === null) { seen = false; lastValues = null; card?.update(null); }
+      // Diagnostics belong in Library/accessibility metadata, not layout-changing widget footers.
+      root.dataset.state = reason || !seen ? 'unavailable' : 'available';
+      note.textContent = ''; note.hidden = true;
     };
     const unsubscribe = client ? client.subscribe(topic, render) : (render({ declaration: null, values: null }), () => {});
     return {
       element: root, tools, topic,
-      dispose() { unsubscribe(); card?.dispose(); card = null; root.remove(); },
+      setWidth(next) { root.dataset.width = next === 'fill' ? 'fill' : 'block'; fitWidth(); },
+      dispose() { unsubscribe(); widthObserver?.disconnect(); card?.dispose(); card = null; root.remove(); },
     };
   }
 
   /** The read-only cards of a preset (the app page card and, later, the overlay). */
   function mountCards(element, topics, options = {}) {
-    const cards = topics.map(topic => mountTopicCard(element, topic, options));
+    const cards = topics.map(instance => {
+      const topic = typeof instance === 'string' ? instance : instance.topic;
+      return mountTopicCard(element, topic, { ...options, instanceId: typeof instance === 'string' ? instance : instance.id, width: typeof instance === 'string' ? 'block' : instance.width, cameraSettings: typeof instance === 'string' ? options.cameraSettings : instance.camera });
+    });
     return { cards, dispose() { for (const card of cards) card.dispose(); } };
   }
 

@@ -194,7 +194,9 @@ export async function createCoordinator(options = {}) {
     ['/startup.css', [path.join(assets,'startup.css'),'text/css; charset=utf-8']],
     ['/design-system.css', [path.join(system,'design-system.css'),'text/css; charset=utf-8']],
     ['/design-system.js', [path.join(system,'design-system.js'),'text/javascript; charset=utf-8']],
-    // design-system.js re-exports these; the startup page fails to load without every one of them.
+    // Keep the shared design-system import closure explicit; never expose arbitrary panel files.
+    ['/range-control.js', [path.join(system,'range-control.js'),'text/javascript; charset=utf-8']],
+    ['/dom-controls.js', [path.join(system,'dom-controls.js'),'text/javascript; charset=utf-8']],
     ['/scrollbars.js', [path.join(system,'scrollbars.js'),'text/javascript; charset=utf-8']],
     ['/workspace-layout.js', [path.join(system,'workspace-layout.js'),'text/javascript; charset=utf-8']],
     ['/theme.js', [path.join(system,'theme.js'),'text/javascript; charset=utf-8']],

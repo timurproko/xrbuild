@@ -4,13 +4,14 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { runProcess, type JobContext } from '../src/jobs.ts';
-import { setupEmbeddedServices, embeddedServiceRuntime, serviceStateRoot, SERVICE_RECEIPT, SERVICE_LOCK } from '../src/service-artifacts.ts';
+import { setupEmbeddedServices, embeddedServiceRuntime, serviceStateRoot, installedFingerprint, SERVICE_RECEIPT, SERVICE_LOCK } from '../src/service-artifacts.ts';
 import { discoverPublishers } from '../src/publishers.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { resolvePluginModule } from '../src/component-resolver.ts';
 import { buildInventory } from '../src/embedded-inputs.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { canonicalFuturePath } from '../src/plugin-artifacts.ts';
 
 async function fixture(t: TestContext) {
   await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
@@ -99,6 +100,49 @@ test('installed bundled tools use declared components without user-package insta
   await recovery.close();
 });
 
+test('Debug uses current checked sources despite missing, stale, failed, malformed or locked service caches', async t => {
+  const f = await fixture(t);
+  await fs.cp(path.join(REPO, 'embedded/plugins/debug'), path.join(f.embedded, 'plugins/debug'), { recursive: true });
+  await fs.cp(path.join(REPO, 'packages/charts/src'), path.join(f.core, 'packages/charts/src'), { recursive: true });
+  const server = createServer({ repo: f.core, workspace: f.user, port: await freePort() });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  try {
+    const state = serviceStateRoot(f.core, f.user), record = path.join(state, SERVICE_RECEIPT);
+    const available = async () => {
+      const response = await fetch(server.url + 'api/debug').then(r => r.json());
+      assert.equal(response.available, true, response.reason);
+      assert.equal((await fetch(server.url + 'api/debug/presets')).status, 200);
+      assert.equal((await fetch(server.url + 'debug/')).status, 200);
+      assert.match(await fetch(new URL(response.cards, server.url)).then(r => r.text()), /current-source-fixture/);
+    };
+    await fs.appendFile(path.join(f.embedded, 'plugins/debug/browser/cards.mjs'), '\n// current-source-fixture\n');
+    await available();
+    await assert.rejects(fs.access(state), /ENOENT/, 'opening Debug never creates a service generation');
+    await fs.mkdir(state, { recursive: true });
+    const runtime = path.join(f.user, 'build/embedded', path.basename(state), 'w-fixture/workspace');
+    await fs.mkdir(runtime, { recursive: true });
+    const receipt = { version: 1, core: canonicalFuturePath(f.core), source: canonicalFuturePath(f.embedded), inputs: '0'.repeat(64),
+      status: 'complete', runtime: path.relative(f.user, runtime).split(path.sep).join('/'), output: await installedFingerprint(runtime) };
+    const catalog = await resolvePluginCatalog(f.user, f.core), ordinary = catalog.selected.find(p => p.id === 'library')!;
+    for (const mode of ['stale', 'failed', 'malformed', 'locked']) {
+      const text = mode === 'malformed' ? '{bad' : JSON.stringify({ ...receipt, ...(mode === 'failed' ? { status: 'failed' } : {}) });
+      await fs.writeFile(record, text);
+      if (mode === 'locked') await fs.writeFile(path.join(state, SERVICE_LOCK), 'fixture-lock');
+      await assert.rejects(resolvePluginModule(ordinary, ordinary.sourceRoot, './tool.mjs', f.user, f.core), undefined, `ordinary installed resolution stays blocked for ${mode} state`);
+      await available();
+      assert.equal(await fs.readFile(record, 'utf8'), text, 'Debug does not rewrite or repair shared cache state');
+      if (mode === 'locked') { assert.equal(await fs.readFile(path.join(state, SERVICE_LOCK), 'utf8'), 'fixture-lock'); await fs.unlink(path.join(state, SERVICE_LOCK)); }
+    }
+    await fs.appendFile(path.join(f.embedded, 'plugins/debug/browser/cards.mjs'), '\n// updated-live-source\n');
+    assert.match(await fetch(server.url + 'debug/tools/cards.mjs').then(r => r.text()), /updated-live-source/, 'browser edits are served without rebuilding');
+    await assert.rejects(fs.access(path.join(f.user, 'config')), /ENOENT/, 'reads create no preset/config files');
+    assert.equal(server.panel.jobs.list().length, 0);
+    assert.equal(server.panel.runner.busy, false);
+    await f.write('user/xrb-plugins.json', { disabled: ['debug'], settings: {} });
+    assert.equal((await fetch(server.url + 'api/debug').then(r => r.json())).available, false, 'disabled-owner selection is still respected');
+  } finally { await server.close(); }
+});
+
 test('declared components reject undeclared aliases, disabled owners and traversal for both origins', async t => {
   const f = await fixture(t);
   for (const owner of ['core/embedded', 'user']) {
@@ -112,10 +156,14 @@ test('declared components reject undeclared aliases, disabled owners and travers
   assert.equal((await resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core)).owner.key, 'workspace:component');
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#unknown', f.user, f.core), /not declared/);
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '../component/module.mjs', f.user, f.core), /contained/);
+  await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '../component/module.mjs', f.user, f.core, catalog, { runtime: 'source' }), /contained/);
+  await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#unknown', f.user, f.core, catalog, { runtime: 'source' }), /not declared/);
   await f.write('user/xrb-plugins.json', { disabled: ['workspace:component'], settings: {}, panelSettings: {}, origins: { component: 'workspace' } });
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core), /unavailable/);
+  await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core, undefined, { runtime: 'source' }), /unavailable/);
   await f.write('user/xrb-plugins.json', { disabled: [], settings: {}, panelSettings: {}, origins: { component: 'workspace' } });
   await f.write('user/plugins/component/xrb-plugin.json', { title: 'Component', type: 'plugin', version: '1.0.0', exports: { module: './linked/module.mjs' } });
   await fs.symlink(path.join(f.embedded, 'plugins/component'), path.join(f.user, 'plugins/component/linked'), process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core), /symbolic|junction/);
+  await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core, undefined, { runtime: 'source' }), /symbolic|junction/);
 });

@@ -176,7 +176,8 @@ test('session HTTP requires exact Host/Origin/capability and allowlisted actions
   while(pending.length){const href=pending.pop();if(loaded.has(href))continue;loaded.add(href);
     const r=await fetch(href);assert.equal(r.status,200,href);assert.match(r.headers.get('content-type'),/javascript/,href);
     for(const m of (await r.text()).matchAll(/(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]/g))pending.push(new URL(m[1],href).href);}
-  assert.ok(loaded.has(url.origin+'/workspace-layout.js'));
+  for(const asset of ['workspace-layout.js','range-control.js','dom-controls.js'])assert.ok(loaded.has(url.origin+'/'+asset),asset);
+  for(const asset of ['app.js','preset-menu.js','page-loading.js','../package.json'])assert.equal((await fetch(url.origin+'/'+asset,{headers:auth})).status,403,asset);
   const response=await fetch(url.origin+'/');assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/);assert.equal(response.headers.get('access-control-allow-origin'),null);
 });
 test('unknown/malformed IPC owners are not trusted and no lock/process cleanup happens',async t=>{

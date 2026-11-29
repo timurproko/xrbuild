@@ -12,13 +12,14 @@
   <link rel="stylesheet" href="/design-system/gallery.css">
   <script type="module" src="/design-system/gallery.js"></script>
 </head>
-<body class="design-gallery">
+<body class="design-gallery" data-page-shell-pending>
   <header class="xrb-app-bar xrb-app-bar--wrap design-toolbar">
     <h1 class="xrb-brand">XR Build <button id="panel-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Design</button></h1>
-    <div class="design-case-picker"><select id="case" aria-label="Design case"><option value="main">Main</option></select></div>
+    <span class="spacer"></span>
+    <div class="design-case-picker"><select id="case" aria-label="Design case" data-xrb-compact data-xrb-fit-options data-xrb-align="end"><option value="main">Main</option></select></div>
   </header>
   <div id="panel-menu" class="menu panel-menu" role="menu" hidden></div>
-  <div class="design-layout xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar">
+  <div data-page-content data-page-pending class="design-layout xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar">
     <nav id="states" class="xrb-workspace-sidebar" aria-label="Case scenarios"></nav>
     <section id="design-main" hidden></section>
     <main class="design-stage" hidden><iframe id="preview" title="Install dependencies preview" sandbox="allow-scripts allow-same-origin"></iframe></main>

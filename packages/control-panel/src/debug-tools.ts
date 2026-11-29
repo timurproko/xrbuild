@@ -1,16 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DebugOverlayConfig } from '../../runtime/src/debug-overlay.ts';
-import { readUserPluginConfigState } from './plugin-config.ts';
+import { readUserPluginConfigState, writeUserPluginConfig } from './plugin-config.ts';
 import { validShortcut } from '../ui/shortcut.js';
+import { PANEL_DIR } from './env.ts';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolvePluginCatalog } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext } from './plugin-service.ts';
+import { readJson, sendJson, HttpError } from './http.ts';
 
 export const DEBUG_EXPORT = 'debug-module';
-interface Instance { overlayDirectory?(): string; resolvePreset?(choice?: string): Promise<DebugOverlayConfig['preset'] | null>; handle(req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean>; status?(): unknown; close?(): unknown }
+interface Instance { listPresets?(): Promise<{id:string;name:string}[]>; overlayDirectory?(): string; resolvePreset?(choice?: string): Promise<DebugOverlayConfig['preset'] | null>; handle(req: IncomingMessage, res: ServerResponse): boolean | Promise<boolean>; status?(): unknown; close?(): unknown }
 
 /**
  * The Debug module: the core owns the /debug/ page, its route and menu entry; the enabled plugin that exports
@@ -30,7 +32,9 @@ export class DebugTools {
     const catalog = await resolvePluginCatalog(this.workspace, this.core);
     const owners = catalog.selected.filter(plugin => plugin.meta.exports?.[DEBUG_EXPORT]);
     if (owners.length !== 1) throw Object.assign(new Error(owners.length ? 'Debug plugin owners conflict; select one in Plugins.' : 'The Debug plugin is not installed or is disabled; enable it in Plugins.'), { code: 'plugin-unavailable' });
-    const owner = owners[0], resolved = await resolvePluginModule(owner, owner.sourceRoot, owner.meta.exports![DEBUG_EXPORT], this.workspace, this.core, catalog);
+    // Debug is a self-contained source component, not an installed application service. UI assets must
+    // remain available even when another component's immutable build generation needs preparation.
+    const owner = owners[0], resolved = await resolvePluginModule(owner, owner.sourceRoot, owner.meta.exports![DEBUG_EXPORT], this.workspace, this.core, catalog, { runtime: 'source' });
     const stat = await fs.stat(resolved.file), identity = JSON.stringify([owner.key, resolved.file, stat.mtimeMs, stat.size]);
     if (this.identity && this.identity !== identity) { await this.instance?.close?.(); this.instance = null; this.identity = ''; }
     if (this.instance) return this.instance;
@@ -38,12 +42,19 @@ export class DebugTools {
       const context = await pluginServiceContext(owner, this.workspace, this.core, resolved.runtimeRoot);
       const module = await import(`${pathToFileURL(resolved.file).href}?debug=${stat.mtimeMs}-${stat.size}`);
       if (typeof module.createDebugTools !== 'function') throw new Error('The Debug plugin has no compatible mount.');
-      const instance = await module.createDebugTools({ ...context, core: this.core, workspace: this.workspace }) as Instance;
+      const instance = await module.createDebugTools({ ...context, core: this.core, workspace: this.workspace, controlsFile: path.join(PANEL_DIR,'ui/dom-controls.js') }) as Instance;
       if (!instance || typeof instance.handle !== 'function') throw new Error('The Debug plugin is incompatible.');
       if (this.closed) { await instance.close?.(); throw new Error('Debug is closed.'); }
       this.identity = identity; this.instance = instance; return instance;
     })().finally(() => { this.pending = null; });
     return this.pending;
+  }
+  async shortcutState() {
+    const catalog = await resolvePluginCatalog(this.workspace, this.core);
+    const owners = catalog.selected.filter(plugin => plugin.meta.exports?.[DEBUG_EXPORT]);
+    if (owners.length !== 1) throw new HttpError(404, 'Debug is unavailable');
+    const owner = owners[0], state = await readUserPluginConfigState(this.workspace, owner.id, owner.meta.config ?? []);
+    return { owner, state };
   }
   async shortcut(): Promise<string> {
     const catalog = await resolvePluginCatalog(this.workspace, this.core);
@@ -62,6 +73,13 @@ export class DebugTools {
     if (!preset) return undefined;
     return { shortcut: await this.shortcut(), module: new URL('/debug/tools/cards.mjs', panelUrl).href, charts: new URL('/charts/index.js', panelUrl).href, preset: structuredClone(preset) };
   }
+  async nativeConfig(choice: string | undefined, panelUrl: string): Promise<DebugOverlayConfig | undefined> {
+    const config=await this.resolve(choice,panelUrl);
+    if(config || choice !== 'none' || !(await this.available()))return config;
+    // Keep the shell shortcut registered so availability can change mid-run even without Keyboard input.
+    return {available:false,shortcut:await this.shortcut(),module:new URL('/debug/tools/cards.mjs',panelUrl).href,charts:new URL('/charts/index.js',panelUrl).href,preset:{cards:[]}};
+  }
+  async listPresets() { return (await this.get()).listPresets?.() ?? []; }
   async packageSnapshot(choice?: string) {
     const config = await this.resolve(choice, 'http://127.0.0.1/');
     if (!config) return undefined;
@@ -79,6 +97,27 @@ export class DebugTools {
       return { available: false, code: failure.code ?? 'plugin-load-failed', reason: failure.message };
     }
   }
-  async handle(req: IncomingMessage, res: ServerResponse) { return (await this.get()).handle(req, res); }
+  async handle(req: IncomingMessage, res: ServerResponse) {
+    const pathname=new URL(req.url ?? '/', 'http://localhost').pathname;
+    if(pathname==='/debug/tools/dom-controls.mjs'){
+      await this.get();
+      if(req.method!=='GET'&&req.method!=='HEAD')throw new HttpError(405,'method not allowed');
+      const source=await fs.readFile(path.join(PANEL_DIR,'ui/dom-controls.js'));
+      res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});res.end(req.method==='HEAD'?undefined:source);return true;
+    }
+    if (pathname === '/api/debug/shortcut') {
+      await this.get();
+      const { owner, state } = await this.shortcutState();
+      if (req.method === 'GET') { sendJson(res, 200, { shortcut: await this.shortcut(), revision: state.revision }); return true; }
+      if (req.method === 'PUT') {
+        const body = await readJson<{ shortcut: string; revision: string }>(req);
+        if (!body || !validShortcut(body.shortcut)) throw new HttpError(400, 'Invalid Debug shortcut');
+        const next = await writeUserPluginConfig(this.workspace, owner.id, owner.meta.config ?? [], { shortcut: body.shortcut }, body.revision);
+        sendJson(res, 200, { shortcut: next.values.shortcut, revision: next.revision }); return true;
+      }
+      throw new HttpError(405, 'method not allowed');
+    }
+    return (await this.get()).handle(req, res);
+  }
   async close() { this.closed = true; await this.pending?.catch(() => {}); await this.instance?.close?.(); this.instance = null; }
 }

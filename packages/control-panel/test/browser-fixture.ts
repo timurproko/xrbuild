@@ -5,7 +5,7 @@ import path from 'node:path';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Opt-in real-browser checks use isolated profiles and only worktree-local scratch. */
-export async function withBrowser(run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string): Promise<void> }) => Promise<void>) {
+export async function withBrowser(run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void> }) => Promise<void>) {
   const artifacts = process.env.XRB_TEST_ROOT ?? path.resolve(import.meta.dirname, '../../../.artifacts');
   await mkdir(artifacts, { recursive: true });
   const profile = await mkdtemp(path.join(artifacts, 'shell-browser-'));
@@ -47,10 +47,10 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
       assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
-    const navigate = async (url: string, ready: string) => {
+    const navigate = async (url: string, ready: string, { loading = false } = {}) => {
       await evaluate('window.__fixturePreviousDocument = true');
       await send('Page.navigate', { url });
-      for (let i = 0; i < 100; i++) { if (await evaluate(`!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${ready})`)) return; await sleep(100); }
+      for (let i = 0; i < 100; i++) { if (await evaluate(`!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${loading ? 'true' : "!document.querySelector('[data-page-pending]')"}) && (${ready})`)) return; await sleep(100); }
       assert.fail(`Page not ready: ${url}`);
     };
     await send('Page.enable');

@@ -21,10 +21,15 @@ export const BUILTIN_PRESETS = Object.freeze([
 ]);
 export const BUILTIN_IDS = new Set(BUILTIN_PRESETS.map(p => p.id));
 export const DEFAULT_OVERLAY = Object.freeze({ position: 'top', opacity: 0.7, size: 'medium' });
-const copy = (preset) => ({ id: preset.id, name: preset.name, cards: [...preset.cards], overlay: { ...(preset.overlay ?? DEFAULT_OVERLAY) } });
+export const cardKey = card => typeof card === 'string' ? card : card.id;
+export const cardTopic = card => typeof card === 'string' ? card : card.topic;
+const copyCards = cards => cards.map(card => typeof card === 'string' ? card : { ...card, ...(card.camera ? { camera: { ...card.camera } } : {}) });
+const validCamera = c => !!c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every(key => ['device', 'mode'].includes(key)) && ['ir', 'rgb'].includes(c.mode) && (c.device === null || typeof c.device === 'string' && c.device.length > 0 && c.device.length <= 128 && !/[\x00-\x1f\x7f]/.test(c.device));
+const validCard = card => typeof card === 'string' ? validTopic(card) : !!card && typeof card === 'object' && !Array.isArray(card) && Object.keys(card).every(key => ['id', 'topic', 'camera', 'width'].includes(key)) && typeof card.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(card.id) && validTopic(card.topic) && (card.camera === undefined || validCamera(card.camera)) && (card.width === undefined || ['block', 'fill'].includes(card.width));
+const copy = (preset) => ({ id: preset.id, name: preset.name, cards: copyCards(preset.cards), overlay: { ...(preset.overlay ?? DEFAULT_OVERLAY), position: preset.overlay?.position === 'fill' ? 'center' : preset.overlay?.position ?? DEFAULT_OVERLAY.position }, ...(preset.camera ? { camera: { ...preset.camera } } : {}) });
 
 export function defaultPresets() {
-  return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy) };
+  return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy), overlay: { ...DEFAULT_OVERLAY } };
 }
 
 /** Throws with a reason when `value` is not a valid presets document; returns a normalised copy. */
@@ -32,33 +37,45 @@ export function validatePresets(value) {
   const fail = (reason) => { throw Object.assign(new Error(`Invalid debug presets: ${reason}`), { code: 'invalid-presets' }); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('not an object');
   if (value.version !== PRESETS_VERSION) fail('unsupported version');
-  if (Object.keys(value).some(key => !['version', 'defaultPreset', 'presets'].includes(key))) fail('unknown field');
+  if (Object.keys(value).some(key => !['version', 'defaultPreset', 'presets', 'overlay'].includes(key))) fail('unknown field');
   if (!Array.isArray(value.presets) || !value.presets.length || value.presets.length > MAX_PRESETS) fail('presets must be a list of 1 to 64');
   const ids = new Set(), presets = [];
   for (const preset of value.presets) {
     if (!preset || typeof preset !== 'object' || Array.isArray(preset)) fail('a preset is not an object');
-    if (Object.keys(preset).some(key => !['id', 'name', 'cards', 'overlay'].includes(key))) fail('unknown preset field');
+    if (Object.keys(preset).some(key => !['id', 'name', 'cards', 'overlay', 'camera'].includes(key))) fail('unknown preset field');
     if (!validPresetId(preset.id) || ids.has(preset.id)) fail('preset ids must be distinct lower-case names');
     if (!validName(preset.name)) fail('a preset name is empty or too long');
-    if (!Array.isArray(preset.cards) || preset.cards.length > MAX_CARDS || !preset.cards.every(validTopic) || new Set(preset.cards).size !== preset.cards.length) fail('cards must be distinct topic names');
+    if (!Array.isArray(preset.cards) || preset.cards.length > MAX_CARDS || !preset.cards.every(validCard) || new Set(preset.cards.map(cardKey)).size !== preset.cards.length) fail('cards must have valid topics and distinct instance ids');
+    if (preset.camera !== undefined) {
+      const c = preset.camera;
+      if (!validCamera(c)) fail('invalid camera options');
+    }
     ids.add(preset.id);
     const overlay = preset.overlay ?? DEFAULT_OVERLAY;
-    if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'opacity', 'size'].includes(key)) ||
-      !['top', 'bottom', 'left', 'right', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) ||
+    if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'opacity', 'size'].includes(key)) ||
+      overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) ||
       typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid overlay options');
     presets.push({ ...copy(preset), name: preset.name.trim() });
   }
   if (!validPresetId(value.defaultPreset) || !ids.has(value.defaultPreset)) fail('the default preset does not exist');
-  return { version: PRESETS_VERSION, defaultPreset: value.defaultPreset, presets };
+  const selected = presets.find(p => p.id === value.defaultPreset);
+  const overlay = value.overlay ?? selected.overlay;
+  if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'opacity', 'size'].includes(key)) ||
+    overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid shared overlay options');
+  // Preserve an older explicit default by moving it to the newly implicit first position.
+  if (presets[0].id !== value.defaultPreset) presets.unshift(...presets.splice(presets.findIndex(p => p.id === value.defaultPreset), 1));
+  return { version: PRESETS_VERSION, defaultPreset: presets[0].id, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position } };
 }
 
 /** Restores the built-in presets' names and cards, keeps every user preset, and keeps a valid default. */
 export function resetPresets(document) {
   const current = document ? validatePresets(document) : defaultPresets();
-  const user = current.presets.filter(p => !BUILTIN_IDS.has(p.id));
-  const presets = [...BUILTIN_PRESETS.map(copy), ...user].slice(0, MAX_PRESETS);
-  const defaultPreset = presets.some(p => p.id === current.defaultPreset) ? current.defaultPreset : 'performance';
-  return { version: PRESETS_VERSION, defaultPreset, presets };
+  const builtins = new Map(BUILTIN_PRESETS.map(p => [p.id, p]));
+  const presets = current.presets.map(p => builtins.has(p.id) ? copy(builtins.get(p.id)) : copy(p));
+  for (const p of BUILTIN_PRESETS) if (!presets.some(existing => existing.id === p.id)) presets.push(copy(p));
+  presets.splice(MAX_PRESETS);
+  const defaultPreset = presets[0].id;
+  return { version: PRESETS_VERSION, defaultPreset, presets, overlay: { ...current.overlay } };
 }
 
 /** A new preset id from a name, distinct from the existing ones. */
@@ -76,17 +93,17 @@ export function uniqueName(name, presets) {
 
 // ---- edits: each returns a new valid document
 
-const withPresets = (doc, presets, defaultPreset = doc.defaultPreset) => validatePresets({ version: PRESETS_VERSION, defaultPreset, presets });
-export function addPreset(doc, name, cards = [], overlay = DEFAULT_OVERLAY) {
+const withPresets = (doc, presets, defaultPreset = presets[0]?.id) => validatePresets({ version: PRESETS_VERSION, defaultPreset, presets, overlay: doc.overlay });
+export function addPreset(doc, name, cards = [], overlay = DEFAULT_OVERLAY, camera) {
   if (doc.presets.length >= MAX_PRESETS) throw new Error('At most 64 presets.');
   const label = uniqueName(String(name).trim() || 'Preset', doc.presets);
   const id = presetId(label, doc.presets.map(p => p.id));
-  return { document: withPresets(doc, [...doc.presets, { id, name: label, cards: [...cards], overlay: { ...overlay } }]), id };
+  return { document: withPresets(doc, [...doc.presets, { id, name: label, cards: [...cards], overlay: { ...overlay }, ...(camera ? { camera: { ...camera } } : {}) }]), id };
 }
 export function duplicatePreset(doc, id) {
   const source = doc.presets.find(p => p.id === id);
   if (!source) throw new Error('No such preset.');
-  return addPreset(doc, `${source.name} copy`, source.cards, source.overlay);
+  return addPreset(doc, `${source.name} copy`, source.cards, source.overlay, source.camera);
 }
 export function renamePreset(doc, id, name) {
   if (!validName(name)) throw new Error('Enter a name of up to 60 characters.');
@@ -97,23 +114,41 @@ export function deletePreset(doc, id) {
   const presets = doc.presets.filter(p => p.id !== id);
   return withPresets(doc, presets, doc.defaultPreset === id ? presets[0].id : doc.defaultPreset);
 }
-export function setDefaultPreset(doc, id) { return withPresets(doc, doc.presets, id); }
+export function reorderPreset(doc, id, index) {
+  const from = doc.presets.findIndex(p => p.id === id);
+  if (from < 0 || !Number.isInteger(index) || index < 0 || index >= doc.presets.length) throw new Error('Invalid preset position.');
+  const presets = [...doc.presets], [moved] = presets.splice(from, 1); presets.splice(index, 0, moved);
+  return withPresets(doc, presets);
+}
+// Compatibility for older callers; default selection is now expressed by list order.
+export function setDefaultPreset(doc, id) { return reorderPreset(doc, id, 0); }
 export function setCards(doc, id, cards) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: [...cards] } : p)); }
 
-export function setOverlay(doc, id, overlay) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, overlay: { ...overlay } } : p)); }
+export function setCamera(doc, id, instanceId, camera) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), camera: { ...camera } } : card) } : p)); }
+
+export function setWidth(doc, id, instanceId, width) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), width } : card) } : p)); }
+
+export const overlayDefaults = doc => doc.overlay ?? doc.presets.find(p => p.id === doc.defaultPreset)?.overlay ?? DEFAULT_OVERLAY;
+export function setOverlay(doc, id, overlay) { return validatePresets({ ...doc, overlay: { ...overlay } }); }
 
 // ---- board order
 
 /** Appends `topic` to the end of the card list (no duplicate). */
 export function addCard(cards, topic) { return cards.includes(topic) || cards.length >= MAX_CARDS ? [...cards] : [...cards, topic]; }
-export function removeCard(cards, topic) { return cards.filter(t => t !== topic); }
+export function addWidget(cards, topic, index = cards.length) {
+  if (!validTopic(topic) || cards.length >= MAX_CARDS) return [...cards];
+  const id = `widget-${globalThis.crypto.randomUUID()}`;
+  const next = [...cards]; next.splice(Math.max(0, Math.min(index, cards.length)), 0, { id, topic }); return next;
+}
+export function removeCard(cards, topic) { return cards.filter(card => cardKey(card) !== topic); }
 /** Dragging `topic` onto `target` gives it the target's position. */
-export function moveCard(cards, topic, target) {
-  const from = cards.indexOf(topic), to = cards.indexOf(target);
+export function moveCard(cards, topic, target, placement = null) {
+  const keys = cards.map(cardKey), from = keys.indexOf(topic), to = keys.indexOf(target);
   if (from < 0 || to < 0 || from === to) return [...cards];
   const next = [...cards];
-  next.splice(from, 1);
-  next.splice(to, 0, topic);
+  const [moved] = next.splice(from, 1);
+  const index = placement === 'before' || placement === 'after' ? next.findIndex(card => cardKey(card) === target) + (placement === 'after' ? 1 : 0) : to;
+  next.splice(index, 0, moved);
   return next;
 }
 
@@ -126,7 +161,7 @@ export function moveCard(cards, topic, target) {
 export function resolveAppPreset(doc, choice) {
   if (choice === NONE) return { id: NONE, preset: null, fallback: false };
   const own = typeof choice === 'string' && choice ? doc.presets.find(p => p.id === choice) : null;
-  if (own) return { id: own.id, preset: own, fallback: false };
+  if (own) return { id: own.id, preset: { ...own, overlay: { ...overlayDefaults(doc) } }, fallback: false };
   const preset = doc.presets.find(p => p.id === doc.defaultPreset) ?? doc.presets[0];
-  return { id: preset.id, preset, fallback: typeof choice === 'string' && !!choice };
+  return { id: preset.id, preset: { ...preset, overlay: { ...overlayDefaults(doc) } }, fallback: typeof choice === 'string' && !!choice };
 }

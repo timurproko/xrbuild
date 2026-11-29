@@ -25,6 +25,7 @@
     <div class="row xrb-inline-icons"><button type="button" class="action-button">Action</button><button type="button" class="small">Small</button><button type="button" class="small" disabled>Small disabled</button><button type="button" class="action-button launching">Preparing…</button><button type="button" class="xrb-icon-button" aria-label="Open folder" data-app-icon="folder"></button></div>
     <button type="button" class="xrb-tool-button"><span data-app-icon="play"></span><span>Tool action</span></button>
     <div id="icon-samples" class="row xrb-inline-icons" aria-label="Shared icons"></div>
+    <div class="row"><span>Preset menu</span><span id="example-preset-menu"></span></div>
   </section>
   <section id="fields" class="xrb-card" data-component-section>
     <h2 class="xrb-card-heading row">Fields and controls</h2>
@@ -39,16 +40,34 @@
       <label>Marked options<div class="dropdown" data-options="ready|warning|failed" data-marks='{"ready":"ok","warning":"warn","failed":"err"}' data-details='{"ready":"Verified","warning":"Needs review","failed":"Retry"}'><input type="hidden" value="ready"><button type="button" class="dropdown-btn" aria-label="Marked options" aria-haspopup="listbox" aria-expanded="false">Ready</button></div></label>
       <label>Multiple choices<div class="dropdown" data-options="one|two|three" data-multi="1"><input type="hidden" value='["one"]'><button type="button" class="dropdown-btn" aria-label="Multiple choices" aria-haspopup="listbox" aria-expanded="false">One</button></div></label>
     </div>
+    <div class="row">
+      <label>Compact dropdown<select id="example-compact-select" data-xrb-compact data-xrb-fit-options data-xrb-align="end"><option value="performance">Performance (default)</option><option value="cameras">Cameras</option><option value="everything">Everything</option></select></label>
+      <label>Compact disabled<select data-xrb-compact data-xrb-fit-options disabled><option>Unavailable</option></select></label>
+    </div>
     <div class="xrb-toggle-grid"><label class="toggle"><input type="checkbox">Checkbox</label><label class="toggle"><input type="checkbox" checked>Checked</label><label class="toggle"><input type="checkbox" disabled>Disabled</label><label class="toggle"><input type="checkbox" checked disabled>Checked disabled</label></div>
     <div class="row"><label class="xrb-switch"><input type="checkbox" checked>Switch</label><label class="toggle xrb-toggle-pill"><input type="checkbox" checked>Pill</label><label class="toggle xrb-toggle-pill xrb-toggle-pill-compact"><input type="checkbox">Compact pill</label></div>
-    <label>Range<input id="example-range" class="xrb-range" type="range" min="0" max="100" value="40"></label>
+    <label>Filled range<input id="example-range" class="xrb-range" data-xrb-range-fill type="range" min="0" max="100" value="40"></label>
+    <div class="xrb-field-grid">
+      <label>Plain range<input id="example-range-plain" type="range" min="0" max="100" value="40"></label>
+      <label>Color range<input id="example-range-hue" class="xrb-range xrb-hue" type="range" min="0" max="359" value="180"></label>
+      <label>Disabled range<input class="xrb-range" type="range" min="0" max="100" value="40" disabled></label>
+    </div>
     <div class="xrb-segmented" aria-label="View mode"><button type="button" aria-pressed="true">First</button><button type="button" aria-pressed="false">Second</button><button type="button" disabled>Disabled</button></div>
     <div class="xrb-swatch-group" aria-label="Colors" id="example-swatches"></div>
   </section>
   <section id="navigation" class="xrb-card" data-component-section>
     <div class="xrb-tab-toolbar"><div class="xrb-tabs activity-tabs" role="tablist" aria-label="Sample tabs"><button id="example-tab-one" type="button" class="xrb-tab" role="tab" aria-selected="true" aria-controls="example-panel">Overview</button><button id="example-tab-two" type="button" class="xrb-tab" role="tab" aria-selected="false" aria-controls="example-panel" tabindex="-1">Details <span class="xrb-tab-count">3</span></button></div><div class="xrb-tab-toolbar-center"></div><div class="xrb-tab-toolbar-end"><button type="button" class="xrb-icon-button" data-app-icon="close" aria-label="Clear example"></button></div></div>
     <div id="example-panel" role="tabpanel" aria-labelledby="example-tab-one">Overview panel</div>
-    <div class="xrb-tabs xrb-tabs-compact xrb-search-bar"><span class="xrb-search-icon" data-app-icon="search"></span><input type="search" class="xrb-search-input" placeholder="Search" aria-label="Search examples"><button type="button" class="xrb-icon-button xrb-search-close" data-app-icon="close" aria-label="Clear search"></button></div>
+    <div class="xrb-card">
+      <div class="xrb-tabs" role="tablist" aria-label="Icon tabs" data-icon-tabs>
+        <button type="button" class="xrb-tab" role="tab" id="example-icon-setup" aria-label="Setup" aria-selected="true" aria-controls="example-icon-setup-panel"><span class="xrb-tab-icon" data-app-icon="settings"></span><span class="xrb-tab-label">Setup</span></button>
+        <button type="button" class="xrb-tab" role="tab" id="example-icon-display" aria-label="Display" aria-selected="false" aria-controls="example-icon-display-panel" tabindex="-1"><span class="xrb-tab-icon" data-app-icon="eye"></span><span class="xrb-tab-label">Display</span></button>
+        <span class="xrb-tab-action"><button type="button" class="xrb-icon-button" aria-label="Example tab action" data-app-icon="presets" data-no-tooltip></button></span>
+      </div>
+      <div id="example-icon-setup-panel" role="tabpanel" aria-labelledby="example-icon-setup">Setup panel</div>
+      <div id="example-icon-display-panel" role="tabpanel" aria-labelledby="example-icon-display" hidden>Display panel</div>
+    </div>
+    <div class="xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-search><span class="xrb-search-icon" data-app-icon="search"></span><input type="search" class="xrb-search-input" placeholder="Search" aria-label="Search examples"><button type="button" class="xrb-icon-button xrb-search-close" data-app-icon="close" aria-label="Clear search"></button></div>
     <div class="xrb-choice-list"><button type="button" aria-pressed="true">Selected row</button><button type="button" aria-pressed="false">Plain row</button></div>
     <div class="row"><button id="example-menu-button" type="button" aria-haspopup="menu" aria-expanded="false">Menu</button><button id="example-tooltip" type="button" data-tooltip="Shared keyboard and pointer tooltip">Tooltip</button></div>
   </section>

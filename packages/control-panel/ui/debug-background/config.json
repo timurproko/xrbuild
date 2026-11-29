@@ -1,0 +1,6 @@
+{
+  "display": "desktop",
+  "inputs": [],
+  "platform": "none",
+  "plugins": { "desktop": { "fullscreen": false } }
+}
