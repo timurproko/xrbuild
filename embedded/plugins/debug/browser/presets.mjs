@@ -15,9 +15,9 @@ const validName = (value) => typeof value === 'string' && value.trim().length > 
 
 /** The built-in presets; Reset to defaults restores these and keeps user presets. */
 export const BUILTIN_PRESETS = Object.freeze([
-  Object.freeze({ id: 'performance', name: 'Performance', cards: Object.freeze(['core.frame', 'core.session']) }),
+  Object.freeze({ id: 'performance', name: 'Performance', cards: Object.freeze(['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']) }),
   Object.freeze({ id: 'cameras', name: 'Cameras', cards: Object.freeze(['core.frame', 'core.cameras']) }),
-  Object.freeze({ id: 'everything', name: 'Everything', cards: Object.freeze(['core.frame', 'core.session', 'core.cameras']) }),
+  Object.freeze({ id: 'everything', name: 'Everything', cards: Object.freeze(['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system', 'core.cameras']) }),
 ]);
 export const BUILTIN_IDS = new Set(BUILTIN_PRESETS.map(p => p.id));
 export const DEFAULT_OVERLAY = Object.freeze({ position: 'top', opacity: 0.7, size: 'medium' });

@@ -169,14 +169,16 @@ Topics travel on the host channel (16-byte header, version 2):
 - `{"op":"watch","topics":[...]}` replaces a client's watch list; the host answers every change of the union with the
   retained `{"op":"watched","topics":[...]}`.
 
-The host keeps the newest declaration and value per topic (at most 64 topics, with three slots reserved for
-`core.session`, `core.cameras` and SDK `core.frame` regardless of registration order), replays declarations and the watched
+The host keeps the newest declaration and value per topic (at most 64 topics, with six slots reserved for
+`core.session`, `core.cameras`, `core.machine`, `core.system`, SDK `core.frame` and SDK `core.renderer`
+regardless of registration order), replays declarations and the watched
 state to a client that connects later, forwards a topic's data only to clients watching it, and drops data for an
 undeclared topic, an unknown kind, an oversized payload or a topic outside the sender's namespace, logging each
 once. Topic names are `core.*` (core), `app.*` (the app page) and `plugin.<id>.*` (native plugins). A channel
 client may watch any namespace but cannot declare or publish plugin topics. Publishers sample
-only watched topics. Core topics: `core.frame` (SDK, four times a second), `core.session` (host, once a second) and
-`core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
+only watched topics. Core topics: `core.frame` and `core.renderer` (SDK, four times a second), `core.session` and
+`core.machine` (host, once a second), `core.system` (host, once after start and on a view change, replayed to later
+watchers) and `core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
 streams on, no watcher turns them off).
 
 ### Native plugin publishers (ABI 1.1)

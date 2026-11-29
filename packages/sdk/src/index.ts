@@ -14,6 +14,7 @@ import { HostChannel } from './channel.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
+import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { resolveCursorStyle, type CursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
@@ -165,6 +166,7 @@ export class Xrb {
   private readonly frameIntervals: number[] = [];
   /** the `core.frame` debug topic; samples only while some client watches it (null without a host) */
   private readonly frameTopic: FrameTopic | null;
+  private rendererTopic: RendererTopic | null = null;
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
   private debugOverlay: DebugOverlay | null = null;
@@ -255,6 +257,18 @@ export class Xrb {
     });
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: options.resolutionScale });
+    if (this.channel && host) {
+      const size = new THREE.Vector2();
+      const topic = new RendererTopic(this.channel, {
+        hostNow: () => host.hostNow(),
+        info: () => renderer.info,
+        // One eye of the drawing buffer: half of it side by side.
+        eyeSize: () => { renderer.getDrawingBufferSize(size); return { width: this.view.stereo ? size.x / 2 : size.x, height: size.y }; },
+      });
+      this.rendererTopic = topic;
+      this.view.onBeforePass = () => topic.beforePass();
+      this.view.onPass = () => topic.pass();
+    }
     // The host's view can change while the app runs (control panel "2D mode", or setStereo below):
     // the page is resized to match and the canvas follows here, so apps need no code for it.
     this.channel?.onView((v) => {
@@ -658,6 +672,7 @@ export class Xrb {
     else this.view.render(scene, camera, this.currentEyes);
     this.renderMs = performance.now() - t0;
     this.frameTopic?.frame(now, this.renderMs);
+    this.rendererTopic?.frame(now);
     this.revealResumeCover();
 
     if (this.lastFrameAt > 0) {
@@ -754,7 +769,9 @@ export class Xrb {
     const previousClipping = this.renderer.clippingPlanes;
     this.renderer.clippingPlanes = panelCropPlanes(panel, this.display);
     try {
+      this.rendererTopic?.beforePass();
       this.renderer.render(scene, this.xrCamera);
+      this.rendererTopic?.pass();
     } finally {
       this.renderer.clippingPlanes = previousClipping;
     }
@@ -862,6 +879,7 @@ export class Xrb {
     this.resumeCover?.remove();
     this.resumeCover = null;
     this.frameTopic?.dispose();
+    this.rendererTopic?.dispose();
     this.channel?.close();
     this.xrButton?.remove();
     this.handProblemNotice?.remove();

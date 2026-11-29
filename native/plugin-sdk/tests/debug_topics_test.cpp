@@ -1,4 +1,5 @@
 #include "debug_topics.h"
+#include "machine_topics.h"
 #include "host_channel.h"
 #include "providers.h"
 #include "json_util.h"
@@ -11,11 +12,16 @@ static void testCoreCapacity() {
   using nlohmann::json;
   const std::vector<std::string> core{
     debugtopics::sessionDeclaration(), debugtopics::camerasDeclaration(),
-    json{{"op", "declare"}, {"topic", "core.frame"}, {"title", "Frame"}, {"group", "Performance"}, {"kind", "metrics"}, {"fields", json::array()}}.dump()};
+    json{{"op", "declare"}, {"topic", "core.frame"}, {"title", "Frame"}, {"group", "Performance"}, {"kind", "metrics"}, {"fields", json::array()}}.dump(),
+    machine::machineDeclaration(), machine::systemDeclaration(),
+    json{{"op", "declare"}, {"topic", "core.renderer"}, {"title", "Renderer"}, {"group", "Performance"}, {"kind", "metrics"}, {"fields", json::array()}}.dump()};
+  CHECK(core.size() == sizeof(channel::kDebugReservedCoreTopics) / sizeof(channel::kDebugReservedCoreTopics[0]));
   auto declarations = json::array();
   for (int i = 0; i < 64; ++i) declarations.push_back(json{{"topic", "t" + std::to_string(i)}, {"title", "Topic"}, {"group", "Input"}, {"kind", "metrics"}, {"fields", json::array()}});
-  // Every registration order: host topics may precede the plugins, SDK Frame may arrive last.
-  for (unsigned mask = 0; mask < 16; ++mask) {
+  // All 64 core-before/after permutations, with one or two plugin manifests (128 cases).
+  // Both SDK Frame and Renderer may arrive after every native plugin has registered.
+  const unsigned split = 1u << core.size();
+  for (unsigned mask = 0; mask < split * 2; ++mask) {
     channel::DebugTopics channel;
     debugtopics::PluginTopics plugins;
     std::vector<std::string> warnings;
@@ -27,7 +33,7 @@ static void testCoreCapacity() {
     };
     plugins.warn = [&](const std::string& text) { warnings.push_back(text); };
     for (unsigned i = 0; i < core.size(); ++i) if (mask & (1u << i)) CHECK(channel.accept(core[i], false).kind == channel::DebugResult::kDeclared);
-    if (mask & 8) {  // overflow across multiple manifests must share the channel's capacity
+    if (mask & split) {  // overflow across multiple manifests must share the channel's capacity
       auto half = declarations;
       half.erase(half.begin() + 32, half.end());
       plugins.configure("input", "tracker", half.dump());
@@ -37,7 +43,7 @@ static void testCoreCapacity() {
     bool overflow = channelOverflow;
     for (const auto& warning : warnings) if (warning.find("too-many-topics") != std::string::npos) overflow = true;
     CHECK(overflow);
-    for (unsigned i = 0; i < core.size(); ++i) if (!(mask & (1u << i))) CHECK(channel.accept(core[i], i == 2).kind == channel::DebugResult::kDeclared);
+    for (unsigned i = 0; i < core.size(); ++i) if (!(mask & (1u << i))) CHECK(channel.accept(core[i], i == 2 || i == 5).kind == channel::DebugResult::kDeclared);
     CHECK(channel.topicCount() == 64);
     CHECK(channel.accept(json{{"op", "declare"}, {"topic", "app.overflow"}, {"title", "T"}, {"group", "App"}, {"kind", "metrics"}, {"fields", json::array()}}.dump()).reason == "too-many-topics");
     for (const auto& declaration : core) {
