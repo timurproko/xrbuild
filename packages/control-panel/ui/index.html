@@ -39,11 +39,12 @@
 
     <aside id="side" class="xrb-card-stack">
       <section class="card" id="run-card" hidden>
-        <div class="row xrb-card-heading"><h2>Debug</h2><span id="run-debug-preset" class="muted run-debug-preset"></span><span class="spacer"></span><a id="run-debug-open" class="small" href="/debug/" data-tooltip="Compose and edit debug presets on the Debug page.">Open Debug</a></div>
+        <div class="row xrb-card-heading run-debug-heading"><h2>Debug</h2><span class="spacer"></span><span id="run-debug-profile"></span></div>
         <div id="run-warning" class="warning" hidden></div>
         <p id="run-note" class="empty-note" hidden></p>
         <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
         <div id="run-debug" class="run-debug"></div>
+        <p id="run-debug-empty" class="empty-note" hidden></p>
       </section>
       <section class="card activity-card" id="log-card">
         <div class="xrb-tab-toolbar">

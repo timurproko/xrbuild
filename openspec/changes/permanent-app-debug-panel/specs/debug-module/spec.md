@@ -44,6 +44,14 @@ An app's personal run settings SHALL offer the global default, any preset, or No
 - **WHEN** the app is stopped or the person switches between Develop, Publish, Build and Settings
 - **THEN** its Debug card and dropdown remain available and preset cards show their no-data states
 
+#### Scenario: Uncluttered header
+- **WHEN** the app's Debug card is shown
+- **THEN** its header offers the dropdown with an accessible name but no visible Profile label or Open Debug link
+
+#### Scenario: Widget headings
+- **WHEN** debug widgets are rendered on the app page, Debug page or hosted overlay
+- **THEN** each widget header shows its title without the repeated source-group subtitle, and the Debug library retains source grouping
+
 #### Scenario: Change profile while running
 - **WHEN** a person selects another profile in the Debug header while the selected app runs
 - **THEN** its page immediately shows that profile and saves the choice for future launches and packages without changing the running overlay snapshot

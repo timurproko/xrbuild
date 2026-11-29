@@ -353,9 +353,10 @@ input.rename:focus-visible, .sec-input:focus-visible { outline: none; }
 .publication-result > a { display: block; min-width: 0; overflow: hidden; color: var(--accent); font-family: var(--font-mono); font-size: .8rem; font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 
-/* Camera view in the Running card: the input provider's debug images, e.g. per camera infrared (with 2D boxes) and colour. */
+/* Persistent app Debug card with profile selection at the header's right edge. */
 .run-debug { display: grid; gap: 10px; }
 .run-debug .xrb-debug-card { padding: 10px 12px; }
-.run-debug-preset { font-size: .78rem; }
-.run-debug-choice { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
-.run-debug-choice select { min-height: 28px; padding: 2px 8px; font-size: .8rem; }
+.run-debug-heading.xrb-card-heading { height: auto; padding-block: 6px; }
+#run-debug-profile { min-width: 0; max-width: 100%; margin-left: auto; }
+.run-debug-choice { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: .8rem; color: var(--muted); }
+.run-debug-choice select { min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 8px; font-size: .8rem; }

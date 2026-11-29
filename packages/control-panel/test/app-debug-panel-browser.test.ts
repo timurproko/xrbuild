@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { REPO } from '../src/env.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+async function fixture(t: TestContext, mode = 'enabled') {
+  const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
+  const root = await fs.mkdtemp(path.join(artifacts, 'app-debug-'));
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await fs.mkdir(repo);
+  if (mode !== 'absent') {
+    await fs.cp(path.join(REPO, 'embedded/plugins/debug'), path.join(repo, 'embedded/plugins/debug'), { recursive: true });
+    await fs.cp(path.join(REPO, 'packages/charts/src'), path.join(repo, 'packages/charts/src'), { recursive: true });
+  }
+  for (const id of ['sample', 'other', 'headset']) {
+    const dir = path.join(workspace, 'projects/unsorted', id); await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: id, kind: 'app', entry: 'dist', target: id === 'headset' ? 'webxr' : 'host',
+      ...(id === 'sample' ? { publication: { enabled: true, publisher: 'fixture', slug: id, id: '55555555-5555-4555-8555-555555555555' } } : {}) }));
+  }
+  if (mode === 'disabled') await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
+  const server = createServer({ repo, workspace, port: await freePort() });
+  server.panel.awaitPublicationStatus = true;
+  server.panel.publishers = { found: [{ dir: workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
+    status: async () => ({ state: 'unpublished', selectedUrl: 'https://example.test/apps/sample/' }),
+    publish: async () => { throw Error('No publication permitted'); }, unpublish: async () => { throw Error('No publication permitted'); } } }], problems: [] };
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  t.after(async () => {
+    (server.panel.runner as any).s = { ...server.panel.runner.state(), phase: 'idle' };
+    await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  return server;
+}
+
+test('app Debug header persists across tabs, profiles, reloads and selected-app run states', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => {
+      for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(40); }
+      assert.fail(expression + ': ' + await evaluate(`JSON.stringify({message:document.querySelector('#run-debug-empty').textContent,selection:document.querySelector('#projects .proj.selected')?.dataset.id,errors:__errors})`));
+    };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      if(!localStorage.getItem('panel.selected'))localStorage.setItem('panel.selected','sample');
+      globalThis.__errors=[]; addEventListener('error',e=>__errors.push(e.message)); addEventListener('unhandledrejection',e=>__errors.push(String(e.reason)));
+      globalThis.__sockets=[]; const NativeSocket=WebSocket;
+      globalThis.WebSocket=class extends NativeSocket {
+        constructor(url,...args) {
+          if(!String(url).includes('debug-fixture.test')) { super(url,...args); return; }
+          const socket={readyState:1,sent:[],closed:false,send(data){this.sent.push(JSON.parse(new TextDecoder().decode(new Uint8Array(data,16))));},close(){this.closed=true;this.readyState=3;}};
+          __sockets.push(socket);setTimeout(()=>socket.onopen?.(),0);return socket;
+        }
+      };` });
+    const ready = `!!document.querySelector('#run-debug-profile #act-debug:not(:disabled)')`;
+    await navigate(`${server.url}?project=sample`, `!!document.querySelector('#act-debug')`);
+    assert.equal(await evaluate(`import('/debug/tools/cards.mjs').then(x=>x.loadCards('/charts/index.js')).then(()=>true).catch(e=>String(e))`), true);
+    await wait(`${ready} || __errors.length>0`);
+    assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
+    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
+    assert.equal(await evaluate(`document.querySelectorAll('#detail #act-debug').length`), 0);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 5);
+    assert.match(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-open')`), null);
+    assert.equal(await evaluate(`document.querySelector('.run-debug-choice').textContent.includes('Profile')`), false);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card-head .app-debug-card-group').length`), 0);
+
+    for (const surface of ['display', 'publish', 'build', 'components']) {
+      await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
+      await wait(`!!document.querySelector('#detail [data-surface="${surface}"][aria-selected="true"]')`);
+      assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, surface);
+      assert.equal(await evaluate(`document.querySelectorAll('#act-debug').length`), 1, surface);
+      assert.equal(await evaluate(`document.querySelector('#act-debug').disabled`), false, surface);
+    }
+    for (const width of [1280, 720, 420]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      assert.ok(await evaluate(`{const h=document.querySelector('.run-debug-heading').getBoundingClientRect(),s=document.querySelector('#act-debug').getBoundingClientRect();s.right<=h.right+1&&s.left>=h.left&&s.bottom<=h.bottom+1;}`), `profile stays inside header at ${width}px`);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    const choose = async (value: string) => evaluate(`{const s=document.querySelector('#act-debug');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await choose('cameras');
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 2);
+    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), 'cameras');
+    await navigate(`${server.url}?project=sample`, `${ready} && document.querySelector('#act-debug').value==='cameras'`);
+
+    const run = { ...server.panel.runner.state(), projectId: 'sample', phase: 'running', debugPreset: 'performance', channelUrl: 'ws://debug-fixture.test/channel' };
+    (server.panel.runner as any).s = run; server.hub.send('run', run);
+    await wait(`__sockets.length===1 && __sockets[0].sent.length>0`);
+    assert.deepEqual(await evaluate(`__sockets[0].sent.at(-1).topics.sort()`), ['core.cameras', 'core.frame']);
+    await evaluate(`globalThis.__profileNode=document.querySelector('#act-debug');__profileNode.focus()`);
+    server.hub.send('status', { pageFps: 60 }); await sleep(100);
+    assert.ok(await evaluate(`document.querySelector('#act-debug')===__profileNode && document.activeElement===__profileNode`), 'live renders preserve the focused dropdown');
+    await choose('none');
+    assert.ok(await evaluate(`!document.querySelector('#run-card').hidden && !document.querySelector('#act-debug').disabled`));
+    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /Debug is off/);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 0);
+    assert.equal(await evaluate(`__sockets[0].closed`), true);
+    assert.equal(server.panel.runner.state().debugPreset, 'performance', 'page selection does not mutate the frozen overlay');
+    await choose('performance'); await wait(`__sockets.length===2`);
+    await evaluate(`document.querySelector('#projects [data-id="other"]').click()`);
+    await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='other'`);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), '');
+    assert.equal(await evaluate(`__sockets[1].closed`), true, 'selecting another app disconnects the running app');
+    assert.match(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
+    await choose('none');
+    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.sample')`), 'performance');
+    assert.equal(await evaluate(`localStorage.getItem('panel.debugPreset.other')`), 'none');
+    await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
+    await wait(`document.querySelector('#act-debug').value==='performance' && __sockets.length===3`);
+    (server.panel.runner as any).s = { ...run, phase: 'idle' }; server.hub.send('run', server.panel.runner.state());
+    await wait(`__sockets[2].closed`);
+    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
+
+    await evaluate(`localStorage.setItem('panel.debugPreset.sample','deleted-profile')`);
+    await navigate(`${server.url}?project=sample`, ready);
+    assert.equal(await evaluate(`document.querySelector('#act-debug').value`), '');
+    assert.match(await evaluate(`document.querySelector('.run-debug-choice').dataset.tooltip`), /deleted/);
+    await choose('none');
+    await navigate(`${server.url}?project=sample`, `${ready} && document.querySelector('#act-debug').value==='none'`);
+    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, 'None stays accessible after reload');
+
+    const store = await fetch(`${server.url}api/debug/presets`).then(r => r.json());
+    store.document.presets.push({ id: 'empty', name: 'Empty', cards: [] });
+    const saved = await fetch(`${server.url}api/debug/presets`, { method: 'PUT', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(store) });
+    assert.equal(saved.status, 200);
+    await navigate(`${server.url}?project=sample`, `${ready} && !!document.querySelector('#act-debug option[value="empty"]')`);
+    await choose('empty');
+    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /no cards/);
+    await evaluate(`document.querySelector('#projects [data-id="headset"]').click()`);
+    await wait(`document.querySelector('#act-debug').disabled`);
+    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
+    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /headset/);
+    assert.deepEqual(await evaluate(`__errors`), []);
+  });
+  assert.equal(server.panel.jobs.list().length, 0, 'viewing and profile changes start no jobs');
+});
+
+for (const mode of ['disabled', 'absent']) test(`app Debug card stays visible when its module is ${mode}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const server = await fixture(t, mode);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${server.url}?project=sample`, `!!document.querySelector('#act-debug:disabled') && document.querySelector('#run-debug-empty').textContent.includes('unavailable')`);
+    assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-open')`), null);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 0);
+  });
+  assert.equal(server.panel.jobs.list().length, 0);
+});

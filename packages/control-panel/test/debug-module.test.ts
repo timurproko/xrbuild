@@ -243,6 +243,23 @@ function fakeClient() {
   };
 }
 
+test('widget headers show titles without source subtitles and retain grouping metadata', () => {
+  const lib = createCards(charts), client = fakeClient(), root = doc();
+  const topics = Object.keys(CORE_TOPICS);
+  const view = lib.mountCards(root, topics, { client });
+  for (const topic of topics) {
+    client.emit(topic, { declaration: CORE_TOPICS[topic] });
+    const card = root.children.find((c: any) => c.dataset.topic === topic);
+    const header = card.children[0];
+    assert.equal(header.textContent, CORE_TOPICS[topic].title);
+    assert.equal(header.children.some((c: any) => c.className === 'app-debug-card-group'), false);
+    assert.ok(CORE_TOPICS[topic].group, 'source metadata remains available to the library');
+  }
+  client.emit('core.frame', { declaration: { ...CORE_TOPICS['core.frame'], group: 'Changed source' } });
+  assert.equal(root.children[0].children[0].textContent, 'Frame', 'live declarations cannot restore subtitles');
+  view.dispose();
+});
+
 test('cards render recorded topic messages: frame, generic metrics, record and images', () => {
   const lib = createCards(charts);
   assert.equal(lib.cardFor('core.frame', 'metrics'), lib.SPECIALISED['core.frame']);

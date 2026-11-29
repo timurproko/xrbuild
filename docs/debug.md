@@ -1,11 +1,13 @@
 # Debug
 
 The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
-and save as a **preset**. Each app picks a preset, and the app page shows that preset's cards live while the app
-runs, in the Debug card that replaced Analytics.
+and save as a **preset**. Each app keeps a permanent **Debug** card across Develop, Publish, Build and Settings.
+Its header's right-hand dropdown selects the preset, whose cards show live values while that app runs
+and empty values while stopped.
 
-Debug comes from the embedded **Debug** plugin. With the plugin disabled in **Plugins**, the menu entry, the page
-and the app page card are gone. Opening the page starts nothing and writes nothing.
+Debug comes from the embedded **Debug** plugin. With the plugin disabled in **Plugins**, its menu entry and page
+are unavailable; the app's Debug card stays visible with an explanation and a disabled profile selector.
+Unsupported headset apps also keep the card with an explanation. Opening the page starts nothing and writes nothing.
 
 ## The board
 
@@ -18,6 +20,9 @@ and the app page card are gone. Opening the page starts nothing and writes nothi
   cards fill in without reloading the page.
 
 ## Cards
+
+Widget headers show only their titles, without repeated source-group subtitles such as Performance. The Debug
+page's library still groups available cards by source. Open that page from the app menu to edit presets.
 
 | Card | Source | Shows |
 | --- | --- | --- |
@@ -70,11 +75,13 @@ applies the current built-ins.
 
 ## Per-app preset
 
-The app page's run controls have a **Debug** choice: **Default** (the global default preset), any preset, or
-**None**. None hides the app page's Debug card and nothing watches debug topics for that app. If the chosen
-preset is deleted, the app uses the global default and the choice says so. The choice is a personal run choice,
-kept with the other run toggles and sent with Run and Build package (`debugPreset`). The running state retains
-that launch choice; changing the selector after launch does not change the frozen overlay.
+The Debug card's header dropdown offers **Default** (the global default preset), any preset, or
+**None**. None keeps the card and dropdown visible with an off message, and nothing watches debug topics for
+that app. Empty profiles explain how to add cards on the Debug page. If the chosen preset is deleted,
+the app uses the global default and the choice explains the fallback. The choice is saved per app in this browser
+and sent with Run and Build package (`debugPreset`). Changing it updates the page immediately, including while
+running, but does not change the frozen running overlay. Selecting another app shows that app's choice and never
+subscribes to the other app's running host.
 
 ## In-app overlay
 

@@ -292,7 +292,7 @@ export function createCards(charts) {
   const cardFor = (topic, kind) => SPECIALISED[topic] ?? KINDS[kind] ?? null;
 
   /**
-   * One topic in a card frame: title, group, an optional tool row (the board adds remove/drag there), the card
+   * One topic in a card frame: title, an optional tool row (the board adds remove/drag there), the card
    * body and a note for empty or unavailable states. Subscribes to `client` and remounts when the declaration
    * changes. options: { client, running() -> boolean, unavailableReason(topic) -> string | null }
    */
@@ -301,8 +301,8 @@ export function createCards(charts) {
     installStyle(doc);
     const root = el(doc, 'section', 'app-debug-card');
     root.dataset.topic = topic;
-    const head = el(doc, 'header', 'app-debug-card-head'), title = el(doc, 'span', 'app-debug-card-title', topic), group = el(doc, 'span', 'app-debug-card-group', ''), tools = el(doc, 'span', 'app-debug-card-tools');
-    head.append(title, group, tools);
+    const head = el(doc, 'header', 'app-debug-card-head'), title = el(doc, 'span', 'app-debug-card-title', topic), tools = el(doc, 'span', 'app-debug-card-tools');
+    head.append(title, tools);
     const body = el(doc, 'div', 'app-debug-card-body'), note = el(doc, 'p', 'app-debug-card-note', '');
     root.append(head, body, note);
     element.appendChild(root);
@@ -313,7 +313,6 @@ export function createCards(charts) {
       card?.dispose(); card = null; clear(body); mountedWith = key;
       if (!declaration) return;
       title.textContent = declaration.title ?? topic;
-      group.textContent = declaration.group ?? '';
       const factory = cardFor(topic, declaration.kind);
       if (!factory) return;
       card = factory();

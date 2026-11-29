@@ -7,7 +7,8 @@ The app's Debug card can disappear when debugging is off, and its profile select
 ## What Changes
 
 - Keep the selected app's Debug card visible while stopped, running, or set to None, with explicit empty/unavailable states.
-- Move the existing per-app preset dropdown into the right side of the Debug header and retain Open Debug when available.
+- Move the existing per-app preset dropdown into the right side of the Debug header without a visible Profile label or Open Debug link.
+- Remove repeated group subtitles such as Performance from widget headers while preserving library grouping.
 - Preserve saved choices, default/deleted-preset fallback, launch/package selection and frozen running overlays; connect only to the selected app's own run.
 
 ## Capabilities

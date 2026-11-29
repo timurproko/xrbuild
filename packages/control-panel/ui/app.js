@@ -416,7 +416,7 @@ async function loadProjects() {
   }
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
-  renderRunLog();
+  renderRun();
   syncEmptyProjectUi();
   $('#dashboard').removeAttribute('data-loading');
 }
@@ -1186,7 +1186,7 @@ function runButtons(p, busy) {
         <input type="checkbox" checked disabled> Fullscreen</label>`;
   const viewBox = `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="${desktop ? 'Use an Orthographic camera in 2D; Perspective in 3D.' : running ? 'Switch the display and managed camera between 2D and 3D while the app runs.' : 'Start the display and managed camera in 2D.'}">
         <input type="checkbox" id="act-flat" ${flat ? 'checked' : ''} ${flatLocked ? 'disabled' : ''}> 2D</label>`;
-  return { button, dev: box, view: `${fullBox}${viewBox}${debugSelect(p)}` };
+  return { button, dev: box, view: `${fullBox}${viewBox}` };
 }
 
 /** Standalone WebXR runs in a managed browser preview; packaged headset tabs remain build-only. */
@@ -2093,7 +2093,6 @@ function renderDetail(force = false) {
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
   });
-  $('#act-debug')?.addEventListener('change', (e) => { setDebugChoice(p, e.target.value); renderRun(); });
   $('#act-flat')?.addEventListener('change', (e) => {
     setAppRunOption('flat', p, e.target.checked);
     if (headset) {
@@ -2525,7 +2524,7 @@ function renderRun() {
   const r = state.run;
   const s = state.status;
   const running = r && r.phase !== 'idle';
-  const project = allProjects().find((p) => p.id === (running ? r.projectId : state.selected));
+  const project = selected();
   const pageError = running && !s?.pageFps && state.runLog.findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
   const warn = $('#run-warning');
   warn.hidden = !r?.warning;
@@ -2549,9 +2548,8 @@ function renderRun() {
 }
 
 // ---- Debug card ---------------------------------------------------------------------------
-// The app page shows the app's debug preset live while it runs, with the Debug module's card library and
-// topic client (served by the plugin that exports the debug module). The card is hidden when that plugin is
-// absent or disabled, for WebXR headset apps, and when the app chose None: then nothing watches its topics.
+// The selected app always keeps its Debug card and header profile choice. Only supported apps with a
+// preset watch topics, and only from their own running host; None and unavailable states stay visible.
 const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, key: '', loading: null };
 const debugPresetKey = (p) => `panel.debugPreset.${preferenceId(p)}`;
 const debugChoice = (p) => { try { return localStorage.getItem(debugPresetKey(p)) ?? ''; } catch { return ''; } };
@@ -2586,25 +2584,41 @@ function resolvedDebug(p) {
 function renderDebugCard(p, running) {
   const box = $('#run-debug'), r = state.run;
   const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
-  debugView.client?.connect(preset && running && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
-  const key = preset ? JSON.stringify(preset.cards) : '';
+  debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
+  const profile = $('#run-debug-profile'), markup = p ? debugSelect(p) : '';
+  // Status events arrive frequently: do not replace a focused/open dropdown on each update.
+  if (profile.dataset.markup !== markup) { profile.innerHTML = markup; profile.dataset.markup = markup; }
+  const key = preset ? JSON.stringify([p.id, preset.cards]) : '';
   if (key !== debugView.key || !!preset !== !!debugView.mounted) {
     debugView.mounted?.dispose(); debugView.mounted = null; box.replaceChildren(); debugView.key = key;
     if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client });
   }
-  $('#run-debug-preset').textContent = preset ? `· ${preset.name}${resolved.fallback ? ' (default)' : ''}` : '';
-  return !!preset;
+  const message = $('#run-debug-empty');
+  message.hidden = !p || !!preset?.cards.length;
+  message.textContent = !p ? '' : !debugView.status ? 'Loading debug profiles…'
+    : !debugView.status.available ? 'Debug is unavailable. Enable the Debug plugin in Plugins.'
+    : isHeadset(p.manifest) ? 'Debug is not available for headset apps.'
+    : !resolved ? 'Debug profiles are unavailable.'
+    : !preset ? 'Debug is off. Select a profile to show diagnostic cards.'
+    : 'This profile has no cards. Add cards on the Debug page.';
+  return !!p;
 }
 /** The per-app Debug preset choice: the global default, a preset or None. */
 function debugSelect(p) {
   const resolved = resolvedDebug(p);
-  if (!resolved && !(debugChoice(p) === 'none' && debugView.presets && !isHeadset(p?.manifest))) return '';
+  if (!resolved) return '<label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" disabled><option>Unavailable</option></select></label>';
   const doc = debugView.presets, choice = debugChoice(p), fallback = doc.presets.find((x) => x.id === doc.defaultPreset);
   const value = choice === 'none' ? 'none' : resolved?.fallback || !choice ? '' : choice;
   const options = [['', `Default (${fallback?.name ?? 'first'})`], ...doc.presets.map((x) => [x.id, x.name]), ['none', 'None']];
-  const tip = resolved?.fallback ? 'The chosen preset was deleted; the default preset is used.' : 'Debug cards shown on this page while the app runs.';
-  return `<label class="run-debug-choice" data-tooltip="${esc(tip)}">Debug <select id="act-debug" aria-label="Debug preset">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const tip = resolved.fallback ? 'The chosen preset was deleted; the default preset is used.' : 'Choose debug cards for this page and future launches and packages. The running overlay does not change.';
+  return `<label class="run-debug-choice" data-tooltip="${esc(tip)}"><select id="act-debug" aria-label="Debug profile">${options.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 }
+$('#run-debug-profile').addEventListener('change', (e) => {
+  const p = selected();
+  if (!p || e.target.id !== 'act-debug') return;
+  setDebugChoice(p, e.target.value);
+  renderRun();
+});
 
 // Header metrics and the mirrored Run/Stop control share one visibility decision, both when
 // rebinding the current action and when it crosses above the sticky bar.

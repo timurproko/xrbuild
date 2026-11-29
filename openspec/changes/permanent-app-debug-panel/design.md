@@ -14,8 +14,9 @@ See proposal.md for motivation. The app uses static Debug card markup, a dynamic
 
 - Move the existing selector into a right-aligned header slot instead of introducing another setting. Preserve the preference key and existing resolution helper.
 - Update selector markup only when its app/options/value change. Frequent status renders must not close an open dropdown or accumulate change listeners.
-- Keep the outer card for selected apps even with None or unavailable Debug; show a plain explanation and disable profile selection when unsupported. Hide Open Debug only when the module is unavailable.
+- Keep the outer card for selected apps even with None or unavailable Debug; show a plain explanation and disable profile selection when unsupported. Keep only the accessible dropdown in the header, without an Open Debug link or visible Profile label. The app menu still opens the Debug page.
 - Use the selected app for both the header and cards; connect only if its id matches the managed running app. Dispose cards and disconnect when None/unavailable.
+- Remove source-group subtitles from the shared widget header renderer, not topic declarations, so library grouping remains intact on the Debug page and all card consumers use the cleaner headers.
 - Retain existing launch and package resolution. The header changes the page immediately, not the already frozen in-app overlay.
 
 ## Risks / Trade-offs
