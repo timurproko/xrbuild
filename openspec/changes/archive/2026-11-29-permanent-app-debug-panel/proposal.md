@@ -11,6 +11,8 @@ The app's Debug card can disappear when debugging is off, and its profile select
 - Remove repeated group subtitles and no-app-running notes from widgets while preserving library grouping and actionable diagnostics.
 - Share the Debug page's responsive widget grid and preset ordering with the app's Debug card, adapting columns to available width.
 - Preserve saved choices, default/deleted-preset fallback, launch/package selection and frozen running overlays; connect only to the selected app's own run.
+- Combine Debug's Presets, Library and Overlay into one right sidebar with shared tabs and hide the idle page status.
+- Load the self-contained Debug module from checked source without requiring installed application-component rebuilds, while retaining installed-runtime checks for other modules.
 
 ## Capabilities
 

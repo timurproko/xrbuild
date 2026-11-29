@@ -53,17 +53,18 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const activeKey = 'xrb.debug.activePreset';
   let shortcut = 'Ctrl+KeyD';
   const overlayBox = root.querySelector('#debug-overlay');
-  const tabs = ['library', 'overlay'].map(id => root.querySelector(`#debug-${id}-tab`));
+  const tabIds = ['presets', 'library', 'overlay'];
+  const tabs = tabIds.map(id => root.querySelector(`#debug-${id}-tab`));
   const chooseTab = (index) => tabs.forEach((tab, i) => {
     if (!tab) return;
     tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1;
-    root.querySelector(`#debug-${i === 0 ? 'library' : 'overlay'}`).hidden = i !== index;
+    root.querySelector(`#debug-${tabIds[i]}`).hidden = i !== index;
   });
   tabs.forEach((tab, index) => {
     tab?.addEventListener('click', () => chooseTab(index));
     tab?.addEventListener('keydown', event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index;
+      event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
       chooseTab(next); tabs[next]?.focus();
     });
   });
@@ -178,7 +179,9 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       h(doc, 'p', { class: 'xrb-help', text: `Shortcut: ${shortcut}. Change it in Settings → Debug. Applies on the next app start.` }));
   }
   function renderRun() {
-    if (runLine) runLine.textContent = run ? `${run.name ?? 'App'} is running${client.connected ? '' : ' · connecting'}` : 'No app is running. Cards show values while an app runs.';
+    if (!runLine) return;
+    runLine.hidden = !run;
+    runLine.textContent = run ? `${run.name ?? 'App'} is running${client.connected ? '' : ' · connecting'}` : '';
   }
   function render() {
     if (disposed || !store) return;

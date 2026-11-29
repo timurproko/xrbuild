@@ -66,6 +66,31 @@ An app's personal run settings SHALL offer the global default, any preset, or No
 
 ## ADDED Requirements
 
+### Requirement: Debug page uses a shared tabbed sidebar
+
+The Debug page SHALL place Presets, Library and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching tab panels and keyboard navigation. The sidebar SHALL remain usable while scrolling on desktop and stack below the board on narrow screens. Its page-level run status SHALL be hidden while idle.
+
+#### Scenario: Sidebar tabs
+- **WHEN** a person selects a sidebar tab with a pointer or arrow, Home or End key
+- **THEN** only its panel is visible, focus and selection agree, and edits still save to the selected preset
+
+#### Scenario: Desktop and narrow layout
+- **WHEN** the viewport is wider than 1000px or narrowed to 1000px or less
+- **THEN** the sidebar is beside the board on desktop and below it on narrow screens without horizontal overflow
+
+### Requirement: Debug loads independently of built application components
+
+The self-contained Debug module and its browser assets SHALL load from checked current selected-owner sources without requiring an app, native host or shared service snapshot rebuild. This source-only resolution SHALL preserve owner selection, aliases and containment. Other components SHALL retain their installed-runtime safety checks.
+
+#### Scenario: Unready application components
+- **WHEN** the selected Debug plugin is enabled and shared service state is missing, stale, failed, malformed or locked
+- **THEN** Debug, its presets and current browser assets remain available without installing or rebuilding anything
+
+#### Scenario: Installed component still requires preparation
+- **WHEN** a component using ordinary installed resolution has stale or unsafe service state
+- **THEN** it remains blocked rather than falling back to unchecked source or obsolete installed output
+
+
 ### Requirement: Debug pages share a responsive widget grid
 
 The app's Debug card and the dedicated Debug page SHALL arrange widgets with the same responsive grid rules, spacing and selected preset order. The grid SHALL fit the available container width without horizontal overflow. App-page widgets SHALL remain read-only while the Debug page retains its editing controls.

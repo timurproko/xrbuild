@@ -18,6 +18,8 @@ See proposal.md for motivation. The app uses static Debug card markup, a dynamic
 - Use the selected app for both the header and cards; connect only if its id matches the managed running app. Dispose cards and disconnect when None/unavailable.
 - Remove source-group subtitles and repeated idle run-state notes from the shared widget renderer, not topic declarations or source-reason helpers, so library grouping and diagnostics remain intact.
 - Give both page containers the shared card library's responsive grid class. Use the same 300px minimum widget width, clamped to available space, gap token, start alignment and preset order. Keep overlay positioning independent and the Debug page's editing controls intact.
+- Combine Presets, Library and Overlay into one sticky right-hand card with shared design-system tabs and indicator, three-way keyboard navigation and independently scrolling content. Match Hands' 1000px narrow-screen stacking threshold. Hide idle page status rather than reserving an empty row.
+- Resolve the dependency-free Debug component through an explicit checked-source resolver mode, independent of installed service receipts. Keep the default resolver mode and all installed-runtime safety checks unchanged; source mode still checks selected owners, declared aliases and containment. Browser assets are read from current sources on each request. Executable Node changes may require a panel restart, not a build.
 - Retain existing launch and package resolution. The header changes the page immediately, not the already frozen in-app overlay.
 
 ## Risks / Trade-offs

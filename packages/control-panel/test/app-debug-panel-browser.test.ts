@@ -171,6 +171,58 @@ test('app and Debug pages use the same responsive card grid and quiet idle widge
     }
     assert.deepEqual(layouts[0], layouts[1], 'same available width produces identical columns, gaps, card widths and row grouping');
     assert.ok(await evaluate(`document.querySelectorAll('#debug-board .debug-remove').length===5`), 'board editing controls remain exclusive to the Debug page');
+    assert.deepEqual(await evaluate(`(()=>{const line=document.querySelector('#debug-run');return [line.hidden,line.textContent]})()`), [true, ''], 'the Debug page has no idle run message or empty status row');
+    server.hub.send('run', { ...server.panel.runner.state(), phase: 'running', projectId: 'sample', projectName: 'sample', channelUrl: `ws://127.0.0.1:${await freePort()}/` });
+    for (let i = 0; i < 100 && await evaluate(`document.querySelector('#debug-run').hidden`); i++) await sleep(20);
+    assert.equal(await evaluate(`document.querySelector('#debug-run').hidden`), false);
+    assert.match(await evaluate(`document.querySelector('#debug-run').textContent`), /sample is running/);
+    server.hub.send('run', { ...server.panel.runner.state(), phase: 'idle' });
+    for (let i = 0; i < 100 && !await evaluate(`document.querySelector('#debug-run').hidden`); i++) await sleep(20);
+    assert.deepEqual(await evaluate(`(()=>{const line=document.querySelector('#debug-run');return [line.hidden,line.textContent]})()`), [true, '']);
+  });
+});
+
+test('Debug uses one right sidebar with shared Presets, Library and Overlay tabs', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-root') && !document.querySelector('#debug-root').hidden && !!document.querySelector('.debug-panel-tabs .xrb-tab-indicator')`);
+    for (const width of [1600, 1100, 1001]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      assert.ok(await evaluate(`(()=>{const b=document.querySelector('#debug-board').getBoundingClientRect(),s=document.querySelector('#debug-sidebar').getBoundingClientRect();return s.left>b.right&&s.right<=innerWidth&&s.width>=290&&s.bottom<=innerHeight})()`), `right sidebar fits at ${width}px`);
+    }
+    const selected = async (id: string) => {
+      await wait(`document.querySelector('#debug-${id}-tab').getAttribute('aria-selected')==='true'`);
+      assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#debug-sidebar > [role="tabpanel"]')).filter(p=>!p.hidden).map(p=>p.id)`), [`debug-${id}`]);
+      assert.equal(await evaluate(`document.querySelector('#debug-${id}-tab').tabIndex`), 0);
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('#debug-${id}-tab')).borderRadius`), '0px');
+      await wait(`(()=>{const i=document.querySelector('.debug-panel-tabs .xrb-tab-indicator').getBoundingClientRect(),t=document.querySelector('#debug-${id}-tab').getBoundingClientRect();return Math.abs(i.left-t.left)<1&&Math.abs(i.width-t.width)<1})()`);
+    };
+    await selected('presets');
+    for (const id of ['library', 'overlay', 'presets']) { await evaluate(`document.querySelector('#debug-${id}-tab').click()`); await selected(id); }
+    await evaluate(`document.querySelector('#debug-presets-tab').focus()`);
+    for (const [key, id] of [['ArrowRight', 'library'], ['ArrowRight', 'overlay'], ['ArrowRight', 'presets'], ['ArrowLeft', 'overlay'], ['Home', 'presets'], ['End', 'overlay']]) {
+      await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true}))`);
+      await selected(id);
+      assert.equal(await evaluate(`document.activeElement.id`), `debug-${id}-tab`);
+    }
+    await evaluate(`{const s=document.querySelector('#debug-overlay-position');s.value='bottom';s.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    for (let i = 0; i < 100; i++) {
+      const state = await fetch(server.url + 'api/debug/presets').then(r => r.json());
+      if (state.document.presets[0].overlay.position === 'bottom') break;
+      await sleep(30);
+    }
+    assert.equal((await fetch(server.url + 'api/debug/presets').then(r => r.json())).document.presets[0].overlay.position, 'bottom');
+    await selected('overlay');
+    await evaluate(`document.querySelector('#debug-library-tab').click()`);
+    await selected('library');
+    await evaluate(`document.querySelector('#debug-library input[data-topic="core.cameras"]').click()`);
+    await wait(`document.querySelectorAll('#debug-board .app-debug-card').length===6`);
+    await selected('library');
+    for (const width of [900, 420]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      assert.ok(await evaluate(`(()=>{const b=document.querySelector('#debug-board').getBoundingClientRect(),s=document.querySelector('#debug-sidebar').getBoundingClientRect();return s.top>=b.bottom&&s.right<=innerWidth&&document.documentElement.scrollWidth<=innerWidth})()`), `sidebar stacks without overflow at ${width}px`);
+    }
   });
 });
 

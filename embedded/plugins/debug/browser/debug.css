@@ -1,6 +1,13 @@
 /* Debug page board and library (the cards style themselves; see cards.mjs). Design-system tokens only. */
-.debug-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-aside, 430px); gap: var(--xrb-workspace-gap, 20px); max-width: var(--xrb-workspace-max, 1760px); margin: 0 auto; align-items: start; }
-@media (max-width: 1100px) { .debug-page { grid-template-columns: minmax(0, 1fr); } }
+.debug-tool-page > .xrb-app-bar { min-width: 0; }
+.debug-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w, 290px), 340px); gap: var(--xrb-workspace-gap, 20px); max-width: var(--xrb-workspace-max, 1760px); margin: 0 auto; align-items: start; }
+.debug-panel { position: sticky; top: var(--xrb-workspace-sticky-top); min-width: 0; min-height: 0; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); margin: 0; }
+.debug-panel-tabs { flex: none; gap: 18px; }
+.debug-panel > .xrb-sidebar-content { min-height: 0; padding-top: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; align-content: start; }
+@media (max-width: 1000px) {
+  .debug-page { grid-template-columns: minmax(0, 1fr); }
+  .debug-panel { position: static; max-height: 70dvh; }
+}
 .debug-board { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
 .debug-board .app-debug-card { cursor: grab; }
 .debug-board .app-debug-card.dragging { opacity: .5; }

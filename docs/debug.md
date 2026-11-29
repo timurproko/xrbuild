@@ -13,13 +13,13 @@ Opening the Debug page starts nothing and writes nothing.
 
 ## The board
 
-- **Library** (right): every card that can be shown, grouped by source (Performance, Input, the running app). Tick
+- **Library** tab (right sidebar): every card that can be shown, grouped by source (Performance, Input, the running app). Tick
   a card to add it at the end of the board; untick it to remove it. The library explains unavailable sources.
   Widget cards show actionable reasons such as an unpublished topic or missing camera images while an app runs.
 - **Board** (left): the active preset's cards. Drag a card onto another to give it that position; **×** removes
   it. Every edit saves at once into the active preset.
 - With no app running the board keeps its cards with empty values and stays editable. When an app starts, the
-  cards fill in without reloading the page.
+  cards fill in without reloading the page. The page's run-status line appears only while an app runs.
 
 ## Cards
 
@@ -65,11 +65,14 @@ Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem
 ## Presets
 
 Presets live in the selected workspace, `config/plugins/debug/presets.json`, so every browser sees the same presets
-and card order. The **Presets** menu selects, adds, renames, duplicates and deletes presets, sets the global
+and card order. The **Presets** tab selects, adds, renames, duplicates and deletes presets, sets the global
 default, and **Reset to defaults** restores the built-ins (Performance, Cameras, Everything) while keeping your
 own presets. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
 shows the built-ins with a notice; the next save keeps a copy as `presets.corrupt.json` and replaces it. Two
 browsers editing at once never overwrite each other: the later save reloads the current presets instead.
+
+The right-hand sidebar has **Presets**, **Library** and **Overlay** tabs using the shared design-system tab bar.
+It stays beside the board on desktop, with scrollable content, and stacks below the board on narrow screens.
 
 The built-in **Performance** preset shows Frame, Session, Machine, Renderer and System; **Everything** adds Cameras.
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**
