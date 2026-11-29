@@ -2,8 +2,8 @@
 
 ## 1. Native publish functions
 
-- [ ] 1.1 Append `publish_debug` and `debug_watched` to the host structure, raise the interface minor version and document the size check; test that a plugin built against the earlier header still loads.
-- [ ] 1.2 Scope plugin topics to `plugin.<id>.`, copy values on any thread, drop undeclared topics and enforce rate and size limits; cover each case in host tests.
+- [x] 1.1 Append `publish_debug` and `debug_watched` to the host structure, raise the interface minor version and document the size check; test that a plugin built against the earlier header still loads.
+- [x] 1.2 Scope plugin topics to `plugin.<id>.`, copy values on any thread, drop undeclared topics and enforce rate and size limits; cover each case in host tests.
 
 ## 2. Manifest declarations
 

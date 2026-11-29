@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "json_util.h"
+#include "host_channel.h"
 #include "status_report.h"
 
 namespace debugtopics {
@@ -55,6 +56,56 @@ std::string sessionData(const HostStatus& s, double tMs) {
     values["eyeSize"] = nullptr;
   values["latencyMs"] = s.pageSeen ? rounded(s.page.latencyMs, 10) : json(nullptr);
   return dumpJson(json{{"op", "data"}, {"topic", "core.session"}, {"t", rounded(tMs, 10)}, {"values", values}});
+}
+
+void PluginTopics::configure(const std::string& source, const std::string& id, const std::string& text) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto declarations = json::parse(text, nullptr, false);
+  if (!declarations.is_array() || id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) return;
+  channel::DebugTopics validator;
+  for (auto declaration : declarations) {
+    if (!declaration.is_object()) continue;
+    const std::string local = jsonOr(declaration, "topic", "");
+    if (local.empty()) continue;
+    const std::string scoped = "plugin." + id + "." + local;
+    declaration["topic"] = scoped;
+    declaration["op"] = "declare";
+    const std::string message = dumpJson(declaration);
+    if (validator.accept(message, false).kind != channel::DebugResult::kDeclared) continue;
+    if (send && !send(message)) continue;
+    topics_[{source, local}].scoped = scoped;
+  }
+}
+void PluginTopics::drop(Topic* topic, const std::string& key, const std::string& reason) {
+  if (topic) ++topic->drops;
+  if (warned_.size() < 512 && warned_.insert(key + " " + reason).second && warn) warn(key + ": " + reason);
+}
+void PluginTopics::publish(const std::string& source, const std::string& local, const std::string& values, double nowMs) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto it = topics_.find({source, local});
+  const std::string key = source + "." + local;
+  if (it == topics_.end()) { drop(nullptr, key, "undeclared"); return; }
+  auto& topic = it->second;
+  if (values.size() > channel::kDebugMaxPayload) { drop(&topic, key, "too-large"); return; }
+  if (!isWatched || !isWatched(topic.scoped)) return;  // accepted, discarded: no stale unwatched value
+  if (topic.window < 0 || nowMs - topic.window >= 1000 || nowMs < topic.window) { topic.window = nowMs; topic.count = 0; }
+  if (topic.count >= 30) { drop(&topic, key, "rate-limit"); return; }
+  const auto value = json::parse(values, nullptr, false);
+  if (!value.is_object()) { drop(&topic, key, "bad-data"); return; }
+  const std::string message = dumpJson(json{{"op", "data"}, {"topic", topic.scoped}, {"t", nowMs}, {"values", value}});
+  if (message.size() > channel::kDebugMaxPayload) { drop(&topic, key, "too-large"); return; }
+  if (send && send(message)) ++topic.count;
+  else drop(&topic, key, "bad-data");
+}
+bool PluginTopics::watched(const std::string& source, const std::string& local) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto it = topics_.find({source, local});
+  return it != topics_.end() && isWatched && isWatched(it->second.scoped);
+}
+uint64_t PluginTopics::dropped(const std::string& source, const std::string& local) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto it = topics_.find({source, local});
+  return it == topics_.end() ? 0 : it->second.drops;
 }
 
 }  // namespace debugtopics

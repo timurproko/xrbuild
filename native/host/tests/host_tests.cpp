@@ -249,11 +249,12 @@ static void testPluginCatalog() {
   EXPECT(oldRejected);
   // Unknown name: the available ones can be listed.
   EXPECT(c.find(XRB_ROLE_INPUT, "missing") == nullptr);
-  EXPECT(c.names(XRB_ROLE_INPUT) == "tinput");
+  EXPECT(c.names(XRB_ROLE_INPUT).find("tinput") != std::string::npos);
+  EXPECT(c.find(XRB_ROLE_INPUT, "legacy") != nullptr);
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.0\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"1.1\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;
@@ -313,6 +314,10 @@ static void testProviderFailures() {
   EXPECT(!providers::createInput("missing", c, "{}", &sink, &in, &err));
   EXPECT(err.find("no input provider named \"missing\"") != std::string::npos && err.find("none") != std::string::npos &&
          err.find("tinput") != std::string::npos);
+  // A DLL compiled against the frozen earlier header loads, creates and runs unchanged.
+  EXPECT(providers::createInput("legacy", c, "{}", &sink, &in, &err));
+  EXPECT(providers::startInput(in, sink) && lastStatus == "legacy running");
+  in.reset();
   // A plugin input that runs: one status, one frame with hand 7.
   EXPECT(providers::createInput("tinput", c, "{}", &sink, &in, &err) && !in.builtin);
   EXPECT(providers::startInput(in, sink) && lastState == XRB_INPUT_RUNNING && frames == 1 && firstId == 7);
@@ -463,7 +468,7 @@ static void testDebugValidation() {
   using channel::DebugResult;
   EXPECT(channel::kDebug == 9 && channel::kDebugControl == 106);
   EXPECT(channel::validDebugTopic("core.frame") && channel::validDebugTopic("app.my-game.score_2"));
-  EXPECT(!channel::validDebugTopic("plugin.x.y") && !channel::validDebugTopic("core.") && !channel::validDebugTopic("core.Frame"));
+  EXPECT(channel::validDebugTopic("plugin.x.y") && !channel::validDebugTopic("core.") && !channel::validDebugTopic("core.Frame"));
   EXPECT(!channel::validDebugTopic("core.a..b") && !channel::validDebugTopic("core.-a") && !channel::validDebugTopic("app.a."));
   EXPECT(channel::validDebugTopic("app." + std::string(60, 'a')) && !channel::validDebugTopic("app." + std::string(61, 'a')));
 

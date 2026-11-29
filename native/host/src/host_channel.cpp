@@ -543,6 +543,7 @@ bool validDebugTopic(const std::string& topic) {
   size_t start;
   if (topic.rfind("core.", 0) == 0) start = 5;
   else if (topic.rfind("app.", 0) == 0) start = 4;
+  else if (topic.rfind("plugin.", 0) == 0 && topic.find('.', 7) != std::string::npos) start = 7;
   else return false;
   // One or more segments separated by '.', each [a-z0-9][a-z0-9_-]*.
   bool segmentStart = true;
@@ -647,6 +648,7 @@ DebugResult DebugTopics::accept(const std::string& text, bool allowWatch) {
     return r;
   }
   if (op != "declare" && op != "data") return reject(topic, "bad-op");
+  if (allowWatch && topic.rfind("plugin.", 0) == 0) return reject(topic, "namespace");
   if (!validDebugTopic(topic)) {
     const bool namespaced = topic.rfind("core.", 0) == 0 || topic.rfind("app.", 0) == 0;
     return reject(topic, namespaced ? "bad-topic" : "namespace");
