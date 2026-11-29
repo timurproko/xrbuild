@@ -2,7 +2,7 @@
 
 ## Job
 
-The job runs after the existing tests on Windows, builds the public targets with fixture plugins that declare small payloads, and uploads gate reports as artifacts on failure. It needs no private workspace and no native device runtime; native payloads are fixture files.
+A dedicated Windows job runs alongside the existing tests, including on drafts and docs-only pull requests, builds the public targets with fixture plugins that declare small payloads, and uploads gate reports as artifacts on failure. Parallel scheduling avoids adding the fixture duration to the end of the existing test lane. It needs no private workspace and no native device runtime; native payloads are fixture files.
 
 ## Coverage
 

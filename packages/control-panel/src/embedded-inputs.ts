@@ -144,6 +144,7 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
   const config = path.join(work, 'user.npmrc'), globalConfig = path.join(work, 'global.npmrc');
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:npm_|pnpm_|git_|node_(?:options|path|auth_token)$|ssh_(?:auth_sock|askpass)$|corepack_npm_)/i.test(key)));
   const env = { ...inherited, GIT_CEILING_DIRECTORIES: snapshot, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', COREPACK_ENABLE_PROJECT_SPEC: '1', COREPACK_ENABLE_STRICT: '1', XRB_CORE: canonicalFuturePath(core), XRB_HOME: snapshot, XRB_PROJECTS_HOME: snapshot, XRB_TEST_ROOT: path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16)),
+    APP_TEST_SUPPORT: canonicalFuturePath(core), APP_TEST_ROOT: path.join(workspace, 'build', 'tests', inputHash(work).slice(0, 16)),
     npm_config_userconfig: config, npm_config_globalconfig: globalConfig, npm_config_store_dir: path.join(work, 'store'), npm_config_enable_pre_post_scripts: 'false' };
   const pnpm = async (ctx: JobContext, args: string[], cwd: string) => {
     assertWritablePath(core, workspace, cwd);

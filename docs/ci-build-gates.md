@@ -1,0 +1,28 @@
+# Public build gates
+
+The **Public build targets and leak gates** Windows CI job runs on every pull request (including drafts and docs-only changes), main push, schedule and manual dispatch. A failed, cancelled or unexpectedly skipped job blocks the ready-PR `CI required` aggregate. Body and label edits do not trigger CI.
+
+## Coverage
+
+- The canonical `templates/app` with an ordinary vendored neutral runtime, and the embedded Hello Cube app in a fresh public workspace snapshot.
+- Actual Vite builds, Desktop ZIPs through `buildDelivery`, and Source ZIPs through `exportSource`. Both producers must pass completeness and leak verification before their real archive targets run.
+- Version 2 declared fixture plugin payloads: provider DLL, non-system helper DLL and model asset. The dependency import must resolve; an unselected file must not enter either ZIP.
+- Both source ZIPs are extracted into separate folders, installed frozen with dependency hooks disabled, and rebuilt. Desktop app script bytes must match their authored build output.
+
+Native files are small, non-executable PE fixtures. No CEF download, private workspace, native toolchain, app instance, server or device is involved. This lane does **not** replace the nightly real compiled host/provider package acceptance test. Platform targets with user-provisioned tools remain outside this job.
+
+The template has no authored lockfile. The fixture initializes one with hooks disabled (pinning Rollup to the reviewed embedded Vite graph), then all installations and relocated builds use frozen locks. Embedded dependencies use the committed public lock without re-resolution. Only writable copies are installed or built; product sources stay unchanged.
+
+## Diagnostics and timing
+
+Each preparation and app/target case writes a JSON report with status, duration, pipeline logs, and any gate findings (staged path and reason). CI uploads only these reports on failure, retaining them for seven days, not author snapshots or payload ZIPs. CI has a twelve-minute job limit and an eight-minute fixture limit. The job runs in parallel with the existing test lanes; it performs no full host build. Reports record fixture durations so runner overhead can be distinguished from build time.
+
+## Focused local run (Windows)
+
+Install the root pinned dependencies and Corepack manager, then run:
+
+```sh
+node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
+```
+
+`XRB_TEST_ROOT` selects disposable build storage; `XRB_BUILD_GATE_REPORTS` selects retained JSON diagnostics. The fixture removes its build snapshot on exit and starts no long-lived process. Without overrides both live under ignored `.artifacts/build-gate/`.

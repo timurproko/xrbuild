@@ -2,7 +2,7 @@
 
 ## 1. CI builds public targets with gates
 
-- [ ] 1.1 Add a CI job that builds desktop and source targets for the template app and one embedded project with fixture plugins.
+- [x] 1.1 Add a CI job that builds desktop and source targets for the template app and one embedded project with fixture plugins.
 
 ## 2. Negative fixtures prove the gates refuse leaks
 

@@ -82,17 +82,17 @@ test('fast PR checks remain path-selected and the required check accepts only in
   assert.match(changes, /\\\.github\//);
   assert.match(job('node'), /needs\.changes\.outputs\.node == 'true'/);
   const required = job('required');
-  assert.match(required, /needs: \[readiness, changes, names, openspec, node, embedded, native\]/);
+  assert.match(required, /needs: \[readiness, changes, names, openspec, node, embedded, public-build, native\]/);
   assert.match(required, /!cancelled\(\) && \(github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft\)/);
   assert.match(required, /node tools\/pr-automation\/required\.mjs/);
   const ready = { readiness: { result: 'success', outputs: { ready: 'true' } }, changes: { result: 'success', outputs: { node: 'true', embedded: 'true' } },
-    names: { result: 'success' }, openspec: { result: 'success' }, node: { result: 'success' }, embedded: { result: 'success' }, native: { result: 'skipped' } };
+    names: { result: 'success' }, openspec: { result: 'success' }, 'public-build': { result: 'success' }, node: { result: 'success' }, embedded: { result: 'success' }, native: { result: 'skipped' } };
   assert.deepEqual(requiredProblems(ready, 'pull_request'), []);
   for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
     for (const name of ['node', 'embedded']) assert.ok(requiredProblems({ ...ready, [name]: { result } }, 'pull_request').length, `${name}: ${result}`);
   }
   assert.ok(requiredProblems({ ...ready, readiness: { result: 'success', outputs: { ready: 'false' } } }, 'pull_request').length);
-  for (const name of ['readiness', 'changes', 'names', 'openspec', 'node', 'embedded']) {
+  for (const name of ['readiness', 'changes', 'names', 'openspec', 'node', 'embedded', 'public-build']) {
     assert.ok(requiredProblems({ ...ready, [name]: { ...ready[name], result: 'failure' } }, 'pull_request').length, `${name}: real failure`);
   }
   for (const event of ['schedule', 'workflow_dispatch']) {
@@ -109,6 +109,23 @@ test('fast PR checks remain path-selected and the required check accepts only in
       const missing = { ...selected }; delete missing[name];
       assert.ok(requiredProblems(missing, 'pull_request').length, `${name}: missing job`);
     }
+  }
+});
+
+test('public targets run even on drafts and docs-only PRs and cannot silently skip the aggregate', () => {
+  const build = job('public-build');
+  assert.doesNotMatch(build, /^    (?:if|needs):/m, 'no readiness or path filter');
+  assert.match(build, /runs-on: windows-latest/);
+  assert.match(build, /timeout-minutes: 12/);
+  assert.match(build, /pnpm install --frozen-lockfile --ignore-scripts/);
+  assert.match(build, /corepack install/);
+  assert.match(build, /node --test --test-concurrency=1 packages\/control-panel\/test\/public-build\.fixture\.ts/);
+  assert.match(build, /if: failure\(\)/);
+  assert.match(build, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
+  assert.match(build, /path: \.artifacts\/public-build-reports/);
+  assert.doesNotMatch(build, /fetch-deps|pnpm host|--open|lfs: true|secrets\./);
+  for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
+    assert.ok(requiredProblems({ 'public-build': { result } }, 'pull_request').includes(`public-build: expected success, got ${result ?? 'missing'}`));
   }
 });
 

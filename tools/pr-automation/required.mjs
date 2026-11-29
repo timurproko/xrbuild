@@ -4,7 +4,7 @@ export function requiredProblems(needs, event) {
   const expect = (name, result) => { if (needs[name]?.result !== result) problems.push(`${name}: expected ${result}, got ${needs[name]?.result ?? 'missing'}`); };
   expect('readiness', 'success');
   if (needs.readiness?.outputs?.ready !== 'true') problems.push('candidate is not ready');
-  for (const name of ['changes', 'names', 'openspec']) expect(name, 'success');
+  for (const name of ['changes', 'names', 'openspec', 'public-build']) expect(name, 'success');
   for (const name of ['node', 'embedded']) {
     const selected = needs.changes?.outputs?.[name];
     if (!['true', 'false'].includes(selected)) problems.push(`${name} selection is missing`);
