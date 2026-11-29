@@ -9,7 +9,7 @@ import threads from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-interface Access { name: string; read: string[]; write: string[]; violations: string[]; descriptors: Map<number, string>; toolProcesses?: boolean; locks?: string[] }
+interface Access { name: string; read: string[]; write: string[]; violations: string[]; descriptors: Map<number, string>; toolProcesses?: boolean; toolActive?: boolean; toolOwner?: symbol; locks?: string[] }
 
 /** Reviewed, pre-bound operations from trusted packager preparation, never target-supplied commands.
  * Native tools remain trusted same-user code, not an OS security sandbox.
@@ -22,6 +22,7 @@ export interface PreparedTargetTool {
   run(): Promise<unknown>;
 }
 export type TargetTools = Readonly<Record<string, () => Promise<unknown>>>;
+const toolOwners = new WeakMap<TargetTools, symbol>();
 const context = new AsyncLocalStorage<Access>();
 const lstat = nodeFs.lstatSync, realpath = nodeFs.realpathSync.native;
 const inside = (root: string, file: string) => { const rel = path.relative(root, file); return !rel || rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
@@ -124,11 +125,12 @@ function install() {
   syncBuiltinESMExports();
 }
 
-export async function withTargetAccess<T>(name: string, roots: string | readonly string[], outputs: string[], run: () => Promise<T>): Promise<T> {
+export async function withTargetAccess<T>(name: string, roots: string | readonly string[], outputs: string[], run: () => Promise<T>, tools?: TargetTools): Promise<T> {
+  const active = context.getStore(); if (active) refuse(active, name, 'nested target boundary');
   install();
   const read = (typeof roots === 'string' ? [roots] : roots).map(canonicalAccessPath), write = outputs.map(canonicalAccessPath);
   if (read.some(input => write.some(output => inside(input, output) || inside(output, input)))) throw new Error(`Target ${name}: output overlaps a verified tree`);
-  const access: Access = { name, read, write, violations: [], descriptors: new Map() };
+  const access: Access = { name, read, write, violations: [], descriptors: new Map(), toolOwner: tools && toolOwners.get(tools) };
   const result = await context.run(access, run);
   if (access.violations.length) throw new Error(access.violations.join('\n'));
   return result;
@@ -140,7 +142,7 @@ export async function withTargetAccess<T>(name: string, roots: string | readonly
  */
 export function bindTargetTools(name: string, definitions: Readonly<Record<string, PreparedTargetTool>>): TargetTools {
   if (context.getStore()) throw new Error('Cannot register tool capabilities during target execution');
-  const tools: Record<string, () => Promise<unknown>> = {};
+  const tools: Record<string, () => Promise<unknown>> = Object.create(null), owner = Symbol(name);
   for (const [key, definition] of Object.entries(definitions)) {
     if (!/^[a-z][a-zA-Z0-9]{0,63}$/.test(key) || typeof definition.run !== 'function') throw new Error('Invalid prepared target tool');
     const run = definition.run.bind(definition), subprocesses = definition.subprocesses === true;
@@ -148,13 +150,14 @@ export function bindTargetTools(name: string, definitions: Readonly<Record<strin
     if ([...reads, ...locks].some(root => path.dirname(root) === root)) throw new Error('Tool capability cannot grant a volume root');
     tools[key] = async (...args: unknown[]) => {
       const access = context.getStore();
-      if (!access || access.name !== name || access.toolProcesses) throw new Error(`Tool ${key} is outside its target invocation`);
+      if (!access || access.name !== name || access.toolOwner !== owner || access.toolActive) throw new Error(`Tool ${key} is outside its target invocation`);
       if (args.length) refuse(access, key, 'tool arguments');
       for (const resource of [...reads, ...locks]) if ([...access.read, ...access.write].some(root => inside(root, resource) || inside(resource, root))) refuse(access, resource, 'tool resource overlaps target trees');
       for (const lock of locks) if (lstatIfPresent(lock)?.isDirectory()) refuse(access, lock, 'tool lock directory');
-      return context.run({ ...access, read: [...access.read, ...reads], locks: [...access.locks ?? [], ...locks], toolProcesses: subprocesses }, run);
+      return context.run({ ...access, read: [...access.read, ...reads], locks: [...access.locks ?? [], ...locks], toolProcesses: subprocesses, toolActive: true }, run);
     };
   }
+  toolOwners.set(tools, owner);
   return Object.freeze(tools);
 }
 function lstatIfPresent(file: string) {

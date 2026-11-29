@@ -56,7 +56,7 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
           selection: staged.selection, config: staged.config, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
       const tools = target.prepare ? bindTargetTools(target.name, await target.prepare(input)) : undefined;
       await checkTrees('preparation ');
-      return await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(tools ? Object.freeze({ ...input, tools }) : input));
+      return await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(tools ? Object.freeze({ ...input, tools }) : input), tools);
     }
     options.log(`warning: Target ${target.name} uses the previous packager contract; migrate to needs.built before the next release`);
     return await withTargetAccess(target.name, folder, [staged.out, staged.workDir], () => target.build(staged));

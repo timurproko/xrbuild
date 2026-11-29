@@ -85,6 +85,13 @@ test('reviewed complete toolchain inventories reject changed/additional files an
  await fs.writeFile(path.join(runtime,'extra'),'unknown');await assert.rejects(toolchainDescriptor(f.context),/Uninventoried/);await fs.unlink(path.join(runtime,'extra'));
  d.manifestOptions.host='foreign.example';await fs.writeFile(file,JSON.stringify(d));await assert.rejects(toolchainDescriptor(f.context),/Unsafe/);assert.equal(JSON.parse(await fs.readFile(file)).manifestOptions.host,'foreign.example');
 });
+test('asset embedding refuses changed source bytes and escaping destinations',async t=>{
+ const f=await fixture(t),project=path.join(f.workspace,'mobile');
+ await fs.writeFile(path.join(f.options.source.root,'src/main.js'),'changed');
+ await assert.rejects(embedAssets(project,{built:f.options.built,source:f.options.source}),/changed/);
+ await assert.rejects(embedAssets(path.join(f.workspace,'other'),{built:{root:f.options.built.root,files:{}},source:{root:f.options.source.root,files:{'../escape':'a'.repeat(64)}}}),/Invalid/);
+});
+
 test('the library build uses offline child configuration, no global PATH changes or implicit installation',async t=>{
  const f=await fixture(t),before=process.env.PATH,calls=[];const library={JdkHelper:class{constructor(proc){assert.notEqual(proc.env,process.env);assert.ok(proc.env.PATH.includes('bin'));}},AndroidSdkTools:{async create(){return{checkBuildTools:async()=>true,zipalign:async()=>{},apksigner:async(a,b,c,d,e,out)=>{await fs.writeFile(out,'synthetic');calls.push('signed');}};}},TwaManifest:class{constructor(data){this.data=data;}toJson(){return this.data;}},TwaGenerator:class{async createTwaProject(dir){await f.write(path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk'),'unsigned');}}};
  const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,assets:{built:f.options.built,source:f.options.source},keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'gradle'));assert.equal(env.TEMP,path.join(f.workspace,'temp'));assert.equal(env.TMP,env.TEMP);assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/source/src/main.js'),'utf8'),'export const value=42;');assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/app/index.html'),'utf8'),'<title>test</title>');calls.push('offline');});

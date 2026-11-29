@@ -17,3 +17,55 @@ async setup({ log, acceptTerms }) {
 The panel checks status for the selected project and packager; only `ready` enables **Build package**. `setup-required` replaces it with **Setup**. The separate `/api/projects/<id>/package-setup` action runs setup as a background job. After setup, the server checks status again and marks the job successful only if tools are ready. The dialog then closes; the developer starts **Build package** with a separate click. Failed jobs retain logs and allow retry. A packager without these hooks is unchanged.
 
 Keep status fast, read-only and accurate after restart. Setup should resume safely after interrupted downloads, avoid touching existing signing keys, never print secrets to job logs or errors, and use the user's explicit acknowledgement before agreeing to external terms. A direct package-build request is also gated by the current status. Publishing a site and building its installed launcher remain independent operations. The private workspace packager owns the actual installer, signing and device validation.
+
+## Pipeline target contract
+
+New platform packagers declare `needs: { built: true }`; add `source: true` only when the package embeds source. Keep the existing `name`, `target` (`host` or `webxr`), identity fields, validation and setup hooks. `needs` selects the new build signature; it does not change the app's execution target or platform identity.
+
+```ts
+import type { TargetBuildOptions } from '../src/packagers.ts';
+
+const needs = { built: true, source: true } as const;
+async function build({ built, source, project, out, log }: TargetBuildOptions) {
+  // built and source each have only {root, files, fingerprint}.
+  // Read/copy exactly the inventoried files; write generations and final output under out.
+  // Portable identity/configuration is in project, not in author manifest paths.
+  // Return {file, sizeBytes}; preserve existing versions and foreign output.
+}
+```
+
+The panel resolves plugin payload manifests before entering the target. `built` uses the neutral pipeline layout: `app/`, optional `runtime/` and `plugins/<name>/`, `config.json`, and optional `app-icon.png`. `files` maps relative names to SHA-256 hashes. Runtime/plugin inventories, not neighboring files, decide what ships. Do not read plugin folders, dependency storage or private include files in `build`; compatible old runtime/include formats are interpreted only by the resolver, with warnings.
+
+When requested, `source` comes from `prepareSourceDelivery` in [Source export](source-export.md#reusable-staged-source-api), not a second packager-owned source scan. The panel supplies the effective source and its owning dependency workspace to that producer; neither path reaches `build`. The source export's migration, exact pnpm lock, neutral-runtime and leak/completeness requirements apply unchanged. A local package nested inside another local package and also directly selected still has a known source-staging limitation; keep that layout out of delivery until the separate source-staging fix, rather than adding a fallback bundle here.
+
+Both trees and project metadata are frozen by contract. The target's only writable root is `out`; keep temporary generations beneath it too. Async-local filesystem checks protect both trees and refuse original source/workspace reads. Both fingerprints are checked after preparation and after target execution, including failed builds. This also supports a future target writing into an existing folder it owns; it grants no authority to overwrite user files or invoke Git.
+
+For **one release**, a packager without `needs` receives the old `PackagerBuildOptions` signature, with all app/runtime/plugin paths redirected to the verified snapshot. That shim retains its old `workDir`, emits a migration warning, and does not permit direct source/plugin-folder reads or raw subprocess calls. No automatic shim expiry date is encoded; remove it in the following release migration. The built-in desktop compatibility entry point still takes this path.
+
+## Reviewed external-tool operations
+
+Raw `spawn`, `exec`, `execFile`, worker creation and native addon loading remain forbidden in target builds. Use the fixed `archiveVerifiedFolder(folder, file)` capability for ZIP output: it accepts checked paths, not a shell command, and archives the complete directory including hidden files.
+
+A trusted packager needing signing or native build/device tools may additionally implement `prepare(input)`. This is a resolve-time hook, before target execution, not an installation hook. It must validate the explicitly provisioned toolchain and existing signing identity, bind commands/arguments to this invocation's immutable metadata and output paths, and return named **zero-argument** operations:
+
+```ts
+async function prepare(input: TargetBuildOptions) {
+  // Read and validate only explicitly configured machine resources here.
+  // Capture credentials privately; never return them in target metadata or log them.
+  return {
+    signPackage: {
+      reads: [checkedKeyFile, checkedToolDirectory],
+      locks: [exclusiveIdentityLockFile],
+      subprocesses: true,
+      async run() { /* fixed reviewed signing operation bound to input.out */ }
+    }
+  };
+}
+// In build(input): await input.tools!.signPackage();
+```
+
+Core binds these operations before entering the target boundary. During an operation, JavaScript reads are extended only to its declared resource paths, writes remain under `out` except for exact declared lock filenames, and only that operation may invoke native subprocesses. Extra resources cannot overlap either verified tree or the output tree, and volume-root grants are refused. A build cannot register operations, supply command/callback arguments, borrow another capability set, nest a target boundary or retain tool permissions after the call. Boundary violations still fail the build if caught inside an operation.
+
+**Review the operation implementation and resource scope**, not merely its declaration. `prepare`, its supplied tool library and spawned native programs are trusted installed code, just like explicit setup hooks; this is an operational boundary, not an OS sandbox against a malicious packager/native tool. Native programs are not filesystem-sandboxed. Give them fixed inputs/output paths, a child-only environment and an explicit toolchain, never PATH/global discovery, user-supplied commands or an unrestricted build-wide subprocess exemption. Redact credentials from all errors/logs, preserve keys and old output, and check artifact paths and identity after tools finish. Device commands belong only to an explicit device action; packaging must not auto-install, reboot or activate a device.
+
+The bundled headset operation generates its project under `out/.headset-work/`, embeds inventories under `app/src/main/assets/app/` and `app/src/main/assets/source/` **before compilation/signing**, and preserves the canonical published launch URL. Only its reviewed operation sees the provisioned toolchain and signing resources. Offline tool caches live under `out/.headset-cache/gradle`; provision the needed cache explicitly. No tools, keys or dependencies are implicitly installed.

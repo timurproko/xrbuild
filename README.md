@@ -289,7 +289,7 @@ selected app/runtime/plugin closure enters a fresh neutral tree, and missing dep
 build-tool leaks stop delivery before output. App branding is blocking too; the real built Launcher passes with zero branding warnings and its authored scripts unchanged. Plugins declare runtime libraries, models and configuration in a
 [version 2 payload manifest](docs/embedded-extensions.md#desktop-package-content-boundary); older inventories warn.
 Desktop uses the built-in portable Windows packager;
-other targets use the packager of the project's platform plugin. A host package holds the built app,
+other targets use the packager of the project's platform plugin. [Platform targets](docs/packager-setup.md#pipeline-target-contract) receive only verified read-only trees and one output folder; a target may request the same staged source as Export. The headset target embeds that source before signing, using an explicitly provisioned toolchain and existing identity through its reviewed tool operation. A host package holds the built app,
 `xrb-host.exe`, the selected plugins (from their `bin/`) and `xrb-app.json` with the providers and settings
 it starts with. Extract a Desktop package and run `xrb-host.exe`. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.
 

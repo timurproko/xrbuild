@@ -15,4 +15,4 @@
 
 ## 4. Packagers stop reading plugin folders directly
 
-- [ ] 4.1 Remove direct plugin folder and include-file reads from packagers and document the contract.
+- [x] 4.1 Remove direct plugin folder and include-file reads from packagers and document the contract.
