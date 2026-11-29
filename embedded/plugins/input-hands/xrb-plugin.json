@@ -8,6 +8,12 @@
     { "version": 1, "id": "hand-tracking", "transport": "native", "runtimeName": "hand-tracking", "purpose": "synthetic" }
   ],
   "exports": { "hands-recordings": "./hands-tools.mjs", "camera-calibration": "./calibration-tools.mjs", "native-rebuild": "./native-rebuild.mjs" },
+  "debugTopics": [
+    { "topic": "synthetic", "title": "Synthetic samples", "group": "Input", "kind": "metrics", "fields": [
+      { "key": "sampleHz", "label": "Generated sample rate", "unit": "Hz" },
+      { "key": "scenarioStep", "label": "Scenario step" }
+    ] }
+  ],
   "glyph": "👋",
   "panel": { "hiddenProviders": ["hand-tracking"] },
   "settings": [

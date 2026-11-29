@@ -5,8 +5,33 @@
 #include <iostream>
 #include <thread>
 #include <stdexcept>
+#include <fstream>
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while (0)
-int main() {
+static int sampleServer() {
+  channel::Server server;
+  CHECK(server.start());
+  debugtopics::PluginTopics topics;
+  topics.send = [&](const std::string& message) { return server.publishDebug(message); };
+  topics.isWatched = [&](const std::string& topic) { return server.debugWatched(topic); };
+  nlohmann::json manifest;
+  std::ifstream file(XRB_SAMPLE_MANIFEST); file >> manifest;
+  topics.configure("hand-tracking", "input-hands", manifest["debugTopics"].dump());
+  providers::Sink sink;
+  sink.debug = [&](const std::string& source, const std::string& local, const std::string& value) { topics.publish(source, local, value, channel::hostTimeMs()); };
+  sink.debugWatched = [&](const std::string& source, const std::string& local) { return topics.watched(source, local); };
+  wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  const std::wstring directory = std::wstring(exe).substr(0, std::wstring(exe).find_last_of(L"\\/"));
+  plugins::Catalog catalog; catalog.scan({directory + L"\\test-plugins"});
+  providers::Input input; std::string error;
+  CHECK(providers::createInput("hand-tracking", catalog, "{}", &sink, &input, &error));
+  CHECK(providers::startInput(input, sink));
+  std::cout << "@channel " << server.url() << std::endl;
+  std::string stop; std::getline(std::cin, stop);
+  input.api->stop(input.self); input.reset(); server.stop();
+  return 0;
+}
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "--sample-server") return sampleServer();
   channel::DebugTopics channel;
   debugtopics::PluginTopics topics;
   unsigned warnings = 0;
@@ -42,6 +67,15 @@ int main() {
   CHECK(nlohmann::json::parse(*channel.latestData("plugin.tracker.session"))["values"]["hz"] == 8);
   CHECK(channel.accept(R"({"op":"data","topic":"plugin.tracker.session","t":0,"values":{}})").reason == "namespace");
   CHECK(!channel::validDebugTopic("plugin.tracker"));
+  topics.configure("burst", "burst", declarations);
+  channel.setWatch(2, {"plugin.burst.session"});
+  topics.publish("burst", "session", "{}", 0);
+  for (int i = 0; i < 29; ++i) topics.publish("burst", "session", "{}", 999);
+  topics.publish("burst", "session", "{}", 1000);
+  topics.publish("burst", "session", "{}", 1000);
+  CHECK(topics.dropped("burst", "session") == 1);  // rolling-second cap, not a boundary burst
+  topics.publish("burst", "session", "[]", 2001);
+  CHECK(topics.dropped("burst", "session") == 2);
   // Actual loader and create/start path, DLL built using the frozen ABI 1.0 definitions.
   wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
   const std::wstring directory = std::wstring(exe).substr(0, std::wstring(exe).find_last_of(L"\\/"));

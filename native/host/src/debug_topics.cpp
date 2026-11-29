@@ -88,13 +88,14 @@ void PluginTopics::publish(const std::string& source, const std::string& local, 
   auto& topic = it->second;
   if (values.size() > channel::kDebugMaxPayload) { drop(&topic, key, "too-large"); return; }
   if (!isWatched || !isWatched(topic.scoped)) return;  // accepted, discarded: no stale unwatched value
-  if (topic.window < 0 || nowMs - topic.window >= 1000 || nowMs < topic.window) { topic.window = nowMs; topic.count = 0; }
-  if (topic.count >= 30) { drop(&topic, key, "rate-limit"); return; }
+  if (!topic.sent.empty() && nowMs < topic.sent.back()) topic.sent.clear();
+  while (!topic.sent.empty() && nowMs - topic.sent.front() >= 1000) topic.sent.pop_front();
+  if (topic.sent.size() >= 30) { drop(&topic, key, "rate-limit"); return; }
   const auto value = json::parse(values, nullptr, false);
   if (!value.is_object()) { drop(&topic, key, "bad-data"); return; }
   const std::string message = dumpJson(json{{"op", "data"}, {"topic", topic.scoped}, {"t", nowMs}, {"values", value}});
   if (message.size() > channel::kDebugMaxPayload) { drop(&topic, key, "too-large"); return; }
-  if (send && send(message)) ++topic.count;
+  if (send && send(message)) topic.sent.push_back(nowMs);
   else drop(&topic, key, "bad-data");
 }
 bool PluginTopics::watched(const std::string& source, const std::string& local) {

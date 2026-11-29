@@ -10,3 +10,13 @@ target_compile_definitions(plugin-debug-tests PRIVATE UNICODE _UNICODE NOMINMAX 
 target_include_directories(plugin-debug-tests PRIVATE "${HOST}" ../include "${XRB_THIRD_PARTY}/nlohmann")
 target_link_libraries(plugin-debug-tests PRIVATE ws2_32 bcrypt user32)
 add_dependencies(plugin-debug-tests xrb_test_legacy)
+
+# Exercise the public synthetic publisher with no CEF or device runtime.
+set(XRB_PLUGIN_SDK "${CMAKE_CURRENT_LIST_DIR}/.." CACHE PATH "Plugin SDK")
+set(XRB_CORE_THIRD_PARTY "${XRB_THIRD_PARTY}" CACHE PATH "Core header dependencies")
+set(XRB_PLUGIN_BIN_DIR "${CMAKE_BINARY_DIR}/Release/test-plugins/sample" CACHE PATH "Disposable test plugin output")
+include(CTest)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../embedded/plugins/input-hands" sample)
+add_dependencies(plugin-debug-tests xrb_input_hand_tracking)
+target_compile_definitions(plugin-debug-tests PRIVATE XRB_SAMPLE_MANIFEST="${CMAKE_CURRENT_LIST_DIR}/../../../embedded/plugins/input-hands/xrb-plugin.json")
+add_test(NAME plugin-debug-tests COMMAND plugin-debug-tests)

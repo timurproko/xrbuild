@@ -17,5 +17,5 @@
 
 ## 4. Sample topic and documentation
 
-- [ ] 4.1 Declare and publish a sample metrics topic from the synthetic hand provider; test the end-to-end path without hardware.
-- [ ] 4.2 Document plugin and app publishing in the embedded extension contract and the SDK guide.
+- [x] 4.1 Declare and publish a sample metrics topic from the synthetic hand provider; test the end-to-end path without hardware.
+- [x] 4.2 Document plugin and app publishing in the embedded extension contract and the SDK guide.

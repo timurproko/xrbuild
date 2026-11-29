@@ -704,7 +704,7 @@ static void testDebugChannelLoopback() {
   const std::string declTest = declareJson("core.test", "record"), data1 = dataJson("core.test", "{\"fps\":1}"),
                     data2 = dataJson("core.test", "{\"fps\":2}");
   EXPECT(srv.publishDebug(declTest) && srv.publishDebug(data1));
-  EXPECT(!srv.publishDebug(declareJson("plugin.x.y")) && !srv.publishDebug(dataJson("core.nobody")));
+  EXPECT(srv.publishDebug(declareJson("plugin.x.y")) && !srv.publishDebug(dataJson("core.nobody")));
   EXPECT(!srv.publishDebug("{\"op\":\"watch\",\"topics\":[\"core.test\"]}"));  // the host does not watch
 
   const std::string watchedNone = "{\"op\":\"watched\",\"topics\":[]}", watchedTest = "{\"op\":\"watched\",\"topics\":[\"core.test\"]}";

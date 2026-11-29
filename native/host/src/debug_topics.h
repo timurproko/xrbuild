@@ -6,6 +6,7 @@
 //                 kDebugImage, and watching the topic switches the input provider's streams on
 #include <string>
 #include <functional>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <set>
@@ -37,7 +38,7 @@ class PluginTopics {
   bool watched(const std::string& source, const std::string& local);
   uint64_t dropped(const std::string& source, const std::string& local);
  private:
-  struct Topic { std::string scoped; double window = -1; unsigned count = 0; uint64_t drops = 0; };
+  struct Topic { std::string scoped; std::deque<double> sent; uint64_t drops = 0; };
   std::map<std::pair<std::string, std::string>, Topic> topics_;
   std::set<std::string> warned_;
   std::mutex mutex_;

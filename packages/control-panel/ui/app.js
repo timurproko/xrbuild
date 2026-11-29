@@ -3249,7 +3249,8 @@ function renderManagedPlugins() {
     <p class="xrb-help">Selects the whole plugin: services, settings, tools and native providers. Stop running apps and jobs first. Changed tool sources still require a panel restart.</p>
     <button type="submit" class="action-button">Use selected source</button>
   </form>` : ''}
-  <div class="card"><p class="plugin-description">${esc(description)}</p></div>
+  <div class="card"><p class="plugin-description">${esc(description)}</p>
+    ${(p.warnings ?? []).map(warning => `<p class="xrb-help" role="status"><span class="state warn">Warning</span> ${esc(warning)}</p>`).join('')}</div>
   ${hasSettings && !p.problem ? pluginSettingsCard(p).replace(/^(\s*<div class="card[^>]*>)/, '$1<div class="settings-owner-heading xrb-card-heading"><h2>Settings</h2></div>') : ''}
   ${samples.length ? `<div class="card"><h2>Sample projects</h2><div class="plugin-sample-list">${samples.map((sample) =>
     `<div class="plugin-sample"><div><h3>${esc(sample.name)}</h3>${sample.description ? `<p class="xrb-help">${esc(sample.description)}</p>` : ''}</div>

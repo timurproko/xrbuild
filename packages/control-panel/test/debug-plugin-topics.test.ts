@@ -19,7 +19,8 @@ test('manifest debug declarations skip invalid entries, preserve features and su
     const meta = await pluginMeta(workspace, 'tracker');
     assert.deepEqual(meta.debugTopics, [topic]); assert.equal(meta.settings?.length, 1); assert.equal(meta.debugWarnings?.length, 1);
     const catalog = await resolvePluginCatalog(workspace);
-    assert.equal(catalog.selected.length, 1); assert.match(catalog.problems.join(' '), /debugTopics\[1\]/);
+    assert.equal(catalog.selected.length, 1); assert.deepEqual(catalog.problems, [], 'debug warnings never block services or native builds');
+    assert.match(catalog.selected[0].meta.debugWarnings!.join(' '), /debugTopics\[1\]/);
     const provider = { name: 'tracker-source', path: path.join(root, 'bin', 'xrb_tracker.dll') };
     const config = selectedPluginDebugTopics(catalog, [provider, { name: 'desktop', builtin: true }], new Set(['tracker-source', 'desktop']));
     assert.deepEqual(config, { 'tracker-source': { id: 'tracker', topics: [topic] } });

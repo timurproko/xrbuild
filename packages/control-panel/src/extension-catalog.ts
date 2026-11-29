@@ -121,7 +121,6 @@ export async function resolvePluginCatalog(workspace: string, core?: string, inc
           const manifest = await containedPath(sourceRoot, 'xrb-plugin.json').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
           if (!manifest) continue;
           const meta = await pluginMeta(workspaceRoot, id);
-          problems.push(...(meta.debugWarnings ?? []));
           const artifacts = await nativeArtifacts(core ?? workspace, workspace, sourceRoot, origin);
           plugins.push({ ...artifacts, id, key, origin, workspaceRoot, sourceRoot, installRoot: workspaceRoot,
             dependencyRoot: path.join(origin === 'bundled' ? core! : workspaceRoot, 'third_party'),
