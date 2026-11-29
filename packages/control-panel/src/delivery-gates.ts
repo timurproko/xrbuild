@@ -59,7 +59,7 @@ function authorPath(text: string, binary: boolean) {
 async function scan(file: string, relative: string, hash: string, strict = false) {
   const handle = await fs.open(file, 'r');
   let marker = strict ? MARKER.test(relative) : markerName(relative), author = false, tail = Buffer.alloc(0);
-  const binary = !/\.(?:html?|js|mjs|cjs|css|json|map|txt|md|xml|svg|webmanifest)$/i.test(relative);
+  const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
   try {
     for await (const chunk of handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 })) {
       const bytes = Buffer.concat([tail, chunk]);

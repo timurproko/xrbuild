@@ -12,8 +12,8 @@
 
 ## 3. Staged native files use neutral names
 
-- [ ] 3.1 Accept a neutral plugin file prefix and entry point in host discovery.
-- [ ] 3.2 Stage the host and plugins under neutral names and refuse any remaining marker.
+- [x] 3.1 Accept a neutral plugin file prefix and entry point in host discovery.
+- [x] 3.2 Stage the host and plugins under neutral names and refuse any remaining marker.
 
 ## 4. A gear menu in the project header offers Export and Open JSON
 
