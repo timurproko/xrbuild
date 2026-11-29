@@ -21,7 +21,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-11-28-debug-module/",
   "acceptanceManifest": "openspec/changes/archive/2026-11-28-debug-module/acceptance.md",
   "finalizedDate": "2026-11-28",
-  "specBaseSha": "529875ad5a1752ad3b01858e5406313fd52f3fb5",
+  "specBaseSha": "c921fcafbb03c02e8ca11d486e2c528194c259b6",
   "acceptanceScenarios": [
     "The primary menu offers Debug at /debug/ only while the Debug plugin is enabled.",
     "The host keeps the newest declaration and value per debug topic and forwards values only to clients watching them.",
@@ -32,8 +32,8 @@ The maintainer integration decision accepts these scenarios:
     "Each app picks the default, a preset or None, and its page shows that preset live in place of Analytics and Cameras.",
     "Graph, bars and meter charts come from packages/charts, served at /charts/ and usable without the Debug plugin."
   ],
-  "archiveDigest": "8af99c3cfbca0b7aff4b4d385c00fe5a0d75a2ea0bfefbb948bf9e9c0ac77103",
-  "specDigest": "8f62d8b00e03a5bc3276131990ca847b17fcd8323300f6327091d68e451d7e68",
+  "archiveDigest": "2c3ad263dc8898c728e8abfb8cdb2ebaa42251a2705f7b2d911d0f3adbf5f436",
+  "specDigest": "4ad1b9e26d7b775ee71ca41be653362217581287ad4a306002eb1a16af5248f6",
   "tasksDigest": "b65a667571f14d4d89eaeb1d9372150d64a70b7551f2fba2ed0052a50aa41f7e",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
