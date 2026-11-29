@@ -5,14 +5,60 @@ import test from 'node:test';
 import { sourceInputs, assertSourceEntries } from '../src/source-inputs.ts';
 import { buildInventory } from '../src/embedded-inputs.ts';
 
-test('source entry checks reject omitted compiled targets across manifest entry forms', () => {
+async function entryFixture(t: { after(fn: () => Promise<void>): void }, files: string[]) {
+  const scratch = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'source-entries-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (const name of files) { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, 'export {};'); }
+  return root;
+}
+
+test('source entry checks compare every original target across manifest entry forms', async t => {
+  const original = ['src/index.js', 'dist/index.js', 'build/index.js', 'dist/index.mjs', 'dist/index.d.ts', 'dist/browser.js', 'dist/index.cjs'];
+  const root = await entryFixture(t, original);
   for (const entry of [
     { exports: './dist/index.js' }, { main: './build/index.js' }, { module: './dist/index.mjs' },
-    { types: './dist/index.d.ts' }, { browser: './dist/browser.js' },
+    { bin: './dist/index.js' }, { bin: { helper: './dist/index.js' } },
+    { types: './dist/index.d.ts' }, { typings: './dist/index.d.ts' }, { browser: './dist/browser.js' },
+    { browser: { './src/index.js': './dist/browser.js' } },
+    { imports: { '#helper': './dist/index.js' } },
     { exports: { '.': { import: './src/index.js', require: './dist/index.cjs' } } },
     { exports: { './*': './dist/*.js' } },
-  ]) assert.throws(() => assertSourceEntries({ name: 'helper', ...entry }, ['package.json', 'src/index.js']), /local package entry.*missing from source payload/);
-  assertSourceEntries({ name: 'helper', exports: { '.': './src/index.js', './*': './src/*.js' } }, ['src/index.js']);
+  ]) await assert.rejects(assertSourceEntries({ name: 'helper', ...entry }, ['src/index.js'], root), /helper: .*target.*excluded from source payload/);
+  await assertSourceEntries({ name: 'helper', exports: { '.': './src/index.js', './*': './src/*.js' }, imports: { '#helper': './src/index.js' }, bin: { helper: './src/index.js' } }, ['src/index.js'], root);
+});
+
+test('mixed retained and omitted wildcard matches block exports, imports and conditional patterns', async t => {
+  const root = await entryFixture(t, ['src/index.js', 'dist/index.js']);
+  for (const entry of [
+    { exports: { './*': './*/index.js' } },
+    { exports: { './*': { import: './src/index.js', default: ['./*/index.js', null] } } },
+    { imports: { '#helper/*': './*/index.js' } },
+    { imports: { '#helper/*': { node: './*/index.js' } } },
+    { typesVersions: { '*': { '*': ['./*/index.js'] } } },
+  ]) {
+    await assert.rejects(assertSourceEntries({ name: 'helper', ...entry }, ['src/index.js'], root), /helper: (?:exports|imports|typesVersions).*dist\/index.js, excluded from source payload/);
+    await assertSourceEntries({ name: 'helper', ...entry }, ['src/index.js', 'dist/index.js'], root);
+  }
+});
+
+test('unprovable entry forms fail with package and manifest-field diagnostics', async t => {
+  const root = await entryFixture(t, ['src/index.js']);
+  for (const [field, entry] of [
+    ['exports', { exports: './src/index.js?raw' }],
+    ['exports', { exports: './src/*.js' }],
+    ['imports', { imports: { '#helper': './src/*.js' } }],
+    ['exports', { exports: { './*': './src/*/*/index.js' } }],
+    ['imports', { imports: { '#helper': 'external-package/*' } }],
+    ['main', { main: './src/*.js' }], ['module', { module: './src/*.js' }],
+    ['bin', { bin: { helper: './src/*.js' } }], ['types', { types: './src/*.js' }],
+    ['exports', { exports: './src' }], ['directories', { directories: { bin: './src' } }],
+  ] as const) await assert.rejects(assertSourceEntries({ name: 'helper', ...entry }, ['src/index.js'], root), new RegExp(`helper: ${field}.*cannot establish completeness`));
+  await assert.rejects(assertSourceEntries({ name: 'helper', exports: './missing.js' }, ['missing.js'], root), /exports:.*no concrete original files/);
+  await fs.symlink(path.join(root, 'src'), path.join(root, 'linked'), 'junction');
+  await assert.rejects(assertSourceEntries({ name: 'helper', exports: { './*': './*/index.js' } }, ['src/index.js'], root), /exports.*linked\/unsupported original target linked/);
+  await fs.unlink(path.join(root, 'linked')); await fs.mkdir(path.join(root, 'node_modules'));
+  await assert.rejects(assertSourceEntries({ name: 'helper', typesVersions: { '*': { '*': ['./*/index.js'] } } }, ['src/index.js'], root), /typesVersions.*pattern crosses an installed node_modules tree/);
 });
 
 test('only fully accounted local-package mirror hardlinks receive the source-only exception', async t => {

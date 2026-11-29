@@ -129,19 +129,37 @@ test('canonical new app source installs frozen and builds outside its author wor
   await assert.rejects(prepareSourceDelivery(f.options, path.join(f.root, 'unsafe')), /hard link is not fully accounted for/);
 });
 
-test('compiled local dependency entries are rejected before a verified tree or ZIP is returned', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
+test('direct and mixed wildcard compiled entries are rejected before staging or ZIP output', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
+  for (const wildcard of [false, true]) {
+    const f = await sourceFixture(t);
+    await f.put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime', helper: 'file:../helper' } }));
+    await f.put('app/src/main.js', `import { value } from '${wildcard ? 'helper/dist' : 'helper'}'; if (value !== 42) throw Error('bad helper');`);
+    await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module', exports: wildcard ? { './*': './*/index.js' } : './dist/index.js' }));
+    await f.put('helper/src/index.js', 'export const value = 1;');
+    await f.put('helper/dist/index.js', 'export const value = 42;');
+    for (const args of [['install', '--ignore-scripts'], ['run', 'build']]) {
+      const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd: f.source, encoding: 'utf8', timeout: 30000, windowsHide: true });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    }
+    const out = path.join(f.root, 'out');
+    await assert.rejects(exportSource(f.options, f.folder, out, path.join(f.root, 'work')), /helper: exports.*dist\/index.js, excluded from source payload/);
+    await assert.rejects(fs.access(out)); await assert.rejects(fs.access(f.folder));
+  }
+});
+
+test('entry completeness is rechecked when an omitted wildcard target appears during staging', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
   const f = await sourceFixture(t);
   await f.put('app/package.json', JSON.stringify({ name: 'sample', type: 'module', packageManager: 'pnpm@9.15.9', scripts: { dev: 'node src/main.js', build: 'node src/main.js' }, dependencies: { '@app/runtime': 'file:./runtime', helper: 'file:../helper' } }));
-  await f.put('app/src/main.js', "import { value } from 'helper'; if (value !== 42) throw Error('bad helper');");
-  await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module', exports: './dist/index.js' }));
-  await f.put('helper/dist/index.js', 'export const value = 42;');
-  for (const args of [['install', '--ignore-scripts'], ['run', 'build']]) {
-    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd: f.source, encoding: 'utf8', timeout: 30000, windowsHide: true });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-  }
+  await f.put('helper/package.json', JSON.stringify({ name: 'helper', version: '1.0.0', type: 'module', exports: { './*': './*/index.js' } }));
+  await f.put('helper/src/index.js', 'export const value = 42;');
+  await f.put('helper/dist/.keep', '');
+  const install = spawnSync('cmd.exe', ['/d', '/s', '/c', 'corepack pnpm install --ignore-scripts'], { cwd: f.source, encoding: 'utf8', timeout: 30000, windowsHide: true });
+  assert.equal(install.status, 0, install.stdout + install.stderr);
   const out = path.join(f.root, 'out');
-  await assert.rejects(exportSource(f.options, f.folder, out, path.join(f.root, 'work')), /helper: local package entry \.\/dist\/index.js is missing from source payload/);
-  await assert.rejects(fs.access(out)); await assert.rejects(fs.access(f.folder));
+  await assert.rejects(exportSource({ ...f.options, log: line => {
+    if (line === 'pipeline: stage source') writeFileSync(path.join(f.owner, 'helper/dist/index.js'), 'export const value = 1;');
+  } }, f.folder, out, path.join(f.root, 'work')), /helper: exports.*dist\/index.js, excluded from source payload/);
+  await assert.rejects(fs.access(out));
 });
 
 test('source producer includes only selected native payloads and refuses binary branding', async t => {

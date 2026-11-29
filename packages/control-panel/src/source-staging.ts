@@ -113,7 +113,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     if (to === '.') pkg.packageManager = manager;
     if (pkg.name === '@app/runtime') local.push('test');
     const inventory = await inputsReader.inventory(from, local);
-    if (to !== '.') assertSourceEntries(pkg, inventory.files);
+    await assertSourceEntries(pkg, inventory.files, from);
     packages.push({ from, to, pkg, importer, exclusions: local, inventory }); importers[to] = importer;
     return to;
   };
@@ -176,7 +176,10 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     const document = handPolicyDocument(await fs.readFile(index, 'utf8'), policy, options.handProfile ?? options.native?.handProfile ?? options.native?.selection.handProfile);
     await fs.writeFile(index, document); declared['index.html'] = inputHash(document);
   }
-  for (const item of packages) if ((await inputsReader.inventory(item.from, item.exclusions)).fingerprint !== item.inventory.fingerprint) throw new Error('App sources changed during staging; retry');
+  for (const item of packages) {
+    if ((await inputsReader.inventory(item.from, item.exclusions)).fingerprint !== item.inventory.fingerprint) throw new Error('App sources changed during staging; retry');
+    await assertSourceEntries(item.pkg, item.inventory.files, item.from);
+  }
   if (await digest(lockFile) !== lockHash) throw new Error('Lockfile changed during staging; retry');
   const nativeRequired = !!options.native && (options.native.handPolicy === 'native' || options.native.selection.display !== 'desktop' || !!options.native.selection.platform || (options.native.selection.inputs ?? [options.native.selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
   Object.assign(declared, await writeSourceStart(folder, nativeRequired, !!options.native));

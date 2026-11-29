@@ -4,24 +4,7 @@ import path from 'node:path';
 import { plainPath } from './package-content.ts';
 import { buildInventory } from './embedded-inputs.ts';
 
-export function assertSourceEntries(pkg: Record<string, any>, files: string[]) {
-  const entries: string[] = [];
-  const visit = (value: unknown) => {
-    if (typeof value === 'string') entries.push(value);
-    else if (Array.isArray(value)) value.forEach(visit);
-    else if (value && typeof value === 'object') Object.values(value).forEach(visit);
-  };
-  visit(pkg.exports);
-  for (const field of ['main', 'module', 'types', 'typings']) if (typeof pkg[field] === 'string') entries.push(pkg[field]);
-  if (typeof pkg.browser === 'string') entries.push(pkg.browser);
-  else if (pkg.browser && typeof pkg.browser === 'object') for (const value of Object.values(pkg.browser)) if (typeof value === 'string' && value.startsWith('.')) entries.push(value);
-  for (const entry of entries) {
-    const relative = entry.replace(/^\.\//, '');
-    if (!relative || relative.split('/').some(part => part === '..' || part.startsWith('.')) || path.isAbsolute(relative) || relative.includes('\\')) throw new Error(`${pkg.name}: unsupported local package entry ${entry}`);
-    const pattern = new RegExp(`^${relative.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
-    if (!files.some(file => pattern.test(file))) throw new Error(`${pkg.name}: local package entry ${entry} is missing from source payload; compiled dependencies must expose portable source entries before export`);
-  }
-}
+export { assertSourceEntries } from './source-entries.ts';
 
 export function sourceInputs(source: string, owner: string) {
   const packages = new Map<string, string[]>();
