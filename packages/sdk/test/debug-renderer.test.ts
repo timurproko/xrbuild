@@ -49,8 +49,8 @@ for (const autoReset of [true, false]) {
     const topic = new RendererTopic(ch, { hostNow: () => 99, info: () => r.info, eyeSize: () => ({ width: 1920, height: 1080 }) });
     ch.setWatched([RENDERER_TOPIC]);
     const frame = (now: number) => {
-      r.render(100, 5000); topic.pass();
-      if (stereo) { r.render(100, 5000); topic.pass(); }
+      topic.beforePass(); r.render(100, 5000); topic.pass();
+      if (stereo) { topic.beforePass(); r.render(100, 5000); topic.pass(); }
       topic.frame(now);
     };
     for (let now = 0; now <= 260; now += 20) frame(now);
@@ -77,8 +77,8 @@ test('core.renderer: an app that resets its own counters keeps them; the topic s
   const topic = new RendererTopic(ch, { hostNow: () => 0, info: () => r.info, eyeSize: () => ({ width: 10, height: 10 }) });
   ch.setWatched([RENDERER_TOPIC]);
   for (let now = 0; now <= 260; now += 20) {
-    r.render(40, 400); topic.pass();
-    r.render(40, 400); topic.pass();
+    topic.beforePass(); r.render(40, 400); topic.pass();
+    topic.beforePass(); r.render(40, 400); topic.pass();
     topic.frame(now);
     if (now === 120) { r.info.render.calls = 0; r.info.render.triangles = 0; } // the app's own reset
   }
@@ -95,12 +95,46 @@ test('core.renderer: stops when nobody watches; watching again starts from zero'
   const r = stubRenderer(true);
   const topic = new RendererTopic(ch, { hostNow: () => 0, info: () => r.info, eyeSize: () => ({ width: 10, height: 10 }) });
   ch.setWatched([RENDERER_TOPIC]);
-  for (let now = 0; now <= 260; now += 20) { r.render(1, 1); topic.pass(); topic.frame(now); }
+  for (let now = 0; now <= 260; now += 20) { topic.beforePass(); r.render(1, 1); topic.pass(); topic.frame(now); }
   assert.equal(data(sent).length, 1);
   ch.setWatched([]);
-  for (let now = 280; now <= 800; now += 20) { r.render(1, 1); topic.pass(); topic.frame(now); }
+  for (let now = 280; now <= 800; now += 20) { topic.beforePass(); r.render(1, 1); topic.pass(); topic.frame(now); }
   assert.equal(data(sent).length, 1);
   topic.dispose();
   ch.setWatched([RENDERER_TOPIC]);
   assert.equal(topic.watched, false);
+});
+
+for (const stereo of [false, true]) {
+  test(`core.renderer: an app that resets its counters before every frame (${stereo ? 'stereo' : 'mono'}) reports that frame, not zero`, () => {
+    const { ch, sent } = fakeChannel();
+    const r = stubRenderer(false);
+    const topic = new RendererTopic(ch, { hostNow: () => 0, info: () => r.info, eyeSize: () => ({ width: 100, height: 100 }) });
+    ch.setWatched([RENDERER_TOPIC]);
+    for (let now = 0; now <= 260; now += 20) {
+      r.info.render.calls = r.info.render.triangles = 0; // the app's own reset at the start of each frame
+      topic.beforePass(); r.render(40, 400); topic.pass();
+      if (stereo) { topic.beforePass(); r.render(40, 400); topic.pass(); }
+      topic.frame(now);
+    }
+    const d = data(sent);
+    assert.equal(d.length, 1);
+    assert.equal(d[0].values.calls, stereo ? 80 : 40);
+    assert.equal(d[0].values.triangles, stereo ? 800 : 400);
+    assert.equal(r.info.render.calls, stereo ? 80 : 40, 'the app counter stays untouched');
+    assert.equal(r.info.autoReset, false);
+  });
+}
+
+test('core.renderer: without a baseline for a pass the whole counter is that pass', () => {
+  const { ch, sent } = fakeChannel();
+  const r = stubRenderer(false);
+  const topic = new RendererTopic(ch, { hostNow: () => 0, info: () => r.info, eyeSize: () => ({ width: 1, height: 1 }) });
+  ch.setWatched([RENDERER_TOPIC]);
+  for (let now = 0; now <= 260; now += 20) {
+    r.info.render.calls = r.info.render.triangles = 0;
+    r.render(40, 400); topic.pass();
+    topic.frame(now);
+  }
+  assert.equal(data(sent)[0].values.calls, 40);
 });

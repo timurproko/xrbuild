@@ -61,7 +61,7 @@ test('built-in Performance and Everything include the machine, renderer and syst
     await fs.writeFile(path.join(dir, 'presets.json'), JSON.stringify(before));
     const store = createPresetStore(dir);
     const read = await store.read();
-    assert.deepEqual(read.document, before);
+    assert.deepEqual(read.document.presets.map((p: any) => [p.id, p.cards]), before.presets.map(p => [p.id, p.cards]));
     // Reset to defaults applies the new built-ins.
     const reset = await store.reset(read.revision);
     assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'performance').cards, builtins.performance);

@@ -261,6 +261,7 @@ export class Xrb {
         eyeSize: () => { renderer.getDrawingBufferSize(size); return { width: this.view.stereo ? size.x / 2 : size.x, height: size.y }; },
       });
       this.rendererTopic = topic;
+      this.view.onBeforePass = () => topic.beforePass();
       this.view.onPass = () => topic.pass();
     }
     // The host's view can change while the app runs (control panel "2D mode", or setStereo below):
@@ -763,6 +764,7 @@ export class Xrb {
     const previousClipping = this.renderer.clippingPlanes;
     this.renderer.clippingPlanes = panelCropPlanes(panel, this.display);
     try {
+      this.rendererTopic?.beforePass();
       this.renderer.render(scene, this.xrCamera);
       this.rendererTopic?.pass();
     } finally {

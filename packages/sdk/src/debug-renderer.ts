@@ -4,7 +4,8 @@
 //
 // The SDK never changes the renderer's settings. With `info.autoReset` on (the three.js default) the counters restart
 // at every render() call, so the value read after a pass is that pass. With it off (the app resets the counters
-// itself) the counters keep growing and the topic adds the difference since its previous read.
+// itself) the counters only grow between the app's resets, so the topic reads them just before each pass (after any
+// reset the app did) and adds the growth during the pass.
 import type { DebugData, DebugDeclaration } from './protocol.ts';
 import { FRAME_SEND_MS, type FrameTopicChannel } from './debug-frame.ts';
 
@@ -40,7 +41,10 @@ export interface RendererTopicOptions {
   eyeSize: () => { width: number; height: number };
 }
 
-/** Publishes `core.renderer` while watched. Call `pass()` after every eye pass and `frame()` once per frame. */
+/**
+ * Publishes `core.renderer` while watched. Call `beforePass()` before and `pass()` after every eye pass, and `frame()`
+ * once per frame.
+ */
 export class RendererTopic {
   /** true while some client watches `core.renderer` */
   watched = false;
@@ -49,9 +53,9 @@ export class RendererTopic {
   private readonly off: () => void;
   private calls = 0;
   private triangles = 0;
-  /** counters at the previous read, for an app that disabled automatic reset; -1: not read yet */
-  private prevCalls = -1;
-  private prevTriangles = -1;
+  /** counters just before the current pass, for an app that disabled automatic reset; -1: not read */
+  private baseCalls = -1;
+  private baseTriangles = -1;
   private lastCalls = 0;
   private lastTriangles = 0;
   private intervalStart = -1;
@@ -64,22 +68,29 @@ export class RendererTopic {
     this.setWatched(channel.debugWatched.has(RENDERER_TOPIC));
   }
 
+  /** Just before one render() call: the baseline the pass is measured from (after any reset the app did). */
+  beforePass(): void {
+    if (!this.watched) return;
+    const info = this.options.info();
+    if (info.autoReset) {
+      this.baseCalls = this.baseTriangles = -1;
+      return;
+    }
+    this.baseCalls = info.render.calls;
+    this.baseTriangles = info.render.triangles;
+  }
+
   /** After one render() call (one eye, or both eyes of an XR frame): adds what it drew to this frame. */
   pass(): void {
     if (!this.watched) return;
     const info = this.options.info();
     const calls = info.render.calls, triangles = info.render.triangles;
-    if (info.autoReset) {
-      this.calls += calls;
-      this.triangles += triangles;
-      this.prevCalls = this.prevTriangles = -1;
-      return;
-    }
-    // Counters below the previous read: the app reset them since; count from zero.
-    this.calls += this.prevCalls >= 0 && calls >= this.prevCalls ? calls - this.prevCalls : calls;
-    this.triangles += this.prevTriangles >= 0 && triangles >= this.prevTriangles ? triangles - this.prevTriangles : triangles;
-    this.prevCalls = calls;
-    this.prevTriangles = triangles;
+    // With automatic reset the counters restarted at this render() call. Without it, the growth since beforePass();
+    // with no baseline, or counters below it (reset during the pass), the whole value is this pass.
+    const grew = (value: number, base: number) => !info.autoReset && base >= 0 && value >= base ? value - base : value;
+    this.calls += grew(calls, this.baseCalls);
+    this.triangles += grew(triangles, this.baseTriangles);
+    this.baseCalls = this.baseTriangles = -1;
   }
 
   /** The end of one frame at page time `now` (ms): its sums become the values sent next. */
@@ -120,7 +131,7 @@ export class RendererTopic {
     if (watched === this.watched) return;
     this.watched = watched;
     this.calls = this.triangles = this.lastCalls = this.lastTriangles = 0;
-    this.prevCalls = this.prevTriangles = -1;
+    this.baseCalls = this.baseTriangles = -1;
     this.intervalStart = -1;
   }
 }
