@@ -73,7 +73,7 @@ plugin `bin/`, builds, credentials and generated output stay ignored. A missing 
 or automatic starter app. Confirming "New project" creates the missing workspace files and only the requested app from
 [`templates/app`](templates/app); explicit settings/build actions create their needed user storage lazily. Apps depend on the standalone [`@app/runtime`](packages/runtime/README.md), including its React and UI entries.
 New apps contain a portable local runtime dependency: no core checkout path, environment variable or Vite source alias.
-Older workspace apps offer **Migrate app runtime**, with the changes recorded in the job log.
+Older workspace apps offer **Migrate app runtime**, with the exact changes recorded in the job log. Ambiguous API/schema changes are refused with file/line guidance; the legacy manifest is retained for existing readers rather than guessing filename rewrites. See [migration limits](packages/sdk/README.md#getting-the-sdk-into-an-app).
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 

@@ -22,7 +22,8 @@ const sdk = (pkg) => path.join(core, 'packages', pkg, 'src', 'index.ts');
 export default defineConfig({base:'./',plugins:[react()],resolve:{alias:{'@xr-build/react':sdk('react'),'@xr-build/sdk':sdk('sdk'),'@xr-build/ui-kit':sdk('ui-kit')},dedupe:['three','react','react-dom','@react-three/fiber']},server:{fs:{allow:[searchForWorkspaceRoot(process.cwd()), core]}},build:{target:'es2022'}});
 `;
 async function root(t: TestContext) {
-  const dir = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'app-migration-'));
+  // Windows TEMP may be an 8.3 alias; Vite's HTML proxy must use the same real root as its module graph.
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'app-migration-')));
   t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 })); return dir;
 }
 test('explicit migration logs a diff, preserves settings and builds outside core with no core variable', { timeout: 90000 }, async t => {
@@ -34,14 +35,22 @@ test('explicit migration logs a diff, preserves settings and builds outside core
   const manifest = await fs.readFile(path.join(dir, 'xrb-project.json'), 'utf8');
   await fs.writeFile(path.join(dir, 'vite.config.js'), oldConfig);
   const main = path.join(dir, 'src/main.tsx');
-  await fs.writeFile(main, (await fs.readFile(main, 'utf8')).replaceAll('mountApp', 'mountXrbApp').replaceAll('@app/runtime/react', '@xr-build/react'));
+  const modern = await fs.readFile(main, 'utf8');
+  const legacySource = modern.replaceAll('mountApp', 'mountXrbApp').replaceAll('@app/runtime/react', '@xr-build/react');
+  await fs.writeFile(main, legacySource);
   const p = (await readProject(dir, 'example', 'unsorted'))!, lines: string[] = [];
+  await assert.rejects(migrateApp(REPO, workspace, p, { line: line => lines.push(line) }), /src\/main.tsx:.*mountXrbApp.*contracts/);
+  assert.equal(await fs.readFile(main, 'utf8'), legacySource, 'structural legacy API migration is refused, not guessed');
+  assert.equal(lines.length, 0); await assert.rejects(fs.access(path.join(dir, 'app.json')));
+  // The author explicitly updates structural API use sites. Binding-only SDK migration is then safe.
+  await fs.writeFile(main, modern + "\nimport { createXrb } from '@xr-build/sdk'; void createXrb;\n");
   assert.equal(await fs.readFile(path.join(dir, 'xrb-project.json'), 'utf8'), manifest, 'discovery did not rewrite anything');
   await migrateApp(REPO, workspace, p, { line: line => lines.push(line) });
   assert.equal(await fs.readFile(path.join(dir, 'app.json'), 'utf8'), manifest);
   assert.equal(await needsAppMigration((await readProject(dir, 'example', 'unsorted'))!), false);
-  await assert.rejects(fs.access(path.join(dir, 'xrb-project.json')));
-  assert.ok(lines.some(line => line.includes('--- src/main.tsx') && line.includes('+import { mountApp')));
+  assert.equal(await fs.readFile(path.join(dir, 'xrb-project.json'), 'utf8'), manifest, 'legacy manifest is retained, never removed behind authored readers');
+  assert.ok(lines.some(line => line.includes('--- src/main.tsx') && line.includes('+import { createRuntime as createXrb')));
+  assert.ok(lines.some(line => line.includes('legacy file retained')));
   assert.ok(lines.findIndex(line => line.includes('--- vite.config.js')) < lines.findIndex(line => line.startsWith('migrated ')));
   const env = { ...process.env }; delete env.XRB_CORE;
   const run = (args: string[]) => process.platform === 'win32' ? exec('cmd.exe', ['/d','/s','/c',`corepack pnpm ${args.join(' ')}`], { cwd: dir, env }) : exec('corepack', ['pnpm', ...args], { cwd: dir, env });
@@ -74,7 +83,7 @@ test('migration preserves relative file references, Vite entries and external CS
   await fs.rename(path.join(dir, 'src/icon.js'), path.join(dir, 'src/xrb-icon.js'));
   await fs.writeFile(path.join(dir, 'src/xrb_colors.js'), 'export const colour="red";');
   const main = path.join(dir, 'src/main.tsx');
-  const source = (await fs.readFile(main, 'utf8')).replaceAll('mountApp', 'mountXrbApp').replaceAll('@app/runtime/react', '@xr-build/react').replace("'./icon.js'", "'./xrb-icon.js'") + '\nimport {colour} from "./xrb_colors.js";document.body.classList.add("xrb-card");document.body.dataset.colour=colour;\n';
+  const source = (await fs.readFile(main, 'utf8')).replace("'./icon.js'", "'./xrb-icon.js'") + '\nimport {createXrb} from "@xr-build/sdk";void createXrb;import {colour} from "./xrb_colors.js";document.body.classList.add("xrb-card");document.body.dataset.colour=colour;\n';
   await fs.writeFile(main, source);
   const vite = oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{main:'index.html',icon:'src/xrb-icon.js'}}}");
   await fs.writeFile(path.join(dir, 'vite.config.js'), vite);
@@ -112,12 +121,12 @@ test('only runtime module references and API tokens change, not authored string 
   const source = `import { createXrb } from '@xr-build/sdk';\nconst label='@xr-build/sdk';const filename='./xrb-icon.js';const selector='xrb-card';\n`;
   const result = neutralAppSource(source);
   assert.equal(neutralAppSource(`type T=import('@xr-build/sdk').Xrb;`), `type T=import('@app/runtime').Runtime;`);
-  assert.equal(neutralAppSource(`const entry=require.resolve('@xr-build/sdk');`), `const entry=require.resolve('@app/runtime');`);
-  assert.match(result, /import \{ createRuntime \} from '@app\/runtime'/);
+  assert.throws(() => neutralAppSource(`const entry=require.resolve('@xr-build/sdk');`, 'resolve.js'), /resolve.js:1:.*Dynamic\/CommonJS/);
+  assert.match(result, /import \{ createRuntime as createXrb \} from '@app\/runtime'/);
   assert.match(result, /label='@xr-build\/sdk'/); assert.match(result, /filename='\.\/xrb-icon\.js'/); assert.match(result, /selector='xrb-card'/);
   const config = neutralViteConfig(oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{xrb:'src/xrb-icon.js'}}}"));
   assert.match(config, /input:\{xrb:'src\/xrb-icon\.js'\}/);
-  assert.throws(() => neutralAppSource('const xrb=1;const runtime=2;'), /collide with identifier runtime/);
+  assert.equal(neutralAppSource('const xrb=1;const runtime=2;'), 'const xrb=1;const runtime=2;');
 });
 
 test('unsupported inline runtime source refuses the entire migration before any app write', async t => {
@@ -128,7 +137,7 @@ test('unsupported inline runtime source refuses the entire migration before any 
   const html = '<script type="module">import {createXrb} from "@xr-build/sdk";</script>';
   await fs.writeFile(path.join(dir, 'index.html'), html);
   const before = await fs.readFile(path.join(dir, 'package.json'), 'utf8');
-  await assert.rejects(migrateApp(REPO, workspace, (await readProject(dir, 'example', 'unsorted'))!, { line() {} }), /Inline runtime source/);
+  await assert.rejects(migrateApp(REPO, workspace, (await readProject(dir, 'example', 'unsorted'))!, { line() {} }), /index.html:1:.*unresolved reference @xr-build\/sdk/);
   assert.equal(await fs.readFile(path.join(dir, 'index.html'), 'utf8'), html);
   assert.equal(await fs.readFile(path.join(dir, 'package.json'), 'utf8'), before);
   await assert.rejects(fs.access(path.join(dir, 'app.json'))); await assert.rejects(fs.access(path.join(dir, 'runtime')));
