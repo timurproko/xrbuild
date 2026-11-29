@@ -19,8 +19,8 @@ test('managed built/dev preview and native scopes expose only the active project
   assert.equal((await f.request('GET', endpoint)).json['bundled:ui-kit'].theme, 'accent');
   // Built and cross-port dev previews share this exact token/session/route authority.
   for (const origin of [f.server.url, 'http://127.0.0.1:5173/']) {
-    const href = new URL(origin); href.searchParams.set('xrb-panel', f.server.url); href.searchParams.set('xrb-project', 'launcher');
-    href.searchParams.set('xrb-preview-route', route); href.searchParams.set('xrb-preview-token', 'token'); href.searchParams.set('xrb-preview-session', 'session');
+    const href = new URL(origin); href.searchParams.set('app-panel', f.server.url); href.searchParams.set('app-project', 'launcher');
+    href.searchParams.set('app-preview-route', route); href.searchParams.set('app-preview-token', 'token'); href.searchParams.set('app-preview-session', 'session');
     const connection = await connectComponentSettings(saved.json.manifest, { href: href.href });
     assert.deepEqual(connection.props, { theme: 'accent' }); connection.dispose();
     const crossOrigin = await fetch(new URL(endpoint, f.server.url), { headers: { origin: new URL(origin).origin } });
@@ -35,7 +35,7 @@ test('managed built/dev preview and native scopes expose only the active project
     assert.equal((await f.request('GET', native.replace('native-run', 'retired'))).status, 404);
     assert.equal((await f.request('GET', endpoint)).status, 404);
     for (const origin of ['https://app.local/index.html', 'http://127.0.0.1:5173/']) {
-      const href = new URL(origin); href.searchParams.set('xrb-panel', f.server.url); href.searchParams.set('xrb-project', 'launcher'); href.searchParams.set('xrb-hand-profile-run', 'native-run');
+      const href = new URL(origin); href.searchParams.set('app-panel', f.server.url); href.searchParams.set('app-project', 'launcher'); href.searchParams.set('app-hand-profile-run', 'native-run');
       const connection = await connectComponentSettings(saved.json.manifest, { href: href.href });
       assert.deepEqual(connection.props, { theme: 'accent' }); connection.dispose();
     }

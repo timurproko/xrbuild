@@ -183,11 +183,11 @@ test('an installed immersive app enters the session at once (autoEnter), without
   await xrb.exitXR();
 });
 
-test('the start address ?xrb-xr=enter asks for auto-enter; other pages wait for Enter', () => {
-  assert.equal(wantsAutoEnter('?xrb-xr=enter'), true);
-  assert.equal(wantsAutoEnter('?a=1&xrb-xr=enter'), true);
+test('the start address ?app-xr=enter asks for auto-enter; other pages wait for Enter', () => {
+  assert.equal(wantsAutoEnter('?app-xr=enter'), true);
+  assert.equal(wantsAutoEnter('?a=1&app-xr=enter'), true);
   assert.equal(wantsAutoEnter(''), false);
-  assert.equal(wantsAutoEnter('?xrb-xr=off'), false);
+  assert.equal(wantsAutoEnter('?app-xr=off'), false);
 });
 
 test('without autoEnter the session waits, and a granted session (sessiongranted) starts it', async () => {

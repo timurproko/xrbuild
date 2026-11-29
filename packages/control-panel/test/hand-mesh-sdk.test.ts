@@ -19,7 +19,7 @@ test('real fake sidecar draws two mid-detail meshes through standard SDK drawing
     for (let i = 0; i < 200 && run.status === 'Starting'; i++) await wait(10);
     const renderer = { domElement: { style: {}, addEventListener() {}, removeEventListener() {} }, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {} } as any;
     const host = { version: 2, stereo: false, handMeshRuntimeJson: JSON.stringify(descriptor), display: { widthM: .6, heightM: .34, tiltRad: 0, pixelsW: 1280, pixelsH: 720 }, eye: { width: 1280, height: 720 }, channel: { url: 'ws://fake' }, hostNow: () => performance.now() };
-    Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?xrb-hand=native' }, __XRB_HOST__: host,
+    Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?app-hand=native' }, __XRB_HOST__: host,
       fetch: (url: string, init: RequestInit) => fetcher(url, { ...init, headers: { ...init.headers, origin: 'https://app.local' } }) });
     FakeSocket.all.length = 0;
     app = createXrbApp(renderer, { autoStart: false, xrb: { pointer: false, hands: { smoothing: false, prediction: false } } });
@@ -28,7 +28,7 @@ test('real fake sidecar draws two mid-detail meshes through standard SDK drawing
     let group: THREE.Object3D | undefined;
     for (let i = 0; i < 80; i++) {
       socket.receive(handsMessage(hands, performance.now())); app.xrb.render(app.scene, app.camera);
-      group = app.xrb.handsObject.getObjectByName('xrb-hand-mesh');
+      group = app.xrb.handsObject.getObjectByName('app-hand-mesh');
       if (group?.children.length === 2) break;
       await wait(5);
     }

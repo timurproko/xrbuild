@@ -20,7 +20,7 @@ test('modern managed SDK keeps a pinch hold through quality, reprepare, None, re
   const descriptor = await run.start(p), renderer = { domElement: { style: {}, addEventListener() {}, removeEventListener() {} }, xr: { isPresenting: false, getSession: () => null }, setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {} } as any;
   let app: ReturnType<typeof createXrbApp> | null = null;
   try {
-    Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?xrb-hand=native' },
+    Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?app-hand=native' },
       __XRB_HOST__: { version: 2, stereo: false, handMeshRuntimeJson: JSON.stringify(descriptor), display: { widthM: .6, heightM: .34, tiltRad: 0, pixelsW: 1280, pixelsH: 720 }, eye: { width: 1280, height: 720 }, channel: { url: 'ws://fake' }, hostNow: () => performance.now() },
       fetch: (url: string, init: RequestInit) => fetcher(url, { ...init, headers: { ...init.headers, origin: 'https://app.local' } }) });
     FakeSocket.all.length = 0;
@@ -28,7 +28,7 @@ test('modern managed SDK keeps a pinch hold through quality, reprepare, None, re
     app = makeApp(); let socket = FakeSocket.all.at(-1)!; socket.open();
     const points = openHand([0, 0, .1]);
     const render = () => { socket.receive(handsMessage([{ id: 1, keypoints: points }], performance.now())); app!.xrb.render(app!.scene, app!.camera); };
-    const meshCount = () => ((app!.xrb.handsObject.getObjectByName('xrb-hand-mesh')?.children[0] as THREE.Mesh | undefined)?.geometry.getAttribute('position').count ?? 0);
+    const meshCount = () => ((app!.xrb.handsObject.getObjectByName('app-hand-mesh')?.children[0] as THREE.Mesh | undefined)?.geometry.getAttribute('position').count ?? 0);
     const until = async (condition: () => boolean) => { for (let i = 0; i < 250; i++) { render(); if (condition()) return; await wait(5); } assert.fail(JSON.stringify(run.state())); };
     await until(() => meshCount() === 3);
     const object = app.scene.clone(false); object.position.copy(app.xrb.sceneHands[0].pinchPoint); app.scene.add(object);
@@ -39,7 +39,7 @@ test('modern managed SDK keeps a pinch hold through quality, reprepare, None, re
     for (const showJoints of [true, false]) for (const showBones of [true, false]) {
       app.xrb.handsObject.applyAppearance({ showJoints, showBones, opacity: 0 }); render();
       assert.equal(app.xrb.handsObject.children[0].visible, showJoints); assert.equal(app.xrb.handsObject.children[1].visible, showBones);
-      const skin = app.xrb.handsObject.getObjectByName('xrb-hand-mesh')!.children[0] as THREE.Mesh;
+      const skin = app.xrb.handsObject.getObjectByName('app-hand-mesh')!.children[0] as THREE.Mesh;
       const material = skin.material as THREE.MeshStandardMaterial;
       assert.equal(material.opacity, 1); assert.equal(material.transparent, false); assert.equal(material.depthWrite, true); assert.equal(material.side, 0);
       assert.equal(events.slice(at).includes('end'), false); assert.deepEqual(app.xrb.currentHands[0].keypoints, before);

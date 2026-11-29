@@ -83,7 +83,7 @@ test('embedded projects use durable normal settings and immutable builds without
   const effective = await f.bundled(), output = await effectiveProjectOutput(f.core, f.workspace, effective);
   assert.ok(!output.entry.startsWith(effective.dir));
   const preview = await f.request('GET', `/preview/bundled%3Asample/@${output.generation}/`);
-  assert.equal(preview.status, 200, preview.text); assert.match(preview.text, /xrb-app-icon/);
+  assert.equal(preview.status, 200, preview.text); assert.match(preview.text, /app-icon/);
   const review = await reviewWorkingCache({ core: f.core, workspace: f.workspace, project: effective });
   assert.deepEqual(review.candidates, []);
   await assert.rejects(cleanWorkingCache({ core: f.core, workspace: f.workspace, project: effective }, { revision: review.revision, generations: [path.basename(path.dirname(effective.workingRoot!))], confirm: true }), /unsafe|stale/);
@@ -276,7 +276,7 @@ for (const handPreset of ['default', 'p-personal']) test(`legacy snapshots adopt
   // Ambiguous legacy build/source declarations cannot be safely overwritten.
   next.version = 1; delete next.baseline; delete next.outputKey; await fs.writeFile(record, JSON.stringify(next));
   await f.write(path.join(updated.dir, 'xrb-project.json'), { ...updated.manifest, entry: 'custom-output' });
-  await assert.rejects(prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled()), /xrb-project.json:entry.*conflicting/);
+  await assert.rejects(prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled()), /app.json:entry.*conflicting/);
   assert.equal(JSON.parse(await fs.readFile(record, 'utf8')).working, next.working);
 });
 
@@ -569,7 +569,7 @@ test('embedded publication and web packaging refresh installed sources and use n
   let done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(response.json.id)!); assert.equal(done.state, 'done', done.error ?? '');
   assert.match(published, /publication-inputs[\\/]p-[a-zA-Z0-9]{6}[\\/]inputs[\\/]app$/);
   const publishedHtml = await fs.readFile(path.join(published, 'index.html'), 'utf8');
-  assert.match(publishedHtml, /current publication source/); assert.match(publishedHtml, /__XRB_HAND_POLICY__="off"/);
+  assert.match(publishedHtml, /current publication source/); assert.match(publishedHtml, /__APP_HAND_POLICY__="off"/);
   await f.write(path.join(f.source, 'dist/index.html'), '<html><head></head><body>current package source</body></html>');
   const before = (await buildInventory(f.core)).fingerprint;
   response = await f.request('POST', '/api/projects/bundled%3Asample/package', {});

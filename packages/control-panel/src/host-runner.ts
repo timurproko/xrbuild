@@ -401,13 +401,13 @@ export class HostRunner extends EventEmitter {
       if (req.mode === 'dev') {
         const devUrl = new URL(await this.startDev(req));
         if (req.panelUrl) {
-          devUrl.searchParams.set('xrb-panel', req.panelUrl);
-          devUrl.searchParams.set('xrb-project', req.projectId);
+          devUrl.searchParams.set('app-panel', req.panelUrl);
+          devUrl.searchParams.set('app-project', req.projectId);
         }
-        if (req.mouseEnabled !== undefined) devUrl.searchParams.set('xrb-mouse', req.mouseEnabled ? '1' : '0');
-        if (req.cursor) devUrl.searchParams.set('xrb-cursor', req.cursor);
-        if (req.handPolicy) devUrl.searchParams.set('xrb-hand', req.handPolicy);
-        if (req.handProfileRunId) devUrl.searchParams.set('xrb-hand-profile-run', req.handProfileRunId);
+        if (req.mouseEnabled !== undefined) devUrl.searchParams.set('app-mouse', req.mouseEnabled ? '1' : '0');
+        if (req.cursor) devUrl.searchParams.set('app-cursor', req.cursor);
+        if (req.handPolicy) devUrl.searchParams.set('app-hand', req.handPolicy);
+        if (req.handProfileRunId) devUrl.searchParams.set('app-hand-profile-run', req.handProfileRunId);
         args.push(`--url=${devUrl.href}`);
       } else {
         await fs.access(path.join(req.entryDir, 'index.html')).catch(() => {

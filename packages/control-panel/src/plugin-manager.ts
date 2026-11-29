@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { MANIFEST, validateManifest, type ProjectKind } from './projects.ts';
+import { manifestFile as findManifest, MANIFEST, validateManifest, type ProjectKind } from './projects.ts';
 import { handProviderDeclarations, type HandProviderDeclaration } from './hand-provider-contract.ts';
 import { handMeshDeclaration, type HandMeshDeclaration } from './hand-mesh-contract.ts';
 import { pythonDeclaration, type PythonDeclaration } from './python-env.ts';
@@ -142,7 +142,7 @@ async function sampleProject(workspace: string, pluginId: string, value: unknown
   }
   const dirReal = await fs.realpath(dir), relative = path.relative(rootReal, dirReal);
   if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error(`${pluginId}: panel sample ${sample.id} escapes its plugin`);
-  const manifestFile = path.join(dirReal, MANIFEST), manifestStat = await fs.lstat(manifestFile).catch(() => null);
+  const manifestFile = path.join(dirReal, await findManifest(dirReal)), manifestStat = await fs.lstat(manifestFile).catch(() => null);
   if (!manifestStat?.isFile() || manifestStat.isSymbolicLink() || manifestStat.nlink !== 1 || manifestStat.size > 65536) throw new Error(`${pluginId}: panel sample ${sample.id} has no regular ${MANIFEST}`);
   let manifest: unknown;
   try { manifest = JSON.parse((await fs.readFile(manifestFile, 'utf8')).replace(/^﻿/, '')); }

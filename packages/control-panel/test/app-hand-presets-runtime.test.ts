@@ -52,7 +52,7 @@ test('native runs freeze the app preset and Launcher children inherit it instead
   assert.equal(meshChoice.enabled, false, 'managed mesh uses the launch preset snapshot');
   assert.equal(config.input, 'simulated'); assert.equal(config.handProfile.sizeFactor, .8); assert.equal(config.handProfileRun.profile.sizeFactor, .8);
   const html = await fetch(appLaunchUrl(`${f.base}/preview/child/`, { returnUrl: nativeRoot })).then(r => r.text());
-  assert.match(html, /__XRB_HAND_POLICY__="native"/); assert.match(html, /"sizeFactor":0.8/); assert.doesNotMatch(html, /"sizeFactor":1.3/);
+  assert.match(html, /__APP_HAND_POLICY__="native"/); assert.match(html, /"sizeFactor":0.8/); assert.doesNotMatch(html, /"sizeFactor":1.3/);
   f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
   await f.app.panel.run(child, 'built'); assert.equal(config.handProfile.sizeFactor, 1.3);
   // A missing id silently resolves Default; it never rewrites the manifest.
@@ -77,7 +77,7 @@ test('publication and staged packages embed one resolved snapshot and never carr
   await writeHandPresetState(f.core, f.workspace, id, (await readHandPreset(f.core, f.workspace, id)).state.revision, () => ({ sizeFactor: .6 }));
   const published = await f.panel.publicationApp(p, p.manifest, selection.handPolicy, selection.handProfile);
   const html = await fs.readFile(path.join(published, 'index.html'), 'utf8');
-  assert.match(html, /"sizeFactor":1.2/); assert.match(html, /__XRB_HAND_PROFILE_FROZEN__=true/); assert.doesNotMatch(html, /handMeshRuntime/);
+  assert.match(html, /"sizeFactor":1.2/); assert.match(html, /__APP_HAND_PROFILE_FROZEN__=true/); assert.doesNotMatch(html, /handMeshRuntime/);
   const nativeId = await f.preset('Native', 'simulated', .9), native = await f.project('native', nativeId);
   const nativeSelection = await f.panel.effectiveSelection(native.manifest, 'native');
   const staged = await stagePackagerInputs({ app: path.join(native.dir, 'dist'), runtimeDir: path.join(f.core, 'native/host/build/Release'), plugins: [], selection: nativeSelection, handPolicy: nativeSelection.handPolicy, config: { input: nativeSelection.input, inputs: nativeSelection.inputs, display: 'desktop', platform: '', plugins: {} },
@@ -86,5 +86,5 @@ test('publication and staged packages embed one resolved snapshot and never carr
   await mutateHandPresets(f.core, f.workspace, 'delete', nativeId, { revision: (await readHandPresetsState(f.core, f.workspace)).revision });
   assert.equal((staged.config as any).handProfile.sizeFactor, .9);
   assert.equal((staged.config as any).handMeshRuntime, undefined);
-  assert.match(await fs.readFile(path.join(staged.app, 'index.html'), 'utf8'), /__XRB_HAND_PROFILE_FROZEN__=true/);
+  assert.match(await fs.readFile(path.join(staged.app, 'index.html'), 'utf8'), /__APP_HAND_PROFILE_FROZEN__=true/);
 });

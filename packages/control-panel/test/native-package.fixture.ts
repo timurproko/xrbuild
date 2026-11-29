@@ -44,7 +44,7 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
     out: path.join(root, 'output'), workDir: path.join(root, 'work'), log: message => { messages.push(message); t.diagnostic(message); },
   }, staged);
   assert.ok(result.sizeBytes > 0);
-  if (process.env.XRB_TEST_EXPECT_APP_WARNINGS === '1') assert.ok(messages.some(message => message.startsWith('warning: app/') && message.includes('neutral-app-runtime')), 'real SDK branding warnings must be visible in the package job');
+  assert.ok(!messages.some(message => /warning:.*(?:branding|build-tool|neutral-app-runtime)/i.test(message)), 'real app packages must produce zero branding warnings');
   assert.equal((await fs.stat(result.file)).nlink, 1);
   if (process.env.XRB_TEST_PACKAGE_APP) {
     const scripts = (await fs.readdir(app, { recursive: true })).filter(file => file.endsWith('.js'));

@@ -37,9 +37,9 @@ test('preview stamps effective bundled inputs in both directions and retains the
     server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening');
     const base = `http://127.0.0.1:${port}`;
     const document = async (url: string) => { const r = await fetch(url); assert.equal(r.status, 200, await r.clone().text()); return r.text(); };
-    assert.match(await document(base + '/preview/bundled%3Ademo/?xrb-hand=webxr'), /__XRB_HAND_POLICY__="webxr"/);
+    assert.match(await document(base + '/preview/bundled%3Ademo/?app-hand=webxr'), /__APP_HAND_POLICY__="webxr"/);
     await setInputs(['mouse']);
-    assert.match(await document(base + '/preview/bundled%3Ademo/?xrb-hand=webxr'), /__XRB_HAND_POLICY__="off"/, 'query policy cannot enable input disabled by effective personal settings');
+    assert.match(await document(base + '/preview/bundled%3Ademo/?app-hand=webxr'), /__APP_HAND_POLICY__="off"/, 'query policy cannot enable input disabled by effective personal settings');
 
     server.panel.launchBrowser = async () => ({} as never);
     server.panel.runner.startPreview = async (_request, _mode, launch) => { await launch(null); };
@@ -49,12 +49,12 @@ test('preview stamps effective bundled inputs in both directions and retains the
     };
     await setInputs(['hand']); const handRun = await launch();
     await setInputs(['mouse']); await f.choose({ owner: 'core', id: 'simulated' });
-    assert.match(await document(handRun), /__XRB_HAND_POLICY__="webxr"/, 'later settings/source changes do not rewrite this launch decision');
-    const foreign = new URL(handRun); foreign.searchParams.set('xrb-preview-token', 'wrong-token');
-    assert.match(await document(foreign.href), /__XRB_HAND_POLICY__="off"/, 'a foreign token cannot borrow the launch snapshot');
+    assert.match(await document(handRun), /__APP_HAND_POLICY__="webxr"/, 'later settings/source changes do not rewrite this launch decision');
+    const foreign = new URL(handRun); foreign.searchParams.set('app-preview-token', 'wrong-token');
+    assert.match(await document(foreign.href), /__APP_HAND_POLICY__="off"/, 'a foreign token cannot borrow the launch snapshot');
     const offRun = await launch();
     await setInputs(['hand']); await f.choose({ owner: 'core', id: 'webxr' });
-    assert.match(await document(offRun), /__XRB_HAND_POLICY__="off"/, 'the off snapshot cannot be enabled by later settings either');
+    assert.match(await document(offRun), /__APP_HAND_POLICY__="off"/, 'the off snapshot cannot be enabled by later settings either');
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'xrb-project.json'), 'utf8')), original);
   } finally { await server?.close(); await f.close(); }
 });
@@ -82,12 +82,12 @@ test('publication always resolves browser context even when the selected package
     await saveHandAdjustments(f.core, f.workspace, { sizeFactor: 1.1 }, (await readHandsState(f.core, f.workspace)).revision);
     const job = await panel.publish(p), done = await panel.jobs.wait(job);
     assert.equal(done.state, 'done', done.error ?? '');
-    assert.match(published, /__XRB_HAND_POLICY__="webxr"/);
-    assert.doesNotMatch(published, /__XRB_HAND_POLICY__="native"/);
+    assert.match(published, /__APP_HAND_POLICY__="webxr"/);
+    assert.doesNotMatch(published, /__APP_HAND_POLICY__="native"/);
     assert.equal(p.manifest!.target, undefined, 'publishing did not rewrite the desktop package selection');
-    assert.match(published, /"sizeFactor":1.1/); assert.match(published, /__XRB_HAND_PROFILE_FROZEN__=true/);
+    assert.match(published, /"sizeFactor":1.1/); assert.match(published, /__APP_HAND_PROFILE_FROZEN__=true/);
     const sourceBeforeVersioned = await fs.readFile(path.join(dir, 'dist/index.html'), 'utf8');
-    assert.doesNotMatch(sourceBeforeVersioned, /__XRB_HAND_PROFILE__/);
+    assert.doesNotMatch(sourceBeforeVersioned, /__APP_HAND_PROFILE__/);
     (panel.publishers.found[0].publisher as any).releases = { catalog: async () => ({ revision: 'fixture', releases: [] }),
       publish: async input => { published = await fs.readFile(path.join(input.app, 'index.html'), 'utf8'); return { releaseId: 'release-1', version: '1.0.0' }; } };
     const versioned = await panel.publish(p, { version: '1.0.0', expectedRevision: 'fixture' });

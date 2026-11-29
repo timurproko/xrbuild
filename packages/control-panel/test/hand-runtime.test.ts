@@ -58,16 +58,16 @@ test('checked browser package snapshots carry a bounded policy without modifying
     const staged = await stagePackagerInputs({ handProfile: profile, app, runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: 'webxr',
       projectName: 'Example', identity: {}, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} }, path.join(root, 'snapshot'));
     const document = await fs.readFile(path.join(staged.app, 'index.html'), 'utf8');
-    assert.ok(document.indexOf('__XRB_HAND_POLICY__="webxr"') < document.indexOf('type="module"'));
+    assert.ok(document.indexOf('__APP_HAND_POLICY__="webxr"') < document.indexOf('type="module"'));
     assert.equal(await fs.readFile(path.join(app, 'index.html'), 'utf8'), html);
     assert.equal(staged.handPolicy, 'webxr');
     assert.equal(document.includes('workspace'), false);
     assert.equal(handPolicyDocument(document, 'webxr', profile), document, 'restaging is idempotent');
-    assert.ok(document.includes('__XRB_HAND_PROFILE_FROZEN__=true'));
+    assert.ok(document.includes('__APP_HAND_PROFILE_FROZEN__=true'));
     assert.ok(document.includes('"sizeFactor":0.7')); profile.sizeFactor = 1.3;
     assert.ok((await fs.readFile(path.join(staged.app, 'index.html'), 'utf8')).includes('"sizeFactor":0.7'));
     assert.ok(!/runId|revision|token|scope|config\/hands/.test(document));
-    assert.ok(handPolicyDocument(document, 'off').includes('__XRB_HAND_POLICY__="off"'));
+    assert.ok(handPolicyDocument(document, 'off').includes('__APP_HAND_POLICY__="off"'));
     assert.throws(() => handPolicyDocument(html, 'unbounded' as never), /Invalid/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

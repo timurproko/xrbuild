@@ -1,4 +1,4 @@
-# @xr-build/ui-kit
+# @app/runtime/ui
 
 Basic hand-operated controls for three.js apps on 3D displays: button (pill and
 round), switch, segmented control, slider and stepped slider, dial, trackball and text label.
@@ -6,32 +6,32 @@ Every control is a `THREE.Group` with a title and a status line, sized in metres
 one metre with the UI Kit's world mapping; any other mapping works, the SDK core converts).
 
 ```ts
-import { createXrb } from '@xr-build/sdk';
-import { Button, Slider } from '@xr-build/ui-kit';
+import { createRuntime } from '@app/runtime';
+import { Button, Slider } from '@app/runtime/ui';
 
-const xrb = createXrb(renderer, { mapping: { mode: 'world', center: new THREE.Vector3(), scale: 1 }, pointer: false });
+const runtime = createRuntime(renderer, { mapping: { mode: 'world', center: new THREE.Vector3(), scale: 1 }, pointer: false });
 const button = new Button({ title: 'Button', shape: 'pill', text: 'Press' });
 const slider = new Slider({ title: 'Slider', value: 0.5, length: 0.13 });
 scene.add(button, slider);
-for (const c of [button, slider]) c.attach(xrb.interaction);   // hands through the SDK's interaction core
-xrb.bindMouse();                                               // the same controls with the mouse
-scene.add(xrb.cursorObject);                                   // where the mouse points, visible on a 3D display
+for (const c of [button, slider]) c.attach(runtime.interaction);   // hands through the SDK's interaction core
+runtime.bindMouse();                                               // the same controls with the mouse
+scene.add(runtime.cursorObject);                                   // where the mouse points, visible on a 3D display
 
 button.on('click', (e) => console.log(e.source));   // 'hand' | 'mouse'
 slider.on('change', (e) => console.log(e.value));
 
 function animate(now) {
   for (const c of controls) c.update(dt);
-  xrb.render(scene, camera);
+  runtime.render(scene, camera);
 }
 ```
 
 ## React components (optional)
 
-Import `@xr-build/ui-kit/react` inside an SDK-hosted `mountXrbApp` tree. The root entry still exports the imperative classes and does not import React.
+Import `@app/runtime/ui/react` inside an SDK-hosted `mountApp` tree. The root entry still exports the imperative classes and does not import React.
 
 ```tsx
-import { Button, Slider, Board } from '@xr-build/ui-kit/react';
+import { Button, Slider, Board } from '@app/runtime/ui/react';
 
 export function Controls() {
   return <Board width={0.597} height={0.336}>
@@ -45,7 +45,7 @@ The optional entry exports Board, Button, Switch, Segmented, Slider, Dial, Track
 
 Adapters attach existing SDK targets, never duplicate their mesh events. They update once per SDK frame with delta capped at 0.1 seconds, including stereo; Dialog alone updates its internal Close button. Callback changes retain object identity/capture. Unmount removes subscriptions/capture and disposes construction-owned geometry, materials and textures, not consumer-added children or the SDK renderer. Theme visuals remain separate from input behavior; no settings registry or persistence is included.
 
-For source aliases, match `@xr-build/ui-kit/react` exactly to `packages/ui-kit/src/react/index.ts` before the imperative root alias. Also alias `@xr-build/react` to `packages/react/src/index.ts` and deduplicate `three`, `react`, `react-dom`, `@react-three/fiber`. Use the React bridge's pinned versions and JSX tooling. Run `pnpm --filter @xr-build/ui-kit test:react` for the component fixtures.
+These are subpath entries of the standalone `@app/runtime` dependency, with no core source aliases. Deduplicate `three`, `react`, `react-dom` and `@react-three/fiber`; use the React bridge's pinned versions and JSX tooling. The previous `@xr-build/ui-kit` package is a deprecated core alias. Run `pnpm --filter @xr-build/ui-kit test:react` for its compatibility component fixtures.
 
 Imperative callers retain chainable `on`; `off(type, handler)` selectively removes one listener, and `subscribe(type, handler)` returns an idempotent unsubscribe function. `detach()` is reversible; `dispose()` is final and idempotent. Only construction-owned resources are disposed.
 
@@ -80,7 +80,7 @@ Both styles cover every variant and state, including Dialog's Close button. They
 ### Selecting and switching a theme
 
 ```tsx
-import { UiKitThemeProvider, Button } from '@xr-build/ui-kit/react';
+import { UiKitThemeProvider, Button } from '@app/runtime/ui/react';
 
 <UiKitThemeProvider theme="accent">
   <Button title="Action" shape="pill" text="Press" />
@@ -131,7 +131,7 @@ end or when the hand is gone past the grace period. The mouse goes through the s
 ## Tuning
 
 All thresholds come from the SDK's `DEFAULT_TUNING` (hover distance 5 cm, poke margin 1 cm, pinch
-radius 5 cm, ...): override for the app with `createXrb(renderer, { interaction: { tuning: { ... } } })`.
+radius 5 cm, ...): override for the app with `createRuntime(renderer, { interaction: { tuning: { ... } } })`.
 Reachable sizes with the defaults: every poke area is at least 3 cm across (outline + 1 cm margin
 each side), pinch handles engage within 5 cm. `TUNING.ease` in `theme.ts` is animation only.
 

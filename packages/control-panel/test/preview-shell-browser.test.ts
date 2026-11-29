@@ -56,7 +56,7 @@ test('real browser Escape only returns; explicit close relay rejects foreign sou
         await panel.panel.runner.stop();
       }
       const launcher = new URL(await launch(true)), scope = {
-        type: 'xrb-preview-close', route: launcher.searchParams.get('xrb-preview-route'), token: launcher.searchParams.get('xrb-preview-token'), session: launcher.searchParams.get('xrb-preview-session'),
+        type: 'app-preview-close', route: launcher.searchParams.get('app-preview-route'), token: launcher.searchParams.get('app-preview-token'), session: launcher.searchParams.get('app-preview-session'),
       };
       const wrapper = new URL('fullscreen-preview.html', panel.url);
       for (const [key, value] of Object.entries({ target: launcher.href, route: scope.route, token: scope.token, session: scope.session })) wrapper.searchParams.set(key, value!);

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>XR Build host channel check</title>
+<title>App runtime host channel check</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0f14; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; }
@@ -12,13 +12,13 @@
 <p id="capability" style="position:fixed;bottom:0;z-index:1;color:#c8d0d8;background:#0b0f14;font:14px system-ui">Archived diagnostic: a compatible host/provider must be selected explicitly. No capture starts from this page.</p>
 <canvas id="c"></canvas>
 <script>
-// Checks window.__XRB_HOST__ and the host channel. Logs HOSTINFO synchronously
+// Checks window.__APP_HOST__ and the host channel. Logs HOSTINFO synchronously
 // (before the first animation frame), then plots the eye X position over the
-// last 10 s, in both eye halves. Move your head sideways in front of the XR Build:
+// last 10 s, in both eye halves. Move your head sideways in front of the App runtime:
 // the trace should follow within a frame or two.
-const host = window.__XRB_HOST__;
+const host = window.__APP_HOST__;
 let firstFrameSeen = false;
-console.log(`HOSTINFO sync=${!firstFrameSeen} ${host ? JSON.stringify({ stereo: host.stereo, display: host.display, eye: host.eye, frozen: Object.isFrozen(host) || !Object.getOwnPropertyDescriptor(window, '__XRB_HOST__').writable }) : 'missing'}`);
+console.log(`HOSTINFO sync=${!firstFrameSeen} ${host ? JSON.stringify({ stereo: host.stereo, display: host.display, eye: host.eye, frozen: Object.isFrozen(host) || !Object.getOwnPropertyDescriptor(window, '__APP_HOST__').writable }) : 'missing'}`);
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -81,7 +81,7 @@ function drawEye(x0, w, h) {
   ctx.strokeStyle = eyes?.stale ? '#d9534f' : '#5bd18b'; ctx.stroke();
   ctx.fillStyle = '#c8d0d8'; ctx.font = `${Math.round(w / 45)}px system-ui`;
   const d = host?.display;
-  ctx.fillText(host ? `panel ${(d.widthM * 1000).toFixed(0)} x ${(d.heightM * 1000).toFixed(0)} mm, tilt ${(d.tiltRad * 57.3).toFixed(0)} deg, eye ${host.eye.width}x${host.eye.height}` : 'no __XRB_HOST__', x0 + 20, 50);
+  ctx.fillText(host ? `panel ${(d.widthM * 1000).toFixed(0)} x ${(d.heightM * 1000).toFixed(0)} mm, tilt ${(d.tiltRad * 57.3).toFixed(0)} deg, eye ${host.eye.width}x${host.eye.height}` : 'no __APP_HOST__', x0 + 20, 50);
   ctx.fillText(eyes ? `eye centre x ${(((eyes.l[0] + eyes.r[0]) / 2) * 100).toFixed(1)} cm, z ${(((eyes.l[2] + eyes.r[2]) / 2) * 100).toFixed(1)} cm${eyes.stale ? '  (stale)' : ''}` : 'waiting for eyes...', x0 + 20, 50 + w / 35);
   ctx.restore();
 }

@@ -1,4 +1,5 @@
 packages:
+  - '.app-runtime'
   - 'projects/*/*'
   - 'plugins/*'
   - 'plugins/*/*'

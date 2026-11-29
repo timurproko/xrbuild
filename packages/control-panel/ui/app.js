@@ -860,6 +860,7 @@ function openMenu(x, y, projectId) {
   menu.querySelector('[data-act="rename"]').hidden = !p?.manifest;  // a broken manifest can only be deleted
   menu.querySelector('[data-act="favicon"]').hidden = !p?.manifest;
   menu.querySelector('[data-act="rebuild-app"]').hidden = p?.manifest?.kind !== 'app' || !p.manifest.scripts?.build;
+  menu.querySelector('[data-act="migrate-runtime"]').hidden = !p?.manifest || !p.legacyRuntime || p.origin === 'bundled' || !!p.running;
   const deletion = menu.querySelector('[data-act="delete"]');
   deletion.hidden = p?.origin === 'bundled' || !!p?.running;
   // Archive for live projects, Unarchive for archived ones
@@ -983,9 +984,17 @@ $('#ctx-menu').addEventListener('click', (e) => {
   closeMenu();
   if (act === 'rename') startRename(id);
   if (act === 'rebuild-app') rebuildApp(id).catch(report);
+  if (act === 'migrate-runtime') migrateRuntime(id).catch(report);
   if (act === 'delete') deleteProject(id).catch(report);
   if (act === 'archive') archiveProject(id).catch(report);
 });
+
+async function migrateRuntime(id) {
+  if (!confirm('Migrate this app to a standalone runtime? Imports, Vite config and the project filename will change. The job records the diff. Commit or back up local changes first.')) return;
+  const job = await api('POST', `${projectUrl(id)}/migrate-runtime`);
+  state.jobs.set(job.id, { ...job, lines: [] });
+  renderJobsSoon();
+}
 
 async function rebuildApp(id) {
   const job = await api('POST', `${projectUrl(id)}/rebuild-app`);
@@ -1804,7 +1813,7 @@ const flatMode = (p) => appRunOption('flat', p);
 const fullscreenMode = (p) => appRunOption('fullscreen', p);
 const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
 const previewTokenKey = (p) => `panel.previewToken.${p.id}`;
-const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('xrb-preview-projection');
+const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');
 function signalPreviewProjection(p, flat) {
   const route = previewPath(p), projection = flat ? 'orthographic' : 'perspective';
   previewProjectionChannel?.postMessage({ route, projection });
@@ -2876,7 +2885,7 @@ const NO_3D_ICON = 'This app has no 3D icon. Choose a PNG instead.';
 
 function loadStudioPreview(url) {
   const preview = new URL(url, location.href);
-  preview.searchParams.set('xrb-icon', '512');
+  preview.searchParams.set('app-icon', '512');
   preview.searchParams.set('interactive', '');
   preview.searchParams.set('paused', '');
   studio.frameOrigin = preview.origin;
@@ -3067,12 +3076,12 @@ $('#studio-reset').addEventListener('click', () => {
     drawCrop();
     return;
   }
-  $('#studio-frame').contentWindow?.postMessage({ type: 'xrb-icon:reset' }, studio.frameOrigin);
+  $('#studio-frame').contentWindow?.postMessage({ type: 'app-icon:reset' }, studio.frameOrigin);
 });
 
 $('#studio-pause').addEventListener('click', () => {
   studioPause(!studio.paused);
-  $('#studio-frame').contentWindow?.postMessage({ type: 'xrb-icon:pause', paused: studio.paused }, studio.frameOrigin);
+  $('#studio-frame').contentWindow?.postMessage({ type: 'app-icon:pause', paused: studio.paused }, studio.frameOrigin);
 });
 
 $('#studio').addEventListener('close', () => {
@@ -3087,7 +3096,7 @@ window.addEventListener('message', (e) => {
   const frame = $('#studio-frame');
   if (e.source !== frame.contentWindow || e.origin !== studio.frameOrigin) return;
   const m = e.data;
-  if (m?.type === 'xrb-icon:hello') {
+  if (m?.type === 'app-icon:hello') {
     clearTimeout(studio.helloTimer);
     studioMessage(null);
     studioControls(true, true);
@@ -3095,9 +3104,9 @@ window.addEventListener('message', (e) => {
     if (m.canPause) {
       studioPause(true);
       // Also pause older SDK versions that do not recognise the preview's paused URL flag.
-      frame.contentWindow?.postMessage({ type: 'xrb-icon:pause', paused: true }, studio.frameOrigin);
+      frame.contentWindow?.postMessage({ type: 'app-icon:pause', paused: true }, studio.frameOrigin);
     }
-  } else if (m?.type === 'xrb-icon:png' || m?.type === 'xrb-icon:error') {
+  } else if (m?.type === 'app-icon:png' || m?.type === 'app-icon:error') {
     const done = studio.pending.get(m.id);
     studio.pending.delete(m.id);
     done?.(m);
@@ -3109,10 +3118,10 @@ async function studioCapture() {
   const id = studio.nextId++;
   const reply = await new Promise((resolve, reject) => {
     studio.pending.set(id, resolve);
-    $('#studio-frame').contentWindow.postMessage({ type: 'xrb-icon:capture', id }, studio.frameOrigin);
+    $('#studio-frame').contentWindow.postMessage({ type: 'app-icon:capture', id }, studio.frameOrigin);
     setTimeout(() => reject(new Error('the app did not answer the capture')), 5000);
   });
-  if (reply.type === 'xrb-icon:error') throw new Error(reply.message);
+  if (reply.type === 'app-icon:error') throw new Error(reply.message);
   return reply.png;
 }
 

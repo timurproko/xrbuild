@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   plugins: [react()],
-  resolve: { dedupe: ['three', 'react', 'react-dom', '@react-three/fiber'] },
+  resolve: { dedupe: ['@app/runtime', 'three', 'react', 'react-dom', '@react-three/fiber'] },
   build: {
     target: 'es2022',
     rollupOptions: {

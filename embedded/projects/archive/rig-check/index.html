@@ -15,7 +15,7 @@
 // Interactive stage 1 rig check. Everything is drawn into both eye halves so it is
 // seen in 3D; questions are answered by clicking Yes / No with the mouse.
 // Answers and measurements are logged as RIG-* lines (they land in the host log).
-const host = window.__XRB_HOST__;
+const host = window.__APP_HOST__;
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],

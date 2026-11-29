@@ -1,6 +1,6 @@
 // Launcher-authored decoration. Shared controls come only from the UI Kit app export.
 import * as THREE from 'three';
-import { COLORS, material, roundedBox, roundedDisc, setVisualComposition } from '@xr-build/ui-kit';
+import { COLORS, material, roundedBox, roundedDisc, setVisualComposition } from '@app/runtime/ui';
 export function disposeObject(root) {
   const resources = new Set();
   root.traverse(object => {
@@ -25,11 +25,11 @@ export function wrapLines(text, maxLength, maxLines = 2) {
   return lines.slice(0, maxLines).join('\n');
 }
 export function brandVisual() {
-  const glyphs = { X:['10001','01010','00100','01010','10001'], R:['11110','10001','11110','10100','10010'], B:['11110','10001','11110','10001','11110'], U:['10001','10001','10001','10001','01110'], I:['11111','00100','00100','00100','11111'], L:['10000','10000','10000','10000','11111'], D:['11110','10001','10001','10001','11110'] };
+  const glyphs = { A:['01110','10001','11111','10001','10001'], P:['11110','10001','11110','10000','10000'], S:['01111','10000','01110','00001','11110'] };
   const group = new THREE.Group(), cell = 0.00148;
   const glyphMaterial = material(COLORS.accent, { roughness:0.38, metalness:0.12 });
   let x = 0;
-  for (const character of 'XR BUILD') {
+  for (const character of 'APPS') {
     if (character === ' ') { x += cell * 3; continue; }
     const rows = glyphs[character];
     for (let row=0;row<rows.length;row++) for (let column=0;column<rows[row].length;column++) {

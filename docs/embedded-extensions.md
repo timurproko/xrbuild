@@ -362,7 +362,7 @@ Static projects need no build script; their user-owned output can be finalized i
 The first writable action copies validated public inputs, excluding installed/generated/Git/common credential state,
 into the durable tree described above. Later builds reuse it without discarding source edits. Frozen installation disables
 dependency lifecycle hooks, validates installed link ownership and builds transitive local prerequisites before the selected
-script. `XRB_CORE` selects core sources; workspace/package-manager/Git configuration is isolated to the working tree.
+script. The core supplies a checked self-contained `.app-runtime` workspace dependency inside each writable snapshot; apps use ordinary package exports without core source aliases. Workspace/package-manager/Git configuration is isolated to the working tree.
 No user/private workspace packages are enrolled. Unsupported changes to package declarations/locks must be corrected
 explicitly. These are cooperating-tool ownership guards, not an execution sandbox or confidentiality/export audit.
 
@@ -516,16 +516,14 @@ Rebuild the host after this change: deterministic source-path mapping for the ho
 reference remove local checkout/cache paths without deleting field-debug symbols from the user build store. The manual/
 nightly native lane packages the actual compiled host, CEF resources and bundled synthetic provider, without launching
 an app or device; ordinary PR CI does not substitute synthetic fixtures for that native package check.
-App-file branding under `app/` is explicitly **warning-only in this PR**, so current SDK apps, including Launcher,
-package successfully. Warnings name each staged file and reason in the package job output; authored bundles are not
-silently scrubbed. Roadmap step 2 (`neutral-app-runtime`, PR #79) must migrate the apps and restore blocking app-branding
-checks. Completeness, author paths in any file, undeclared/changed files, non-app build-tool markers and all other
-non-app leak checks stay blocking. The native fixture accepts `XRB_TEST_PACKAGE_APP` to package a real built app;
-`XRB_TEST_EXPECT_APP_WARNINGS=1` also requires visible migration warnings in that run.
-Package deployment stamping uses neutral `__APP_HAND_*` globals, read by the SDK alongside its legacy in-panel aliases.
+App-file branding under `app/` is **blocking**, including filenames, text and binary strings. Shipped apps use the
+standalone `@app/runtime`; the real built Launcher packages with zero branding warnings. Authored bundles are never
+scrubbed. Completeness, author paths in any file, undeclared/changed files and non-app build-tool markers remain
+blocking. The native fixture accepts `XRB_TEST_PACKAGE_APP` to package a real built app and requires zero branding warnings.
+Package and preview deployment stamping use neutral `__APP_HAND_*` globals. Deprecated core SDK aliases adapt legacy globals.
 Only known generated favicon/card/description tags are translated to `app-icon.png`, `app-card` and `data-app-*` on the
 copy; authored bundles remain checked under the explicit policy above.
-Source/browser preview and existing publication metadata are unchanged.
+Source/browser previews use neutral launch keys and generated metadata. Publishers expose `.app-publications.json` alongside the historical inventory endpoint; existing release storage and history stay unchanged.
 
 Targets retain `name`, `target`, `validate`, `build` and optional setup hooks. `build` receives only staged input paths,
 portable metadata and a frozen `stagedTree` inventory/fingerprint, never plugin source/dependency roots. Async-local

@@ -33,7 +33,7 @@ test('a newly created Unsorted project resolves Hand and shows SDK hands from fa
     assert.deepEqual(project.manifest!.inputs, ['mouse']);
     assert.equal(project.manifest!.plugins, undefined); assert.equal(project.manifest!.platformSettings, undefined);
     const source = await fs.readFile(path.join(dir, 'src/main.tsx'), 'utf8');
-    assert.match(source, /mountXrbApp\(document\.body/); assert.doesNotMatch(source, /handsObject|runtimeName|nativePinch|handCapabilities/);
+    assert.match(source, /mountApp\(document\.body/); assert.doesNotMatch(source, /handsObject|runtimeName|nativePinch|handCapabilities/);
     await saveManifest(dir, { ...project.manifest!, inputs: ['mouse', 'hand'] }, project.manifestMtimeMs);
     project = (await readProject(dir, 'fresh-hand', 'unsorted'))!;
     const plugin = path.join(root, 'plugins/input-fixture'); await fs.mkdir(path.join(plugin, 'bin'), { recursive: true });
@@ -53,7 +53,7 @@ test('a newly created Unsorted project resolves Hand and shows SDK hands from fa
     assert.deepEqual(embeddedConfig.inputs, config.inputs, 'Unsorted and embedded apps use the same resolved input path');
 
     FakeSocket.all.length = 0;
-    Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?xrb-hand=native' },
+    Object.assign(g, { innerWidth: 1280, innerHeight: 720, WebSocket: FakeSocket, location: { search: '?app-hand=native' },
       __XRB_HOST__: { version: 2, stereo: false, switchable: false, display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 1280, pixelsH: 720 },
         eye: { width: 1280, height: 720 }, channel: { url: 'ws://127.0.0.1:1/fake' }, hostNow: () => performance.now() },
     });
@@ -67,7 +67,7 @@ test('a newly created Unsorted project resolves Hand and shows SDK hands from fa
     assert.equal(app.xrb.currentHands.length, 1); assert.equal(app.xrb.sceneHands.length, 1);
     assert.equal(app.xrb.handsObject.visible, true);
     assert.equal((app.xrb.handsObject.children[0] as THREE.InstancedMesh).count, 21);
-    assert.ok(r.rendered.some(scene => scene.getObjectByName('xrb-hands') === app!.xrb.handsObject));
+    assert.ok(r.rendered.some(scene => scene.getObjectByName('app-hands') === app!.xrb.handsObject));
     assert.equal(app.scene.children.filter(child => child === app!.xrb.handsObject).length, 1);
     app.scene.add(app.xrb.handsObject); // Existing apps that attach it explicitly do not get duplicates.
     assert.equal(app.scene.children.filter(child => child === app!.xrb.handsObject).length, 1);
@@ -96,7 +96,7 @@ test('a newly created Unsorted project resolves Hand and shows SDK hands from fa
 test('Launcher, UI Kit and the template use the same managed API without hand-provider assumptions', async () => {
   for (const relative of ['templates/app/src/main.tsx', 'embedded/projects/core/launcher/src/main.tsx', 'embedded/projects/core/ui-kit/src/main.tsx']) {
     const source = await fs.readFile(path.join(core, relative), 'utf8');
-    assert.match(source, /mountXrbApp\(document\.body/);
+    assert.match(source, /mountApp\(document\.body/);
     assert.doesNotMatch(source, /runtimeName|handCapabilities|nativePinch|nativeGrab|getHostInfo|__XRB_HOST__/);
     assert.doesNotMatch(source, /scene\.add\(xrb\.handsObject/);
   }

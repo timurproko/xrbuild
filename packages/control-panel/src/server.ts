@@ -257,6 +257,7 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
     errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
     manifestMtimeMs: p.manifestMtimeMs,
+    legacyRuntime: p.origin !== 'bundled' && await (await import('./app-migration.ts')).needsAppMigration(p),
     manifestRevision: p.origin === 'bundled' ? embeddedManifestRevision(p, runSettings?.value?.revision) : undefined,
     entryExists: webBuildMs !== null,
     webBuildMs,
@@ -421,7 +422,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const asset = await projectPath(owner, relative);
         if ((await fs.stat(asset)).isDirectory()) await projectFile(owner, `${relative}/index.html`);
       }
-      if ((!file || file === 'index.html') && !url.searchParams.has('xrb-icon')) {
+      if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
@@ -431,7 +432,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     if (method === 'GET' && ['/vendor/three.module.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
       // Fixed core viewer dependencies, never a plugin build or arbitrary package path.
-      const require = createRequire(path.join(core, 'packages', 'sdk', 'package.json'));
+      const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
       return url.pathname === '/vendor/three.module.js'
         ? serveStatic(res, path.dirname(require.resolve('three')), 'three.module.js')
         : serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js');
@@ -439,7 +440,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
       // Exact core dependency closure only; no arbitrary source/package serving or build on navigation.
-      const source = await fs.readFile(path.join(core, 'packages', 'sdk', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
+      const source = await fs.readFile(path.join(core, 'packages', 'runtime', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
       res.end(stripTypeScriptTypes(source).replace(/(from\s*['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2'));
       return;

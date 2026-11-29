@@ -148,14 +148,14 @@ export async function mergeSourceFiles(core: string, projects: string, oldRoot: 
 interface ManagedSources { version: 1; baseline: string; files: Record<string, { before: string | null; after: string }> }
 function managedPaths(relative: string, manifest: Manifest) {
   const entry = path.join(relative, manifest.entry ?? defaultEntry(manifest.kind)).split(path.sep).join('/');
-  return [`${entry}/index.html`, `${entry}/xrb-app-icon.png`];
+  return [`${entry}/index.html`, `${entry}/app-icon.png`];
 }
 async function managedRecord(work: string, baseline: string, relative: string): Promise<ManagedSources> {
   const file = await containedPath(work, 'managed-sources.json').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
   if (!file) return { version: 1, baseline, files: {} };
   const value = await buildJson(file) as ManagedSources;
   const managedName = (name: string) => name.startsWith(`${relative}/`) && !name.includes('\\') && !name.includes(':')
-    && name.split('/').every(part => part && part !== '.' && part !== '..') && /\/(?:index\.html|xrb-app-icon\.png)$/.test(name);
+    && name.split('/').every(part => part && part !== '.' && part !== '..') && /\/(?:index\.html|app-icon\.png)$/.test(name);
   if (value.version !== 1 || value.baseline !== baseline || !object(value.files) || Object.keys(value.files).length > 128
     || Object.entries(value.files).some(([name, v]) => !managedName(name) || !object(v) || v.before !== null && !/^[a-f0-9]{64}$/.test(v.before) || !/^[a-f0-9]{64}$/.test(v.after))) throw new Error('Invalid managed source-finalization state');
   return value;

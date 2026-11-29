@@ -24,27 +24,27 @@ export const CORE_TOPICS = Object.freeze({
   'core.cameras': { op: 'declare', topic: 'core.cameras', title: 'Cameras', group: 'Input', kind: 'images', fields: [] },
 });
 
-const STYLE_ID = 'xrb-debug-cards-style';
+const STYLE_ID = 'app-debug-cards-style';
 const STYLE = `
-.xrb-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
-.xrb-debug-card-head{display:flex;align-items:baseline;gap:8px;min-width:0}
-.xrb-debug-card-title{font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#5b6677)}
-.xrb-debug-card-group{font-size:.72rem;color:var(--muted,#5b6677);opacity:.8}
-.xrb-debug-card-tools{margin-left:auto;display:flex;gap:4px}
-.xrb-debug-card-note{margin:0;font-size:.76rem;color:var(--muted,#5b6677)}
-.xrb-debug-card[data-state="unavailable"] .xrb-debug-card-body{opacity:.45}
-.xrb-debug-card[data-state="unavailable"] .xrb-debug-card-note{color:var(--warn,#9a6200)}
-.xrb-debug-value{font-family:var(--font-mono,ui-monospace,Consolas,monospace);font-variant-numeric:tabular-nums}
-.xrb-debug-good{color:var(--ok,#23724a)}.xrb-debug-warn{color:var(--warn,#9a6200)}.xrb-debug-bad{color:var(--err,#b0261d)}
-.xrb-debug-headline{display:flex;align-items:baseline;gap:6px}.xrb-debug-headline .xrb-debug-value{font-size:1.6rem;font-weight:600;line-height:1}
-.xrb-debug-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px 12px}
-.xrb-debug-fact{display:grid;gap:1px}.xrb-debug-fact span:last-child{font-size:.7rem;color:var(--muted,#5b6677)}
-.xrb-debug-metric{display:grid;grid-template-columns:minmax(80px,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;gap:8px}
-.xrb-debug-metric-label{color:var(--muted,#5b6677)}
-.xrb-debug-record{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}.xrb-debug-record dt{color:var(--muted,#5b6677)}.xrb-debug-record dd{margin:0;text-align:right}
-.xrb-debug-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
-.xrb-debug-image{position:relative;display:grid;gap:2px}.xrb-debug-image canvas{width:100%;height:auto;border-radius:4px;background:#000}
-.xrb-debug-image span{font-size:.7rem;color:var(--muted,#5b6677)}
+.app-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
+.app-debug-card-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.app-debug-card-title{font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#5b6677)}
+.app-debug-card-group{font-size:.72rem;color:var(--muted,#5b6677);opacity:.8}
+.app-debug-card-tools{margin-left:auto;display:flex;gap:4px}
+.app-debug-card-note{margin:0;font-size:.76rem;color:var(--muted,#5b6677)}
+.app-debug-card[data-state="unavailable"] .app-debug-card-body{opacity:.45}
+.app-debug-card[data-state="unavailable"] .app-debug-card-note{color:var(--warn,#9a6200)}
+.app-debug-value{font-family:var(--font-mono,ui-monospace,Consolas,monospace);font-variant-numeric:tabular-nums}
+.app-debug-good{color:var(--ok,#23724a)}.app-debug-warn{color:var(--warn,#9a6200)}.app-debug-bad{color:var(--err,#b0261d)}
+.app-debug-headline{display:flex;align-items:baseline;gap:6px}.app-debug-headline .app-debug-value{font-size:1.6rem;font-weight:600;line-height:1}
+.app-debug-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px 12px}
+.app-debug-fact{display:grid;gap:1px}.app-debug-fact span:last-child{font-size:.7rem;color:var(--muted,#5b6677)}
+.app-debug-metric{display:grid;grid-template-columns:minmax(80px,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;gap:8px}
+.app-debug-metric-label{color:var(--muted,#5b6677)}
+.app-debug-record{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}.app-debug-record dt{color:var(--muted,#5b6677)}.app-debug-record dd{margin:0;text-align:right}
+.app-debug-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.app-debug-image{position:relative;display:grid;gap:2px}.app-debug-image canvas{width:100%;height:auto;border-radius:4px;background:#000}
+.app-debug-image span{font-size:.7rem;color:var(--muted,#5b6677)}
 `;
 function installStyle(doc) {
   if (!doc?.head || doc.getElementById?.(STYLE_ID)) return;
@@ -78,7 +78,7 @@ const clear = (element) => { while (element.firstChild) element.removeChild(elem
 /** createCards(charts) -> the library bound to the shared chart primitives ({ graph, bars, meter, tone }). */
 export function createCards(charts) {
   const { graph, bars, tone } = charts;
-  const toneClass = (field, value) => { const t = tone(value, field?.good, field?.warn); return t ? ` xrb-debug-${t}` : ''; };
+  const toneClass = (field, value) => { const t = tone(value, field?.good, field?.warn); return t ? ` app-debug-${t}` : ''; };
 
   /** Generic metrics: each field's value with unit, coloured by thresholds, and its recent history. */
   function metricsCard() {
@@ -86,11 +86,11 @@ export function createCards(charts) {
     return {
       mount(element, declaration) {
         const doc = element.ownerDocument;
-        root = el(doc, 'div', 'xrb-debug-metrics');
+        root = el(doc, 'div', 'app-debug-metrics');
         element.appendChild(root);
         rows = (declaration.fields ?? []).map((field) => {
-          const row = el(doc, 'div', 'xrb-debug-metric'), value = el(doc, 'span', 'xrb-debug-value', '–'), chart = el(doc, 'div', 'xrb-debug-metric-chart');
-          row.append(el(doc, 'span', 'xrb-debug-metric-label', field.label ?? field.key), value, chart);
+          const row = el(doc, 'div', 'app-debug-metric'), value = el(doc, 'span', 'app-debug-value', '–'), chart = el(doc, 'div', 'app-debug-metric-chart');
+          row.append(el(doc, 'span', 'app-debug-metric-label', field.label ?? field.key), value, chart);
           root.appendChild(row);
           return { field, value, chart: graph(chart, { height: 22, capacity: 60, good: field.good, warn: field.warn, max: field.max, series: [{ key: field.key }] }) };
         });
@@ -99,7 +99,7 @@ export function createCards(charts) {
         for (const row of rows) {
           const v = values?.[row.field.key];
           row.value.textContent = formatValue(v, row.field.unit);
-          row.value.className = `xrb-debug-value${toneClass(row.field, v)}`;
+          row.value.className = `app-debug-value${toneClass(row.field, v)}`;
           row.chart.update({ [row.field.key]: finite(v) ? v : null });
         }
       },
@@ -113,10 +113,10 @@ export function createCards(charts) {
     return {
       mount(element, declaration) {
         const doc = element.ownerDocument;
-        root = el(doc, 'dl', 'xrb-debug-record');
+        root = el(doc, 'dl', 'app-debug-record');
         element.appendChild(root);
         rows = (declaration.fields ?? []).map((field) => {
-          const value = el(doc, 'dd', 'xrb-debug-value', '–');
+          const value = el(doc, 'dd', 'app-debug-value', '–');
           root.append(el(doc, 'dt', '', field.label ?? field.key), value);
           return { field, value };
         });
@@ -132,8 +132,8 @@ export function createCards(charts) {
     return {
       mount(element) {
         const doc = element.ownerDocument;
-        root = el(doc, 'div', 'xrb-debug-images');
-        note = el(doc, 'p', 'xrb-debug-card-note', 'No stream');
+        root = el(doc, 'div', 'app-debug-images');
+        note = el(doc, 'p', 'app-debug-card-note', 'No stream');
         root.appendChild(note);
         element.appendChild(root);
       },
@@ -144,7 +144,7 @@ export function createCards(charts) {
         note?.remove(); note = null;
         let slot = slots.get(image.stream);
         if (!slot) {
-          const box = el(doc, 'div', 'xrb-debug-image'), canvas = doc.createElement('canvas'), label = el(doc, 'span');
+          const box = el(doc, 'div', 'app-debug-image'), canvas = doc.createElement('canvas'), label = el(doc, 'span');
           box.style.order = String(image.stream);
           box.append(canvas, label);
           root.appendChild(box);
@@ -179,17 +179,17 @@ export function createCards(charts) {
     return {
       mount(element, declaration) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.frame'].fields.find(f => f.key === key);
-        root = el(doc, 'div', 'xrb-debug-frame');
-        const headline = el(doc, 'div', 'xrb-debug-headline'), fps = el(doc, 'span', 'xrb-debug-value', '–'), frame = el(doc, 'span', 'xrb-debug-card-group', '– ms per frame');
-        headline.append(fps, el(doc, 'span', 'xrb-debug-card-group', 'fps'), frame);
-        const facts = el(doc, 'div', 'xrb-debug-facts'), cells = {};
+        root = el(doc, 'div', 'app-debug-frame');
+        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', '–'), frame = el(doc, 'span', 'app-debug-card-group', '– ms per frame');
+        headline.append(fps, el(doc, 'span', 'app-debug-card-group', 'fps'), frame);
+        const facts = el(doc, 'div', 'app-debug-facts'), cells = {};
         for (const key of ['avgFps', 'low1', 'low01', 'renderMs', 'latencyMs']) {
-          const cell = el(doc, 'div', 'xrb-debug-fact'), value = el(doc, 'span', 'xrb-debug-value', '–');
+          const cell = el(doc, 'div', 'app-debug-fact'), value = el(doc, 'span', 'app-debug-value', '–');
           cell.append(value, el(doc, 'span', '', field(key)?.label ?? key));
           facts.appendChild(cell);
           cells[key] = { value, field: field(key) };
         }
-        const chart = el(doc, 'div', 'xrb-debug-frame-chart');
+        const chart = el(doc, 'div', 'app-debug-frame-chart');
         root.append(headline, chart, facts);
         element.appendChild(root);
         const ms = field('frameMs');
@@ -200,11 +200,11 @@ export function createCards(charts) {
         if (!parts) return;
         const v = values ?? {};
         parts.fps.textContent = formatValue(v.fps);
-        parts.fps.className = `xrb-debug-value${toneClass(parts.fields.fps, v.fps)}`;
+        parts.fps.className = `app-debug-value${toneClass(parts.fields.fps, v.fps)}`;
         parts.frame.textContent = `${formatValue(v.frameMs)} ms per frame`;
         for (const [key, cell] of Object.entries(parts.cells)) {
           cell.value.textContent = formatValue(v[key], cell.field?.unit);
-          cell.value.className = `xrb-debug-value${toneClass(cell.field, v[key])}`;
+          cell.value.className = `app-debug-value${toneClass(cell.field, v[key])}`;
         }
         if (finite(v.frameMs)) frames.update(v.frameMs);
       },
@@ -225,11 +225,11 @@ export function createCards(charts) {
   function mountTopicCard(element, topic, { client, running = () => !!client?.connected, unavailableReason = defaultReason } = {}) {
     const doc = element.ownerDocument;
     installStyle(doc);
-    const root = el(doc, 'section', 'xrb-debug-card');
+    const root = el(doc, 'section', 'app-debug-card');
     root.dataset.topic = topic;
-    const head = el(doc, 'header', 'xrb-debug-card-head'), title = el(doc, 'span', 'xrb-debug-card-title', topic), group = el(doc, 'span', 'xrb-debug-card-group', ''), tools = el(doc, 'span', 'xrb-debug-card-tools');
+    const head = el(doc, 'header', 'app-debug-card-head'), title = el(doc, 'span', 'app-debug-card-title', topic), group = el(doc, 'span', 'app-debug-card-group', ''), tools = el(doc, 'span', 'app-debug-card-tools');
     head.append(title, group, tools);
-    const body = el(doc, 'div', 'xrb-debug-card-body'), note = el(doc, 'p', 'xrb-debug-card-note', '');
+    const body = el(doc, 'div', 'app-debug-card-body'), note = el(doc, 'p', 'app-debug-card-note', '');
     root.append(head, body, note);
     element.appendChild(root);
     let card = null, mountedWith = '', seen = false, lastValues = null;

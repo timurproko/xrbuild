@@ -7,9 +7,9 @@ import { canonicalFuturePath, nativeDirectory } from './plugin-artifacts.ts';
 import { containedPath, withinRoot } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
 import type { JobContext } from './jobs.ts';
-import { copyAppRuntime, RUNTIME_PACKAGE } from './app-runtime.ts';
+import { assertAppRuntime, copyAppRuntime, RUNTIME_PACKAGE } from './app-runtime.ts';
 
-const OMIT = new Set([RUNTIME_PACKAGE, '.git', '.gitmodules', '.xrbuild', '.artifacts', '.xrb', 'node_modules', 'dist', 'build', 'builds', 'coverage', '.cache', '.vite', 'recordings', 'logs', 'third_party']);
+const OMIT = new Set(['.app-runtime', '.git', '.gitmodules', '.xrbuild', '.artifacts', '.xrb', 'node_modules', 'dist', 'build', 'builds', 'coverage', '.cache', '.vite', 'recordings', 'logs', 'third_party']);
 const omit = (name: string) => OMIT.has(name.toLowerCase()) || /^\.xrb-manifest-.*\.tmp$/i.test(name) || /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(name);
 export const inputHash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const scriptName = (value: unknown): value is string => typeof value === 'string' && /^\w[\w:.-]*$/.test(value);
@@ -129,8 +129,10 @@ export async function prepareEmbeddedSnapshot(core: string, workspace: string, r
   if (before.fingerprint !== (await embeddedInputs(core, excluded)).fingerprint || (await buildInventory(snapshot, true, excluded)).fingerprint !== before.sourceFingerprint) throw new Error('Bundled inputs changed while copying; rebuild again');
   const config = path.join(work, 'user.npmrc'), globalConfig = path.join(work, 'global.npmrc');
   await fs.writeFile(config, '', { flag: 'wx' }); await fs.writeFile(globalConfig, '', { flag: 'wx' });
-  const declaration = await embeddedDeclaration(core, snapshot);
-  if (declaration.patterns.includes(RUNTIME_PACKAGE)) await copyAppRuntime(core, workspace, path.join(snapshot, RUNTIME_PACKAGE));
+  if (before.files.includes('pnpm-workspace.yaml')) {
+    const declaration = await embeddedDeclaration(core, snapshot);
+    if (declaration.patterns.includes(RUNTIME_PACKAGE)) await copyAppRuntime(core, workspace, path.join(snapshot, RUNTIME_PACKAGE));
+  }
   return { ...embeddedSnapshotRunner(core, workspace, work, snapshot), markWorking };
 }
 
@@ -145,8 +147,13 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
     if (process.platform === 'win32') await ctx.run('cmd.exe', ['/d', '/s', '/c', `corepack pnpm ${args.join(' ')}`], { cwd, env });
     else await ctx.run('corepack', ['pnpm', ...args], { cwd, env });
   };
+  const verifyRuntime = async () => {
+    const declaration = await embeddedDeclaration(core, snapshot);
+    if (declaration.patterns.includes(RUNTIME_PACKAGE)) await assertAppRuntime(core, await containedPath(snapshot, RUNTIME_PACKAGE));
+  };
   return { work, snapshot, env,
     async install(ctx: JobContext) {
+      await verifyRuntime();
       ctx.line('Installing the frozen public embedded workspace in a writable snapshot (dependency lifecycle scripts disabled).');
       await pnpm(ctx, ['install', '--frozen-lockfile', '--ignore-scripts', '--ignore-pnpmfile', '--config.package-import-method=copy'], snapshot);
       const inspect = async (dir: string) => {
@@ -160,12 +167,15 @@ export function embeddedSnapshotRunner(core: string, workspace: string, work: st
         }
       };
       await inspect(snapshot);
+      await verifyRuntime();
     },
     async run(ctx: JobContext, relative: string, script: string) {
       if (!scriptName(script)) throw new Error('Invalid embedded package script');
+      await verifyRuntime();
       const cwd = await containedPath(snapshot, relative);
       assertWritablePath(core, workspace, cwd);
       await pnpm(ctx, ['run', script], cwd);
+      await verifyRuntime();
       assertWritablePath(core, workspace, path.join(snapshot, relative));
     },
   };

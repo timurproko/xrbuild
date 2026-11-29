@@ -5,7 +5,7 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath } from './extension-catalog.ts';
 import { buildJson, metadataText, buildInventory, embeddedDeclaration, embeddedInputs, inputHash, outputDirectory, scriptName, buildStateDirectory, prepareEmbeddedSnapshot, writeBuildReceipt } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
-import { RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
+import { assertAppRuntime, RUNTIME_PACKAGE, runtimeDeclaration } from './app-runtime.ts';
 
 export interface EmbeddedPackage { name: string; relative: string; dependencies: string[]; build: string | null; test: string | null }
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -121,6 +121,7 @@ export async function embeddedWorkspacePlan(core: string, workspaceRoot?: string
     packages.push({ name: pkg.name, relative, dependencies: [], build, test: packageScript(pkg, 'test') }); maps.set(pkg.name, deps);
   }
   if (patterns.includes(RUNTIME_PACKAGE)) {
+    if (workspaceRoot) await assertAppRuntime(core, await containedPath(root, RUNTIME_PACKAGE));
     if (packages.some(pkg => pkg.name === '@app/runtime')) throw new Error('The managed runtime package name is reserved');
     const pkg = await runtimeDeclaration(core);
     packages.push({ name: pkg.name, relative: RUNTIME_PACKAGE, dependencies: [], build: null, test: null });

@@ -1,5 +1,5 @@
-// Host channel wire format (little endian). Mirrors native/host/src/host_channel.h and the hand
-// layout in native/plugin-sdk/include/app_plugin.h; every message starts with a 16-byte header:
+// Host channel wire format (little endian), shared with native providers and recordings.
+// Every message starts with a 16-byte header:
 //   u8 type, u8 version, u16 reserved, u32 seq, f64 hostTimeMs
 // Version 2 (plugins): the hands header carries the provider's capabilities, the input states are
 // neutral, and debug images are labelled. Version 1 messages (older hosts, old recordings) still decode.

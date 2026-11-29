@@ -24,7 +24,7 @@ test('production app keeps relative assets/icon entry and import-only consumer b
   assert.equal(icon.default().isObject3D, true);
 
   const vanillaEntry = path.join(root, 'imperative.ts');
-  await fs.writeFile(vanillaEntry, "export { Button, Slider } from '@xr-build/ui-kit';");
+  await fs.writeFile(vanillaEntry, "export { Button, Slider } from '@app/runtime/ui';");
   const modules = [];
   await build({ configFile: false, root: sampleRoot, logLevel: 'silent', resolve: config.resolve,
     define: { 'process.env.NODE_ENV': '"production"' },

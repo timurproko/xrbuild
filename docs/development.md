@@ -19,12 +19,13 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
   found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\xrb-app.json` names the providers a
   packaged app starts with.
 - `native/plugin-sdk` - the C ABI header plugins build against.
-- `packages/sdk` - `@xr-build/sdk`, JS SDK for three.js apps (`createXrb()`: stereo rig, hand input, pointer emulation;
+- `packages/runtime` - `@app/runtime`, standalone neutral SDK, React and UI subpath entries. New apps vendor it as an ordinary local dependency; managed embedded snapshots receive the same checked package. No app source aliases or core path variable are needed. The host exposes `__APP_HOST__` and its deprecated bridge alias.
+- `packages/sdk` - deprecated `@xr-build/sdk` core compatibility exports, JS SDK for three.js apps (`createXrb()`: stereo rig, hand input, pointer emulation;
   without a host, a WebXR headset session with the headset's hands and a virtual panel, `src/webxr.ts`).
-- `packages/react` - new optional `@xr-build/react` source bridge for React 19 / Fiber 9. The SDK still owns renderer,
+- `packages/react` - deprecated optional `@xr-build/react` compatibility bridge for React 19 / Fiber 9. The SDK still owns renderer,
   frame clock, camera, projection, stereo, WebXR and input; no competing Canvas. See its [API/ownership guide](../packages/react/README.md).
   [Hello Cube](../embedded/projects/archive/hello-cube/README.md), UI Kit, Launcher and the new-app template have separate run/public component entries, preserving authored appearance and behavior. Launcher imports the UI Kit app's exported React controls. Existing vanilla apps and imperative UI Kit consumers remain supported. See [app composition](app-components.md) for source aliases, ownership and examples. Component source/manifest changes join existing managed build-input fingerprints. No themes or application settings are introduced.
-- `packages/ui-kit` - `@xr-build/ui-kit`, 3D controls on the SDK's interaction core.
+- `packages/ui-kit` - deprecated `@xr-build/ui-kit` compatibility exports for `@app/runtime/ui` and its React controls.
 - `packages/charts` - dependency-free chart primitives (graph, bars, meter) any panel module or app page can use; served at `/charts/`.
 - `packages/app-icon` - app icons: default icon and colours, `.ico`, `app-icon render` (the app renders its own icon).
 - `packages/control-panel` - local control panel (Node server + browser UI, 127.0.0.1:5180 for user mode,

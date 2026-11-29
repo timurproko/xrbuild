@@ -1,5 +1,5 @@
-// Keep the starter scene and its 3D icon aligned with the generated icon colour in xrb-project.json.
-import manifest from '../xrb-project.json';
+// Keep the starter scene and its 3D icon aligned with the generated icon colour in app.json.
+import manifest from '../app.json';
 
 const themes = {
   blue: { main: '#5bbcff', ring: '#3159b8', rim: '#668cff', icon: '#2f9bff' },

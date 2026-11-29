@@ -9,7 +9,7 @@ import { config, fixture, git, id, log } from './fixture.mjs';
 const show = (f, file) => git(f.root, '--git-dir', f.remote, 'show', `${config.branch}:${file}`);
 const tree = (f) => git(f.root, '--git-dir', f.remote, 'ls-tree', '-r', '--name-only', config.branch);
 const head = (f) => git(f.root, '--git-dir', f.remote, 'rev-parse', config.branch);
-const inventoryOf = (f) => JSON.parse(show(f, '.xrb-publications.json'));
+const inventoryOf = (f) => JSON.parse(show(f, '.app-publications.json'));
 const catalogFile = (publication) => `.xrb-releases/${publication.id}/catalog.json`;
 const catalogOf = (f, publication) => JSON.parse(show(f, catalogFile(publication)));
 const setApp = (f, html) => fs.writeFile(path.join(f.app, 'index.html'), html);

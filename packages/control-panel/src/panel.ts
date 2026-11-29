@@ -824,9 +824,9 @@ export class Panel {
   /** Managed documents keep their launch decision; unscoped previews use effective personal inputs. */
   async previewHandPolicy(p: Project, url: URL): Promise<'off' | 'native' | 'webxr'> {
     const scope = url.searchParams, active = this.previewProjection;
-    if (active && (active.projectId === p.id || scope.get('xrb-hand-project') === active.projectId) && active.handPolicy !== undefined
-      && scope.get('xrb-preview-token') === active.token && scope.get('xrb-preview-session') === active.session
-      && scope.get('xrb-preview-route') === active.route) {
+    if (active && (active.projectId === p.id || scope.get('app-hand-project') === active.projectId) && active.handPolicy !== undefined
+      && scope.get('app-preview-token') === active.token && scope.get('app-preview-session') === active.session
+      && scope.get('app-preview-route') === active.route) {
       const effective = p.readOnly ? withRunSettings(p, await readProjectRunSettings(this.repo, this.workspace, p)) : p;
       return active.projectId === p.id || selectionOf(this.manifestOf(effective)).inputs?.includes('hand') ? active.handPolicy : 'off';
     }
@@ -849,7 +849,7 @@ export class Panel {
   async previewHandProfile(url: URL, project?: Project): Promise<HandProfile> {
     const q = url.searchParams, active = this.previewProjection;
     if (this.liveHands && (this.nativeHandPolicy !== null && isNativeLauncherDocument(url.href, new URL(this.panelUrl ?? url.origin).origin, this.runner.busy)
-      || active && q.get('xrb-preview-token') === active.token && q.get('xrb-preview-session') === active.session && q.get('xrb-preview-route') === active.route)) return this.liveHands.envelope.profile;
+      || active && q.get('app-preview-token') === active.token && q.get('app-preview-session') === active.session && q.get('app-preview-route') === active.route)) return this.liveHands.envelope.profile;
     const effective = project?.readOnly ? withRunSettings(project, await readProjectRunSettings(this.repo, this.workspace, project)) : project;
     return (await resolveAppHandPreset(this.repo, this.workspace, effective?.manifest ?? {})).profile;
   }
@@ -1789,19 +1789,19 @@ export class Panel {
     try {
       await this.runner.startPreview({ projectId: p.id, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, flat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
-        if (devUrl) url.searchParams.set('xrb-resume', '1');
-        url.searchParams.set('xrb-preview-token', token);
-        url.searchParams.set('xrb-preview-panel', new URL(this.panelUrl!).origin);
-        url.searchParams.set('xrb-panel', this.panelUrl!);
-        url.searchParams.set('xrb-project', p.id);
-        url.searchParams.set('xrb-hand-project', p.id);
-        url.searchParams.set('xrb-camera', projection);
-        url.searchParams.set('xrb-mouse', mouseEnabled ? '1' : '0');
-        url.searchParams.set('xrb-hand', selection.handPolicy);
-        url.searchParams.set('xrb-cursor', cursor);
-        url.searchParams.set('xrb-preview-session', session);
-        url.searchParams.set('xrb-preview-fullscreen', browser.fullscreen ? '1' : '0');
-        url.searchParams.set('xrb-preview-route', route);
+        if (devUrl) url.searchParams.set('app-resume', '1');
+        url.searchParams.set('app-preview-token', token);
+        url.searchParams.set('app-preview-panel', new URL(this.panelUrl!).origin);
+        url.searchParams.set('app-panel', this.panelUrl!);
+        url.searchParams.set('app-project', p.id);
+        url.searchParams.set('app-hand-project', p.id);
+        url.searchParams.set('app-camera', projection);
+        url.searchParams.set('app-mouse', mouseEnabled ? '1' : '0');
+        url.searchParams.set('app-hand', selection.handPolicy);
+        url.searchParams.set('app-cursor', cursor);
+        url.searchParams.set('app-preview-session', session);
+        url.searchParams.set('app-preview-fullscreen', browser.fullscreen ? '1' : '0');
+        url.searchParams.set('app-preview-route', route);
         href = url.href;
         if (!devUrl) return this.launchBrowser(href, browser.clientPort, browser.monitor, browser.fullscreen);
         const wrapper = new URL('/fullscreen-preview.html', this.panelUrl!);
@@ -1900,7 +1900,7 @@ export class Panel {
         projectId: p.id, mode, debugPreset: debugPreset ?? 'default', hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
-          ? `https://app.local/index.html?xrb-panel=${encodeURIComponent(this.panelUrl)}&xrb-project=${encodeURIComponent(p.id)}&xrb-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&xrb-cursor=${cursor}&xrb-hand=${selection.handPolicy}&xrb-hand-profile-run=${nativeHands.envelope.runId}` : undefined,
+          ? `https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}` : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
@@ -2001,6 +2001,17 @@ export class Panel {
       { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   }
 
+  /** Explicitly migrate an independent workspace app, retaining the diff in its job. */
+  migrateRuntime(p: Project): Job {
+    this.editableManifest(p);
+    this.refuseIfBusy(p.id);
+    if (p.origin === 'bundled' || p.workingRoot) throw new HttpError(409, 'Copy this embedded app before migrating it');
+    return this.startJob('web-build', p.id, `migrate runtime: ${p.manifest!.name}`, async ctx => {
+      const { migrateApp } = await import('./app-migration.ts');
+      await migrateApp(this.repo, this.projects, p, ctx);
+    });
+  }
+
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     if (rest.length === 1 && rest[0] === 'cache' && p.origin === 'bundled') {
@@ -2014,6 +2025,9 @@ export class Panel {
     }
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
+      case 'migrate-runtime':
+        sendJson(res, 202, jobSummary(this.migrateRuntime(p)));
+        return true;
       case 'build-web':
         sendJson(res, 202, jobSummary(this.webBuild(p)));
         return true;

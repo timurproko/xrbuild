@@ -7,7 +7,7 @@ export async function loadIconModel(url, diameter, fit, importModule = href => i
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const href = new URL(url);
-          if (attempt) href.searchParams.set('xrb-icon-retry', String(attempt));
+          if (attempt) href.searchParams.set('app-icon-retry', String(attempt));
           const module = await importModule(href.href);
           const factory = module.default ?? module.createIcon;
           if (typeof factory !== 'function') return null;

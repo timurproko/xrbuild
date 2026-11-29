@@ -14,7 +14,7 @@ test('the published build includes the headset launcher resources', async () => 
     readFile(inProject('public/manifest.webmanifest'), 'utf8'),
     readFile(inProject('dist/icon.png')),
     readFile(inProject('icon.png')),
-    readFile(inProject('xrb-project.json'), 'utf8'),
+    readFile(inProject('app.json'), 'utf8'),
   ]);
   const manifest = JSON.parse(manifestText);
   assert.match(index, /<link\s+rel="manifest"\s+href="\.\/manifest\.webmanifest">/);
@@ -23,7 +23,7 @@ test('the published build includes the headset launcher resources', async () => 
   assert.equal(JSON.parse(project).publication, undefined);
   assert.equal(JSON.parse(project).plugins, undefined);
   assert.equal(manifest.description, 'Library of spatial UI controls.');
-  assert.equal(manifest.start_url, './?xrb-xr=enter');
+  assert.equal(manifest.start_url, './?app-xr=enter');
   assert.equal(manifest.scope, './');
   assert.equal(manifest.icons[0].src, 'icon.png');
   assert.deepEqual(icon, sourceIcon);

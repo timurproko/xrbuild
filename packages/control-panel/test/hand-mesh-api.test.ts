@@ -73,10 +73,10 @@ test('managed mesh gateway survives dev startup, follows None and keeps missing 
   for (let i = 0; i < 100; i++) {
     input.push(points, performance.now());
     const pose = input.sample(performance.now()), meshes = client.update(pose, performance.now()); visual.updateMeshes(meshes, mapping);
-    if (visual.getObjectByName('xrb-hand-mesh')?.children.length) break;
+    if (visual.getObjectByName('app-hand-mesh')?.children.length) break;
     await new Promise(resolve => setTimeout(resolve, 5));
   }
-  assert.equal(visual.getObjectByName('xrb-hand-mesh')?.children.length, 1, 'saved global choice drives a real sidecar and standard SDK drawing');
+  assert.equal(visual.getObjectByName('app-hand-mesh')?.children.length, 1, 'saved global choice drives a real sidecar and standard SDK drawing');
   assert.deepEqual(input.sample(performance.now())[0].keypoints, points.hands[0].keypoints, 'mesh generation does not change input');
   data = await get(); const token = config.handMeshRuntime.token;
   assert.equal((await put({ selected: null, revision: data.revision, registryRevision: data.registryRevision })).status, 200);

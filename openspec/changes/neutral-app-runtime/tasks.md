@@ -17,5 +17,5 @@
 
 ## 4. Template, embedded and workspace apps are migrated
 
-- [ ] 4.1 Migrate the app template and embedded projects.
-- [ ] 4.2 Add an explicit migration action for workspace apps with its diff in the job log; cover it with a fixture test.
+- [x] 4.1 Migrate the app template and embedded projects.
+- [x] 4.2 Add an explicit migration action for workspace apps with its diff in the job log; cover it with a fixture test.

@@ -45,9 +45,9 @@ test('uses the custom project icon and replaces only page favicons', async () =>
   assert.equal(first.htmlChanged, true);
   assert.deepEqual(await fs.readFile(path.join(entry, APP_FAVICON_FILE)), image);
   assert.equal(faviconLinks(html).length, 1);
-  assert.match(html, /rel="icon" type="image\/png" href="\.\/xrb-app-icon\.png\?v=[0-9a-f]{12}" data-xrb-app-icon/);
-  assert.match(html, /<meta name="xrb-app-card" content="custom" data-color="blue" data-shape="sphere" data-model="0">/, 'launchers learn that the icon is authored and the build has no 3D icon');
-  assert.doesNotMatch(html, /data-xrb-description/, 'no card copy without a manifest description');
+  assert.match(html, /rel="icon" type="image\/png" href="\.\/app-icon\.png\?v=[0-9a-f]{12}" data-app-icon/);
+  assert.match(html, /<meta name="app-card" content="custom" data-color="blue" data-shape="sphere" data-model="0">/, 'launchers learn that the icon is authored and the build has no 3D icon');
+  assert.doesNotMatch(html, /data-app-description/, 'no card copy without a manifest description');
   assert.doesNotMatch(html, /generic\.ico|old\.png/);
   assert.match(html, /apple-touch-icon/);
   assert.match(html, /mask-icon/);
@@ -67,9 +67,9 @@ test('uses the selected generated default when a custom icon is absent', async (
   await finalizeBrowserBuild(entry, { file: path.join(dir, 'missing.png'), color: 'green', shape: 'diamond' });
   assert.deepEqual(await fs.readFile(path.join(entry, APP_FAVICON_FILE)), defaultIcon(256, 'green', 'diamond'));
   const html = await fs.readFile(path.join(entry, 'index.html'), 'utf8');
-  assert.match(html, /^<head>[\s\S]*data-xrb-app-icon[\s\S]*<\/head>/);
+  assert.match(html, /^<head>[\s\S]*data-app-icon[\s\S]*<\/head>/);
   assert.equal(faviconLinks(html).length, 1);
-  assert.match(html, /<meta name="xrb-app-card" content="default" data-color="green" data-shape="diamond" data-model="0">/, 'launchers render the generated default icon like a local preview');
+  assert.match(html, /<meta name="app-card" content="default" data-color="green" data-shape="diamond" data-model="0">/, 'launchers render the generated default icon like a local preview');
 });
 
 test('stamps the manifest card copy and the 3D icon flag, without overriding an authored description', async () => {
@@ -79,12 +79,12 @@ test('stamps the manifest card copy and the 3D icon flag, without overriding an 
   await fs.writeFile(path.join(entry, 'index.html'), '<!doctype html>\n<html><head><title>Demo</title></head><body></body></html>');
   await finalizeBrowserBuild(entry, { description: 'Spins a "cube" & more' });
   let html = await fs.readFile(path.join(entry, 'index.html'), 'utf8');
-  assert.match(html, /<meta name="xrb-app-card" content="default" data-color="blue" data-shape="sphere" data-model="1">/, 'a build with icon.js advertises its 3D icon');
-  assert.match(html, /<meta name="description" content="Spins a &quot;cube&quot; &amp; more" data-xrb-description>/, 'the manifest description becomes the page description');
+  assert.match(html, /<meta name="app-card" content="default" data-color="blue" data-shape="sphere" data-model="1">/, 'a build with icon.js advertises its 3D icon');
+  assert.match(html, /<meta name="description" content="Spins a &quot;cube&quot; &amp; more" data-app-description>/, 'the manifest description becomes the page description');
   await finalizeBrowserBuild(entry, { description: 'Updated copy' });
   html = await fs.readFile(path.join(entry, 'index.html'), 'utf8');
   assert.equal((html.match(/name="description"/g) ?? []).length, 1, 'the stamped description is replaced, not duplicated');
-  assert.match(html, /content="Updated copy" data-xrb-description/);
+  assert.match(html, /content="Updated copy" data-app-description/);
   await finalizeBrowserBuild(entry, {});
   html = await fs.readFile(path.join(entry, 'index.html'), 'utf8');
   assert.doesNotMatch(html, /name="description"/, 'clearing the manifest description removes the stamped one');

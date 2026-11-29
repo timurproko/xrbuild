@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
       version: 2, runId: 'run', settingsGeneration: 1, meshes: [{ id: 1, topology: 'triangle', positions: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) }] });
     const packet = readMeshPacket(bytes); if (omitResult) delete packet.meta[omitResult];
     const wire = state() as unknown as Record<string, unknown>; if (omitState) delete wire[omitState];
-    request.resolve(new Response(meshPacket(packet.meta, packet.payload) as BodyInit, { headers: { 'x-xrb-mesh-state': JSON.stringify(wire) } }));
+    request.resolve(new Response(meshPacket(packet.meta, packet.payload) as BodyInit, { headers: { 'x-app-mesh-state': JSON.stringify(wire) } }));
     await tick(); await tick();
   };
   await tick(); client.update(hands, 0); await reply();

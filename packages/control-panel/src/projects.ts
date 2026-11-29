@@ -239,13 +239,13 @@ export async function readProject(dir: string, id: string, section: string | nul
     return null;  // not a project
   }
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink > 1)
-    return { id, dir, section, manifest: null, errors: [{ field: '', message: 'Manifest must be a regular, unlinked file' }], manifestMtimeMs: stat.mtimeMs };
+    return { id, dir, section, manifestFile: manifestName, manifest: null, errors: [{ field: '', message: 'Manifest must be a regular, unlinked file' }], manifestMtimeMs: stat.mtimeMs };
   let manifest: unknown;
   try {
     // Windows tools (PowerShell 5, older Notepad) write UTF-8 with a byte-order mark.
     manifest = JSON.parse((await fs.readFile(file, 'utf8')).replace(/^﻿/, ''));
   } catch (e) {
-    return { id, dir, section, manifest: null, errors: [{ field: '', message: `${file}: ${(e as Error).message}` }], manifestMtimeMs: stat.mtimeMs };
+    return { id, dir, section, manifestFile: manifestName, manifest: null, errors: [{ field: '', message: `${file}: ${(e as Error).message}` }], manifestMtimeMs: stat.mtimeMs };
   }
   const errors = validateManifest(manifest, dir);
   return { id, dir, section, manifestFile: manifestName, manifest: errors.length ? null : (manifest as Manifest), errors, manifestMtimeMs: stat.mtimeMs };

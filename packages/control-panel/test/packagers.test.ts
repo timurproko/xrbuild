@@ -174,7 +174,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   t.after(async () => { await panel.debugTools.close(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
   const cardsDir = path.join(repo, 'overlay-cards'), chartsDir = path.join(repo, 'overlay-charts');
   await fs.mkdir(cardsDir); await fs.mkdir(chartsDir);
-  await fs.writeFile(path.join(cardsDir, 'cards.mjs'), 'export const cardClass="xrb-debug-card";');
+  await fs.writeFile(path.join(cardsDir, 'cards.mjs'), 'export const cardClass="app-debug-card";');
   await fs.writeFile(path.join(cardsDir, 'client.mjs'), 'export const client=true;');
   await fs.writeFile(path.join(chartsDir, 'index.js'), 'export const chart=true;');
   t.mock.method(panel.debugTools, 'packageSnapshot', async (choice?: string) => {

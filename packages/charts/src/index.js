@@ -87,7 +87,7 @@ export function graph(element, options = {}) {
   const series = (options.series?.length ? options.series : [{ key: 'value' }]).map((s, i) => ({ key: String(s.key), color: s.color ?? null, index: i }));
   const capacity = options.capacity ?? 120, height = options.height ?? 48;
   const rings = new Map(series.map(s => [s.key, new Ring(capacity)]));
-  const canvas = createCanvas(element, 'xrb-chart xrb-chart-graph', height);
+  const canvas = createCanvas(element, 'app-chart app-chart-graph', height);
   let disposed = false;
   function draw() {
     const frame = prepare(canvas, height);
@@ -142,7 +142,7 @@ export function graph(element, options = {}) {
  */
 export function bars(element, options = {}) {
   const capacity = options.capacity ?? 120, height = options.height ?? 48, ring = new Ring(capacity);
-  const canvas = createCanvas(element, 'xrb-chart xrb-chart-bars', height);
+  const canvas = createCanvas(element, 'app-chart app-chart-bars', height);
   let disposed = false;
   function draw() {
     const frame = prepare(canvas, height);
@@ -180,7 +180,7 @@ export function bars(element, options = {}) {
 export function meter(element, options = {}) {
   const doc = element.ownerDocument;
   const root = doc.createElement('div');
-  root.className = 'xrb-chart xrb-chart-meter';
+  root.className = 'app-chart app-chart-meter';
   root.style.display = 'grid';
   root.style.gap = '4px';
   const head = doc.createElement('div');

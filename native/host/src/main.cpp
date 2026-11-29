@@ -327,9 +327,9 @@ int main() {
     if (url.empty() && !appDir.empty()) url = std::string(kAppOrigin) + "/index.html";
     if (url.empty()) url = fileUrl(dir + L"\\testpages\\sbs.html");
     if (iconRender) {
-      // The app sees ?xrb-icon=<size> (SDK iconRender()) and shows only its icon subject.
+      // The app sees ?app-icon=<size> (SDK iconRender()) and shows only its icon subject.
       const size_t hash = url.find('#');
-      const std::string q = std::string(url.find('?') < hash ? "&" : "?") + "xrb-icon=" + std::to_string(args.iconSize);
+      const std::string q = std::string(url.find('?') < hash ? "&" : "?") + "app-icon=" + std::to_string(args.iconSize) + "&xrb-icon=" + std::to_string(args.iconSize);
       url.insert(hash == std::string::npos ? url.size() : hash, q);
     }
     LOGI("[host] page %s, view %dx%d (%s)", url.c_str(), pageW, pageH, stereo ? "side by side" : "mono");
@@ -373,7 +373,7 @@ int main() {
     std::atomic<ULONGLONG> iconReadyAt{0};
     client->onConsole = [&](const std::string& m) {
       LOGI("[page] %s", m.c_str());
-      if (iconRender && iconReadyAt == 0 && m.find("[xrb-icon] ready") != std::string::npos) iconReadyAt = GetTickCount64();
+      if (iconRender && iconReadyAt == 0 && (m.find("[app-icon] ready") != std::string::npos || m.find("[xrb-icon] ready") != std::string::npos)) iconReadyAt = GetTickCount64();
     };
     client->onLoadError = [](const std::string& m) { LOGI("[host] page load %s", m.c_str()); };
     client->onTitle = [&](const std::wstring& title) { if (!title.empty()) SetWindowTextW(presenter.hwnd(), title.c_str()); };
@@ -643,7 +643,7 @@ int main() {
           LOGI("[host] icon %dx%d saved to %s", args.iconSize, args.iconSize, narrow(args.renderIcon).c_str());
           quit = true;
         } else if (GetTickCount64() - startMs > 30000) {
-          throw std::runtime_error("icon render: the page did not call iconReady() within 30 s (does the app support ?xrb-icon?)");
+          throw std::runtime_error("icon render: the page did not call iconReady() within 30 s (does the app support ?app-icon?)");
         }
       }
       if (const int want = projectionRequest.exchange(-1); want >= 0 && (want == 1) != orthographic) {

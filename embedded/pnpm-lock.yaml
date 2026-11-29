@@ -8,6 +8,34 @@ importers:
 
   .: {}
 
+  .app-runtime:
+    dependencies:
+      lucide:
+        specifier: ^1.54.0
+        version: 1.54.0
+    devDependencies:
+      '@react-three/fiber':
+        specifier: 9.8.2
+        version: 9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.170.0)
+      '@types/react':
+        specifier: 19.2.14
+        version: 19.2.14
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.14)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      three:
+        specifier: 0.170.0
+        version: 0.170.0
+      tsx:
+        specifier: 4.20.6
+        version: 4.20.6
+
   plugins/input-hands/samples/hand-tracking:
     dependencies:
       '@mediapipe/tasks-vision':
@@ -36,6 +64,9 @@ importers:
 
   projects/archive/hello-cube:
     dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../../../.app-runtime
       '@react-three/fiber':
         specifier: 9.8.2
         version: 9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.170.0)
@@ -67,6 +98,12 @@ importers:
 
   projects/core/launcher:
     dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../../../.app-runtime
+      '@app/ui-components':
+        specifier: workspace:*
+        version: link:../ui-kit
       '@react-three/fiber':
         specifier: 9.8.2
         version: 9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.170.0)
@@ -101,6 +138,9 @@ importers:
 
   projects/core/ui-kit:
     dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../../../.app-runtime
       '@react-three/fiber':
         specifier: 9.8.2
         version: 9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.170.0)

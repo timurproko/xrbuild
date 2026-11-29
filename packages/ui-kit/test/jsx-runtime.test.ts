@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const reactSource = fileURLToPath(new URL('../src/react/', import.meta.url));
+const reactSource = fileURLToPath(new URL('../../runtime/src/ui/react/', import.meta.url));
 
 test('every React source declares the automatic JSX runtime', async () => {
   const files = (await readdir(reactSource)).filter(name => name.endsWith('.tsx'));
@@ -22,7 +22,7 @@ test('every React source declares the automatic JSX runtime', async () => {
 test('the theme provider renders when compiled outside the repository tsconfig', async () => {
   const require = createRequire(new URL('../../react/package.json', import.meta.url));
   const tsx = join(require.resolve('tsx/package.json'), '..', 'dist', 'cli.mjs');
-  const dir = await mkdtemp(join(tmpdir(), 'xrb-jsx-'));
+  const dir = await mkdtemp(join(process.env.XRB_TEST_ROOT ?? tmpdir(), 'app-jsx-'));
   try {
     await writeFile(join(dir, 'render.mjs'), [
       `import { createRequire } from 'node:module';`,

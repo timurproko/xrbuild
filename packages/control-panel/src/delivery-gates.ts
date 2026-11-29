@@ -87,10 +87,7 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
         if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
         else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
         const leaks = await scan(file, relative, hash);
-        if (leaks.marker) findings.push({ path: relative, reason: 'build-tool marker outside reviewed host/ABI exceptions',
-          // Approved step-1 compatibility window; neutral-app-runtime (PR #79) must remove this warning-only branch.
-          ...(relative.startsWith('app/') ? { severity: 'warning' as const } : {}),
-        });
+        if (leaks.marker) findings.push({ path: relative, reason: 'build-tool marker outside reviewed host/ABI exceptions' });
         if (leaks.author) findings.push({ path: relative, reason: 'absolute author path' });
         if (relative.startsWith('plugins/') && /\.dll$/i.test(relative)) {
           try {
@@ -109,7 +106,5 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
 }
 export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}) {
   const findings = await deliveryFindings(root, declared);
-  for (const finding of findings.filter(finding => finding.severity === 'warning')) log(`warning: ${finding.path}: ${finding.reason}; temporary app-branding compatibility until neutral-app-runtime (step 2)`);
-  const blocking = findings.filter(finding => finding.severity !== 'warning');
-  if (blocking.length) throw new DeliveryGateError(blocking);
+  if (findings.length) throw new DeliveryGateError(findings);
 }

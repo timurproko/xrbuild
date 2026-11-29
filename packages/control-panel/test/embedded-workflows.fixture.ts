@@ -29,7 +29,7 @@ test('normal embedded workflow builds the real public launcher with frozen publi
   assert.equal(job.state, 'done', job.error ?? job.lines.slice(-20).join('\n'));
   const effective = (await discoverProjectCatalog(REPO, workspace, projects)).projects.find(p => p.key === 'bundled:launcher')!.project;
   const output = await effectiveProjectOutput(REPO, workspace, effective);
-  assert.match(await fs.readFile(path.join(output.entry, 'index.html'), 'utf8'), /xrb-app-icon/);
+  assert.match(await fs.readFile(path.join(output.entry, 'index.html'), 'utf8'), /app-icon/);
   assert.ok(effective.dir.startsWith(path.join(projects, '.xrb/embedded-projects')));
   assert.equal((await buildInventory(path.join(REPO, 'embedded'))).fingerprint, before);
   await assert.rejects(panel.deleteProject(effective), /cannot be deleted/);

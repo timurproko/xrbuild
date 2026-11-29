@@ -13,7 +13,7 @@ if (!target || !route?.startsWith('/preview/') || !token) {
 } else {
   const frame = document.querySelector('#preview');
   frame.src = target.href;
-  const channel = new BroadcastChannel('xrb-preview-projection');
+  const channel = new BroadcastChannel('app-preview-projection');
   channel.onmessage = (event) => {
     if (event.data?.route !== route) return;
     frame.contentWindow?.postMessage({ ...event.data, token }, target.origin);
@@ -22,7 +22,7 @@ if (!target || !route?.startsWith('/preview/') || !token) {
   const closeRequest = async (event) => {
     const data = event.data;
     if (closing || event.source !== frame.contentWindow || ![target.origin, location.origin].includes(event.origin)
-      || data?.type !== 'xrb-preview-close' || data.route !== route || data.token !== token || !session || data.session !== session) return;
+      || data?.type !== 'app-preview-close' || data.route !== route || data.token !== token || !session || data.session !== session) return;
     closing = true;
     try {
       await fetch('/api/preview/close', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, token, session }) });

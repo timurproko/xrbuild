@@ -66,8 +66,8 @@
           </div>
         </div>
         <div class="xrb-tab-toolbar-end">
-          <span id="activity-log-actions"><button type="button" class="xrb-icon-button log-clear" id="log-clear" title="Clear the log" aria-label="Clear log" aria-disabled="true" data-xrb-icon="close" hidden></button></span>
-          <span id="activity-jobs-actions" hidden><button type="button" class="xrb-icon-button" id="jobs-clear" title="Remove finished jobs from the list" aria-label="Clear jobs" data-xrb-icon="close" hidden></button></span>
+          <span id="activity-log-actions"><button type="button" class="xrb-icon-button log-clear" id="log-clear" title="Clear the log" aria-label="Clear log" aria-disabled="true" data-app-icon="close" hidden></button></span>
+          <span id="activity-jobs-actions" hidden><button type="button" class="xrb-icon-button" id="jobs-clear" title="Remove finished jobs from the list" aria-label="Clear jobs" data-app-icon="close" hidden></button></span>
         </div>
         </div>
         <div id="activity-log" role="tabpanel" aria-labelledby="activity-log-tab">
@@ -109,6 +109,7 @@
   <div id="ctx-menu" class="menu xrb-menu" role="menu" hidden>
     <button type="button" role="menuitem" data-act="favicon" class="submenu-item" aria-haspopup="menu" aria-expanded="false">Favicon</button>
     <button type="button" role="menuitem" data-act="rebuild-app">Rebuild</button>
+    <button type="button" role="menuitem" data-act="migrate-runtime" hidden>Migrate app runtime</button>
     <button type="button" role="menuitem" data-act="rename">Rename</button>
     <button type="button" role="menuitem" data-act="archive">Archive</button>
     <button type="button" role="menuitem" data-act="delete" class="danger-item">Delete</button>
@@ -142,13 +143,13 @@
   <dialog id="job-progress" class="xrb-dialog xrb-progress-dialog xrb-job-progress-dialog" aria-labelledby="job-progress-title" aria-describedby="job-progress-message">
       <div class="xrb-progress-status"><span id="job-progress-status-icon" class="xrb-progress-status-icon" data-state="running" aria-hidden="true">
           <span class="xrb-spinner xrb-spinner-accent xrb-progress-running"></span>
-          <span class="xrb-progress-check" data-xrb-icon="check-circle"></span>
-          <span class="xrb-progress-error" data-xrb-icon="error-circle"></span>
+          <span class="xrb-progress-check" data-app-icon="check-circle"></span>
+          <span class="xrb-progress-error" data-app-icon="error-circle"></span>
         </span>
         <div><h3 id="job-progress-title">Building package</h3>
           <p id="job-progress-message" class="muted" role="status">Starting build…</p></div>
       </div>
-      <div class="xrb-copy-block"><button type="button" id="job-progress-copy" class="xrb-icon-button xrb-copy-action" aria-label="Copy job log"><span data-xrb-icon="copy"></span></button>
+      <div class="xrb-copy-block"><button type="button" id="job-progress-copy" class="xrb-icon-button xrb-copy-action" aria-label="Copy job log"><span data-app-icon="copy"></span></button>
         <pre id="job-progress-output" class="log" aria-label="Build output">Waiting for output…</pre></div>
       <div id="job-progress-actions" class="row ask-buttons is-building"><label class="toggle"><input type="checkbox" id="job-progress-autoclose"> Autoclose on finish</label><span class="spacer"></span>
         <button type="button" class="action-button" id="job-progress-retry" hidden>Retry</button>
@@ -165,7 +166,7 @@
       <p id="ask-message" class="muted"></p>
       <a id="ask-link" target="_blank" rel="noopener noreferrer" hidden></a>
       <div id="ask-details-block" class="xrb-copy-block xrb-copy-block-area" hidden>
-        <button type="button" id="ask-copy" class="xrb-icon-button xrb-copy-action" aria-label="Copy error details"><span data-xrb-icon="copy"></span></button>
+        <button type="button" id="ask-copy" class="xrb-icon-button xrb-copy-action" aria-label="Copy error details"><span data-app-icon="copy"></span></button>
         <pre id="ask-details" class="log"></pre>
         <p id="ask-copy-status" class="xrb-copy-status" role="status" aria-live="polite"></p>
       </div>
@@ -196,20 +197,20 @@
           <div class="studio-thumb"><img id="studio-current" alt="Current icon on black"></div>
           <div class="studio-actions">
             <button type="button" id="studio-pause" class="studio-action xrb-tool-button" hidden aria-pressed="false">
-              <span class="pause-icon" data-xrb-icon="pause"></span>
-              <span class="play-icon" data-xrb-icon="play"></span>
+              <span class="pause-icon" data-app-icon="pause"></span>
+              <span class="play-icon" data-app-icon="play"></span>
               <span class="studio-pause-label">Pause</span>
             </button>
             <button type="button" id="studio-take" class="studio-action xrb-tool-button" disabled>
-              <span data-xrb-icon="camera"></span>
+              <span data-app-icon="camera"></span>
               Take
             </button>
             <button type="button" id="studio-reset" class="studio-action xrb-tool-button" hidden>
-              <span data-xrb-icon="reset"></span>
+              <span data-app-icon="reset"></span>
               Reset
             </button>
             <button type="button" id="studio-clear" class="studio-action xrb-tool-button" hidden>
-              <span data-xrb-icon="trash"></span>
+              <span data-app-icon="trash"></span>
               Delete
             </button>
           </div>

@@ -1,9 +1,11 @@
 {
-  "name": "@xr-build/hello-cube",
+  "name": "@app-runtime/hello-cube",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -13,7 +15,8 @@
     "three": "0.170.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "@react-three/fiber": "9.8.2"
+    "@react-three/fiber": "9.8.2",
+    "@app/runtime": "workspace:*"
   },
   "devDependencies": {
     "vite": "6.4.3",

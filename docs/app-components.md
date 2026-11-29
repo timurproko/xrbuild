@@ -15,39 +15,21 @@ A public entry must not import the run entry, global CSS/bootstrap or code that 
 UI Kit's public app entry exports `UiKitScene` plus its React controls. Launcher is a real consumer:
 
 ```tsx
-import { Board, Button, Dialog, Label } from '@xr-build/ui-kit-app';
+import { Board, Button, Dialog, Label } from '@app/ui-components';
 ```
 
 The template exports `AppScene` and `AppSceneProps`; another app can compose it inside its own SDK root:
 
 ```tsx
-import { mountXrbApp } from '@xr-build/react';
+import { mountApp } from '@app/runtime/react';
 import { AppScene } from '@scene/text-app';
 
-const mount = mountXrbApp(document.body, <AppScene title="Composed scene" />);
+const mount = mountApp(document.body, <AppScene title="Composed scene" />);
 await mount.ready;
 // On final departure, await mount.dispose().
 ```
 
-Configure Vite source aliases. Retain the React plugin and `base: './'` from the template. Resolve optional subpaths before the imperative root:
-
-```js
-const source = (name) => path.join(core, 'packages', name, 'src', 'index.ts');
-resolve: {
-  alias: {
-    '@xr-build/ui-kit/react': path.join(core, 'packages/ui-kit/src/react/index.ts'),
-    '@xr-build/ui-kit/theme-choices': path.join(core, 'packages/ui-kit/src/theme-choices.ts'),
-    '@xr-build/ui-kit-app': path.join(core, 'embedded/projects/core/ui-kit/src/index.ts'),
-    '@xr-build/react': source('react'),
-    '@xr-build/sdk': source('sdk'),
-    '@xr-build/ui-kit': source('ui-kit'),
-    '@scene/text-app': path.join(selectedApp, 'src/index.ts'),
-  },
-  dedupe: ['three', 'react', 'react-dom', '@react-three/fiber', 'lucide'],
-}
-```
-
-`core` is selected by `XRB_CORE`; `selectedApp` is an explicitly selected source path in the consuming project. Add external source roots to Vite's development filesystem allowlist when necessary. Apps install the owning pinned React/Fiber/JSX dependencies; they do not enroll another workspace into the core package graph. When importing UI Kit's app entry, also declare `lucide` (`1.54.0`) in the consumer and dedupe it as above: source-aliasing an app does not install the producer's dependencies, and its public barrel resolves the showcase's icon imports even when only controls are selected. Use frozen locks for reproducible installed workspaces.
+Use ordinary package exports: Launcher declares `@app/ui-components` as a local workspace dependency, and the UI Kit app exports `./src/index.ts`. The runtime itself is one self-contained dependency, not an alias into the core checkout. An independent Copy vendors both dependencies. Retain the React plugin, `base: './'` and `resolve.dedupe: ['three', 'react', 'react-dom', '@react-three/fiber', 'lucide']`. A user-selected app may likewise export its scene through its own package declaration. No core path variable or filesystem allowance is needed. Install the declared consumer dependencies and use frozen locks for reproducibility.
 
 Vite bundles those sources into the consumer. There are no remote React components, runtime import maps, shared module servers or extra renderers. The existing runtime loading of standalone app icons remains unchanged; it is not component-module sharing. Importing a library must succeed without a DOM or device. App-specific assets and icon/theme JSON stay relative to their source modules and retain required notices.
 
@@ -55,7 +37,7 @@ Full exported scenes include their authored lights/background. When composing se
 
 ## UI Kit ownership and input
 
-`@xr-build/ui-kit` still exports imperative classes without React. `@xr-build/ui-kit/react` exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon and GlassEdge. See the [UI Kit props/refs guide](../packages/ui-kit/README.md#react-components-optional).
+`@app/runtime/ui` still exports imperative classes without React. `@app/runtime/ui/react` exports Board, Button, Switch, Segmented, Slider, Dial, Trackball, Dialog, Label, Icon and GlassEdge. See the [UI Kit props/refs guide](../packages/ui-kit/README.md#react-components-optional).
 
 Adapters reuse the existing control state machines. The SDK remains the only target arbiter, mouse binder, hand pipeline, camera/resize owner and final renderer. Controls update once per SDK frame, not per eye; Dialog owns its Close button. Callback changes do not cancel capture. Unmount removes subscriptions and cancels held targets before disposing owned resources; borrowed maps/children and the SDK renderer survive. No compatibility mouse echo is registered as another component click.
 
@@ -68,7 +50,7 @@ UI Kit supplies `default` (the unchanged rounded reference) and `accent` (solid 
 Each UI Kit-consuming app exports a plain, side-effect-free `uiKitTheme` declaration with `defaultTheme: 'default'` from its public entry. This remains a default ID; the separate manifest declaration below identifies exposed parameters and consumers. The app's run entry uses the same scene boundary as composition:
 
 ```tsx
-import { UiKitThemeProvider } from '@xr-build/ui-kit-app';
+import { UiKitThemeProvider } from '@app/ui-components';
 import { LauncherScene, uiKitTheme } from '@scene/launcher';
 
 // Use the app-declared default when there is no surrounding selection.
@@ -85,7 +67,7 @@ Theme-owned geometry can change, so construction-time mesh mutations are not a p
 
 ## Exposed component parameters
 
-Libraries declare optional `componentLibrary.parameters` in `xrb-project.json`. Each choice has `type: 'choice'`, `label`, `options: [{ value, label }]` and `default`. The graphics-free `ComponentLibrary` / `ComponentMetadata` SDK types let authors check the same plain declaration in public code. UI Kit exports its typed `componentLibrary`; its manifest declaration is checked against registered theme metadata. That graphics-free metadata is available through the core-resolved `@xr-build/ui-kit/theme-choices` alias above, so relocated embedded app sources never traverse back into an assumed checkout layout.
+Libraries declare optional `componentLibrary.parameters` in `app.json`. Each choice has `type: 'choice'`, `label`, `options: [{ value, label }]` and `default`. The graphics-free `ComponentLibrary` / `ComponentMetadata` SDK types let authors check the same plain declaration in public code. UI Kit exports its typed `componentLibrary`; its manifest declaration is checked against registered theme metadata. That graphics-free metadata is available through the `@app/runtime/ui/theme-choices` package entry, so relocated embedded app sources never traverse back into an assumed checkout layout.
 
 Consumers explicitly declare origin-qualified library identities and parameter-to-scene-prop bindings:
 
@@ -102,7 +84,7 @@ Consumers explicitly declare origin-qualified library identities and parameter-t
 
 The per-app **Settings** tab appears as the last tab only for consumers of exposed parameters. A library app can consume its own parameters: UI Kit does, so its Settings tab chooses the theme it shows when it runs. While an app runs, a change in its Settings tab is temporary, like a play mode: it applies to the running app at once, is not saved, and resets when the app stops. Settings that only take effect on the next start (Platform, Display, Input) are locked during a run. Fields are grouped by library and autosave through the normal project settings writer/API. Choices live in the consuming manifest's `componentSettings`, keyed by library identity and parameter, including user-owned effective settings for bundled apps. Saved values override consumer defaults, which override library defaults; other consumers and installed library sources are unchanged. If a referenced library is missing or archived, its fields are omitted without extra UI. Unrelated saves preserve its unchanged reference, defaults and saved selections; new selections or changed unavailable declarations are rejected until the library resolves again.
 
-Discovery reads data only: no app entry executes, and a `workspace:` library never silently resolves to a `bundled:` library. Another library or choice parameter needs only declarations, not library-specific panel code. Existing source aliases still determine which components are bundled.
+Discovery reads data only: no app entry executes, and a `workspace:` library never silently resolves to a `bundled:` library. Another library or choice parameter needs only declarations, not library-specific panel code. Declared package dependencies determine which components are bundled.
 
 A runnable consumer can use `connectComponentSettings(metadata)` from the SDK and pass `settings.props` to its existing scene, subscribe with `mount.update`, then dispose the connection with its mount. The metadata contains the declaration and optional saved build snapshot; it is not another render owner. Launcher compiles these fields from its manifest in Vite rather than importing the writable JSON into its module graph, so an ordinary settings save does not trigger a development reload.
 
