@@ -963,10 +963,10 @@ export class Panel {
 
   private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext): Promise<void> {
     await this.checkEffectiveManifest(p);
-    const before = p.workingRoot ? await effectiveInputFingerprint(p) : null;
+    const before = p.workingRoot ? await effectiveInputFingerprint(this.repo, p) : null;
     if (p.workingRoot) await markEffectiveBuildFailed(this.repo, this.workspace, p);
     await this.executeBrowserBuild(p, m, ctx);
-    if (before && before !== await effectiveInputFingerprint(p)) throw new HttpError(409, 'Project source changed during Build; try again');
+    if (before && before !== await effectiveInputFingerprint(this.repo, p)) throw new HttpError(409, 'Project source changed during Build; try again');
     const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
     if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
     const entry = this.entryOf(p, m);

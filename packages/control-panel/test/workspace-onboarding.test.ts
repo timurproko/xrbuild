@@ -6,17 +6,21 @@ import { REPO } from '../src/env.ts';
 import { createServer, launch } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createProject, isWorkspace } from '../src/workspace.ts';
+import { copyAppRuntime } from '../src/app-runtime.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 type Seed = 'missing' | 'empty' | 'uninitialized' | 'initialized';
 async function fixture(t: TestContext, seed: Seed = 'missing', embedded = false, split = false) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/workspace-onboarding-'));
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const root = await fs.mkdtemp(path.join(scratch, 'workspace-onboarding-'));
   const core = path.join(root, 'core'), workspace = path.join(root, 'user'), projects = split ? path.join(root, 'projects-home') : workspace;
   let close = async () => {};
   t.after(async () => { await close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   for (const template of ['workspace', 'projects', 'app']) await fs.cp(path.join(REPO, 'templates', template), path.join(core, 'templates', template), { recursive: true });
+  await fs.mkdir(path.join(core, 'packages'), { recursive: true });
+  await copyAppRuntime(REPO, core, path.join(core, 'packages/runtime'));
   if (seed !== 'missing') await fs.mkdir(projects, { recursive: true });
   if (seed === 'uninitialized') await write(path.join(projects, 'notes.txt'), 'preserve my folder');
   if (seed === 'initialized') await fs.mkdir(path.join(projects, 'projects'));
@@ -88,7 +92,7 @@ test('confirmed template creation lazily scaffolds the root and adds only the re
     const created = await f.request('POST', '/api/projects/new', { folder: 'my-project', name: 'My Project' });
     assert.equal(created.status, 200, created.text); assert.equal(created.json.manifest.name, 'My Project');
     assert.equal(await isWorkspace(f.projects), true);
-    for (const file of ['package.json', 'pnpm-workspace.yaml', '.gitignore', 'jsconfig.json', 'projects/unsorted/my-project/xrb-project.json']) await fs.access(path.join(f.projects, file));
+    for (const file of ['package.json', 'pnpm-workspace.yaml', '.gitignore', 'jsconfig.json', 'projects/unsorted/my-project/app.json']) await fs.access(path.join(f.projects, file));
     assert.ok((await fs.stat(path.join(f.workspace, 'plugins'))).isDirectory());
     assert.deepEqual((await f.request('GET', '/api/projects')).json.projects.map((project: any) => project.id).sort(), ['bundled:sample', 'my-project']);
     await assert.rejects(fs.access(path.join(f.projects, '.git')));

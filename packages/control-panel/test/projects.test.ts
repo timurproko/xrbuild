@@ -130,7 +130,7 @@ test('discovers projects by manifest, lists broken ones, finds unregistered apps
   assert.equal(byId['good'].manifest?.name, 'Second good', 'sections are read in order; the first one of a name wins');
   assert.match(byId['good@Demos'].errors[0].message, /another project named good is in Checks/);
   assert.equal(byId['broken'].manifest, null);
-  assert.match(byId['broken'].errors[0].message, /app-project\.json/);
+  assert.match(byId['broken'].errors[0].message, /xrb-project\.json/);
   assert.deepEqual(byId['bad-kind'].errors.map((e) => e.field), ['kind']);
   assert.ok(!projects.some((p) => p.id.includes('old')), 'archived projects are not live ones');
 

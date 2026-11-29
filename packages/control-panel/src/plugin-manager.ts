@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { manifestFile as findManifest, MANIFEST, validateManifest, type ProjectKind } from './projects.ts';
+import { manifestFile as findManifest, validateManifest, type ProjectKind } from './projects.ts';
 import { handProviderDeclarations, type HandProviderDeclaration } from './hand-provider-contract.ts';
 import { handMeshDeclaration, type HandMeshDeclaration } from './hand-mesh-contract.ts';
 import { pythonDeclaration, type PythonDeclaration } from './python-env.ts';
@@ -143,13 +143,13 @@ async function sampleProject(workspace: string, pluginId: string, value: unknown
   }
   const dirReal = await fs.realpath(dir), relative = path.relative(rootReal, dirReal);
   if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error(`${pluginId}: panel sample ${sample.id} escapes its plugin`);
-  const manifestFile = path.join(dirReal, await findManifest(dirReal)), manifestStat = await fs.lstat(manifestFile).catch(() => null);
-  if (!manifestStat?.isFile() || manifestStat.isSymbolicLink() || manifestStat.nlink !== 1 || manifestStat.size > 65536) throw new Error(`${pluginId}: panel sample ${sample.id} has no regular ${MANIFEST}`);
+  const manifestName = await findManifest(dirReal), manifestFile = path.join(dirReal, manifestName), manifestStat = await fs.lstat(manifestFile).catch(() => null);
+  if (!manifestStat?.isFile() || manifestStat.isSymbolicLink() || manifestStat.nlink !== 1 || manifestStat.size > 65536) throw new Error(`${pluginId}: panel sample ${sample.id} has no regular ${manifestName}`);
   let manifest: unknown;
   try { manifest = JSON.parse((await fs.readFile(manifestFile, 'utf8')).replace(/^﻿/, '')); }
-  catch { throw new Error(`${pluginId}: panel sample ${sample.id} has invalid ${MANIFEST}`); }
+  catch { throw new Error(`${pluginId}: panel sample ${sample.id} has invalid ${manifestName}`); }
   const problems = validateManifest(manifest, dirReal);
-  if (problems.length) throw new Error(`${pluginId}: panel sample ${sample.id} has invalid ${MANIFEST}: ${problems.map((problem) => `${problem.field}: ${problem.message}`).join('; ')}`);
+  if (problems.length) throw new Error(`${pluginId}: panel sample ${sample.id} has invalid ${manifestName}: ${problems.map((problem) => `${problem.field}: ${problem.message}`).join('; ')}`);
   const project = manifest as { name: string; kind: ProjectKind };
   return { id: sample.id, path: sample.path, dir: dirReal, name: project.name, kind: project.kind,
     ...(typeof sample.description === 'string' && sample.description.trim() ? { description: sample.description.trim() } : {}) };

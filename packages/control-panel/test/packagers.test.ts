@@ -190,7 +190,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   assert.equal(out.config.debug.charts, './app-debug/charts/index.js');
   assert.deepEqual(out.config.debug.preset.cards, ['core.cameras']);
   assert.deepEqual(out.debugFiles.sort(), ['cards.mjs', 'charts', 'client.mjs', 'topic-sources.mjs'], 'the target receives the complete checked debug inventory');
-  assert.ok(done.lines.some(line => line.includes('warning: app/app-debug/cards.mjs:')));
+  assert.ok(!done.lines.some(line => line.startsWith('warning: app/')), 'neutral debug assets produce no app-branding warnings');
 });
 
 test('a package resolves old multiple input names to only the global Hand source alongside the platform', async () => {
