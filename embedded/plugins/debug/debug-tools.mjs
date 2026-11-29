@@ -8,7 +8,7 @@ import { createPresetStore, PresetStoreError } from './preset-store.mjs';
 
 const BROWSER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'browser');
 /** Browser modules: the card library and topic client are standalone (the later in-app overlay loads them). */
-export const BROWSER_FILES = Object.freeze({ 'cards.mjs': 'text/javascript', 'client.mjs': 'text/javascript', 'board.mjs': 'text/javascript', 'presets.mjs': 'text/javascript', 'debug.css': 'text/css' });
+export const BROWSER_FILES = Object.freeze({ 'cards.mjs': 'text/javascript', 'client.mjs': 'text/javascript', 'board.mjs': 'text/javascript', 'presets.mjs': 'text/javascript', 'debug.css': 'text/css', 'topic-sources.mjs': 'text/javascript' });
 const MAX_BODY = 128 * 1024;
 
 function send(res, status, value) {

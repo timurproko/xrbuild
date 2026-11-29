@@ -48,6 +48,7 @@ import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { DebugTools } from './debug-tools.ts';
+import { resolvePluginCatalog } from './extension-catalog.ts';
 import { readHandPresetsState, handPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { listMonitors } from './monitors.ts';
@@ -340,6 +341,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       throw new HttpError(404, 'not found');
     }
     if (url.pathname === '/api/debug' && method === 'GET') return sendJson(res, 200, await debugTools.status());
+    if (url.pathname === '/api/debug/topics' && method === 'GET') {
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      const { pluginDebugLibrary } = await import('./debug-topic-contract.ts');
+      return sendJson(res, 200, { plugins: pluginDebugLibrary(await resolvePluginCatalog(workspace, core, true)) });
+    }
     if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
       if (await debugTools.handle(req, res)) return;

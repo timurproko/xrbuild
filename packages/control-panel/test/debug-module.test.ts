@@ -284,6 +284,9 @@ test('Debug page, menu entry, modules and workspace presets with the plugin enab
     assert.equal(status.available, true, status.reason);
     assert.equal((await fetch(base + '/debug/')).status, 200);
     for (const module of [status.board, status.cards, status.client, status.presets, status.style, status.charts]) assert.equal((await fetch(base + module)).status, 200, module);
+    assert.equal((await fetch(base + '/debug/tools/topic-sources.mjs')).status, 200);
+    const topics = await fetch(base + '/api/debug/topics');
+    assert.equal(topics.status, 200); assert.ok(Array.isArray((await topics.json()).plugins));
     assert.equal((await fetch(base + '/debug/tools/preset-store.mjs')).status, 404, 'only browser modules are served');
     const navigation = await fetch(base + '/api/navigation').then(r => r.json());
     assert.ok(navigation.tools.some((t: any) => t.id === 'debug'));
@@ -311,6 +314,7 @@ test('with the Debug plugin disabled or absent there is no page module, menu ent
     const navigation = await fetch(base + '/api/navigation').then(r => r.json());
     assert.equal(navigation.tools.some((t: any) => t.id === 'debug'), false);
     assert.equal((await fetch(base + '/api/debug/presets')).status, 404);
+    assert.equal((await fetch(base + '/api/debug/topics')).status, 404);
     assert.equal((await fetch(base + '/debug/tools/cards.mjs')).status, 404);
     assert.equal((await fetch(base + '/charts/index.js')).status, 200, 'charts do not depend on the Debug module');
   });

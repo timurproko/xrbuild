@@ -309,7 +309,7 @@ export const DEBUG_MAX_STRING_VALUE = 200;
 export const DEBUG_KINDS = ['metrics', 'record', 'images'] as const;
 export type DebugKind = (typeof DEBUG_KINDS)[number];
 
-const TOPIC_RE = /^(core|app)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$/;
+const TOPIC_RE = /^(?:(?:core|app)\.[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)*|plugin\.[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)*)$/;
 const FIELD_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
 
 export interface DebugField {
@@ -362,7 +362,7 @@ export type DebugMessage = DebugDeclaration | DebugData | DebugWatched;
 /** What a client sends (MSG_DEBUG_CONTROL). */
 export type DebugControl = DebugDeclaration | DebugData | DebugWatch;
 
-/** A topic name a client may publish or watch: `core.*` or `app.*`, at most 64 characters. */
+/** A topic name a client may watch: core.*, app.* or plugin.<id>.*, at most 64 characters. */
 export function validTopic(name: unknown): name is string {
   return typeof name === 'string' && name.length <= DEBUG_MAX_TOPIC_LENGTH && TOPIC_RE.test(name);
 }

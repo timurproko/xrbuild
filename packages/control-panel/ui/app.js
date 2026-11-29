@@ -2554,6 +2554,7 @@ async function loadDebug() {
       const [cards, client, presets, store] = await Promise.all([import(status.cards), import(status.client), import(status.presets), api('GET', '/api/debug/presets')]);
       debugView.cards ??= await cards.loadCards(status.charts);
       debugView.client ??= client.createDebugClient();
+      debugView.client.setPlugins((await api('GET', '/api/debug/topics')).plugins);
       debugView.presetsModule = presets;
       debugView.presets = store.document;
     } else {

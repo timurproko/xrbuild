@@ -5,6 +5,8 @@
 // (createCards(charts)) so this module stays standalone and dependency-free: the Debug page, the app page card
 // and the later in-app overlay all load it. Styling uses the design system's tokens with fallbacks.
 
+import { pluginTopic, pluginReason } from './topic-sources.mjs';
+
 /** What core publishes, known before any app runs: the library lists these and cards render empty states. */
 export const CORE_TOPICS = Object.freeze({
   'core.frame': { op: 'declare', topic: 'core.frame', title: 'Frame', group: 'Performance', kind: 'metrics', fields: [
@@ -247,9 +249,10 @@ export function createCards(charts) {
       if (lastValues) card.update(lastValues);
     };
     const render = (event) => {
-      const live = event.declaration, declaration = live ?? CORE_TOPICS[topic] ?? null;
+      const live = event.declaration, source = pluginTopic(topic, client?.plugins), declaration = live ?? source?.declaration ?? CORE_TOPICS[topic] ?? null;
       remount(declaration);
-      const reason = live ? null : unavailableReason(topic, { running: running(), declared: false });
+      const reason = source ? pluginReason(topic, { plugins: client.plugins, running: running(), declared: !!live, values: event.values })
+        : unavailableReason(topic, { running: running(), declared: !!live });
       root.dataset.state = reason ? 'unavailable' : 'available';
       if (event.image) { seen = true; card?.update({ image: event.image }); }
       else if (live && event.values) { seen = true; lastValues = event.values; card?.update(event.values); }

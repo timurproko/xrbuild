@@ -4,21 +4,25 @@
 // separate modules so the app page card and the later overlay can use them without the board.
 import { CORE_TOPICS, defaultReason, loadCards } from './cards.mjs';
 import { createDebugClient } from './client.mjs';
+import { pluginTopic, pluginReason } from './topic-sources.mjs';
 import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, setDefaultPreset } from './presets.mjs';
 
 /**
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
  * grouped by source, each with whether it is on the board and why it shows no live data.
  */
-export function libraryGroups({ declarations = new Map(), running = false, cards = [] }) {
+export function libraryGroups({ declarations = new Map(), values = new Map(), plugins = [], running = false, cards = [] }) {
   const topics = new Map();
   for (const [topic, declaration] of Object.entries(CORE_TOPICS)) topics.set(topic, { declaration, declared: false });
+  for (const plugin of plugins) for (const declaration of plugin.topics) topics.set(declaration.topic, { declaration, declared: false });
   for (const [topic, declaration] of declarations) topics.set(topic, { declaration, declared: true });
   for (const topic of cards) if (!topics.has(topic)) topics.set(topic, { declaration: null, declared: false });
   const groups = new Map();
   for (const [topic, { declaration, declared }] of topics) {
-    const group = declaration?.group || (topic.startsWith('app.') ? 'App' : 'Unknown');
-    const entry = { topic, title: declaration?.title ?? topic, group, kind: declaration?.kind ?? null, checked: cards.includes(topic), available: declared, reason: declared ? null : defaultReason(topic, { running, declared }) };
+    const source = pluginTopic(topic, plugins);
+    const group = source?.plugin.title || declaration?.group || (topic.startsWith('app.') ? 'App' : 'Unknown');
+    const reason = source ? pluginReason(topic, { plugins, running, declared, values: values.get(topic) }) : (declared ? null : defaultReason(topic, { running, declared }));
+    const entry = { topic, title: declaration?.title ?? topic, group, kind: declaration?.kind ?? null, checked: cards.includes(topic), available: declared && !reason, reason };
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(entry);
   }
@@ -56,6 +60,8 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   }
   async function load() {
     store = await api('GET', '/api/debug/presets');
+    const sources = await api('GET', '/api/debug/topics');
+    client.setPlugins(sources.plugins);
     if (store.problem) notify(store.problem, 'warn');
     let saved = null; try { saved = localStorage.getItem(activeKey); } catch { /* storage may be unavailable */ }
     active = store.document.presets.find(p => p.id === (active ?? saved))?.id ?? store.document.defaultPreset;
@@ -94,7 +100,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   }
   function renderLibrary() {
     library.replaceChildren();
-    for (const group of libraryGroups({ declarations: client.declarations, running: !!run, cards: preset()?.cards ?? [] })) {
+    for (const group of libraryGroups({ declarations: client.declarations, values: client.values, plugins: client.plugins, running: !!run, cards: preset()?.cards ?? [] })) {
       const list = h(doc, 'div', { class: 'debug-library-group' }, h(doc, 'h3', { class: 'xrb-section-label', text: group.group }));
       for (const entry of group.entries) {
         const box = h(doc, 'input', { type: 'checkbox', 'data-topic': entry.topic });

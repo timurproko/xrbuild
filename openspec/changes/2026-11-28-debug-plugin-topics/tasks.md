@@ -7,8 +7,8 @@
 
 ## 2. Manifest declarations
 
-- [ ] 2.1 Parse and validate `debugTopics` in the plugin manifest, warn on invalid entries and pass selected plugins' declarations to the host config and package configuration; test valid, invalid and absent entries.
-- [ ] 2.2 List plugin cards in the Debug library under the plugin's title with unavailable reasons for disabled, unselected and silent plugins; test the library state logic.
+- [x] 2.1 Parse and validate `debugTopics` in the plugin manifest, warn on invalid entries and pass selected plugins' declarations to the host config and package configuration; test valid, invalid and absent entries.
+- [x] 2.2 List plugin cards in the Debug library under the plugin's title with unavailable reasons for disabled, unselected and silent plugins; test the library state logic.
 
 ## 3. App topics
 

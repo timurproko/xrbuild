@@ -861,11 +861,11 @@ export class Panel {
     return staged.app;
   }
 
-  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor: number }): Promise<RoleSelection & { plugins: Record<string, unknown> }> {
+  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor: number }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig }> {
     const plugins = structuredClone(m.plugins ?? {}) as Record<string, unknown>;
     const catalog = await resolvePluginCatalog(this.workspace, this.repo), prefs = catalog.prefs;
     const providers = await this.nativeProviders(this.repo, this.workspace);
-    const chosen = new Set([...selection.inputs ?? [], selection.display, selection.platform]);
+    const chosen = new Set([selection.input, ...selection.inputs ?? [], selection.display, selection.platform]);
     for (const provider of providers.providers.filter((p) => !p.builtin && p.path && chosen.has(p.name))) {
       const plugin = catalog.selected.find(plugin => pluginOwnsPath(plugin, provider.path!));
       if (!plugin) continue;
@@ -877,7 +877,8 @@ export class Panel {
       plugins.desktop = { ...desktopSettings, fullscreen: desktop?.fullscreen ?? false, monitor: 0 };
     else if (desktop && selection.display === 'desktop')
       plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: desktop.monitor };
-    return { ...selection, plugins };
+    const { selectedPluginDebugTopics } = await import('./debug-topic-contract.ts');
+    return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen) };
   }
 
   /**
@@ -1113,7 +1114,8 @@ export class Panel {
         version: meta.version ?? null,
         enabled: selected && pluginEnabled(plugin, prefs), icon: await pluginIcon(plugin.workspaceRoot, plugin.id).catch(() => null) ? `/api/plugins/manage/${encodeURIComponent(id)}/icon` : null,
         glyph: meta.glyph ?? null,
-        problem, providers: presentedProviders,
+        problem: [problem, ...(meta.debugWarnings ?? [])].filter(Boolean).join('; ') || null, providers: presentedProviders,
+        debugTopics: meta.debugTopics,
         packager: isPackager, built: !native.length || native.every((p) => p.built && !p.outdated),
         settings: meta.settings, values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
         ...await this.pluginConfigView(plugin),
