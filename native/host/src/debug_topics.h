@@ -38,8 +38,9 @@ class PluginTopics {
   bool watched(const std::string& source, const std::string& local);
   uint64_t dropped(const std::string& source, const std::string& local);
  private:
-  struct Topic { std::string scoped; std::deque<double> sent; uint64_t drops = 0; };
-  std::map<std::pair<std::string, std::string>, Topic> topics_;
+  struct Topic { std::deque<double> sent; uint64_t drops = 0; };
+  std::map<std::pair<std::string, std::string>, std::string> topics_;  // provider/local -> scoped name
+  std::map<std::string, Topic> scoped_;  // one rate history and drop counter per wire topic
   std::set<std::string> warned_;
   std::mutex mutex_;
   void drop(Topic* topic, const std::string& key, const std::string& reason);

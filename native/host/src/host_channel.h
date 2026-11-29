@@ -80,7 +80,9 @@ static_assert(sizeof(Header) == 16, "wire header must stay 16 bytes");
 // Topic names: core.* / app.* / plugin.<id>.*, lower-case alphanumeric/dash/underscore segments,
 // at most 64 characters. Only host-side publishers may declare or send plugin.* values.
 constexpr size_t kDebugMaxPayload = 16384;  // bytes of one debug JSON message
-constexpr size_t kDebugMaxTopics = 64;      // declared topics
+constexpr size_t kDebugMaxTopics = 64;      // declared topics, including the reserved core names below
+// Keep these slots available even when plugins/apps declare first; Frame arrives from the SDK later.
+inline constexpr const char* kDebugReservedCoreTopics[] = {"core.session", "core.cameras", "core.frame"};
 constexpr size_t kDebugMaxWatch = 64;       // names in one watch list
 constexpr size_t kDebugMaxTopicName = 64;
 

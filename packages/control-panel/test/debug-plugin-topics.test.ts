@@ -35,6 +35,15 @@ test('manifest debug declarations skip invalid entries, preserve features and su
     assert.deepEqual((await pluginMeta(workspace, 'tracker')).debugTopics, []);
   } finally { await fs.rm(workspace, { recursive: true, force: true }); }
 });
+test('local topic names must be strings, never missing or coerced from other JSON types', () => {
+  const { topic: _local, ...missing } = topic;
+  for (const entry of [missing, ...[undefined, null, 123, true, {}, ['device']].map(value => ({ ...topic, topic: value }))]) {
+    const result = debugTopicDeclarations('tracker', [entry, topic]);
+    assert.deepEqual(result.debugTopics, [topic], `rejected non-string topic: ${JSON.stringify(entry)}`);
+    assert.equal(result.debugWarnings.length, 1);
+    assert.match(result.debugWarnings[0], /debugTopics\[0\].*invalid/);
+  }
+});
 test('declarations reject bad fields, foreign names, duplicates, layouts and oversized payloads', () => {
   for (const entry of [{ ...topic, fields: [{ key: '1bad' }] }, { ...topic, topic: 'core.' }, { ...topic, layout: 'custom' }, { ...topic, fields: [{ key: 'hz', label: 'x'.repeat(16384) }] }]) {
     assert.equal(debugTopicDeclarations('tracker', [entry]).debugTopics.length, 0);

@@ -659,7 +659,16 @@ DebugResult DebugTopics::accept(const std::string& text, bool allowWatch) {
     const std::string kind = jsonOr(j, "kind", "");
     if (kind != "metrics" && kind != "record" && kind != "images") return reject(topic, "bad-kind");
     if (!validDeclaration(j)) return reject(topic, "bad-declaration");
-    if (!declarations_.count(topic) && declarations_.size() >= kDebugMaxTopics) return reject(topic, "too-many-topics");
+    if (!declarations_.count(topic)) {
+      size_t reservedMissing = 0;
+      bool reserved = false;
+      for (const char* name : kDebugReservedCoreTopics) {
+        if (!declarations_.count(name)) ++reservedMissing;
+        if (topic == name) reserved = true;
+      }
+      if (declarations_.size() >= kDebugMaxTopics || (!reserved && declarations_.size() + reservedMissing >= kDebugMaxTopics))
+        return reject(topic, "too-many-topics");
+    }
     declarations_[topic] = text;
     r.kind = DebugResult::kDeclared;
     return r;

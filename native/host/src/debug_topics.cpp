@@ -71,9 +71,11 @@ void PluginTopics::configure(const std::string& source, const std::string& id, c
     declaration["topic"] = scoped;
     declaration["op"] = "declare";
     const std::string message = dumpJson(declaration);
-    if (validator.accept(message, false).kind != channel::DebugResult::kDeclared) continue;
-    if (send && !send(message)) continue;
-    topics_[{source, local}].scoped = scoped;
+    const auto result = validator.accept(message, false);
+    if (result.kind != channel::DebugResult::kDeclared) { drop(nullptr, scoped, result.reason); continue; }
+    if (send && !send(message)) { drop(nullptr, scoped, "declaration-rejected"); continue; }
+    topics_[{source, local}] = scoped;
+    scoped_.try_emplace(scoped);  // another provider of this manifest must not reset its budget
   }
 }
 void PluginTopics::drop(Topic* topic, const std::string& key, const std::string& reason) {
@@ -83,17 +85,19 @@ void PluginTopics::drop(Topic* topic, const std::string& key, const std::string&
 void PluginTopics::publish(const std::string& source, const std::string& local, const std::string& values, double nowMs) {
   std::lock_guard<std::mutex> lock(mutex_);
   const auto it = topics_.find({source, local});
-  const std::string key = source + "." + local;
-  if (it == topics_.end()) { drop(nullptr, key, "undeclared"); return; }
-  auto& topic = it->second;
+  if (it == topics_.end()) { drop(nullptr, source + "." + local, "undeclared"); return; }
+  const std::string& key = it->second;
+  auto& topic = scoped_.at(key);
   if (values.size() > channel::kDebugMaxPayload) { drop(&topic, key, "too-large"); return; }
-  if (!isWatched || !isWatched(topic.scoped)) return;  // accepted, discarded: no stale unwatched value
-  if (!topic.sent.empty() && nowMs < topic.sent.back()) topic.sent.clear();
+  if (!isWatched || !isWatched(key)) return;  // accepted, discarded: no stale unwatched value
+  // Provider threads can sample the clock before acquiring this lock, then arrive out of order.
+  // Never reset a shared budget for an older timestamp.
+  if (!topic.sent.empty() && nowMs < topic.sent.back()) nowMs = topic.sent.back();
   while (!topic.sent.empty() && nowMs - topic.sent.front() >= 1000) topic.sent.pop_front();
   if (topic.sent.size() >= 30) { drop(&topic, key, "rate-limit"); return; }
   const auto value = json::parse(values, nullptr, false);
   if (!value.is_object()) { drop(&topic, key, "bad-data"); return; }
-  const std::string message = dumpJson(json{{"op", "data"}, {"topic", topic.scoped}, {"t", nowMs}, {"values", value}});
+  const std::string message = dumpJson(json{{"op", "data"}, {"topic", key}, {"t", nowMs}, {"values", value}});
   if (message.size() > channel::kDebugMaxPayload) { drop(&topic, key, "too-large"); return; }
   if (send && send(message)) topic.sent.push_back(nowMs);
   else drop(&topic, key, "bad-data");
@@ -101,12 +105,12 @@ void PluginTopics::publish(const std::string& source, const std::string& local, 
 bool PluginTopics::watched(const std::string& source, const std::string& local) {
   std::lock_guard<std::mutex> lock(mutex_);
   const auto it = topics_.find({source, local});
-  return it != topics_.end() && isWatched && isWatched(it->second.scoped);
+  return it != topics_.end() && isWatched && isWatched(it->second);
 }
 uint64_t PluginTopics::dropped(const std::string& source, const std::string& local) {
   std::lock_guard<std::mutex> lock(mutex_);
   const auto it = topics_.find({source, local});
-  return it == topics_.end() ? 0 : it->second.drops;
+  return it == topics_.end() ? 0 : scoped_.at(it->second).drops;
 }
 
 }  // namespace debugtopics

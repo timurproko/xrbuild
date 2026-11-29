@@ -539,7 +539,9 @@ static void testDebugValidation() {
   std::string many = "{\"op\":\"watch\",\"topics\":[";
   for (int i = 0; i < 70; i++) many += (i ? ",\"app.t" : "\"app.t") + std::to_string(i) + "\"";
   EXPECT(d.accept(many + "]}").topics.size() == channel::kDebugMaxWatch);
-  // Topic cap: 64 declared topics; a 65th new one is rejected, a known one may still be re-declared.
+  // Topic cap includes the three reserved core names; a 65th is rejected, re-declaring remains valid.
+  EXPECT(d.accept(debugtopics::sessionDeclaration(), false).kind == DebugResult::kDeclared);
+  EXPECT(d.accept(debugtopics::camerasDeclaration(), false).kind == DebugResult::kDeclared);
   while (d.topicCount() < channel::kDebugMaxTopics) d.accept(declareJson("app.fill" + std::to_string(d.topicCount())));
   r = d.accept(declareJson("app.one-too-many"));
   EXPECT(r.kind == DebugResult::kRejected && r.reason == "too-many-topics");

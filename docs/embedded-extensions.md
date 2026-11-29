@@ -169,7 +169,8 @@ Topics travel on the host channel (16-byte header, version 2):
 - `{"op":"watch","topics":[...]}` replaces a client's watch list; the host answers every change of the union with the
   retained `{"op":"watched","topics":[...]}`.
 
-The host keeps the newest declaration and value per topic (at most 64 topics), replays declarations and the watched
+The host keeps the newest declaration and value per topic (at most 64 topics, with three slots reserved for
+`core.session`, `core.cameras` and SDK `core.frame` regardless of registration order), replays declarations and the watched
 state to a client that connects later, forwards a topic's data only to clients watching it, and drops data for an
 undeclared topic, an unknown kind, an oversized payload or a topic outside the sender's namespace, logging each
 once. Topic names are `core.*` (core), `app.*` (the app page) and `plugin.<id>.*` (native plugins). A channel
@@ -190,7 +191,7 @@ A native plugin of any provider role can add data-only declarations to `xrb-plug
 Names are local to the plugin. For a plugin whose folder id is `tracker`, `device` becomes
 `plugin.tracker.device`; local names cannot escape that prefix. IDs used for debug topics are lower-case
 alphanumeric/dash/underscore segments. Topics follow the channel's 64-character full-name limit, declaration
-schema and 16 KiB cap. Unknown kinds, duplicate names, invalid fields or UI/layout properties skip only the bad
+schema and 16 KiB cap. Missing/non-string local names, unknown kinds, duplicate names, invalid fields or UI/layout properties skip only the bad
 entry and produce a visible plugin warning; the plugin's other features remain available.
 
 The panel reads declarations without loading a DLL, lists cards under the plugin's title, and passes selected
@@ -214,7 +215,10 @@ Both callbacks accept local topic names and may run on any provider thread. `pub
 only during the call; the host copies them before returning. Values must be a JSON object of finite numbers,
 strings up to 200 characters or null. Undeclared topics are dropped and logged once. Unwatched values are
 accepted and discarded. Per topic, at most 30 values per second and 16 KiB per message are accepted; excess
-values are dropped, counted and logged once per topic/reason without stopping other topics.
+values are dropped, counted and logged once per topic/reason without stopping other topics. All runtime
+providers of one manifest share the same scoped topic's rolling rate history and drop counter; adding another
+provider or redeclaring the topic cannot reset its budget. Declarations that exhaust the non-core topic budget
+are rejected and diagnosed without consuming the reserved core slots.
 
 The embedded synthetic Hand provider (`input-hands`) demonstrates `plugin.input-hands.synthetic`, a metrics
 topic with generated `sampleHz` and `scenarioStep`, published at most four times per second only while watched.

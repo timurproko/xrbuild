@@ -7,6 +7,77 @@
 #include <stdexcept>
 #include <fstream>
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while (0)
+static void testCoreCapacity() {
+  using nlohmann::json;
+  const std::vector<std::string> core{
+    debugtopics::sessionDeclaration(), debugtopics::camerasDeclaration(),
+    json{{"op", "declare"}, {"topic", "core.frame"}, {"title", "Frame"}, {"group", "Performance"}, {"kind", "metrics"}, {"fields", json::array()}}.dump()};
+  auto declarations = json::array();
+  for (int i = 0; i < 64; ++i) declarations.push_back(json{{"topic", "t" + std::to_string(i)}, {"title", "Topic"}, {"group", "Input"}, {"kind", "metrics"}, {"fields", json::array()}});
+  // Every registration order: host topics may precede the plugins, SDK Frame may arrive last.
+  for (unsigned mask = 0; mask < 16; ++mask) {
+    channel::DebugTopics channel;
+    debugtopics::PluginTopics plugins;
+    std::vector<std::string> warnings;
+    bool channelOverflow = false;
+    plugins.send = [&](const std::string& text) {
+      const auto result = channel.accept(text, false);
+      channelOverflow |= result.reason == "too-many-topics";
+      return result.kind == channel::DebugResult::kDeclared;
+    };
+    plugins.warn = [&](const std::string& text) { warnings.push_back(text); };
+    for (unsigned i = 0; i < core.size(); ++i) if (mask & (1u << i)) CHECK(channel.accept(core[i], false).kind == channel::DebugResult::kDeclared);
+    if (mask & 8) {  // overflow across multiple manifests must share the channel's capacity
+      auto half = declarations;
+      half.erase(half.begin() + 32, half.end());
+      plugins.configure("input", "tracker", half.dump());
+      plugins.configure("display", "display", half.dump());
+    } else plugins.configure("input", "tracker", declarations.dump());
+    CHECK(!warnings.empty());
+    bool overflow = channelOverflow;
+    for (const auto& warning : warnings) if (warning.find("too-many-topics") != std::string::npos) overflow = true;
+    CHECK(overflow);
+    for (unsigned i = 0; i < core.size(); ++i) if (!(mask & (1u << i))) CHECK(channel.accept(core[i], i == 2).kind == channel::DebugResult::kDeclared);
+    CHECK(channel.topicCount() == 64);
+    CHECK(channel.accept(json{{"op", "declare"}, {"topic", "app.overflow"}, {"title", "T"}, {"group", "App"}, {"kind", "metrics"}, {"fields", json::array()}}.dump()).reason == "too-many-topics");
+    for (const auto& declaration : core) {
+      const std::string topic = json::parse(declaration)["topic"];
+      CHECK(channel.accept(json{{"op", "data"}, {"topic", topic}, {"t", 0}, {"values", json::object()}}.dump(), false).kind == channel::DebugResult::kData);
+    }
+  }
+}
+static void testSharedTopicRate() {
+  channel::DebugTopics channel;
+  debugtopics::PluginTopics plugins;
+  unsigned data = 0, warnings = 0;
+  plugins.send = [&](const std::string& text) {
+    const auto result = channel.accept(text, false);
+    if (result.kind == channel::DebugResult::kData) ++data;
+    return result.kind != channel::DebugResult::kRejected;
+  };
+  plugins.isWatched = [&](const std::string& topic) { return channel.watched(topic); };
+  plugins.warn = [&](const std::string&) { ++warnings; };
+  const std::string declaration = R"([{"topic":"rate","title":"Rate","group":"Input","kind":"metrics","fields":[]}])";
+  plugins.configure("front", "tracker", declaration);
+  plugins.configure("back", "tracker", declaration);
+  channel.setWatch(1, {"plugin.tracker.rate", "plugin.other.rate"});
+  for (int i = 0; i < 30; ++i) {
+    plugins.publish("front", "rate", "{}", i);
+    plugins.publish("back", "rate", "{}", i);
+  }
+  CHECK(data == 30 && warnings == 1);
+  CHECK(plugins.dropped("front", "rate") == 30 && plugins.dropped("back", "rate") == 30);
+  plugins.configure("third", "tracker", declaration);  // redeclaration must not reset shared history
+  plugins.publish("third", "rate", "{}", 30);
+  CHECK(data == 30 && plugins.dropped("third", "rate") == 31 && warnings == 1);
+  plugins.publish("back", "rate", "{}", 13);  // a delayed callback cannot reset the shared history
+  CHECK(data == 30 && plugins.dropped("front", "rate") == 32 && warnings == 1);
+  plugins.configure("other", "other", declaration);
+  plugins.publish("other", "rate", "{}", 30);
+  CHECK(data == 31 && plugins.dropped("other", "rate") == 0);
+  plugins.publish("back", "rate", "{}", 1000);
+  CHECK(data == 32);
+}
 static int sampleServer() {
   channel::Server server;
   CHECK(server.start());
@@ -30,8 +101,10 @@ static int sampleServer() {
   input.api->stop(input.self); input.reset(); server.stop();
   return 0;
 }
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
   if (argc == 2 && std::string(argv[1]) == "--sample-server") return sampleServer();
+  testCoreCapacity();
+  testSharedTopicRate();
   channel::DebugTopics channel;
   debugtopics::PluginTopics topics;
   unsigned warnings = 0;
@@ -96,4 +169,8 @@ int main(int argc, char** argv) {
   bridge.host()->publish_debug(bridge.host()->ctx, "session", R"({"hz":91})");
   CHECK(nlohmann::json::parse(*channel.latestData("plugin.tracker.session"))["values"]["hz"] == 91);
   std::cout << "plugin debug topics: passed\n";
+  return 0;
+} catch (const std::exception& error) {
+  std::cerr << "FAIL: " << error.what() << '\n';
+  return 1;
 }

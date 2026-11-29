@@ -9,7 +9,7 @@ export function debugTopicDeclarations(id: string, raw: unknown): { debugTopics:
   if (raw === undefined) return { debugTopics, debugWarnings };
   if (!Array.isArray(raw) || raw.length > 64) return { debugTopics, debugWarnings: [`${id}: debugTopics must be a list of at most 64 declarations`] };
   for (const [index, value] of raw.entries()) {
-    const scoped = value && typeof value === 'object' && !Array.isArray(value) ? { ...value, op: 'declare', topic: `plugin.${id}.${value.topic}` } : null;
+    const scoped = value && typeof value === 'object' && !Array.isArray(value) && typeof value.topic === 'string' ? { ...value, op: 'declare', topic: `plugin.${id}.${value.topic}` } : null;
     if (!/^[a-z0-9][a-z0-9_-]*$/.test(id) || !scoped || !validDeclaration(scoped)
       || Object.keys(value).some(key => !['topic', 'title', 'group', 'kind', 'fields'].includes(key))
       || Buffer.byteLength(JSON.stringify(scoped)) > DEBUG_MAX_PAYLOAD_BYTES || debugTopics.some(topic => topic.topic === value.topic)) {
