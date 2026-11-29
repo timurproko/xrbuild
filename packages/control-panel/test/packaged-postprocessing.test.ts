@@ -50,7 +50,7 @@ test('disabled and non-Hand builds omit mesh while web builds reject runtime inp
   }
   await assert.rejects(prepareDelivery({ ...f.options, runtimeDir: '', config: undefined }, path.join(f.root, 'web')), /WebXR/);
 });
-test('missing, stale, nonredistributable and author-bound mesh payloads fail before output', async t => {
+test('missing, stale and nonredistributable mesh payloads fail before output', async t => {
   const f = await fixture(t);
   await f.write('user/plugins/surface/g1/models/weights.bin', 'CHANGED');
   await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'changed')), /changed/);
@@ -61,5 +61,18 @@ test('missing, stale, nonredistributable and author-bound mesh payloads fail bef
   await f.write('layer/xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['missing.exe'], redistributable: true }] });
   await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
   await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'missing')), /missing declared payload/);
+  await assert.rejects(fs.access(f.options.out));
+});
+test('disabled selections, missing containment and author paths remain blocking', async t => {
+  const f = await fixture(t);
+  const mesh = { ...f.options.mesh, catalog: { ...f.options.mesh.catalog, prefs: { disabled: ['workspace:surface'] } } as any };
+  await assert.rejects(prepareDelivery({ ...f.options, mesh }, path.join(f.root, 'disabled')), /unavailable/);
+  await f.write('user/plugins/surface/g1/models/weights.bin', 'C:\\Users\\author\\weights.bin');
+  await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+  await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'author-path')), /absolute author path/);
+  await f.write('user/plugins/surface/g1/models/weights.bin', 'WEIGHTS');
+  await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+  await fs.unlink(path.join(f.root, 'host/mesh-supervisor.exe'));
+  await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'containment')), /ENOENT/);
   await assert.rejects(fs.access(f.options.out));
 });

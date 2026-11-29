@@ -4,25 +4,26 @@ import path from 'node:path';
 import { resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import { meshChoice, meshKey } from './hand-mesh-state.ts';
 import { handMeshSettings } from './hand-mesh-contract.ts';
-import { resolveMeshRuntime, type MeshRuntimeOptions } from './hand-mesh-runtime.ts';
+import { resolveMeshRuntime, meshSourceFingerprint, type MeshRuntimeOptions } from './hand-mesh-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
 import { digest, plainPath, type ContentPlan } from './package-content.ts';
 
 export interface MeshPackageInput { catalog: PluginCatalog; choice: unknown; userRoot?: string }
 export async function meshPackageInput(core: string, workspace: string, choice: unknown): Promise<MeshPackageInput | undefined> {
   const selected = meshChoice(choice);
-  return selected.selected && selected.enabled !== false ? { catalog: await resolvePluginCatalog(workspace, core, true), choice: selected } : undefined;
+  return selected.selected && selected.enabled !== false ? { catalog: await resolvePluginCatalog(workspace, core), choice: selected } : undefined;
 }
 export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: string) {
   const choice = meshChoice(input.choice);
   if (!choice.selected || choice.enabled === false) return null;
   const owner = input.catalog.selected.find(plugin => plugin.key === choice.selected!.owner);
   const declaration = owner?.meta.handMesh;
-  if (!owner || !declaration || declaration.id !== choice.selected.id) throw new Error('Selected package mesh layer is unavailable');
+  if (!owner || input.catalog.prefs?.disabled.some(id => id === owner.id || id === owner.key) || !declaration || declaration.id !== choice.selected.id) throw new Error('Selected package mesh layer is unavailable');
   const saved = choice.settings[meshKey(choice.selected)];
   if (saved && saved.version !== declaration.settingsVersion) throw new Error('Package mesh settings need schema review');
   const settings = handMeshSettings(declaration, saved?.values ?? {});
   const options: MeshRuntimeOptions = { userRoot: input.userRoot, verify: true };
+  const inputs = await meshSourceFingerprint(owner.sourceRoot);
   const launch = await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, options);
   const root = declaration.runtime ? launch.cwd : owner.sourceRoot;
   const file = await plainPath(path.join(owner.sourceRoot, 'xrb-mesh-payload.json'));
@@ -41,5 +42,10 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
     program: program.relative, cwd: declaration.runtime ? '.' : path.posix.dirname(program.relative), args: declaration.args,
     settingsVersion: declaration.settingsVersion, settings, supervisorSha256: supervisorContent.files[0].hash, capabilities: declaration.capabilities ?? [], preparationTimeoutMs: declaration.preparationTimeoutMs ?? 10000,
     files: content.files.map(item => ({ file: item.relative, sha256: item.hash })) }, null, 2) + '\n';
-  return { content, supervisor: supervisorContent, manifest };
+  if (await meshSourceFingerprint(owner.sourceRoot) !== inputs) throw new Error('Mesh source changed during package resolution');
+  return { content, supervisor: supervisorContent, manifest, sourceRoot: owner.sourceRoot, inputs };
+}
+
+export async function verifyMeshPackage(mesh: NonNullable<Awaited<ReturnType<typeof resolveMeshPackage>>>) {
+  if (await meshSourceFingerprint(mesh.sourceRoot) !== mesh.inputs) throw new Error('Mesh source changed during staging');
 }

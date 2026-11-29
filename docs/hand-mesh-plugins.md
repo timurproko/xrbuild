@@ -40,7 +40,7 @@ The global Hands profile stores `postprocessing: {version:1, selected:null | {ow
 
 Declaration/discovery, profile persistence, optional desktop-run supervision and standard SDK mesh drawing are implemented. Rebuild the host and SDK-consuming apps to use run-only mesh metadata; older bundles keep skeleton input with mesh rebuild/relaunch guidance. Standard drawing automatically consumes valid final-pose mesh output, uses global bone colour with opaque single-sided lit skin independent of skeleton opacity, and respects `handVisual:false`. Hands live sessions use the same SDK visual and [bounded current-wrist compensation](hand-mesh-motion.md). Installing a declaration alone does not add a mesh: an explicitly selected, provisioned sidecar is needed. The selector is mounted in the Hands page's dedicated slot below Source.
 
-See [the sidecar protocol](hand-mesh-protocol.md) for packet layout, bounded lifecycle, two-hand capacity and mandatory owner-loss cleanup. Missing/late/failed output visibly returns to the skeleton without delaying or changing interaction. Browser previews, published web builds and offline packages remain unaffected. No processor or model ships with this mechanism.
+See [the sidecar protocol](hand-mesh-protocol.md) for packet layout, bounded lifecycle, two-hand capacity and mandatory owner-loss cleanup. Missing/late/failed output visibly returns to the skeleton without delaying or changing interaction. Browser previews and published web builds remain skeleton-only. Hosted offline packages freeze the selected, explicitly redistributable layer as described below. No processor or model is installed or bundled by default.
 
 ## Modern declaration example
 
@@ -133,6 +133,29 @@ Core logs `download: 1.0 MB of 2.0 MB (50%)`, `self-check: 3 of 7 (42%) · torch
 step with its percent, or how long it has run when there is no total. Malformed events are ignored. Report each item of
 a long step, such as each module a self-check imports, so the person can see it is still working.
 
+## Offline package payloads
+
+A hosted Hand build resolves the app's committed preset once. None, a disabled layer and non-Hand builds add no mesh files. A selected layer must be enabled and available from the resolved catalog, with current schema settings and a fully verified runtime receipt. Missing/stale runtimes fail the build, never trigger installation or fall back to another layer. WebXR and web publication do not resolve this selection.
+
+The source root declares `xrb-mesh-payload.json`, using the version 2 payload contract. `from: "runtime"` names only the verified prepared generation (or the source root for legacy declarations), not an absolute path or an ambient environment. Existing plugin-relative and pinned dependency sources are also supported. The launch program must be included. Every included destination passes the ordinary package path and leak gates; source trees, author receipts and credentials are not copied.
+
+```json
+{
+  "version": 2,
+  "files": [
+    { "from": "runtime", "include": ["worker.exe", "models/*.bin"], "redistributable": true }
+  ]
+}
+```
+
+Keep manifests explicitly allowlisted, including interpreter libraries, model assets, configuration and licence notices required offline. `redistributable: false` is refused before output; do not mark assets redistributable without the necessary rights. There are no public embedded mesh plugins at present, and this contract grants no permission to export a private plugin/model.
+
+The neutral runtime tree adds `mesh-supervisor.exe` and `hand-mesh/`, containing the declared payload and generated `mesh.json`. The latter replaces the author-bound receipt with relative program/cwd, fixed settings, protocol capabilities and SHA-256 inventory (including the supervisor). `config.json` points to `hand-mesh/mesh.json`; targets retain these paths relative to the host executable. Desktop extracts them beside the exe. Resolve-time catalogs, user-home paths, setup modules and the original receipt never reach the target.
+
+The packaged host opens its authenticated loopback gateway, then verifies files and prepares the contained processor asynchronously without delaying acquisition. Only its local app receives the ephemeral handle; it is never saved. Missing/changed runtime, invalid output or bounded preparation/frame/consumer timeout becomes skeleton fallback. Stop permits cooperative EOF then forces only the owned job, verifies it empty, and also drains descendants after owner/supervisor loss. A package never follows subsequent preset edits; rebuild to adopt them. Panel-managed runs retain their existing panel-owned gateway.
+
+Focused native checks (Windows): configure `native/packaged-mesh-tests` with `XRB_THIRD_PARTY`, build Release, then run `packaged-mesh-tests.exe <scratch-directory>`. The real `native-package.fixture.ts` lane also stages the compiled fixture layer with host/CEF/provider bytes and exercises the lifecycle checks; it requires the rebuilt host output including its test targets.
+
 ## Hands component
 
 `packages/control-panel/ui/hands-postprocessing.js` exports `mountHandsPostprocessing(root, {load, save, retry, pollMs})` returning `refresh`, `reload` and `dispose`. Defaults use `GET/PUT /api/hands/postprocessing` and `POST /api/hands/postprocessing/retry`. The component owns its root queries, local drafts, serialized writes and status polling; `reload` is a programmatic recovery hook, not a routine UI button. `hands.js` mounts it once into `#hands-postprocessing-root` and calls `dispose` at page teardown. The component can be reparented without changing the surrounding page or source/adjustment drafts.
@@ -141,4 +164,4 @@ The selector offers None or installed plugins, retains missing saved identity an
 
 Controls remain editable during writes. Submitted values are snapshotted; newer completed intentions queue and are removed only when their own versions are saved. Completed settings for a previous plugin drain before the final queued None/other-plugin selection. Fresh profile/catalog revisions and field-wise conflict checks preserve unrelated edits; same-field/schema conflicts show the saved value and require explicit Retry or Use saved. Busy, validation and transport failures retain drafts rather than automatically looping.
 
-Compatible active consumers update asynchronously. Applied requires matching run/plugin identity, saved revision and requested/applied configuration generation; saving or an older acknowledgement never proves application or drawing. Preparing shows available progress; delivery failure retains preferences and offers Retry bound to the current `{runId, revision}` without another profile write. Legacy consumers receive relaunch guidance. The one-line context notice excludes browser previews, published web builds and offline packages. Navigation, polling and idle saves never start capture, installation or a sidecar.
+Compatible active consumers update asynchronously. Applied requires matching run/plugin identity, saved revision and requested/applied configuration generation; saving or an older acknowledgement never proves application or drawing. Preparing shows available progress; delivery failure retains preferences and offers Retry bound to the current `{runId, revision}` without another profile write. Legacy consumers receive relaunch guidance. The one-line context notice lists Hands sessions, panel desktop runs and offline packages as supported, excluding browser previews and published web builds. Navigation, polling and idle saves never start capture, installation or a sidecar.

@@ -15,7 +15,7 @@ Hands (or Hands (unavailable)); its saved value remains `hand`, so existing app 
 
 Post-processing appears below Skeleton provider only when at least one mesh plugin is installed; otherwise its entire root is hidden, including its heading and empty state, without clearing stored settings. When visible, the selector offers None or an installed mesh plugin, with its settings and status underneath. Committed changes reach the active Hands session or compatible managed desktop app asynchronously; they do not save unfinished adjustment inputs. Selection/settings belong to the selected preset. Saved, processor-applied and actually drawing generations are distinct. Older app bundles may require rebuild/relaunch.
 
-A selected plugin adds only a mesh from the final processed skeleton, never changes input/gestures/interaction, and runs for explicit Hands sessions and desktop apps launched from this panel. The Hands viewport dispatches its final sampled SDK pose after interaction and draws through the same SDK mesh visual as apps. Geometry changes, acquisition loss and retired settings fence old mesh; Stop/page disposal closes its client and releases GPU geometry. Missing, late or failed output leaves skeleton visibility governed by the person's Joints/Bones switches. Mesh uses opaque, single-sided lighting and the existing bone colour; Skeleton opacity affects only the skeleton. Joints and Bones never automatically hide mesh or one another. Browser previews, published web builds and offline packages remain skeleton-only. No actual mesh processor or model is bundled by this mechanism; see [plugin setup and contract](hand-mesh-plugins.md).
+A selected plugin adds only a mesh from the final processed skeleton, never changes input/gestures/interaction, and runs for explicit Hands sessions and desktop apps launched from this panel. The Hands viewport dispatches its final sampled SDK pose after interaction and draws through the same SDK mesh visual as apps. Geometry changes, acquisition loss and retired settings fence old mesh; Stop/page disposal closes its client and releases GPU geometry. Missing, late or failed output leaves skeleton visibility governed by the person's Joints/Bones switches. Mesh uses opaque, single-sided lighting and the existing bone colour; Skeleton opacity affects only the skeleton. Joints and Bones never automatically hide mesh or one another. Hosted offline packages freeze the chosen layer, settings and declared redistributable runtime; browser previews and published web builds remain skeleton-only. No processor or model is bundled by default; see [plugin setup and contract](hand-mesh-plugins.md).
 
 ## Presets and app settings
 
@@ -41,8 +41,8 @@ own choice differs; starting the same app directly uses its own choice.
 Publications and packages embed their build-time skeleton profile and packages freeze the provider. Later edits
 or deletion cannot change them; rebuild to adopt new values. An app opened from a packaged Launcher uses its own
 package's embedded profile, not the Launcher's. Mesh choice/settings are stored in presets and used for managed
-desktop runs only: browser preview, publication and offline packaging remain skeleton-only. Shipping mesh is
-separate work.
+desktop runs and frozen hosted offline packages: browser previews and web publication remain skeleton-only.
+Package output contains only declared redistributable mesh files and package-relative launch paths, never author-home receipts or live credentials.
 
 ## Independent modules
 

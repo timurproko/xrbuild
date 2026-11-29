@@ -192,7 +192,7 @@ PackagedMesh::~PackagedMesh() { stop(); }
 std::string PackagedMesh::status() const { std::lock_guard lock(p->mutex); return p->reason.empty() ? p->phase : "Skeleton fallback: " + p->reason; }
 json PackagedMesh::start(const std::wstring& root, const json& selection) {
   try {
-    if (p->running || p->job || selection.value("version", 0) != 1 || selection.value("manifest", "") != "hand-mesh/mesh.json") throw std::runtime_error("Invalid packaged mesh selection");
+    if (p->running || p->job || !p->runId.empty() || selection.value("version", 0) != 1 || selection.value("manifest", "") != "hand-mesh/mesh.json") throw std::runtime_error("Invalid packaged mesh selection");
     const auto meshRoot = contained(root, "hand-mesh"), manifestPath = contained(root, "hand-mesh/mesh.json");
     if (std::filesystem::file_size(manifestPath) > 8 * 1024 * 1024) throw std::runtime_error("Mesh manifest too large");
     std::ifstream input(manifestPath); p->manifest = json::parse(input); const auto& m = p->manifest;
@@ -241,7 +241,7 @@ json PackagedMesh::start(const std::wstring& root, const json& selection) {
     if (p->modern()) { start["runId"] = p->runId; start["settingsGeneration"] = 1; start["savedRevision"] = nullptr; start["capabilities"] = m["capabilities"]; }
     if (!p->sendPacket(start)) throw std::runtime_error("Mesh start unavailable");
     } catch (...) { p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
-    p->server = std::thread([this] { while (p->running) { SOCKET s = accept(p->listener, nullptr, nullptr); if (s == INVALID_SOCKET) continue; p->client = s; DWORD timeout = 2000; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout)); setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout)); try { p->serve(s); } catch (...) { p->reply(s, 400, "", "https://app.local"); } p->client = INVALID_SOCKET; closesocket(s); } });
+    p->server = std::thread([this, listener = p->listener] { while (p->running) { SOCKET s = accept(listener, nullptr, nullptr); if (s == INVALID_SOCKET) continue; p->client = s; DWORD timeout = 2000; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout)); setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<char*>(&timeout), sizeof(timeout)); try { p->serve(s); } catch (...) { p->reply(s, 400, "", "https://app.local"); } p->client = INVALID_SOCKET; closesocket(s); } });
     p->watch = std::thread([this] { while (p->running) { Sleep(50); bool expired; { std::lock_guard lock(p->mutex); const auto now = GetTickCount64(); expired = (!p->ready && p->phase == "Preparing" && now - p->started > std::clamp(p->manifest.value("preparationTimeoutMs", 10000), 1000, 120000)) || (p->connected ? now - p->lastRequest > 2000 : now - p->started > 30000) || p->executing && now - p->dispatched > 2000; } if (expired) { p->fail("Mesh preparation, frame or consumer timed out"); break; } } });
     return {{"version", 1}, {"url", "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port))}, {"token", p->token}};
   } catch (...) { stop(); std::lock_guard lock(p->mutex); p->phase = "Failed"; p->reason = "Packaged mesh runtime missing, unsafe or changed"; return nullptr; }

@@ -12,4 +12,4 @@
 
 ## 3. Specs and Hands reflect packaged post-processing
 
-- [ ] 3.1 Update the excluded-context rule and the Hands context notice; cover the notice in a browser test.
+- [x] 3.1 Update the excluded-context rule and the Hands context notice; cover the notice in a browser test.
