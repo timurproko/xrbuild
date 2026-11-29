@@ -120,7 +120,16 @@ test('canonical new app source installs frozen and builds outside its author wor
   await fs.mkdir(path.join(f.source, 'runtime'));
   await fs.cp(path.join(repo, 'packages/runtime/src'), path.join(f.source, 'runtime/src'), { recursive: true });
   for (const name of ['package.json', 'README.md']) await fs.copyFile(path.join(repo, 'packages/runtime', name), path.join(f.source, 'runtime', name));
-  await fs.writeFile(path.join(f.source, 'package.json'), (await fs.readFile(path.join(f.source, 'package.json'), 'utf8')).replace('__PACKAGE__', 'sample'));
+  const pkg = JSON.parse((await fs.readFile(path.join(f.source, 'package.json'), 'utf8')).replace('__PACKAGE__', 'sample'));
+  // Use the repository's reviewed Vite/Rollup combination rather than an unlocked registry-latest
+  // transitive (a newly published metadata version can precede availability of its tarball).
+  const pinned = parse(await fs.readFile(path.join(repo, 'embedded/pnpm-lock.yaml'), 'utf8'));
+  const vite = Object.entries(pinned.snapshots).find(([name]) => name === `vite@${pkg.devDependencies.vite}` || name.startsWith(`vite@${pkg.devDependencies.vite}(`));
+  assert.ok(vite, 'canonical fixture uses the committed Vite dependency graph');
+  const rollup = (vite[1] as { dependencies: { rollup: string } }).dependencies.rollup;
+  assert.match(rollup, /^\d+\.\d+\.\d+$/);
+  pkg.devDependencies.rollup = rollup;
+  await fs.writeFile(path.join(f.source, 'package.json'), JSON.stringify(pkg, null, 2));
   const pnpm = fixturePnpm;
   pnpm(['install', '--ignore-scripts'], f.source);
   pnpm(['run', 'build'], f.source);

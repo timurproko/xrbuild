@@ -13,6 +13,8 @@ The ordinary **XR Build** and **XR Build Dev** shortcuts keep their existing des
 - A failure stays visible with its reason, output, **Retry**, **Copy log** and **Close**. Fix the reported problem and choose Retry; setup never loops automatically or falls back to changing the lockfile.
 - Closing the browser tab does not cancel an active installation. Reopen the shortcut to return to its progress. Repeated shortcut clicks share setup rather than starting competing installs. Close/Escape inside active progress cannot silently interrupt it.
 
+Listener identification reads the numeric Windows TCP owner tables for IPv4 and IPv6 directly, avoiding cold network-management/CIM discovery on the port-probe path. Lookup remains bounded, and stopping a holder still rechecks ownership and process creation time; unknown or changed owners are never stopped.
+
 The setup log is under `%LOCALAPPDATA%\XRBuild\startup\startup-<checkout>.log`. The dialog gives its exact location. It is bounded and sanitized; copied output excludes credential values. Server diagnostics before normal logging starts also appear here. Normal panel logging remains under `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`.
 
 ## Scope and prerequisites

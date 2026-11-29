@@ -1624,6 +1624,7 @@ function openProjectTools(button, p) {
   if (!menu.hidden) return closeMenu();
   closeMenu();
   const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
+  menu.dataset.project = p.id;
   menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export…</button>` + (p.origin === 'bundled'
     ? '<button type="button" role="menuitem" id="open-manifest">Open JSON</button>'
     : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON</a>`);
@@ -1919,6 +1920,8 @@ function renderDetail(force = false) {
   state.dirty = false;
   const el = $('#detail');
   const p = selected();
+  const toolsMenu = $('#project-tools-menu');
+  if (!toolsMenu.hidden && (!p?.manifest || toolsMenu.dataset.project !== p.id)) closeMenu();
   if (!p && state.view === 'archive') {
     el.innerHTML = '';
     syncRunDock(null);
@@ -2025,7 +2028,14 @@ function renderDetail(force = false) {
     setRevealed(block, block.dataset.publicationEffect === 'enter', { elapsed: Number(block.dataset.publicationElapsed) || 0 });
   }
 
-  $('#project-tools')?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
+  const toolsButton = $('#project-tools');
+  toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
+  // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
+  // accessible state in sync without moving keyboard focus out of the existing menu items.
+  if (toolsButton && !toolsMenu.hidden) {
+    openFloating(toolsMenu, { anchor: toolsButton, focus: false });
+    toolsButton.setAttribute('aria-expanded', 'true');
+  }
   // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
   $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await api('POST', `${projectUrl(p.id)}/open-folder`); }));
   $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
