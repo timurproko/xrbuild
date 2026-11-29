@@ -1,5 +1,9 @@
 # Spec Delta
 
+## Purpose
+
+Defines CI coverage of the public app-delivery targets and negative fixtures that keep completeness and leak verification blocking before artifacts are published.
+
 ## ADDED Requirements
 
 ### Requirement: CI runs public build targets with gates
