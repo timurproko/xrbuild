@@ -6,9 +6,10 @@ import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort, HostRunner } from '../src/host-runner.ts';
+import { debugScratchRoot } from './helpers/debug-scratch.ts';
 
 test('Run carries debugPreset through launch preparation into host config and the runner request', async t => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'overlay-run-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, data: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
   await write(path.join(core, 'native/host/build/Release/xrb-host.exe'), 'inert fixture');

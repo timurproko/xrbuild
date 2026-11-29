@@ -9,9 +9,10 @@ import { stagePackagerInputs } from '../src/package-staging.ts';
 import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { portableDebugConfig } from '../src/package-content.ts';
+import { debugScratchRoot } from './helpers/debug-scratch.ts';
 
 test('host packages freeze the app preset and ship only the standalone card/client/chart inventory; None ships none', async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'overlay-package-')), tools = new DebugTools(REPO, path.join(root, 'workspace'));
   try {
     const app = path.join(root, 'web'), runtime = path.join(root, 'runtime');

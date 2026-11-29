@@ -6,6 +6,12 @@ import { validShortcut, shortcutFromEvent, installShortcutCapture } from '../ui/
 import { validateSettings, effectiveSettings, type PluginSetting } from '../src/plugin-manager.ts';
 import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';
+import { debugScratchRoot } from './helpers/debug-scratch.ts';
+
+test('debug scratch uses the core artifact root rather than the package cwd', () => {
+  assert.equal(debugScratchRoot({}), path.join(REPO, '.artifacts'));
+  assert.equal(debugScratchRoot({ XRB_TEST_ROOT: path.join(REPO, '..', 'external-tests') }), path.resolve(REPO, '..', 'external-tests'));
+});
 
 const fields: PluginSetting[] = [{ key: 'shortcut', label: 'Shortcut', type: 'shortcut', default: 'Ctrl+KeyD' }];
 test('shortcut grammar accepts exact modifiers and rejects bare keys, Escape and unsupported keys', () => {
@@ -31,7 +37,7 @@ test('key capture keeps the previous shortcut on rejection and emits changes onl
   press('d', 'KeyD', true); assert.equal(input.value, 'Ctrl+KeyD'); assert.equal(reason, ''); assert.deepEqual(changes, ['input', 'change']);
 });
 test('launch resolution freezes the chosen preset, None omits it, and the shortcut is read afresh', async () => {
-  const parent = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'overlay-settings-'));
   const tools = new DebugTools(REPO, root);
   try {
