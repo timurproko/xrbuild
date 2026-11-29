@@ -19,6 +19,8 @@ struct Sink {
   std::function<void(int state, float trackingHz, const std::string& text)> inputStatus;
   std::function<void(const XrbImage& image)> image;
   std::function<void(int event, const std::string& json)> lifecycle;
+  std::function<void(const std::string& source, const std::string& topic, const std::string& values)> debug;
+  std::function<bool(const std::string& source, const std::string& topic)> debugWatched;
 };
 
 // The XrbHost table handed to one provider; its ctx is this object.
@@ -34,6 +36,8 @@ class Bridge {
   static void XRB_CALL setInputStatus(void* ctx, int32_t state, float hz, const char* text);
   static void XRB_CALL publishImage(void* ctx, const XrbImage* image);
   static void XRB_CALL lifecycle(void* ctx, int32_t event, const char* json);
+  static void XRB_CALL publishDebug(void* ctx, const char* topic, const char* json);
+  static int32_t XRB_CALL debugWatched(void* ctx, const char* topic);
   XrbHost host_{};
   std::string source_;
   Sink* sink_;

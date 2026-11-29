@@ -30,6 +30,8 @@
 #include "app_scheme.h"
 #include "args.h"
 #include "debug_topics.h"
+#include "machine_counters_win.h"
+#include "machine_topics.h"
 #include "debug_shortcut.h"
 #include "hand_recording.h"
 #include "../../provider-session/acquisition.h"
@@ -148,6 +150,8 @@ int main() {
   std::atomic<bool> quit{false};
   int exitCode = 0;
   const bool iconRender = !args.renderIcon.empty();
+  // core.machine: samples on its own thread and publishes into the channel; stopped before the channel.
+  machine::MachineTopic machineTopic;
   // Declared before the providers: their callbacks publish here, and they are destroyed after them.
   channel::Server chan;
   HandRecorder recorder;
@@ -169,6 +173,14 @@ int main() {
   };
   // What the host does with provider callbacks (any thread).
   providers::Sink sink;
+  debugtopics::PluginTopics pluginTopics;
+  pluginTopics.send = [&](const std::string& message) { return chan.publishDebug(message); };
+  pluginTopics.isWatched = [&](const std::string& topic) { return chan.debugWatched(topic); };
+  pluginTopics.warn = [](const std::string& text) { LOGI("[debug warn] %s", text.c_str()); };
+  sink.debug = [&](const std::string& source, const std::string& topic, const std::string& values) {
+    pluginTopics.publish(source, topic, values, channel::hostTimeMs());
+  };
+  sink.debugWatched = [&](const std::string& source, const std::string& topic) { return pluginTopics.watched(source, topic); };
   sink.log = [](const std::string& source, int level, const std::string& text) {
     // "[<plugin> debug]": the panel hides a plugin's debug output unless asked for.
     LOGI("[%s%s] %s", source.c_str(), level >= XRB_LOG_ERROR ? " error" : level == XRB_LOG_WARN ? " warn" : level <= XRB_LOG_DEBUG ? " debug" : "",
@@ -259,6 +271,19 @@ int main() {
     std::string inputNames;
     for (const auto& name : sel.inputs) inputNames += (inputNames.empty() ? "" : ", ") + name;
     LOGI("[host] display %s, inputs %s, platform %s", sel.display.c_str(), inputNames.empty() ? "none" : inputNames.c_str(), sel.platform.empty() ? "none" : sel.platform.c_str());
+    // Only selected native providers receive the manifest's declarations. Provider names may
+    // differ from the owning manifest id; that mapping is supplied by the panel/package.
+    const auto debugConfig = fileCfg.find("debugTopics");
+    if (debugConfig != fileCfg.end() && debugConfig->is_object()) {
+      std::vector<std::string> selected = sel.inputs;
+      selected.insert(selected.end(), {sel.display, sel.displayFallback, sel.platform});
+      for (const auto& source : selected) {
+        const auto entry = debugConfig->find(source);
+        if (entry == debugConfig->end() || !entry->is_object()) continue;
+        const auto topics = entry->find("topics");
+        if (topics != entry->end()) pluginTopics.configure(source, jsonOr(*entry, "id", ""), topics->dump());
+      }
+    }
     auto configFor = [&](const std::string& name) {
       nlohmann::json c = hostcfg::pluginConfig(fileCfg, name, args);
       std::wstring pluginDir = dir;
@@ -461,12 +486,32 @@ int main() {
       pageReport = r;
       lastPageFrameMs = channel::hostTimeMs();
     };
-    chan.onDebugWatch = [&](const std::vector<std::string>&) { updateCameraStream(); };
+    chan.onDebugWatch = [&](const std::vector<std::string>&) {
+      updateCameraStream();
+      machineTopic.wake();
+    };
     if (!chan.start()) throw std::runtime_error("host channel: cannot open a loopback socket");
     // The host's own debug topics: core.session (published below while watched) and core.cameras (the
     // image streams themselves travel as kDebugImage; watching the topic switches them on).
     chan.publishDebug(debugtopics::sessionDeclaration());
     if (args.cameraView) chan.publishDebug(debugtopics::camerasDeclaration());
+    // core.machine: once a second while watched, on its own thread (the counters can take milliseconds).
+    chan.publishDebug(machine::machineDeclaration());
+    machineTopic.start(machine::windowsCounters(), [&chan] { return chan.debugWatched("core.machine"); },
+                       [&chan](const std::string& data) { chan.publishDebug(data); }, [] { return channel::hostTimeMs(); },
+                       [](const std::string& line) { LOGI("%s", line.c_str()); });
+    // core.system: once now and again when the view changes; the channel replays it to later watchers.
+    machine::SystemInfo systemInfo;
+    machine::fillMachineInfo(presenter.hwnd(), &systemInfo);
+    systemInfo.display = display.name;
+    systemInfo.input = inputNames.empty() ? "none" : inputNames;
+    auto publishSystem = [&] {
+      systemInfo.windowW = presenter.clientW(), systemInfo.windowH = presenter.clientH();
+      systemInfo.view = stereo ? "3D" : "2D";
+      chan.publishDebug(machine::systemData(systemInfo, channel::hostTimeMs()));
+    };
+    chan.publishDebug(machine::systemDeclaration());
+    publishSystem();
     // Tools (the control panel) read the channel address and the status lines from stdout.
     const bool statusOut = args.status == "stdout";
     if (statusOut) {
@@ -663,6 +708,7 @@ int main() {
           presenter.hideCursor = !sel.mouse || sceneCursor;
           presenter.leftHalf = dinfo.mono_left_half && !stereo;
           publishView();
+          publishSystem();
           viewSwitching = true;
           viewBlackUntilMs = GetTickCount64() + kViewSwitchBlackMs;
         }
@@ -748,6 +794,7 @@ int main() {
     inputsStopped = true;
     if (platform) platform.api->stop(platform.self);
     recorder.close();
+    machineTopic.stop();
     chan.stop();
     client->close();
     for (int i = 0; i < 300 && !client->closed(); i++) {
@@ -761,6 +808,7 @@ int main() {
     cefApp = nullptr;
     CefShutdown();
   } catch (const std::exception& e) {
+    machineTopic.stop();
     LOGI("[host] ERROR %s", e.what());
     exitCode = 1;
   }

@@ -133,6 +133,7 @@ export class HostChannel {
    * the cap.
    */
   sendDebug(op: DebugDeclaration | DebugData): boolean {
+    if (op.topic.startsWith('plugin.') || new TextEncoder().encode(JSON.stringify(op)).length > DEBUG_MAX_PAYLOAD_BYTES) return false;
     if (op.op === 'declare') {
       if (!validDeclaration(op)) return false;
       this.debugDeclarations.set(op.topic, op);

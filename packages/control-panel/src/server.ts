@@ -36,7 +36,7 @@ import { Panel } from './panel.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
-import { discoverProjectCatalog } from './extension-catalog.ts';
+import { discoverProjectCatalog, resolvePluginCatalog } from './extension-catalog.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
 import { copyBundledProject, projectFile, projectPath } from './embedded-projects.ts';
@@ -341,6 +341,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       throw new HttpError(404, 'not found');
     }
     if (url.pathname === '/api/debug' && method === 'GET') return sendJson(res, 200, await debugTools.status());
+    if (url.pathname === '/api/debug/topics' && method === 'GET') {
+      if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      const { pluginDebugLibrary } = await import('./debug-topic-contract.ts');
+      return sendJson(res, 200, { plugins: pluginDebugLibrary(await resolvePluginCatalog(workspace, core, true)) });
+    }
     if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
       if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');

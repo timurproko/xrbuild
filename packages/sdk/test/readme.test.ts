@@ -14,7 +14,7 @@ test('README imports from the neutral runtime exist', () => {
 });
 test('README runtime members exist', () => {
   const members = new Set([...code.matchAll(/\bruntime\.(\w+)/g)].map(m => m[1]));
-  const own = ['currentHands', 'sceneHands', 'currentEyes', 'fps', 'renderMs', 'handsObject', 'cursorObject', 'hands', 'view', 'pointer', 'interaction', 'channel', 'host', 'display', 'icon'];
+  const own = ['currentHands', 'sceneHands', 'currentEyes', 'fps', 'renderMs', 'handsObject', 'cursorObject', 'hands', 'view', 'pointer', 'interaction', 'channel', 'host', 'display', 'icon', 'debug'];
   for (const name of members) assert.ok(name in sdk.Runtime.prototype || own.includes(name), `README uses runtime.${name}`);
   for (const name of ['platform', 'onPlatform', 'handCapabilities', 'handStatus']) assert.ok(members.has(name) || README.includes(`runtime.${name}`));
 });

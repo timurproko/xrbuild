@@ -9,7 +9,7 @@ import * as ui from '../src/ui/index.ts';
 import * as controls from '../src/ui/react/index.ts';
 
 test('standalone public entries expose neutral APIs', () => {
-  for (const value of [runtime.createRuntime, runtime.createApp, react.mountApp, react.useRuntime, react.useFrame, ui.Button, controls.Button]) assert.equal(typeof value, 'function');
+  for (const value of [runtime.createRuntime, runtime.createApp, runtime.AppDebug, react.mountApp, react.useRuntime, react.useFrame, ui.Button, controls.Button]) assert.equal(typeof value, 'function');
   for (const entry of [runtime, react, ui, controls]) assert.ok(Object.keys(entry).every(name => !/xrb/i.test(name)));
 });
 test('all shipped source stays neutral and within the package', async () => {

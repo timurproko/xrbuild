@@ -12,6 +12,9 @@
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
 import { FrameTopic } from './debug-frame.ts';
+import { AppDebug } from './debug.ts';
+export { AppDebug, type AppDebugDeclaration } from './debug.ts';
+import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { resolveCursorStyle, type CursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
@@ -124,6 +127,8 @@ export class Runtime {
   readonly host: HostInfo | null;
   readonly display: DisplayInfo;
   readonly channel: HostChannel | null;
+  /** Declare/publish data-only topics in app.* for the Debug module. Invalid input throws TypeError. */
+  readonly debug: AppDebug;
   readonly hands: HandInput;
   readonly view: StereoRenderer;
   readonly pointer: PointerEmulation | null;
@@ -161,6 +166,7 @@ export class Runtime {
   private readonly frameIntervals: number[] = [];
   /** the `core.frame` debug topic; samples only while some client watches it (null without a host) */
   private readonly frameTopic: FrameTopic | null;
+  private rendererTopic: RendererTopic | null = null;
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
   private debugOverlay: DebugOverlay | null = null;
@@ -231,6 +237,7 @@ export class Runtime {
     this.display = this.host?.display ?? (this.xrOptions.panel ? virtualDisplay(DEFAULT_DISPLAY, this.xrOptions.panel) : DEFAULT_DISPLAY);
     this.displayLatencyMs = options.displayLatencyMs ?? 8;
     this.channel = this.host ? new HostChannel(this.host) : null;
+    this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
     this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;
     this.hands = new HandInput(options.hands);
@@ -250,6 +257,18 @@ export class Runtime {
     });
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
     this.view = new StereoRenderer(renderer, this.display, this._stereo, eye, { mapping: options.mapping, resolutionScale: options.resolutionScale });
+    if (this.channel && host) {
+      const size = new THREE.Vector2();
+      const topic = new RendererTopic(this.channel, {
+        hostNow: () => host.hostNow(),
+        info: () => renderer.info,
+        // One eye of the drawing buffer: half of it side by side.
+        eyeSize: () => { renderer.getDrawingBufferSize(size); return { width: this.view.stereo ? size.x / 2 : size.x, height: size.y }; },
+      });
+      this.rendererTopic = topic;
+      this.view.onBeforePass = () => topic.beforePass();
+      this.view.onPass = () => topic.pass();
+    }
     // The host's view can change while the app runs (control panel "2D mode", or setStereo below):
     // the page is resized to match and the canvas follows here, so apps need no code for it.
     this.channel?.onView((v) => {
@@ -653,6 +672,7 @@ export class Runtime {
     else this.view.render(scene, camera, this.currentEyes);
     this.renderMs = performance.now() - t0;
     this.frameTopic?.frame(now, this.renderMs);
+    this.rendererTopic?.frame(now);
     this.revealResumeCover();
 
     if (this.lastFrameAt > 0) {
@@ -749,7 +769,9 @@ export class Runtime {
     const previousClipping = this.renderer.clippingPlanes;
     this.renderer.clippingPlanes = panelCropPlanes(panel, this.display);
     try {
+      this.rendererTopic?.beforePass();
       this.renderer.render(scene, this.xrCamera);
+      this.rendererTopic?.pass();
     } finally {
       this.renderer.clippingPlanes = previousClipping;
     }
@@ -857,6 +879,7 @@ export class Runtime {
     this.resumeCover?.remove();
     this.resumeCover = null;
     this.frameTopic?.dispose();
+    this.rendererTopic?.dispose();
     this.channel?.close();
     this.xrButton?.remove();
     this.handProblemNotice?.remove();

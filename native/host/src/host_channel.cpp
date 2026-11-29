@@ -543,6 +543,7 @@ bool validDebugTopic(const std::string& topic) {
   size_t start;
   if (topic.rfind("core.", 0) == 0) start = 5;
   else if (topic.rfind("app.", 0) == 0) start = 4;
+  else if (topic.rfind("plugin.", 0) == 0 && topic.find('.', 7) != std::string::npos) start = 7;
   else return false;
   // One or more segments separated by '.', each [a-z0-9][a-z0-9_-]*.
   bool segmentStart = true;
@@ -647,6 +648,7 @@ DebugResult DebugTopics::accept(const std::string& text, bool allowWatch) {
     return r;
   }
   if (op != "declare" && op != "data") return reject(topic, "bad-op");
+  if (allowWatch && topic.rfind("plugin.", 0) == 0) return reject(topic, "namespace");
   if (!validDebugTopic(topic)) {
     const bool namespaced = topic.rfind("core.", 0) == 0 || topic.rfind("app.", 0) == 0;
     return reject(topic, namespaced ? "bad-topic" : "namespace");
@@ -657,7 +659,16 @@ DebugResult DebugTopics::accept(const std::string& text, bool allowWatch) {
     const std::string kind = jsonOr(j, "kind", "");
     if (kind != "metrics" && kind != "record" && kind != "images") return reject(topic, "bad-kind");
     if (!validDeclaration(j)) return reject(topic, "bad-declaration");
-    if (!declarations_.count(topic) && declarations_.size() >= kDebugMaxTopics) return reject(topic, "too-many-topics");
+    if (!declarations_.count(topic)) {
+      size_t reservedMissing = 0;
+      bool reserved = false;
+      for (const char* name : kDebugReservedCoreTopics) {
+        if (!declarations_.count(name)) ++reservedMissing;
+        if (topic == name) reserved = true;
+      }
+      if (declarations_.size() >= kDebugMaxTopics || (!reserved && declarations_.size() + reservedMissing >= kDebugMaxTopics))
+        return reject(topic, "too-many-topics");
+    }
     declarations_[topic] = text;
     r.kind = DebugResult::kDeclared;
     return r;

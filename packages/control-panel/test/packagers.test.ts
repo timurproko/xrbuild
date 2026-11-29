@@ -30,7 +30,7 @@ export const packager = {
     o.log('fake build ' + o.identity.code);
     await fs.mkdir(o.out, { recursive: true });
     const file = path.join(o.out, o.identity.code + '.pkg');
-    await fs.writeFile(file, JSON.stringify({ identity: o.identity, plugins: o.plugins, from: path.basename(path.dirname(o.pluginDirs[o.plugins[0]])), shipped: await fs.readdir(o.pluginDirs[o.plugins[0]]), selection: o.selection, projectName: o.projectName, config: o.config, app: path.basename(o.app) }));
+    await fs.writeFile(file, JSON.stringify({ identity: o.identity, plugins: o.plugins, from: path.basename(path.dirname(o.pluginDirs[o.plugins[0]])), shipped: await fs.readdir(o.pluginDirs[o.plugins[0]]), selection: o.selection, projectName: o.projectName, config: o.config, ...(o.config?.debug ? { debugFiles: await fs.readdir(path.join(o.app, path.dirname(o.config.debug.module))) } : {}), app: path.basename(o.app) }));
     return { file, sizeBytes: (await fs.stat(file)).size };
   },
 };
@@ -176,6 +176,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   await fs.mkdir(cardsDir); await fs.mkdir(chartsDir);
   await fs.writeFile(path.join(cardsDir, 'cards.mjs'), 'export const cardClass="app-debug-card";');
   await fs.writeFile(path.join(cardsDir, 'client.mjs'), 'export const client=true;');
+  await fs.writeFile(path.join(cardsDir, 'topic-sources.mjs'), 'export const source=true;');
   await fs.writeFile(path.join(chartsDir, 'index.js'), 'export const chart=true;');
   t.mock.method(panel.debugTools, 'packageSnapshot', async (choice?: string) => {
     assert.equal(choice, 'cameras');
@@ -188,6 +189,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   assert.equal(out.config.debug.module, './app-debug/cards.mjs');
   assert.equal(out.config.debug.charts, './app-debug/charts/index.js');
   assert.deepEqual(out.config.debug.preset.cards, ['core.cameras']);
+  assert.deepEqual(out.debugFiles.sort(), ['cards.mjs', 'charts', 'client.mjs', 'topic-sources.mjs'], 'the target receives the complete checked debug inventory');
   assert.ok(done.lines.some(line => line.includes('warning: app/app-debug/cards.mjs:')));
 });
 

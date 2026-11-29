@@ -23,15 +23,37 @@ and the app page card are gone. Opening the page starts nothing and writes nothi
 | --- | --- | --- |
 | Frame | the app page (SDK) | fps, frame time, average fps and the 1% and 0.1% lows over the last 1024 frames, render time, hand latency, frame-time bars |
 | Session | the host | uptime, channel clients, hand state, tracking rate, hand count, size per eye, latency |
+| Machine | the host | CPU, GPU, memory and video memory in use as meters with their totals, and a short shared history |
+| Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
+| System | the host | screen and refresh rate, window, GPU, CPU and cores, memory, operating system, display provider and its current view (2D or 3D), input providers |
 | Cameras | the input provider | its camera images with detections; "No stream" until a stream sends an image |
+| Synthetic samples | the optional synthetic Hand provider | generated sample rate and scenario step; requires explicitly selecting this provider |
 
 Values are coloured by the thresholds their source declares (green, amber, red). The lows are the average fps of
 the slowest 1% and 0.1% of the last 1024 frames (at least one frame each). The Cameras card turns the input's
 image streams on while it is shown and off when no card shows it; the app does not restart. There is no separate
 Cameras toggle any more.
 
+Installed plugins may declare additional data-only cards, listed under their plugin title even before an app
+runs. Their cards explain when a plugin is disabled, not selected for the running app, or has not published yet.
+Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
+grouped under the running app's name. Presets keep unavailable topics rather than removing them.
+
 Nothing is sampled or sent while no card shows a topic: an app with no visible Frame card does not measure frame
 statistics.
+
+Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem or an expensive scene:
+
+- **Machine** figures are system-wide, as Task Manager shows them, not only this app. GPU load is the busiest engine
+  of the adapter the host renders on, and video memory is that adapter's dedicated memory. CPU and GPU load need two
+  samples, so they appear one second after the card is shown. A figure this machine cannot measure shows as
+  *unavailable* (logged once in the app's log) while the others keep updating. Packaged apps measure it too.
+- **Renderer** counts every eye pass, so a 3D frame of 100 draw calls per eye shows 200. The SDK reads the
+  renderer's counters and never changes its settings: an app that turned off three.js automatic counter reset keeps
+  its own counters, and the card shows the per-frame difference.
+- **System** is sent once when the app starts and again when the view switches between 2D and 3D. Providers are shown
+  by their provider names.
+- Not measured: per-process figures, temperatures, history export, and machines other than Windows.
 
 ## Presets
 
@@ -41,6 +63,10 @@ default, and **Reset to defaults** restores the built-ins (Performance, Cameras,
 own presets. Saves are atomic: an interrupted save leaves the previous file readable. A file that cannot be read
 shows the built-ins with a notice; the next save keeps a copy as `presets.corrupt.json` and replaces it. Two
 browsers editing at once never overwrite each other: the later save reloads the current presets instead.
+
+The built-in **Performance** preset shows Frame, Session, Machine, Renderer and System; **Everything** adds Cameras.
+Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**
+applies the current built-ins.
 
 ## Per-app preset
 
@@ -70,8 +96,8 @@ page shows the current shortcut. Preset and shortcut edits apply on the next app
 ## Packages
 
 Build package freezes the app's selected preset, its overlay options and the current shortcut into `xrb-app.json`.
-Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs` and `charts/index.js` files;
-legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all three files and normalizes
+Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs`, `topic-sources.mjs`
+and `charts/index.js` files; legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all four files and normalizes
 only their generated config paths, without relaxing non-app leak checks or rewriting library source bytes;
 no panel, workspace paths, preset editor or dependency installation is needed on the destination machine.
 The overlay loads these libraries only on first show and watches topics only while visible. A package built
@@ -87,5 +113,8 @@ Existing packages remain unchanged until rebuilt.
   export are described in [Embedded and user extension contracts](embedded-extensions.md#debug-module-and-topics).
 - Tests: `node --test test/debug-module.test.ts` in `packages/control-panel`, `node --test "test/**/*.test.js"` in
   `packages/charts`, `node --test test/debug-topics.test.ts` in `packages/sdk`, and `host-tests.exe` for the host.
+- Native publisher checks (including ABI 1.0 compatibility, size/rate caps and the real synthetic-DLL-to-card
+  path) have a CEF-free build in `native/plugin-sdk/tests`; see the extension contract's
+  [native publishing section](embedded-extensions.md#native-plugin-publishers-abi-11).
 - After a host channel or SDK change, rebuild the host and the apps: an app built with an older SDK publishes no
   Frame topic, and its card says so.

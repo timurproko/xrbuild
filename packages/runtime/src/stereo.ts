@@ -130,6 +130,10 @@ export class StereoRenderer {
   readonly rightCamera = new THREE.PerspectiveCamera();
   mapping: PanelMapping;
   resolutionScale: number;
+  /** Called just before every render() call of render(): one per eye (the renderer debug topic's baseline). */
+  onBeforePass: (() => void) | null = null;
+  /** Called after every render() call of render(): one per eye (the renderer debug topic counts passes). */
+  onPass: (() => void) | null = null;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly display: DisplayInfo;
   private _stereo: boolean;
@@ -193,7 +197,9 @@ export class StereoRenderer {
     if (!this._stereo && (head as THREE.OrthographicCamera).isOrthographicCamera) {
       r.setScissorTest(false);
       r.setViewport(0, 0, this.eyeW, this.eyeH);
+      this.onBeforePass?.();
       r.render(scene, head);
+      this.onPass?.();
       return;
     }
     if (!this._stereo) {
@@ -201,7 +207,9 @@ export class StereoRenderer {
       placeEyeCamera(this.leftCamera, mid, this.panel, this.display, head.near, head.far);
       r.setScissorTest(false);
       r.setViewport(0, 0, this.eyeW, this.eyeH);
+      this.onBeforePass?.();
       r.render(scene, this.leftCamera);
+      this.onPass?.();
       return;
     }
     placeEyeCamera(this.leftCamera, eyes.left, this.panel, this.display, head.near, head.far);
@@ -209,10 +217,14 @@ export class StereoRenderer {
     r.setScissorTest(true);
     r.setViewport(0, 0, this.eyeW, this.eyeH);
     r.setScissor(0, 0, this.eyeW, this.eyeH);
+    this.onBeforePass?.();
     r.render(scene, this.leftCamera);
+    this.onPass?.();
     r.setViewport(this.eyeW, 0, this.eyeW, this.eyeH);
     r.setScissor(this.eyeW, 0, this.eyeW, this.eyeH);
+    this.onBeforePass?.();
     r.render(scene, this.rightCamera);
+    this.onPass?.();
     r.setScissorTest(false);
     r.setViewport(0, 0, this.eyeW * 2, this.eyeH);
   }

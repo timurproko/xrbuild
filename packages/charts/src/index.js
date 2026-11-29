@@ -207,7 +207,7 @@ export function meter(element, options = {}) {
       const fraction = finite(value) && finite(total) && total > 0 ? Math.max(0, Math.min(1, value / total)) : null;
       const t = tone(value, options.good, options.warn);
       Object.assign(state, { value: finite(value) ? value : null, total: finite(total) ? total : null, fraction, tone: t });
-      text.textContent = finite(value) ? `${format(value)}${finite(total) ? ` / ${format(total)}` : ''}` : '–';
+      text.textContent = finite(value) ? `${format(value)}${finite(total) && options.showTotal !== false ? ` / ${format(total)}` : ''}` : '–';
       text.style.fontFamily = colors.fontMono; text.style.color = colors.fg; label.style.color = colors.muted;
       track.style.background = colors.line;
       fill.style.width = `${fraction === null ? 0 : fraction * 100}%`;

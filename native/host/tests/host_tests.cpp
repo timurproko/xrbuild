@@ -1,5 +1,7 @@
 // Unit tests for the host's pure functions. Run: build\Release\host-tests.exe
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
@@ -17,6 +19,7 @@
 #include "hand_recording.h"
 #include "host_config.h"
 #include "log.h"
+#include "machine_topics.h"
 #include "plugins.h"
 #include "providers.h"
 #include "status_report.h"
@@ -249,11 +252,12 @@ static void testPluginCatalog() {
   EXPECT(oldRejected);
   // Unknown name: the available ones can be listed.
   EXPECT(c.find(XRB_ROLE_INPUT, "missing") == nullptr);
-  EXPECT(c.names(XRB_ROLE_INPUT) == "tinput");
+  EXPECT(c.names(XRB_ROLE_INPUT).find("tinput") != std::string::npos);
+  EXPECT(c.find(XRB_ROLE_INPUT, "legacy") != nullptr);
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.0\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"1.1\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;
@@ -313,6 +317,10 @@ static void testProviderFailures() {
   EXPECT(!providers::createInput("missing", c, "{}", &sink, &in, &err));
   EXPECT(err.find("no input provider named \"missing\"") != std::string::npos && err.find("none") != std::string::npos &&
          err.find("tinput") != std::string::npos);
+  // A DLL compiled against the frozen earlier header loads, creates and runs unchanged.
+  EXPECT(providers::createInput("legacy", c, "{}", &sink, &in, &err));
+  EXPECT(providers::startInput(in, sink) && lastStatus == "legacy running");
+  in.reset();
   // A plugin input that runs: one status, one frame with hand 7.
   EXPECT(providers::createInput("tinput", c, "{}", &sink, &in, &err) && !in.builtin);
   EXPECT(providers::startInput(in, sink) && lastState == XRB_INPUT_RUNNING && frames == 1 && firstId == 7);
@@ -485,7 +493,7 @@ static void testDebugValidation() {
   using channel::DebugResult;
   EXPECT(channel::kDebug == 9 && channel::kDebugControl == 106);
   EXPECT(channel::validDebugTopic("core.frame") && channel::validDebugTopic("app.my-game.score_2"));
-  EXPECT(!channel::validDebugTopic("plugin.x.y") && !channel::validDebugTopic("core.") && !channel::validDebugTopic("core.Frame"));
+  EXPECT(channel::validDebugTopic("plugin.x.y") && !channel::validDebugTopic("core.") && !channel::validDebugTopic("core.Frame"));
   EXPECT(!channel::validDebugTopic("core.a..b") && !channel::validDebugTopic("core.-a") && !channel::validDebugTopic("app.a."));
   EXPECT(channel::validDebugTopic("app." + std::string(60, 'a')) && !channel::validDebugTopic("app." + std::string(61, 'a')));
 
@@ -534,7 +542,9 @@ static void testDebugValidation() {
   std::string many = "{\"op\":\"watch\",\"topics\":[";
   for (int i = 0; i < 70; i++) many += (i ? ",\"app.t" : "\"app.t") + std::to_string(i) + "\"";
   EXPECT(d.accept(many + "]}").topics.size() == channel::kDebugMaxWatch);
-  // Topic cap: 64 declared topics; a 65th new one is rejected, a known one may still be re-declared.
+  // Topic cap includes all reserved core names; a 65th is rejected, re-declaring remains valid.
+  for (const char* topic : channel::kDebugReservedCoreTopics)
+    EXPECT(d.accept(declareJson(topic), false).kind == DebugResult::kDeclared);
   while (d.topicCount() < channel::kDebugMaxTopics) d.accept(declareJson("app.fill" + std::to_string(d.topicCount())));
   r = d.accept(declareJson("app.one-too-many"));
   EXPECT(r.kind == DebugResult::kRejected && r.reason == "too-many-topics");
@@ -721,7 +731,7 @@ static void testDebugChannelLoopback() {
   const std::string declTest = declareJson("core.test", "record"), data1 = dataJson("core.test", "{\"fps\":1}"),
                     data2 = dataJson("core.test", "{\"fps\":2}");
   EXPECT(srv.publishDebug(declTest) && srv.publishDebug(data1));
-  EXPECT(!srv.publishDebug(declareJson("plugin.x.y")) && !srv.publishDebug(dataJson("core.nobody")));
+  EXPECT(srv.publishDebug(declareJson("plugin.x.y")) && !srv.publishDebug(dataJson("core.nobody")));
   EXPECT(!srv.publishDebug("{\"op\":\"watch\",\"topics\":[\"core.test\"]}"));  // the host does not watch
 
   const std::string watchedNone = "{\"op\":\"watched\",\"topics\":[]}", watchedTest = "{\"op\":\"watched\",\"topics\":[\"core.test\"]}";
@@ -762,11 +772,166 @@ static void testDebugChannelLoopback() {
   srv.stop();
 }
 
+// A counter source with scripted values; counts every read.
+struct FakeCounters : machine::CounterSource {
+  int reads = 0, closes = 0;
+  uint64_t idle = 0, total = 0;
+  machine::Read cpu = machine::Read::kOk, gpu = machine::Read::kNotReady, mem = machine::Read::kOk, vram = machine::Read::kOk;
+  double gpuPercent = 0;
+  machine::Read cpuTimes(uint64_t* i, uint64_t* t) override { reads++; *i = idle, *t = total; return cpu; }
+  machine::Read memory(uint64_t* u, uint64_t* t) override { reads++; *u = 8ull << 30, *t = 32ull << 30; return mem; }
+  machine::Read gpuLoad(double* p) override { reads++; *p = gpuPercent; return gpu; }
+  machine::Read videoMemory(uint64_t* u, uint64_t* t) override { reads++; *u = 2ull << 30, *t = 12ull << 30; return vram; }
+  void close() override { closes++; }
+};
+
+static void testMachineTopic() {
+  channel::DebugTopics d;
+  EXPECT(d.accept(machine::machineDeclaration(), false).kind == channel::DebugResult::kDeclared);
+  const nlohmann::json decl = nlohmann::json::parse(machine::machineDeclaration(), nullptr, false);
+  EXPECT(jsonOr(decl, "topic", "") == "core.machine" && jsonOr(decl, "kind", "") == "metrics");
+  std::vector<std::string> keys;
+  for (const auto& f : decl["fields"]) keys.push_back(jsonOr(f, "key", ""));
+  EXPECT(keys == std::vector<std::string>({"cpu", "gpu", "memoryUsed", "memoryTotal", "videoMemoryUsed", "videoMemoryTotal"}));
+
+  FakeCounters c;
+  std::vector<std::string> logs;
+  machine::MachineSampler s(&c, [&](const std::string& line) { logs.push_back(line); });
+  // Not watched: no counter is read, nothing is published.
+  EXPECT(s.tick(false, 0).empty() && s.tick(false, 1000).empty() && c.reads == 0 && c.closes == 0);
+  // Watching starts: the first sample has memory but no CPU or GPU load yet (two samples needed).
+  c.idle = 1000, c.total = 2000;
+  std::string text = s.tick(true, 2000);
+  EXPECT(d.accept(text, false).kind == channel::DebugResult::kData);
+  nlohmann::json v = nlohmann::json::parse(text, nullptr, false)["values"];
+  EXPECT(!v.contains("cpu") && !v.contains("gpu"));
+  EXPECT(v["memoryUsed"].get<uint64_t>() == (8ull << 30) && v["memoryTotal"].get<uint64_t>() == (32ull << 30));
+  EXPECT(v["videoMemoryUsed"].get<uint64_t>() == (2ull << 30) && v["videoMemoryTotal"].get<uint64_t>() == (12ull << 30));
+  // One second later: 400 busy of 1000 -> 40 %, and the GPU rate is ready.
+  c.idle = 1600, c.total = 3000, c.gpu = machine::Read::kOk, c.gpuPercent = 63.47;
+  v = nlohmann::json::parse(s.tick(true, 3000), nullptr, false)["values"];
+  EXPECT(std::fabs(jsonOr(v, "cpu", -1.0) - 40.0) < 1e-9 && std::fabs(jsonOr(v, "gpu", -1.0) - 63.5) < 1e-9);
+  EXPECT(logs.empty());
+  // Watching stops: the source is closed once, and nothing is read until watching starts again.
+  const int reads = c.reads;
+  EXPECT(s.tick(false, 4000).empty() && s.tick(false, 5000).empty() && c.closes == 1 && c.reads == reads && !s.active());
+  // Watching again warms up again: no CPU value from the stale sample before.
+  c.idle = 5000, c.total = 9000;
+  v = nlohmann::json::parse(s.tick(true, 6000), nullptr, false)["values"];
+  EXPECT(!v.contains("cpu") && v.contains("gpu"));
+
+  // A failing GPU counter: omitted, logged once, the others keep updating.
+  FakeCounters f;
+  f.gpu = machine::Read::kFailed;
+  logs.clear();
+  machine::MachineSampler g(&f, [&](const std::string& line) { logs.push_back(line); });
+  f.idle = 0, f.total = 100;
+  g.tick(true, 0);
+  for (int i = 1; i <= 3; i++) {
+    f.idle += 50, f.total += 100;
+    text = g.tick(true, i * 1000.0);
+    EXPECT(d.accept(text, false).kind == channel::DebugResult::kData);
+    v = nlohmann::json::parse(text, nullptr, false)["values"];
+    EXPECT(!v.contains("gpu") && std::fabs(jsonOr(v, "cpu", -1.0) - 50.0) < 1e-9 && v.contains("memoryUsed") && v.contains("videoMemoryUsed"));
+  }
+  EXPECT(logs.size() == 1 && logs[0].find("GPU load") != std::string::npos);
+  // Every counter failing: an empty values object, still valid data; each failure logged once.
+  f.cpu = f.mem = f.vram = machine::Read::kFailed;
+  for (int i = 0; i < 3; i++) {
+    text = g.tick(true, 9000.0 + i);
+    EXPECT(d.accept(text, false).kind == channel::DebugResult::kData);
+    EXPECT(nlohmann::json::parse(text, nullptr, false)["values"].empty());
+  }
+  EXPECT(logs.size() == 4);
+
+  // The thread: samples only while watched, publishes through the callback, stops cleanly.
+  {
+    auto source = std::make_unique<FakeCounters>();
+    FakeCounters* raw = source.get();
+    std::atomic<bool> watched{false};
+    std::mutex m;
+    std::vector<std::string> published;
+    machine::MachineTopic topic;
+    topic.start(std::move(source), [&] { return watched.load(); },
+                [&](const std::string& data) { std::lock_guard<std::mutex> lock(m); published.push_back(data); },
+                [] { return 1.0; }, nullptr);
+    topic.wake();
+    Sleep(100);
+    {
+      std::lock_guard<std::mutex> lock(m);
+      EXPECT(published.empty() && raw->reads == 0);
+    }
+    watched = true;
+    topic.wake();  // watching started: sampled at once, not a second later
+    Sleep(200);
+    {
+      std::lock_guard<std::mutex> lock(m);
+      EXPECT(published.size() == 1);
+    }
+    topic.stop();
+  }
+}
+
+static void testGpuCounters() {
+  const std::string luid = machine::luidKey(0, 0xD1A5);
+  EXPECT(luid == "luid_0x00000000_0x0000D1A5");
+  EXPECT(machine::luidKey(-1, 0x10) == "luid_0xFFFFFFFF_0x00000010");
+  const std::vector<std::pair<std::string, double>> engines = {
+      {"pid_100_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 30},
+      {"pid_200_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 25},
+      {"pid_100_luid_0x00000000_0x0000D1A5_phys_0_eng_3_engtype_VideoDecode", 70},
+      {"pid_100_luid_0x00000000_0x0000AAAA_phys_0_eng_0_engtype_3D", 99},  // another adapter
+      {"garbage", 50},
+  };
+  double p = -1;
+  EXPECT(machine::gpuEngineLoad(engines, luid, &p) && std::fabs(p - 70) < 1e-9);  // the busiest engine
+  EXPECT(machine::gpuEngineLoad({{"pid_1_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 80},
+                                 {"pid_2_luid_0x00000000_0x0000D1A5_phys_0_eng_0_engtype_3D", 45}},
+                                luid, &p) &&
+         p == 100);
+  EXPECT(machine::gpuEngineLoad(engines, "", &p) && std::fabs(p - 99) < 1e-9);
+  EXPECT(!machine::gpuEngineLoad(engines, "luid_0x00000000_0x00000001", &p));
+  double sum = 0;
+  EXPECT(machine::adapterSum({{"luid_0x00000000_0x0000D1A5_phys_0", 1000}, {"luid_0x00000000_0x0000D1A5_phys_1", 24},
+                              {"luid_0x00000000_0x0000AAAA_phys_0", 5000}},
+                             luid, &sum) &&
+         sum == 1024);
+  EXPECT(!machine::adapterSum({}, luid, &sum));
+}
+
+static void testSystemRecord() {
+  channel::DebugTopics d;
+  EXPECT(d.accept(machine::systemDeclaration(), false).kind == channel::DebugResult::kDeclared);
+  machine::SystemInfo s;
+  s.screenW = 3840, s.screenH = 2160, s.refreshHz = 60, s.windowW = 3840, s.windowH = 2160;
+  s.gpu = "Test GPU", s.cpu = "Test CPU", s.cores = 16, s.memoryBytes = 34359738368ull, s.os = "Windows 11 (build 26300)";
+  s.display = "desktop", s.view = "3D", s.input = "none";
+  const std::string text = machine::systemData(s, 12.34);
+  EXPECT(d.accept(text, false).kind == channel::DebugResult::kData);
+  nlohmann::json v = nlohmann::json::parse(text, nullptr, false)["values"];
+  EXPECT(jsonOr(v, "screen", "") == "3840x2160 @ 60 Hz" && jsonOr(v, "window", "") == "3840x2160");
+  EXPECT(jsonOr(v, "gpu", "") == "Test GPU" && jsonOr(v, "cpu", "") == "Test CPU" && jsonOr(v, "cores", 0) == 16);
+  EXPECT(jsonOr(v, "memory", "") == "32.0 GB" && jsonOr(v, "os", "") == "Windows 11 (build 26300)");
+  EXPECT(jsonOr(v, "display", "") == "desktop" && jsonOr(v, "view", "") == "3D" && jsonOr(v, "input", "") == "none");
+  // The view switch republishes with the current view; the channel keeps the newest for late clients.
+  s.view = "2D";
+  EXPECT(d.accept(machine::systemData(s, 20), false).kind == channel::DebugResult::kData);
+  const std::string* latest = d.latestData("core.system");
+  EXPECT(latest && jsonOr(nlohmann::json::parse(*latest, nullptr, false)["values"], "view", "") == "2D");
+  // Unknown parts are null.
+  v = nlohmann::json::parse(machine::systemData(machine::SystemInfo{}, 0), nullptr, false)["values"];
+  EXPECT(v["screen"].is_null() && v["gpu"].is_null() && v["cores"].is_null() && v["memory"].is_null());
+  EXPECT(machine::formatGigabytes(1536ull << 20) == "1.5 GB");
+}
+
 int main() {
   testDebugValidation();
   testDebugRetentionAndWatch();
   testDebugCoreTopics();
   testDebugChannelLoopback();
+  testMachineTopic();
+  testGpuCounters();
+  testSystemRecord();
   testHandProfiles();
   testShellPolicy();
   testPluginAbi();
