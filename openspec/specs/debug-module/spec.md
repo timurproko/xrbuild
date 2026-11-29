@@ -72,7 +72,7 @@ The primary menu SHALL offer Debug when the debug plugin is enabled. The page SH
 
 #### Scenario: Plugin disabled
 - **WHEN** the debug plugin is absent or disabled
-- **THEN** the menu has no Debug entry and the selected app's Debug card remains visible with an unavailable explanation and no active profile selector or editor link
+- **THEN** the menu has no Debug entry and the selected app's entire Debug block is hidden without an unavailable selector or explanation
 
 ### Requirement: Debug presets are stored in the workspace
 
@@ -92,7 +92,7 @@ Presets SHALL be stored in the selected workspace, not the browser. The presets 
 
 ### Requirement: Each app selects a debug preset
 
-An app's personal run settings SHALL offer the global default, any preset, or None through a dropdown on the right of its Debug card header, not in Develop controls. The selected app's Debug card SHALL remain visible across workflow tabs and run states. Unsupported apps SHALL show an unavailable explanation without enabling debug. Choices SHALL retain existing per-app persistence and launch/package semantics.
+An app's personal run settings SHALL offer the global default, any preset, or None through a dropdown on the right of its Debug card header, not in Develop controls. When Debug is available, the selected app's Debug card SHALL remain visible across workflow tabs and run states. Unavailable Debug and unsupported apps SHALL hide the entire Debug block without an unavailable selector or explanation. Choices SHALL retain existing per-app persistence and launch/package semantics.
 
 #### Scenario: App with its own preset
 - **WHEN** an app selects Cameras and is started
@@ -106,8 +106,12 @@ An app's personal run settings SHALL offer the global default, any preset, or No
 - **WHEN** an app's selected preset no longer exists
 - **THEN** the app uses the global default and its setting shows that fallback
 
+#### Scenario: Debug unavailable
+- **WHEN** Debug cannot load for the selected app, including before required setup or rebuild, or the app is unsupported
+- **THEN** the entire Debug block is hidden, without hiding independent run warnings or errors
+
 #### Scenario: App stopped or another workflow tab selected
-- **WHEN** the app is stopped or the person switches between Develop, Publish, Build and Settings
+- **WHEN** Debug is available and the app is stopped or the person switches between Develop, Publish, Build and Settings
 - **THEN** its Debug card and dropdown remain available and preset cards show their no-data states
 
 #### Scenario: Uncluttered header
