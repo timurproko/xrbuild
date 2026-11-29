@@ -12,8 +12,8 @@
 
 ## 3. Renderer topic
 
-- [ ] 3.1 Collect renderer counters after each eye pass while `core.renderer` is watched and sum calls and triangles per frame; test mono and stereo frames with a stub renderer.
-- [ ] 3.2 Report per-frame differences when the app disabled automatic counter reset, without changing renderer settings; test both reset modes.
+- [x] 3.1 Collect renderer counters after each eye pass while `core.renderer` is watched and sum calls and triangles per frame; test mono and stereo frames with a stub renderer.
+- [x] 3.2 Report per-frame differences when the app disabled automatic counter reset, without changing renderer settings; test both reset modes.
 
 ## 4. Cards and presets
 
