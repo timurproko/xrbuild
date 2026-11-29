@@ -34,6 +34,7 @@
 #include "machine_topics.h"
 #include "debug_shortcut.h"
 #include "hand_recording.h"
+#include "packaged_mesh.h"
 #include "../../provider-session/acquisition.h"
 #include "host_channel.h"
 #include "host_config.h"
@@ -155,6 +156,7 @@ int main() {
   // Declared before the providers: their callbacks publish here, and they are destroyed after them.
   channel::Server chan;
   HandRecorder recorder;
+  PackagedMesh packagedMesh;
   std::atomic<int> handState{-1};  // XRB_INPUT_* of the input provider, -1 = no status yet
   std::atomic<int> handCount{0};
   std::atomic<float> handsHz{0};
@@ -545,7 +547,13 @@ int main() {
       chan.publish(static_cast<channel::MessageType>(handprofile::kProfile), text.data(), text.size());
     } else if (fileCfg.contains("handProfile")) info->SetString("handProfileJson", fileCfg["handProfile"].dump());
     }
-    // Optional run-only mesh endpoint. Never blocks skeleton delivery; packages omit it.
+    // Panel endpoints keep their existing owner. Only a local packaged Hand app may start a frozen layer.
+    if (!fileCfg.contains("handMeshRuntime") && fileCfg.contains("handMesh") && url.rfind(std::string(kAppOrigin) + "/", 0) == 0 && !sel.inputs.empty() && !iconRender) {
+      const auto descriptor = packagedMesh.start(dir, fileCfg["handMesh"]);
+      if (!descriptor.is_null()) fileCfg["handMeshRuntime"] = descriptor;
+      else LOGI("[mesh] %s", packagedMesh.status().c_str());
+    }
+    // Ephemeral credential is injected into this app only, never written to the package.
     if (fileCfg.contains("handMeshRuntime") && fileCfg["handMeshRuntime"].is_object()) {
       const auto mesh = fileCfg["handMeshRuntime"].dump();
       if (mesh.size() <= 512) info->SetString("handMeshRuntimeJson", mesh);
@@ -818,6 +826,7 @@ int main() {
   inputSinks.clear();
   platform.reset();
   display.reset();
+  if (!packagedMesh.stop()) { LOGI("[mesh] cleanup not verified"); exitCode = 1; }
   LOGI("[host] exit %d", exitCode);
   logx::close();
   LocalFree(argv);

@@ -286,7 +286,7 @@ Hands SHALL show its independent post-processing selector below Skeleton provide
 - **THEN** existing controls appear below the provider and status accurately distinguishes saved configuration from supported current-run delivery
 
 ### Requirement: Next-run selection and context notice
-The selector SHALL save only post-processing selection/settings under common revision discipline, independently of source and adjustment drafts. Compatible Hands sessions and managed desktop runs SHALL follow committed configuration; older consumers SHALL receive next-run guidance without false live success. Browser previews, published web builds and offline packages SHALL remain excluded. Multiple-stage ordering and bypass controls SHALL remain absent.
+The selector SHALL save only post-processing selection/settings under common revision discipline, independently of source and adjustment drafts. Hands sessions and managed desktop runs SHALL follow committed configuration, with next-run guidance for older consumers. Offline packages SHALL freeze the committed selection; browser previews and web builds SHALL remain excluded. Stage ordering and bypass controls SHALL remain absent.
 
 #### Scenario: Save independently
 - **WHEN** the person saves the mesh selection while source or adjustment drafts are dirty
@@ -294,7 +294,7 @@ The selector SHALL save only post-processing selection/settings under common rev
 
 #### Scenario: Context limitation
 - **WHEN** the section is displayed
-- **THEN** its context information identifies Hands live sessions and desktop apps run from this panel as supported, and browser previews, published web builds and offline packages as excluded
+- **THEN** its context information identifies Hands live sessions, desktop apps run from this panel and offline packages as supported, and browser previews and published web builds as excluded
 
 ### Requirement: Honest live session states and rates
 

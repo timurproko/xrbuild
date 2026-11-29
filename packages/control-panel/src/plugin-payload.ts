@@ -22,7 +22,7 @@ async function inventory(root: string, prefix = ''): Promise<string[]> {
 }
 
 /** No environment variables, external paths, implicit dependency discovery or executable CMake. */
-export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext): Promise<ContentPlan> {
+export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string): Promise<ContentPlan> {
   const label = path.basename(context?.sourceRoot ?? path.dirname(bin));
   try {
     if (Object.keys(value).some(k => !['version', 'files'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
@@ -34,7 +34,9 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
         if (entry.redistributable !== undefined && entry.redistributable !== true) throw new Error('runtime payload is not approved for redistribution');
         relative(entry.to ?? '.', true);
         let root: string, pins: Record<string, string> | undefined, prefix = '';
-        if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) {
+        if (entry.from === 'runtime' && meshRuntime) {
+          root = meshRuntime;
+        } else if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) {
           if (!context) throw new Error('dependency payload needs its resolved plugin owner');
           const id = entry.from.slice(11); relative(id);
           const declaration = JSON.parse(await fs.readFile(await plainPath(path.join(context.sourceRoot, 'deps.json')), 'utf8'));
@@ -53,7 +55,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
           if (!context && entry.from !== 'bin') throw new Error('plugin-relative payload needs its resolved owner');
           root = entry.from === 'bin' ? bin : path.join(context!.sourceRoot, entry.from);
         }
-        const available = await inventory(root);
+        const available = (await inventory(root)).filter(file => !meshRuntime || file !== '.xrb-hand-mesh-runtime.json');
         for (const pattern of entry.include) {
           if (typeof pattern !== 'string') throw new Error('include must contain relative patterns');
           const matcher = glob(pattern), matches = available.filter(file => matcher.test(file));
@@ -70,7 +72,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
         }
       } catch (error) { throw new Error(`entry ${index}: ${(error as Error).message}`); }
     }
-    if (!files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
+    if (!meshRuntime && !files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
     return { root: bin, files: files.sort((a, b) => a.relative.localeCompare(b.relative)) };
   } catch (error) { throw new Error(`Plugin ${label}: ${(error as Error).message}`); }
 }

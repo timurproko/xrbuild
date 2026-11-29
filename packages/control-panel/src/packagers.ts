@@ -43,6 +43,7 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 
 /** Which provider runs each role (the project's selection). */
 export interface RoleSelection {
+  handMesh?: { version: 1; manifest: 'hand-mesh/mesh.json' };
   debug?: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig;
   handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
   handProfileRun?: import('../../runtime/src/hand-profile-control.ts').HandProfileEnvelope;
@@ -66,6 +67,8 @@ export interface PackagerBuildOptions {
    * Ship each into the package's plugins/<name>/. Unset (an older caller): `<runtimeDir>/plugins/<name>`.
    */
   pluginDirs?: Record<string, string>;
+  /** Resolve-time only: committed mesh selection and catalog; never forwarded to targets. */
+  mesh?: import('./hand-mesh-package.ts').MeshPackageInput;
   /** Resolve-time only: owning plugin sources and pinned dependency storage. Never forwarded to targets. */
   pluginPayloads?: Record<string, { sourceRoot: string; dependencyRoot: string }>;
   /** plugin names to ship (the selected ones that are plugins, not built-ins); empty for a `webxr` packager */

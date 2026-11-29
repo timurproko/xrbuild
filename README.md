@@ -102,7 +102,7 @@ one explicitly. Synthetic/replay sources are testing choices, never automatic fa
 read as Hand, and the next settings Save writes the new form without dropping `plugins.<provider>` settings.
 Saved adjustment/mesh edits reach only running apps started with that preset; provider changes apply on next launch.
 A project still picks display/platform in `xrb-project.json`; launches resolve Hand to a concrete provider, and a package
-freezes that provider in `xrb-app.json` next to the exe. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
+freezes that provider in `xrb-app.json` next to the exe. Hosted Hand packages also freeze a selected post-processing layer's declared redistributable runtime and settings; the host owns its mesh supervisor offline, using package-relative paths. Browser previews and published web builds remain skeleton-only. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 
