@@ -7,9 +7,9 @@
 
 ## 2. SDK overlay
 
-- [ ] 2.1 Lazy-load the card library on first toggle and mount the preset's cards in a docked container that ignores pointer and hand input; test that nothing loads before the first toggle.
-- [ ] 2.2 Watch the preset's topics only while visible; test watch and unwatch on show and hide.
-- [ ] 2.3 Mount the sheet once per eye in 3D with one shared subscription and rebuild on a 2D/3D switch; test placement maths for both views.
+- [x] 2.1 Lazy-load the card library on first toggle and mount the preset's cards in a docked container that ignores pointer and hand input; test that nothing loads before the first toggle.
+- [x] 2.2 Watch the preset's topics only while visible; test watch and unwatch on show and hide.
+- [x] 2.3 Mount the sheet once per eye in 3D with one shared subscription and rebuild on a 2D/3D switch; test placement maths for both views.
 
 ## 3. Overlay options per preset
 
