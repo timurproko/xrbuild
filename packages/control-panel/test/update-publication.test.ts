@@ -43,9 +43,13 @@ test('every protected-checkout publication resumes or rolls back without Git met
       const legacy=async(initial,partial)=>{const file=root+'/journal.json',value={...JSON.parse(await fs.readFile(file,'utf8')),version:1,phase:'checkout'};
         await fs.writeFile(file,JSON.stringify(value));
         if(!initial){const lock=dir+'/.git/index.lock',s=await fs.lstat(lock,{bigint:true});
+          // Legacy owners have no birth stamp. A real exited PID can be reused by concurrent CI jobs.
+          // Model a dead legacy owner explicitly, without changing the actual lock identity or token.
+          const deadPid=2147483647;
+          try{process.kill(deadPid,0);throw Error('Fixture dead PID is unexpectedly live');}catch(error){if(error.code!=='ESRCH')throw error;}
           for(const name of await fs.readdir(root))if(name.startsWith('lease-'))await fs.unlink(root+'/'+name);
           await fs.writeFile(lock,'legacy-owner-token');
-          await fs.writeFile(root+'/owner.json',JSON.stringify({pid:process.pid,token:'legacy-owner-token',inode:String(s.ino),device:String(s.dev)}));}
+          await fs.writeFile(root+'/owner.json',JSON.stringify({pid:deadPid,token:'legacy-owner-token',inode:String(s.ino),device:String(s.dev)}));}
         const next=JSON.stringify({...value,phase:initial?'checkout':'ready'});
         await fs.writeFile(root+'/journal.next',partial?next.slice(0,20):next);
         const h=await open(root+'/journal.next','r+');await h.sync();await h.close();if(initial)await fs.unlink(file);exit();};

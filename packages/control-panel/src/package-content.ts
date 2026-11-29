@@ -1,4 +1,6 @@
 // Operational runtime inventories. These checks are not a redistribution audit or a build-code sandbox.
+import type { DebugOverlayConfig } from '../../sdk/src/debug-overlay.ts';
+import { validShortcut } from '../ui/shortcut.js';
 import { handProfile } from '../../sdk/src/hand-profile.ts';
 import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
 import fs from 'node:fs/promises';
@@ -111,6 +113,26 @@ export async function appContent(root: string, staticProjectRoot = false): Promi
   if (files.some(file => !APP_EXTENSIONS.has(path.posix.extname(file).toLowerCase()) && !LICENSE.test(path.posix.basename(file)))) throw new Error('Built app contains an unsupported distributable file');
   return plan(root, files);
 }
+export function assertDebugAssets(app: ContentPlan, debug?: DebugOverlayConfig) {
+  const files = app.files.map(file => file.relative).filter(file => file.toLowerCase().startsWith('xrb-debug/')).sort();
+  const expected = debug ? ['xrb-debug/cards.mjs', 'xrb-debug/charts/index.js', 'xrb-debug/client.mjs', 'xrb-debug/topic-sources.mjs'] : [];
+  if (JSON.stringify(files) !== JSON.stringify(expected)) throw new Error('Package debug files disagree with the frozen configuration');
+}
+
+export async function debugContent(cardsDir: string, chartsDir: string) {
+  return { cards: await plan(cardsDir, ['cards.mjs', 'client.mjs', 'topic-sources.mjs']), charts: await plan(chartsDir, ['index.js']) };
+}
+
+/** Strict portable shape: never copy launch URLs, local paths or incidental workspace metadata. */
+export function portableDebugConfig(value: DebugOverlayConfig): DebugOverlayConfig {
+  if (!value || value.module !== './xrb-debug/cards.mjs' || value.charts !== './xrb-debug/charts/index.js' || !validShortcut(value.shortcut)) throw new Error('Invalid portable debug configuration');
+  const preset = value.preset, overlay = preset?.overlay ?? { position: 'top', opacity: .7, size: 'medium' };
+  if (!Array.isArray(preset?.cards) || preset.cards.length > 64 || new Set(preset.cards).size !== preset.cards.length || !preset.cards.every(topic => typeof topic === 'string' && topic.length <= 64 && /^(core|app|plugin)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$/.test(topic)) ||
+    !['top', 'bottom', 'left', 'right', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) throw new Error('Invalid portable debug preset');
+  if (preset.id !== undefined && (typeof preset.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(preset.id)) || preset.name !== undefined && (typeof preset.name !== 'string' || !preset.name.trim() || preset.name.length > 60 || /[\x00-\x1f\x7f]/.test(preset.name))) throw new Error('Invalid portable debug preset identity');
+  return { shortcut: value.shortcut, module: value.module, charts: value.charts, preset: { ...(preset.id !== undefined ? { id: preset.id } : {}), ...(preset.name !== undefined ? { name: preset.name } : {}), cards: [...preset.cards], overlay: { position: overlay.position, opacity: overlay.opacity, size: overlay.size } } };
+}
+
 export async function iconContent(file: string) { await plainPath(file); return digest(file); }
 export async function assertPackageDestination(folder: string, sources: string[]) {
   await plainPath(folder, true);
@@ -150,7 +172,7 @@ export async function stagedContentFingerprint(root: string): Promise<string> {
 }
 
 /** Only selected provider configuration; do not ship incidental project state. */
-export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig } }) {
+export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../sdk/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
   if (!o.config) throw new Error('the desktop package needs the effective host configuration');
   const selection = o.selection, selected = new Set([selection.input, ...(selection.inputs ?? []), selection.display, selection.platform].filter(Boolean));
   for (const id of selected) if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error('Invalid package provider identity');
@@ -180,7 +202,7 @@ export function portableHostConfig(o: { handProfile?: import('../../sdk/src/hand
     if (checked.debugWarnings.length) throw new Error('Invalid packaged debug topics');
     debugTopics[provider] = { id: entry.id, topics: checked.debugTopics };
   }
-  const config = { ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  const config = { ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

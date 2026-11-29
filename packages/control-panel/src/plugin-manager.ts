@@ -18,12 +18,14 @@ const VERSION = /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$
 const SAMPLE_ID = /^[a-z][a-z0-9-]{0,47}$/;
 const SAMPLE_PATH = /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)*$/;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+import { validShortcut } from '../ui/shortcut.js';
+
 export type SettingValue = string | number | boolean;
 export interface PluginSettingOption { value: string; label: string }
 export interface PluginSetting {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'boolean' | 'select';
+  type: 'text' | 'number' | 'boolean' | 'select' | 'shortcut';
   default?: SettingValue;
   hint?: string;
   section?: string;
@@ -148,7 +150,7 @@ async function sampleProject(workspace: string, pluginId: string, value: unknown
     ...(typeof sample.description === 'string' && sample.description.trim() ? { description: sample.description.trim() } : {}) };
 }
 
-const SETTING_TYPES = ['text', 'number', 'boolean', 'select'] as const;
+const SETTING_TYPES = ['text', 'number', 'boolean', 'select', 'shortcut'] as const;
 const SETTING_KEYS = new Set(['key', 'label', 'type', 'default', 'hint', 'section', 'shownWhen', 'advanced', 'min', 'max', 'step', 'options']);
 const settingText = (value: unknown, max: number): value is string => typeof value === 'string' && !!value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
 const settingValueText = (value: unknown): value is string => typeof value === 'string' && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value);
@@ -192,7 +194,7 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
       if (raw.default !== undefined && (typeof raw.default !== 'string' || !field.options.some((option) => option.value === raw.default))) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid default`);
     } else {
       if (raw.options !== undefined || raw.min !== undefined || raw.max !== undefined || raw.step !== undefined) throw new Error(`${pluginId}: ${source}.${field.key} has properties unsupported by ${field.type}`);
-      if (raw.default !== undefined && (field.type === 'text' ? !settingValueText(raw.default) : typeof raw.default !== 'boolean')) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid default`);
+      if (raw.default !== undefined && (field.type === 'text' ? !settingValueText(raw.default) : field.type === 'shortcut' ? !validShortcut(raw.default) : typeof raw.default !== 'boolean')) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid default`);
     }
     if (raw.default !== undefined) field.default = raw.default as SettingValue;
     return field;
@@ -321,7 +323,7 @@ export function validateSettings(fields: PluginSetting[], values: unknown): Reco
   const result: Record<string, SettingValue> = {};
   for (const [key, value] of Object.entries(values)) {
     const field = fields.find((f) => f.key === key);
-    const valid = field && (field.type === 'text' && settingValueText(value) ||
+    const valid = field && (field.type === 'shortcut' && validShortcut(value) || field.type === 'text' && settingValueText(value) ||
       field.type === 'boolean' && typeof value === 'boolean' ||
       field.type === 'select' && typeof value === 'string' && field.options?.some((option) => option.value === value) ||
       field.type === 'number' && typeof value === 'number' && Number.isFinite(value) &&
@@ -338,7 +340,7 @@ export function effectiveSettings(fields: PluginSetting[], saved: Record<string,
   // Old preferences may outlive a field removed from a plugin's schema.
   const known = Object.fromEntries(Object.entries(saved).filter(([key, value]) => {
     const field = fields.find((f) => f.key === key);
-    return field && (field.type === 'text' && settingValueText(value) || field.type === 'boolean' && typeof value === 'boolean'
+    return field && (field.type === 'shortcut' && validShortcut(value) || field.type === 'text' && settingValueText(value) || field.type === 'boolean' && typeof value === 'boolean'
       || field.type === 'select' && typeof value === 'string' && field.options?.some((option) => option.value === value)
       || field.type === 'number' && typeof value === 'number' && Number.isFinite(value) &&
         (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max));

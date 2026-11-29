@@ -5,7 +5,7 @@
 import { CORE_TOPICS, defaultReason, loadCards } from './cards.mjs';
 import { createDebugClient } from './client.mjs';
 import { pluginTopic, pluginReason } from './topic-sources.mjs';
-import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, setDefaultPreset } from './presets.mjs';
+import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard, renamePreset, setCards, setDefaultPreset, setOverlay } from './presets.mjs';
 
 /**
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
@@ -51,6 +51,22 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const board = root.querySelector('#debug-board'), library = root.querySelector('#debug-library'), presetsBox = root.querySelector('#debug-presets'), runLine = root.querySelector('#debug-run');
   let store = null, active = null, run = null, mounted = [], dragged = null, disposed = false, saving = Promise.resolve();
   const activeKey = 'xrb.debug.activePreset';
+  let shortcut = 'Ctrl+KeyD';
+  const overlayBox = root.querySelector('#debug-overlay');
+  const tabs = ['library', 'overlay'].map(id => root.querySelector(`#debug-${id}-tab`));
+  const chooseTab = (index) => tabs.forEach((tab, i) => {
+    if (!tab) return;
+    tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1;
+    root.querySelector(`#debug-${i === 0 ? 'library' : 'overlay'}`).hidden = i !== index;
+  });
+  tabs.forEach((tab, index) => {
+    tab?.addEventListener('click', () => chooseTab(index));
+    tab?.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index;
+      chooseTab(next); tabs[next]?.focus();
+    });
+  });
 
   async function api(method, url, body) {
     const response = await request(url, { method, cache: 'no-store', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -144,13 +160,30 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
           render();
         }) })));
   }
+  function renderOverlay() {
+    if (!overlayBox) return;
+    overlayBox.replaceChildren();
+    const value = preset().overlay;
+    for (const [key, label, choices] of [['position', 'Position', ['top', 'bottom', 'left', 'right', 'fill']], ['size', 'Size', ['small', 'medium', 'large']]]) {
+      const input = h(doc, 'select', { id: `debug-overlay-${key}`, 'aria-label': label });
+      for (const choice of choices) input.append(h(doc, 'option', { value: choice, text: choice[0].toUpperCase() + choice.slice(1) }));
+      input.value = value[key];
+      input.addEventListener('change', () => void save(setOverlay(store.document, active, { ...preset().overlay, [key]: input.value })));
+      overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode(label), input));
+    }
+    const opacity = h(doc, 'input', { type: 'range', id: 'debug-overlay-opacity', min: 0, max: 1, step: .05, 'aria-label': 'Background opacity' });
+    opacity.value = value.opacity;
+    opacity.addEventListener('change', () => void save(setOverlay(store.document, active, { ...preset().overlay, opacity: Number(opacity.value) })));
+    overlayBox.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Background opacity'), opacity),
+      h(doc, 'p', { class: 'xrb-help', text: `Shortcut: ${shortcut}. Change it in Settings → Debug. Applies on the next app start.` }));
+  }
   function renderRun() {
     if (runLine) runLine.textContent = run ? `${run.name ?? 'App'} is running${client.connected ? '' : ' · connecting'}` : 'No app is running. Cards show values while an app runs.';
   }
   function render() {
     if (disposed || !store) return;
     if (!preset()) active = store.document.defaultPreset;
-    renderPresets(); renderBoard(); renderLibrary(); renderRun();
+    renderPresets(); renderBoard(); renderLibrary(); renderOverlay(); renderRun();
   }
   const stopDeclarations = client.onDeclarations(() => { if (store) { renderLibrary(); renderRun(); } });
   const follow = (r) => {
@@ -163,6 +196,8 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const source = events ?? new EventSource('/api/events');
   const onRun = (e) => follow(JSON.parse(e.data));
   source.addEventListener('run', onRun);
+  const status = await api('GET', '/api/debug');
+  shortcut = status.shortcut ?? shortcut;
   await load();
   return () => {
     disposed = true;

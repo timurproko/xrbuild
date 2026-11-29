@@ -42,14 +42,14 @@ test('built-in presets, validation and reset keep user presets', () => {
   assert.equal(added.id, 'mine-2');
   const reset = presets.resetPresets(presets.setDefaultPreset(added.document, added.id));
   assert.deepEqual(reset.presets.slice(0, 3), presets.defaultPresets().presets, 'built-ins return to their cards and names');
-  assert.deepEqual(reset.presets[3], { id: 'mine-2', name: 'Mine 2', cards: ['core.frame'] }, 'user presets remain');
+  assert.deepEqual(reset.presets[3], { id: 'mine-2', name: 'Mine 2', cards: ['core.frame'], overlay: presets.DEFAULT_OVERLAY }, 'user presets remain');
   assert.equal(reset.defaultPreset, 'mine-2');
 });
 
 test('presets menu edits: add, rename, duplicate, delete', () => {
   let doc = presets.defaultPresets();
   const dup = presets.duplicatePreset(doc, 'cameras');
-  assert.deepEqual(dup.document.presets.at(-1), { id: 'cameras-copy', name: 'Cameras copy', cards: ['core.frame', 'core.cameras'] });
+  assert.deepEqual(dup.document.presets.at(-1), { id: 'cameras-copy', name: 'Cameras copy', cards: ['core.frame', 'core.cameras'], overlay: presets.DEFAULT_OVERLAY });
   doc = presets.renamePreset(dup.document, 'cameras-copy', '  Lab  ');
   assert.equal(doc.presets.at(-1).name, 'Lab');
   assert.throws(() => presets.renamePreset(doc, 'cameras-copy', ''), /name/);
@@ -82,6 +82,18 @@ test('per-app preset resolution: own, None, default and the deleted-preset fallb
   assert.deepEqual(validateRunOverrides({ debugPreset: 'none' }), { debugPreset: 'none' });
   assert.throws(() => validateRunOverrides({ debugPreset: 'Bad Id' }), /unsupported/);
   assert.throws(() => validateRunOverrides({ debugPreset: 3 }), /unsupported/);
+});
+
+test('old presets gain overlay defaults; overlay edits and duplicates survive validation', () => {
+  const old = { version: 1, defaultPreset: 'old', presets: [{ id: 'old', name: 'Old', cards: ['core.frame'] }] };
+  const doc = presets.validatePresets(old);
+  assert.deepEqual(doc.presets[0].overlay, { position: 'top', opacity: .7, size: 'medium' });
+  const options = { position: 'right', opacity: .25, size: 'large' };
+  const edited = presets.setOverlay(doc, 'old', options);
+  assert.deepEqual(presets.duplicatePreset(edited, 'old').document.presets.at(-1).overlay, options);
+  assert.deepEqual(presets.validatePresets(edited), edited);
+  for (const overlay of [{ ...options, position: 'float' }, { ...options, opacity: 2 }, { ...options, size: 'huge' }])
+    assert.throws(() => presets.setOverlay(doc, 'old', overlay), /overlay/);
 });
 
 // ---- store

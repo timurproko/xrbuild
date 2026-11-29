@@ -14,6 +14,7 @@ import { HostChannel } from './channel.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
+import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { resolveCursorStyle, type CursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
 export { CURSOR_STYLES, DEFAULT_CURSOR_STYLE, resolveCursorStyle, isCursorStyle, type CursorStyle } from './cursor-style.ts';
@@ -166,6 +167,7 @@ export class Xrb {
   private readonly frameTopic: FrameTopic | null;
   private lastFrameAt = 0;
   private returnControl: ReturnControl | null = null;
+  private debugOverlay: DebugOverlay | null = null;
   private unbindMouse: (() => void) | null = null;
   private resumeCover: HTMLElement | null;
   private disposed = false;
@@ -267,6 +269,14 @@ export class Xrb {
       this.projectionReceived = true;
       for (const fn of this.projectionListeners) fn(projection);
     });
+    if (!this.icon && this.host?.debugJson && this.channel) {
+      try {
+        const config = JSON.parse(this.host.debugJson) as DebugOverlayConfig;
+        this.debugOverlay = new DebugOverlay(config, this.host.channel.url, this._stereo);
+        this.channel.onDebugOverlay(message => { void this.debugOverlay?.setVisible(message.visible).catch(error => console.warn('[debug] Overlay unavailable', error)); });
+        this.channel.onView(view => this.debugOverlay?.setStereo(view.stereo));
+      } catch (error) { console.warn('[debug] Invalid launch configuration', error); }
+    }
     this.iconOptions = { autoReady: options.icon?.autoReady ?? true, readyMs: options.icon?.readyMs ?? 1000 };
     this.pointer = options.pointer === false || this.icon ? null : new PointerEmulation({ element: renderer.domElement, captured: (handId) => !!this.interaction.captured(handId) });
     this.configureHandProfile();
@@ -848,6 +858,7 @@ export class Xrb {
     disposeObject(this.cursorObject);
     disposeObject(this.handsObject);
     this.returnControl?.dispose();
+    this.debugOverlay?.dispose();
     this.resumeCover?.remove();
     this.resumeCover = null;
     this.frameTopic?.dispose();

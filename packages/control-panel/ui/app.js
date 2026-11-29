@@ -2007,7 +2007,7 @@ function renderDetail(force = false) {
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async () => {
     try {
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim() });
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim(), ...(resolvedDebug(p)?.id ? { debugPreset: resolvedDebug(p).id } : {}) });
       if (job) showProgressDialog('package', job);
     } catch (error) {
       if (!(error instanceof ApiError) || !error.data?.details?.needsSetup) throw error;
@@ -3290,6 +3290,9 @@ function renderManagedPlugins() {
     } });
 }
 
+import { installShortcutCapture } from './shortcut.js';
+installShortcutCapture(document);
+
 const APPS_GLYPH = '🎛️';
 const settingsGlyph = (symbol, detailed = false) => `<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted${detailed ? ' xrb-glyph-detail' : ''}">${symbol}</span></span>`;
 const pluginSettingsTimers = new Map();
@@ -3301,7 +3304,7 @@ function pluginSettingControl(setting, value, disabled) {
     const options = setting.options.map((option) => option.value), labels = Object.fromEntries(setting.options.map((option) => [option.value, option.label]));
     return field(esc(setting.label), setting.key, value, { options, labels, disabled, hint: setting.hint });
   }
-  const control = `<input type="${setting.type === 'number' ? 'number' : 'text'}" name="${esc(setting.key)}" value="${esc(value ?? '')}" ${setting.min !== undefined ? `min="${esc(setting.min)}"` : ''} ${setting.max !== undefined ? `max="${esc(setting.max)}"` : ''} ${setting.step !== undefined ? `step="${esc(setting.step)}"` : ''} ${disabled ? 'disabled' : ''}>`;
+  const control = `<input ${setting.type === 'shortcut' ? 'data-shortcut inputmode="none" autocomplete="off" placeholder="Press shortcut keys"' : ''} type="${setting.type === 'number' ? 'number' : 'text'}" name="${esc(setting.key)}" value="${esc(value ?? '')}" ${setting.min !== undefined ? `min="${esc(setting.min)}"` : ''} ${setting.max !== undefined ? `max="${esc(setting.max)}"` : ''} ${setting.step !== undefined ? `step="${esc(setting.step)}"` : ''} ${disabled ? 'disabled' : ''}>`;
   return renderField(esc(setting.label), control, { hint: setting.hint });
 }
 
