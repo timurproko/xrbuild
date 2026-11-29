@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { peFixture } from './pe.fixture.ts';
+import { parse, stringify } from 'yaml';
+import { platformSource } from './helpers/platform-source.ts';
 import { EventHub } from '../src/http.ts';
 import { Panel } from '../src/panel.ts';
 import { discoverPackagers, platformsFor, targetOf, validSetupStatus } from '../src/packagers.ts';
@@ -135,6 +137,33 @@ test('discovery: packagers declared in package.json#xrBuild.packager; broken one
   assert.deepEqual(d.found.map((f) => f.packager.name).sort(), ['fake', 'headset']);
   assert.equal(d.problems.length, 1);
   assert.match(d.problems[0], /plugins[\\/]broken/);
+});
+
+test('panel supplies effective source to a source-requesting platform target without exposing author paths', async t => {
+  const { repo, core, panel, projects } = await fixture(true);
+  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const source = await platformSource(repo);
+  await fs.rename(path.join(projects.glasses.dir, 'xrb-project.json'), path.join(projects.glasses.dir, 'app.json'));
+  const project = (await discoverAll(repo)).find(item => item.id === 'glasses')!;
+  await fs.cp(source.sourceDir, project.dir, { recursive: true });
+  await fs.writeFile(path.join(repo, 'package.json'), JSON.stringify({ private: true, packageManager: 'pnpm@9.15.9' }));
+  const lock = parse(await fs.readFile(path.join(source.dependencyRoot, 'pnpm-lock.yaml'), 'utf8'));
+  const relative = path.relative(repo, project.dir).split(path.sep).join('/');
+  lock.importers = Object.fromEntries(Object.entries(lock.importers).map(([key, value]) => [key === 'app' ? relative : key.startsWith('app/') ? relative + key.slice(3) : key, value]));
+  await fs.writeFile(path.join(repo, 'pnpm-lock.yaml'), stringify(lock));
+  const found = panel.packagers.found.find(item => item.packager.name === 'headset')!;
+  found.packager = { ...found.packager, needs: { built: true, source: true }, async build(o) {
+    assert.equal('sourceDir' in o.source!, false); assert.equal('app' in o, false);
+    assert.equal(await fs.readFile(path.join(o.source!.root, 'src/main.js'), 'utf8'), 'export const value = 42;');
+    assert.ok(o.source!.files['vendor/runtime/src/index.js']); assert.ok(o.source!.files['start.cmd']);
+    await fs.mkdir(o.out, { recursive: true }); const file = path.join(o.out, 'source-requested.app');
+    await fs.writeFile(file, JSON.stringify({ files: Object.keys(o.source!.files), title: o.project.projectName }));
+    return { file, sizeBytes: (await fs.stat(file)).size };
+  } };
+  const job = await panel.packageBuild(project, {}), done = await finished(panel, job.id);
+  assert.equal(done.state, 'done', JSON.stringify(done));
+  const metadata = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
+  assert.equal(metadata.title, 'Glasses'); assert.ok(metadata.files.includes('pnpm-lock.yaml'));
 });
 
 test('the project shows the packager fields and its validation', async () => {

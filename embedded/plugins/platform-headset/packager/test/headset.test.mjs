@@ -6,8 +6,10 @@ import {test} from 'node:test';
 import {createPackager,launcherRoute,serveIcon} from '../src/packager.mjs';
 import {contextPaths,read} from '../src/ownership.mjs';
 import {identityErrors,versionCode} from '../src/identity.mjs';
-import {buildApk,twaManifestData} from '../src/mobile-build.mjs';
+import {buildApk,twaManifestData,embedAssets} from '../src/mobile-build.mjs';
 import {toolchainDescriptor} from '../src/toolchain.mjs';
+import {verifyApkAssets} from '../src/apk-assets.mjs';
+import {apkFixture} from './zip-fixture.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 async function fixture(t){
  const scratch=process.env.XRB_TEST_ROOT??path.join(process.env.XRB_CORE??process.cwd(),'.artifacts');await fs.mkdir(scratch,{recursive:true});const root=await fs.mkdtemp(path.join(scratch,'headset-'));
@@ -19,10 +21,16 @@ async function fixture(t){
  const keyDir=path.join(config,'signing/com.example.app'),secret=Buffer.from(JSON.stringify({alias:'mobile',password:'private-test-password'})),key=Buffer.from('synthetic-key-not-real');
  await write(path.join(keyDir,'secret.json'),secret);await write(path.join(keyDir,'android.keystore'),key);
  const app=path.join(workspace,'input'),out=path.join(workspace,'packages'),icon=Buffer.alloc(24);Buffer.from('89504e470d0a1a0a','hex').copy(icon);await write(path.join(app,'index.html'),'<title>test</title>');const iconFile=await write(path.join(workspace,'icon.png'),icon);
- const options={app,out,icon:iconFile,identity:{id:'com.example.app',title:'Test',version:'0.1.0'},launchUrl:'https://example.test/apps/test/',log(){}};
- const fake=async o=>{await fs.mkdir(o.projectDir);const file=path.join(o.projectDir,'signed.apk');await fs.writeFile(file,'synthetic-package');return file;};
- t.after(()=>fs.rm(root,{recursive:true,force:true}));return{root,core,workspace,context,config,keyDir,key,secret,write,options,fake};
+ const source=path.join(workspace,'source');await write(path.join(source,'src/main.js'),'export const value=42;');
+ const tree=async root=>{const files={};for(const name of await fs.readdir(root,{recursive:true})){if((await fs.stat(path.join(root,name))).isFile())files[name.split(path.sep).join('/')]=hash(await fs.readFile(path.join(root,name)));}return{root,files,fingerprint:'fixture'};};
+ const built=path.join(workspace,'built');await write(path.join(built,'app/index.html'),'<title>test</title>');await write(path.join(built,'app-icon.png'),icon);
+ const options={built:await tree(built),source:await tree(source),out,project:{identity:{id:'com.example.app',title:'Test',version:'0.1.0'},launchUrl:'https://example.test/apps/test/'},log(){}};
+ const fake=async o=>{await fs.mkdir(o.projectDir);const file=path.join(o.projectDir,'signed.apk');await fs.writeFile(file,await apkFixture(o.assets));return file;};
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));return{root,core,workspace,context,config,keyDir,key,secret,write,options,iconFile,fake};
 }
+// Unit tests invoke the prepared operation directly; core integration tests exercise its access broker.
+async function build(p,o){const definitions=await p.prepare(o);return p.build({...o,tools:Object.fromEntries(Object.entries(definitions).map(([key,value])=>[key,()=>value.run()]))});}
+
 test('canonical routes require clean HTTPS and do not adopt another site',()=>{
  assert.deepEqual(launcherRoute('https://example.test/apps/test'),{url:'https://example.test/apps/test/',host:'example.test',scopePath:'/apps/test/'});
  for(const url of [undefined,'http://example.test/','https://name:secret@example.test/','https://example.test/?x=1','https://example.test/#x','https://example.test/%2e/'])assert.throws(()=>launcherRoute(url));
@@ -34,7 +42,7 @@ test('stable identity rejects traversal and ambiguous or overflowing versions',(
 });
 test('discovery/setup is safe and unconfigured, preserving global environment and user bytes',async t=>{
  const f=await fixture(t),before=JSON.stringify(process.env),config=await fs.readFile(f.context.config.file),p=await createPackager(f.context);
- assert.equal(p.name,'headset');assert.equal(p.target,'webxr');assert.equal(p.label,'Headset');assert.equal((await p.setupStatus()).state,'setup-required');await assert.rejects(p.setup({acceptTerms:true,log(){}}),/unconfigured/);await assert.rejects(p.build(f.options),/unconfigured/);
+ assert.equal(p.name,'headset');assert.equal(p.target,'webxr');assert.equal(p.label,'Headset');assert.equal((await p.setupStatus()).state,'setup-required');await assert.rejects(p.setup({acceptTerms:true,log(){}}),/unconfigured/);await assert.rejects(build(p,f.options),/unconfigured/);
  assert.equal(JSON.stringify(process.env),before);assert.deepEqual(await fs.readFile(f.context.config.file),config);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);
 });
 test('discovery accepts a missing plain user root without initializing it',async t=>{
@@ -50,23 +58,23 @@ test('discovery accepts a missing plain user root without initializing it',async
 test('context/config/source aliases fail closed',async t=>{
  const f=await fixture(t);await assert.rejects(createPackager({...f.context,config:{...f.context.config,file:path.join(f.root,'foreign.json')}}),/context/);
  await assert.rejects(createPackager({...f.context,workspace:f.core}),/context/);
- const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:f.fake});await assert.rejects(p.build({...f.options,out:f.context.plugin.sourceRoot}),/source/);
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:f.fake});await assert.rejects(build(p,{...f.options,out:f.context.plugin.sourceRoot}),/source/);
 });
 test('synthetic explicit packaging preserves keys, version output and the canonical URL',async t=>{
- const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:f.fake}),result=await p.build(f.options);
- assert.equal(result.sizeBytes,17);assert.equal(await fs.readFile(result.file,'utf8'),'synthetic-package');await assert.rejects(p.build(f.options),/exist/);
+ const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:f.fake}),result=await build(p,f.options);
+ assert.ok(result.sizeBytes>0);assert.equal(verifyApkAssets(await fs.readFile(result.file),{built:f.options.built,source:f.options.source}),true);await assert.rejects(build(p,f.options),/exist/);
  assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'secret.json')),f.secret);
- const generations=await fs.readdir(path.join(f.workspace,'build/headset/com.example.app'));assert.equal(generations.length,2);const states=await Promise.all(generations.map(async g=>JSON.parse(await fs.readFile(path.join(f.workspace,'build/headset/com.example.app',g,'receipt.json'))).state));assert.deepEqual(states.sort(),['complete','failed']);
+ const generations=await fs.readdir(path.join(f.options.out,'.headset-work/com.example.app'));assert.equal(generations.length,2);const states=await Promise.all(generations.map(async g=>JSON.parse(await fs.readFile(path.join(f.options.out,'.headset-work/com.example.app',g,'receipt.json'))).state));assert.deepEqual(states.sort(),['complete','failed']);
 });
 test('missing, malformed, shared or busy signing state is preserved without replacement',async t=>{
  const f=await fixture(t),p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:f.fake});
- const file=path.join(f.keyDir,'secret.json');await fs.writeFile(file,'{invalid');await assert.rejects(p.build(f.options),/secret/);assert.equal(await fs.readFile(file,'utf8'),'{invalid');
- await fs.writeFile(file,f.secret);await fs.rename(file,file+'.original');await fs.link(file+'.original',file);await assert.rejects(p.build(f.options),/secret/);await fs.unlink(file);await fs.rename(file+'.original',file);
- await fs.writeFile(path.join(f.keyDir,'operation.lock'),'foreign');await assert.rejects(p.build(f.options),/exist/);assert.equal(await fs.readFile(path.join(f.keyDir,'operation.lock'),'utf8'),'foreign');
+ const file=path.join(f.keyDir,'secret.json');await fs.writeFile(file,'{invalid');await assert.rejects(build(p,f.options),/secret/);assert.equal(await fs.readFile(file,'utf8'),'{invalid');
+ await fs.writeFile(file,f.secret);await fs.rename(file,file+'.original');await fs.link(file+'.original',file);await assert.rejects(build(p,f.options),/secret/);await fs.unlink(file);await fs.rename(file+'.original',file);
+ await fs.writeFile(path.join(f.keyDir,'operation.lock'),'foreign');await assert.rejects(build(p,f.options),/exist/);assert.equal(await fs.readFile(path.join(f.keyDir,'operation.lock'),'utf8'),'foreign');
 });
 test('toolchain output escape and secret-bearing failures are refused/redacted',async t=>{
- const f=await fixture(t);let p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async()=>f.options.icon});await assert.rejects(p.build(f.options),/escaped/);
- p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async()=>{throw Error('failure private-test-password');}});await assert.rejects(p.build(f.options),e=>e.message.includes('***')&&!e.message.includes('private-test-password'));
+ const f=await fixture(t);let p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async()=>f.iconFile});await assert.rejects(build(p,f.options),/escaped/);
+ p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async()=>{throw Error('failure private-test-password');}});await assert.rejects(build(p,f.options),e=>e.message.includes('***')&&!e.message.includes('private-test-password'));
 });
 test('temporary loopback serves the icon only, not source or user files',async()=>{
  const server=await serveIcon(Buffer.from('icon'));try{assert.equal(await fetch(server.url).then(r=>r.text()),'icon');for(const route of ['../config.json','/%2e%2e/secret.json','/','/icon.png?x=1'])assert.equal((await fetch(new URL(route,server.url))).status,404);}finally{await server.close();}
@@ -79,9 +87,16 @@ test('reviewed complete toolchain inventories reject changed/additional files an
  await fs.writeFile(path.join(runtime,'extra'),'unknown');await assert.rejects(toolchainDescriptor(f.context),/Uninventoried/);await fs.unlink(path.join(runtime,'extra'));
  d.manifestOptions.host='foreign.example';await fs.writeFile(file,JSON.stringify(d));await assert.rejects(toolchainDescriptor(f.context),/Unsafe/);assert.equal(JSON.parse(await fs.readFile(file)).manifestOptions.host,'foreign.example');
 });
+test('asset embedding refuses changed source bytes and escaping destinations',async t=>{
+ const f=await fixture(t),project=path.join(f.workspace,'mobile');
+ await fs.writeFile(path.join(f.options.source.root,'src/main.js'),'changed');
+ await assert.rejects(embedAssets(project,{built:f.options.built,source:f.options.source}),/changed/);
+ await assert.rejects(embedAssets(path.join(f.workspace,'other'),{built:{root:f.options.built.root,files:{}},source:{root:f.options.source.root,files:{'../escape':'a'.repeat(64)}}}),/Invalid/);
+});
+
 test('the library build uses offline child configuration, no global PATH changes or implicit installation',async t=>{
- const f=await fixture(t),before=process.env.PATH,calls=[];const library={JdkHelper:class{constructor(proc){assert.notEqual(proc.env,process.env);assert.ok(proc.env.PATH.includes('bin'));}},AndroidSdkTools:{async create(){return{checkBuildTools:async()=>true,zipalign:async()=>{},apksigner:async(a,b,c,d,e,out)=>{await fs.writeFile(out,'synthetic');calls.push('signed');}};}},TwaManifest:class{constructor(data){this.data=data;}toJson(){return this.data;}},TwaGenerator:class{async createTwaProject(dir){await f.write(path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk'),'unsigned');}}};
- const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'build/headset/gradle'));calls.push('offline');});
- assert.equal(await fs.readFile(result,'utf8'),'synthetic');assert.deepEqual(calls,['offline','signed']);assert.equal(process.env.PATH,before);
+ const f=await fixture(t),before=process.env.PATH,calls=[];const library={JdkHelper:class{constructor(proc){assert.notEqual(proc.env,process.env);assert.ok(proc.env.PATH.includes('bin'));}},AndroidSdkTools:{async create(){return{checkBuildTools:async()=>true,zipalign:async()=>{},apksigner:async(a,b,c,d,e,out)=>{await fs.writeFile(out,await apkFixture({built:f.options.built,source:f.options.source}));calls.push('signed');}};}},TwaManifest:class{constructor(data){this.data=data;}toJson(){return this.data;}},TwaGenerator:class{async createTwaProject(dir){await f.write(path.join(dir,'app/build.gradle'),'// generated fixture');await f.write(path.join(dir,'app/build/outputs/apk/release/app-release-unsigned.apk'),'unsigned');}}};
+ const work=path.join(f.workspace,'mobile');const result=await buildApk({projectDir:work,packageId:'com.example.app',title:'Test',host:'example.test',scopePath:'/apps/test/',iconUrl:'http://127.0.0.1:1/icon.png',version:'0.1.0',versionCode:100,assets:{built:f.options.built,source:f.options.source},keystore:'existing',alias:'mobile',password:'secret',log(){}},{library,jdkPath:f.root,sdkPath:f.root,paths:{workspace:f.workspace},gradleCommand:'configured',manifestOptions:{}},async(command,dir,env)=>{assert.equal(command,'configured');assert.equal(dir,work);assert.equal(env.GRADLE_USER_HOME,path.join(f.workspace,'gradle'));assert.equal(env.TEMP,path.join(f.workspace,'temp'));assert.equal(env.TMP,env.TEMP);assert.equal(env.ANDROID_AAPT_IGNORE,'!.');assert.match(await fs.readFile(path.join(dir,'app/build.gradle'),'utf8'),/ignoreAssetsPattern = "!\."/);assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/source/src/main.js'),'utf8'),'export const value=42;');assert.equal(await fs.readFile(path.join(dir,'app/src/main/assets/app/index.html'),'utf8'),'<title>test</title>');calls.push('offline');});
+ assert.equal(verifyApkAssets(await fs.readFile(result),{built:f.options.built,source:f.options.source}),true);assert.deepEqual(calls,['offline','signed']);assert.equal(process.env.PATH,before);
  const m=twaManifestData({packageId:'com.example.app',host:'example.test',scopePath:'/apps/test/',title:'Test',version:'0.1.0',versionCode:100,keystore:'existing',alias:'mobile',iconUrl:'http://127.0.0.1:1/icon.png'},{immersive:true});assert.equal(m.fullScopeUrl,'https://example.test/apps/test/');assert.equal(m.immersive,true);assert.equal(m.startUrl,'/apps/test/?app-xr=enter');
 });
