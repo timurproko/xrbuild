@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-async function fixture(t: TestContext, mode = 'enabled') {
+async function fixture(t: TestContext, mode = 'enabled', realRepo = false) {
   const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
   const root = await fs.mkdtemp(path.join(artifacts, 'app-debug-'));
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
@@ -22,7 +22,8 @@ async function fixture(t: TestContext, mode = 'enabled') {
       ...(id === 'sample' ? { publication: { enabled: true, publisher: 'fixture', slug: id, id: '55555555-5555-4555-8555-555555555555' } } : {}) }));
   }
   if (mode === 'disabled') await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
-  const server = createServer({ repo, workspace, port: await freePort() });
+  const server = createServer({ repo: realRepo ? REPO : repo, workspace, port: await freePort() });
+  if (realRepo) server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   server.panel.awaitPublicationStatus = true;
   server.panel.publishers = { found: [{ dir: workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: 'https://example.test/apps/sample/' }),
@@ -160,7 +161,9 @@ test('app and Debug pages use the same responsive card grid and quiet idle widge
           const grid=document.querySelector('${selector}');grid.style.width='${width}px';
           const style=getComputedStyle(grid),bounds=grid.getBoundingClientRect();
           const cards=Array.from(grid.children).map(c=>c.getBoundingClientRect());
+          const meters=grid.querySelector('.app-debug-machine-meters'),mb=meters.getBoundingClientRect(),rows=Array.from(meters.children).map(c=>c.getBoundingClientRect());
           return {columns:style.gridTemplateColumns.split(' ').length,gap:style.gap,align:style.alignItems,
+            machineVertical:rows.length===4&&rows.every((r,i)=>Math.abs(r.left-mb.left)<1&&Math.abs(r.width-mb.width)<1&&(!i||r.top>=rows[i-1].bottom)),
             fits:cards.every(c=>c.left>=bounds.left-1&&c.right<=bounds.right+1),
             even:cards.every(c=>cards.every(other=>Math.abs(other.top-c.top)>1||Math.abs(other.height-c.height)<1)),
             rows:cards.map(c=>cards.findIndex(other=>Math.abs(other.top-c.top)<1)),widths:cards.map(c=>Math.round(c.width))};
@@ -169,6 +172,7 @@ test('app and Debug pages use the same responsive card grid and quiet idle widge
         assert.equal(layout.fits, true, 'narrow grids do not overflow');
         assert.equal(layout.align, 'stretch');
         assert.equal(layout.even, true, 'cards in the same row have equal heights');
+        assert.equal(layout.machineVertical, true, 'Machine always stacks four full-width meters, never a 2x2 grid');
         routeLayouts.push(layout);
       }
       layouts.push(routeLayouts);
@@ -197,7 +201,7 @@ test('Debug uses one right sidebar with shared Presets, Library and Overlay tabs
       await wait(`document.querySelector('#debug-${id}-tab').getAttribute('aria-selected')==='true'`);
       assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#debug-sidebar > [role="tabpanel"]')).filter(p=>!p.hidden).map(p=>p.id)`), [`debug-${id}`]);
       assert.equal(await evaluate(`document.querySelector('#debug-${id}-tab').tabIndex`), 0);
-      assert.ok(await evaluate(`(()=>{const s=document.querySelector('#debug-sidebar').getBoundingClientRect(),gap=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-workspace-block-end'));return Math.abs(s.bottom-(innerHeight-gap))<2})()`), 'every tab retains a full-height sidebar');
+      assert.ok(await evaluate(`(()=>{const el=document.querySelector('#debug-sidebar'),s=el.getBoundingClientRect(),p=el.querySelector('[role="tabpanel"]:not([hidden])'),r=p.getBoundingClientRect(),padding=parseFloat(getComputedStyle(el).paddingBottom),gap=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-workspace-block-end'));return s.bottom<=innerHeight-gap+2&&Math.abs(s.bottom-r.bottom-padding-1)<2})()`), 'every tab fits its content or viewport cap without a stretched empty region');
       assert.equal(await evaluate(`getComputedStyle(document.querySelector('#debug-${id}-tab')).borderRadius`), '0px');
       await wait(`(()=>{const i=document.querySelector('.debug-panel-tabs .xrb-tab-indicator').getBoundingClientRect(),t=document.querySelector('#debug-${id}-tab').getBoundingClientRect();return Math.abs(i.left-t.left)<1&&Math.abs(i.width-t.width)<1})()`);
     };
@@ -296,6 +300,15 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     await evaluate(`for(const e of document.querySelectorAll('.xrb-app-bar [data-maintenance]'))e.hidden=false`);
     assert.ok(await evaluate(`(()=>{const r=document.querySelector('#debug-live-state').getBoundingClientRect();return Array.from(document.querySelectorAll('.xrb-app-bar [data-maintenance]')).every(e=>e.getBoundingClientRect().right<r.left)})()`), 'status follows restart, rebuild and update when all are shown');
     assert.deepEqual(await evaluate(`__requests`), []);
+    const chrome = () => evaluate(`(()=>{const b=document.querySelector('#debug-start-stop'),r=b.getBoundingClientRect(),s=getComputedStyle(b);return {background:s.backgroundColor,border:s.borderTopWidth,borderStyle:s.borderTopStyle,width:r.width,height:r.height}})()`);
+    const idleChrome = await chrome();
+    assert.notEqual(idleChrome.background, 'rgba(0, 0, 0, 0)', 'idle Start retains a visible button surface');
+    assert.equal(idleChrome.border, '1px'); assert.equal(idleChrome.borderStyle, 'solid');
+    const center = await evaluate(`(()=>{const r=document.querySelector('#debug-start-stop').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...center }); await sleep(160);
+    const hoverChrome = await chrome();
+    assert.notEqual(hoverChrome.background, idleChrome.background, 'hover remains distinct from idle');
+    assert.equal(hoverChrome.width, idleChrome.width); assert.equal(hoverChrome.height, idleChrome.height);
     await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.flat.sample','1');localStorage.setItem('panel.fullscreen.sample','1');dispatchEvent(new StorageEvent('storage',{key:'panel.selected'}));`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
     assert.ok(await evaluate(`(()=>{const r=document.querySelector('#debug-start-stop').getBoundingClientRect();return Math.abs((r.left+r.right)/2-innerWidth/2)<1})()`));
@@ -435,8 +448,10 @@ test('app Debug profile width and switch position remain stable and compact acro
       assert.ok(Math.abs(current.textCenter-current.buttonCenter)<1, 'compact profile text is vertically centered');
     }
     assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),h=document.querySelector('.run-debug-heading h2').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect();return Math.abs((g.top-h.bottom)-(p.bottom-g.bottom))<3})()`), 'title-to-widgets spacing matches bottom padding');
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect(),s=document.querySelector('#act-debug-enabled').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect(),h=document.querySelector('.run-debug-heading h2').getBoundingClientRect();return Math.abs((b.top-p.top-1)-(g.top-b.bottom))<1&&Math.abs((s.top+s.bottom-b.top-b.bottom)/2)<1&&Math.abs((h.top+h.bottom-b.top-b.bottom)/2)<1})()`), 'switch, dropdown and title share a vertical center with equal space above and before widgets');
     await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.dropdown-list .xrb-option-label')).every(s=>s.getBoundingClientRect().height<25)`), 'normal profile labels do not wrap into multiple lines');
+    assert.ok(await evaluate(`Math.abs(document.querySelector('.dropdown-list').getBoundingClientRect().right-document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect().right)<1`), 'profile popup aligns to the right edge of its button');
     for (const width of [420, 320]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
       // Apps intentionally retains a desktop-width shell; constrain this component independently.
@@ -455,35 +470,114 @@ test('app Debug profile width and switch position remain stable and compact acro
   });
 });
 
-test('Debug drag grips show insertion lines and persist the indicated order across grid layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug drag grips highlight full destination slots and persist their positions across grid layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .debug-drag-handle svg').length===5`);
-    assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-drag-handle')).every(b=>{const r=b.getBoundingClientRect(),p=b.closest('.app-debug-card').getBoundingClientRect();return Math.abs((r.left+r.right-p.left-p.right)/2)<1&&r.top-p.top<=2&&b.querySelectorAll('circle').length===6})`), 'six-dot grips sit at the top center');
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-drag-handle')).every(b=>{const r=b.getBoundingClientRect(),card=b.closest('.app-debug-card'),p=card.getBoundingClientRect(),x=card.querySelector('.debug-remove').getBoundingClientRect();return Math.abs((r.left+r.right-p.left-p.right)/2)<1&&Math.abs(r.top-x.top)<1&&Math.abs(r.height-x.height)<1&&b.querySelectorAll('circle').length===6})`), 'six-dot grips stay centered and share the close button top inset and height');
     const order = () => evaluate(`Array.from(document.querySelectorAll('#debug-board > .app-debug-card')).map(c=>c.dataset.topic)`);
     const waitOrder = async (expected: string[]) => { for (let i = 0; i < 100; i++) { if (JSON.stringify(await order()) === JSON.stringify(expected)) return; await sleep(30); } assert.deepEqual(await order(), expected); };
     const drag = async (topic: string, target: string, edge: string, commit = true) => {
-      const marker = await evaluate(`(()=>{const source=document.querySelector('#debug-board [data-topic="${topic}"]'),target=document.querySelector('#debug-board [data-topic="${target}"]'),r=target.getBoundingClientRect(),transfer=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:transfer}));const point={clientX:'${edge}'==='left'?r.left+2:'${edge}'==='right'?r.right-2:r.left+r.width/2,clientY:'${edge}'==='top'?r.top+2:'${edge}'==='bottom'?r.bottom-2:r.top+r.height/2};target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,...point}));globalThis.__drag={source,target,transfer,point};const s=getComputedStyle(target,'::after');return {edge:target.dataset.dropEdge,outline:getComputedStyle(target).outlineStyle,thickness:['top','bottom'].includes(target.dataset.dropEdge)?s.height:s.width}})()`);
-      assert.deepEqual(marker, { edge, outline: 'none', thickness: '3px' }, 'the line marks the exact insertion edge, never an outline');
+      const unchanged = await order();
+      const marker = await evaluate(`(()=>{const source=document.querySelector('#debug-board [data-topic="${topic}"]'),target=document.querySelector('#debug-board [data-topic="${target}"]'),r=target.getBoundingClientRect(),transfer=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:transfer}));const point={clientX:'${edge}'==='left'?r.left+2:'${edge}'==='right'?r.right-2:r.left+r.width/2,clientY:'${edge}'==='top'?r.top+2:'${edge}'==='bottom'?r.bottom-2:r.top+r.height/2};target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer,...point}));globalThis.__drag={source,target,transfer,point};const s=getComputedStyle(target,'::after'),after=target.getBoundingClientRect();return {slot:target.hasAttribute('data-drop-slot'),outline:getComputedStyle(target).outlineStyle,fullSize:Math.abs(parseFloat(s.width)-r.width)<3&&Math.abs(parseFloat(s.height)-r.height)<3,filled:s.backgroundColor!=='rgba(0, 0, 0, 0)',hidden:Array.from(target.children).every(c=>getComputedStyle(c).visibility==='hidden'),steady:r.left===after.left&&r.top===after.top&&r.width===after.width&&r.height===after.height}})()`);
+      assert.deepEqual(marker, { slot: true, outline: 'none', fullSize: true, filled: true, hidden: true, steady: true }, 'a filled widget-sized slot replaces the target contents without a line, outline or reflow');
+      assert.deepEqual(await order(), unchanged, 'preview does not reorder the board');
       await evaluate(`(()=>{const {source,target,transfer,point}=__drag;${commit ? "target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer,...point}));" : ''}source.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:transfer}));})()`);
-      assert.equal(await evaluate(`document.querySelectorAll('#debug-board [data-drop-edge]').length`), 0, 'drop and cancellation clear the marker');
+      assert.equal(await evaluate(`document.querySelectorAll('#debug-board [data-drop-slot]').length`), 0, 'drop and cancellation clear the marker');
     };
     await drag('core.frame', 'core.machine', 'top');
-    await waitOrder(['core.session', 'core.frame', 'core.machine', 'core.renderer', 'core.system']);
-    await drag('core.frame', 'core.machine', 'right');
     await waitOrder(['core.session', 'core.machine', 'core.frame', 'core.renderer', 'core.system']);
+    await drag('core.frame', 'core.session', 'right');
+    await waitOrder(['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']);
     await send('Emulation.setDeviceMetricsOverride', { width: 650, height: 1000, deviceScaleFactor: 1, mobile: false });
     await drag('core.renderer', 'core.session', 'bottom');
-    await waitOrder(['core.session', 'core.renderer', 'core.machine', 'core.frame', 'core.system']);
+    await waitOrder(['core.frame', 'core.renderer', 'core.session', 'core.machine', 'core.system']);
     const before = await fetch(server.url + 'api/debug/presets').then(r => r.json());
     await drag('core.frame', 'core.session', 'top', false);
     assert.equal((await fetch(server.url + 'api/debug/presets').then(r => r.json())).revision, before.revision, 'cancelled drags never save');
-    await evaluate(`document.querySelector('[data-topic="core.frame"] .debug-drag-handle').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))`);
-    await waitOrder(['core.session', 'core.renderer', 'core.frame', 'core.machine', 'core.system']);
-    assert.equal(await evaluate(`document.activeElement.closest('.app-debug-card')?.dataset.topic`), 'core.frame', 'keyboard moves retain handle focus');
+    await evaluate(`document.querySelector('[data-topic="core.machine"] .debug-drag-handle').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))`);
+    await waitOrder(['core.frame', 'core.renderer', 'core.machine', 'core.session', 'core.system']);
+    assert.equal(await evaluate(`document.activeElement.closest('.app-debug-card')?.dataset.topic`), 'core.machine', 'keyboard moves retain handle focus');
     await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .debug-drag-handle').length===5`);
-    assert.deepEqual(await order(), ['core.session', 'core.renderer', 'core.frame', 'core.machine', 'core.system']);
+    assert.deepEqual(await order(), ['core.frame', 'core.renderer', 'core.machine', 'core.session', 'core.system']);
+  });
+});
+
+test('sidebar cards fit active content across Apps, Plugins, Settings, Design, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server=await fixture(t,'enabled',true);
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1400,deviceScaleFactor:1,mobile:false});
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample')`});
+    for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design?case=main&state=all','#states'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
+      await navigate(server.url+route,`!!document.querySelector('${selector}') && document.querySelector('${selector}').getBoundingClientRect().height>0 && document.querySelector('${selector}').textContent.trim().length>0${route==='hands/'?' && !!document.querySelector(\'[data-field="sizeFactor"]\')?.value':''}`);
+      await sleep(250);
+      const box=await evaluate(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:r.height,top:r.top,max:parseFloat(s.maxHeight),scroll:e.scrollHeight,client:e.clientHeight}})()`);
+      assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
+      assert.ok(box.top+box.height<=1400,`${route} stays within the viewport`);
+      if(route==='hands/'){
+        await evaluate(`document.querySelector('[data-tab="post"]').click()`);await sleep(250);
+        const meshHeight=await evaluate(`document.querySelector('.hands-panel').getBoundingClientRect().height`);
+        assert.ok(meshHeight<box.height&&meshHeight<240,`empty Mesh shrinks instead of keeping Setup height: ${JSON.stringify({setup:box.height,mesh:meshHeight})}`);
+      }
+      if(route===''){
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#new-project')).borderTopStyle`),'solid');
+        const point=await evaluate(`(()=>{const r=document.querySelector('#new-project').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+        await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#new-project')).borderTopStyle`),'solid');
+      }
+      if(route.startsWith('design')){
+        await evaluate(`import('/navigation.js').then(({renderRemoteUpdate})=>renderRemoteUpdate(document.querySelector('#panel-menu'),{available:true,core:{available:true,before:'abc',after:'def'}},()=>{}))`);
+        assert.ok(await evaluate(`(()=>{const h=document.querySelector('h1').getBoundingClientRect(),b=document.querySelector('[data-maintenance="update"]').getBoundingClientRect(),p=document.querySelector('.design-case-picker').getBoundingClientRect();return b.left>=h.right&&b.right<p.left})()`),'Design update is beside the title, before the right-hand picker');
+      }
+    }
+    assert.equal(server.panel.jobs.list().length,0);
+  });
+});
+
+test('missing Hands provider is a deduplicated toast instead of a blocking launch dialog', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');const realFetch=fetch;window.__runRequests=0;window.fetch=(url,options={})=>{if(options.method==='POST'&&String(url).endsWith('/run')){__runRequests++;return Promise.resolve(new Response(JSON.stringify({error:'Hand requires a provider choice in Hands'}),{status:409,headers:{'content-type':'application/json'}}))}return realFetch(url,options)}` });
+    await navigate(server.url + '?project=sample', `!!document.querySelector('#run-dock button') && !document.querySelector('#run-dock').hidden && !document.querySelector('#run-dock button').disabled`);
+    for (let i=0;i<2;i++) {
+      await evaluate(`document.querySelector('#run-dock button').click()`);
+      for (let attempt=0;attempt<100;attempt++) { if(await evaluate(`__runRequests===${i+1} && !!document.querySelector('[data-toast-id="hands-provider-required"]') && !document.querySelector('#run-dock button').disabled`)) break; await sleep(30); }
+      assert.equal(await evaluate(`document.querySelectorAll('[data-toast-id="hands-provider-required"]').length`), 1);
+      assert.match(await evaluate(`document.querySelector('[data-toast-id="hands-provider-required"]').textContent`), /Hand requires a provider choice in Hands/);
+      assert.equal(await evaluate(`document.querySelector('#ask').open`), false);
+      assert.equal(await evaluate(`document.querySelector('#run-dock button').getAttribute('aria-label')`), 'Start');
+    }
+    await evaluate(`{const previous=fetch;window.fetch=(url,options={})=>options.method==='POST'&&String(url).endsWith('/run')?Promise.resolve(new Response(JSON.stringify({error:'Unexpected startup failure'}),{status:500,headers:{'content-type':'application/json'}})):previous(url,options);document.querySelector('#run-dock button').click()}`);
+    for(let attempt=0;attempt<100;attempt++){if(await evaluate(`document.querySelector('#ask').open`))break;await sleep(30)}
+    assert.equal(await evaluate(`document.querySelector('#ask').open`), true, 'unexpected failures retain the detailed modal');
+    assert.match(await evaluate(`document.querySelector('#ask').textContent`), /Unexpected startup failure/);
+    assert.equal(server.panel.jobs.list().length, 0, 'no managed run is admitted');
+    assert.equal(server.panel.runner.state().phase, 'idle');
+  });
+});
+
+test('widget readouts stay aligned, Machine colors match and graphs share a bottom baseline', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-root') && !document.querySelector('#debug-root').hidden`);
+    await evaluate(`import('/debug/tools/cards.mjs').then(async mod=>{const lib=await mod.loadCards(),root=document.createElement('div');root.id='widget-layout-fixture';root.className='app-debug-grid';root.style.width='1000px';document.body.append(root);const listeners=new Map(),client={connected:true,plugins:[],subscribe(topic,fn){listeners.set(topic,fn);fn({declaration:lib.CORE_TOPICS[topic],values:null});return()=>listeners.delete(topic)}};globalThis.__emitWidget=(topic,values)=>listeners.get(topic)({declaration:lib.CORE_TOPICS[topic],values});lib.mountCards(root,['core.frame','core.machine','core.renderer'],{client});})`);
+    await evaluate(`__emitWidget('core.machine',{cpu:93,gpu:25,memoryUsed:17179869184,memoryTotal:68719476736,videoMemoryUsed:1073741824,videoMemoryTotal:25769803776});for(let i=0;i<3;i++)__emitWidget('core.renderer',{calls:6+i,triangles:4644+i*12,geometries:2,textures:1,programs:2,eyeWidth:256,eyeHeight:256})`);
+    let timingLeft: number | null = null;
+    for (const fps of [60, 59.9, 120, 9.9]) {
+      await evaluate(`__emitWidget('core.frame',{fps:${fps},frameMs:1000/${fps},avgFps:${fps},low1:${fps},low01:${fps},renderMs:.1,latencyMs:null})`);
+      const headline = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-headline-stat'));return groups.map(g=>{const label=g.children[0],value=g.children[1],r=value.getBoundingClientRect();return {label:label.textContent,value:value.textContent,left:r.left,top:r.top,font:getComputedStyle(value).fontSize,labelAbove:label.getBoundingClientRect().bottom<=r.top}})})()`);
+      assert.deepEqual(headline.map((g: any) => g.label), ['fps', 'ms per frame']);
+      assert.deepEqual(headline.map((g: any) => g.value), [fps.toFixed(1), (1000/fps).toFixed(1)]);
+      assert.ok(headline.every((g: any) => g.labelAbove)); assert.equal(headline[0].font, headline[1].font); assert.equal(headline[0].top, headline[1].top);
+      if (timingLeft !== null) assert.equal(headline[1].left, timingLeft, 'changing digits never shifts frame time');
+      timingLeft = headline[1].left;
+    }
+    assert.ok(await evaluate(`(()=>{const r=document.querySelector('#widget-layout-fixture'),frame=r.querySelector('.app-debug-frame-chart').getBoundingClientRect(),machine=r.querySelector('.app-debug-machine-chart').getBoundingClientRect(),facts=r.querySelector('.app-debug-facts').getBoundingClientRect();const padding=parseFloat(getComputedStyle(r.querySelector('[data-topic="core.frame"]')).paddingBottom);return Math.abs(frame.bottom-machine.bottom)<1&&frame.height===machine.height&&Math.abs((frame.top-facts.bottom)-padding)<1})()`), 'Frame and Machine graphs align at the bottom with a clear gap above');
+    assert.ok(await evaluate(`(()=>{const rows=Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-metric-chart')).map(c=>c.getBoundingClientRect());return rows.length===7&&rows.every(r=>Math.abs(r.left-rows[0].left)<1&&Math.abs(r.width-rows[0].width)<1)})()`), 'all Renderer sparklines start together and have identical width');
+    assert.equal(await evaluate(`new Set(Array.from(document.querySelectorAll('#widget-layout-fixture .app-chart-meter')).map(m=>m.children[1].children[0].style.background)).size`), 4);
+    assert.equal(server.panel.jobs.list().length, 0);
   });
 });
 

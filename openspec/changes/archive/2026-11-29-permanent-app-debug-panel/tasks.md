@@ -17,7 +17,7 @@
 
 - [x] 3.1 Remove idle library notices, frame the board like the app, and use standard-size corner-aligned shared close icons without tooltips; cover quiet library, framing and removal controls in browser tests.
 - [x] 3.2 Add a centered header Play/Stop control using managed job lifecycle and cover disabled, starting, running, stopping and failed actions in focused tests; group 5 defines its dedicated background-session semantics.
-- [x] 3.3 Share Hands' right-panel resizing behavior with Debug, fill the available desktop height, preserve independent saved widths, support pointer, keyboard and reset, and cover height, resizing, reload and narrow layout in browser tests.
+- [x] 3.3 Share Hands' right-panel resizing behavior with Debug, fit the active content within the available desktop height, preserve independent saved widths, support pointer, keyboard and reset, and cover height, resizing, reload and narrow layout in browser tests.
 
 ## 4. App Debug enable switch and matching profiles
 
@@ -37,6 +37,15 @@
 - [x] 6.2 Omit disabled-plugin topics and empty groups from Library, refresh metadata after plugin changes and preserve saved board entries.
 - [x] 6.3 Remove the board's repeated Debug heading and running-status text, add a header lifecycle badge and keep lowercase lifecycle labels after restart/rebuild/update on Apps, Hands and Debug.
 - [x] 6.4 Size the app profile dropdown to its longest option, center its text, balance title/widget spacing, keep the switch stable across selections and constrain oversized menus to the viewport.
-- [x] 6.5 Add centered drag grips, exact insertion-edge lines instead of outlines, keyboard movement and cancellation cleanup; cover persistence in multi-column and single-column browser layouts.
+- [x] 6.5 Add centered drag grips aligned to the close button's top inset and full highlighted destination slots instead of lines or outlines, keeping the grid steady until drop; cover keyboard movement, cancellation and persistence in multi-column and single-column layouts.
 - [x] 6.6 Render a bounded animated scene with genuinely varying draw calls/triangles and reused GPU resources; test real WebGL counters without devices or project writes.
 - [x] 6.7 Close owned hidden windows gracefully before the existing taskkill fallback; cover a hidden-window regression fixture and repeated native Start/Stop without forced exit or warnings.
+- [x] 6.8 Give shared Start/Stop controls persistent idle background/borders and distinct hover styling without changing size, disabled state or keyboard focus; cover Apps, Hands and Debug.
+- [x] 6.9 Stack Machine meters vertically as CPU, GPU, RAM and VRAM, match distinct theme-aware meter/history colors, preserve numeric severity warnings and fit normalized histories to the full graph height without changing absolute meter scales.
+- [x] 6.10 Center unconstrained flat sparklines without changing explicit scales or gaps, and share Renderer row columns for equal graph widths.
+- [x] 6.11 Give Frame matching labeled one-decimal fps/frame-time readouts and fixed FPS precision in averages/lows; bottom-align Frame/Machine histories with matching graph height and balanced padding, preserving threshold colors and real samples.
+- [x] 6.12 Match Hands preset controls to shared UI conventions with a gear icon using the standard trailing header inset, right-aligned selected checks and the exact No plugins installed. Mesh empty state, preserving all preset actions and persistence.
+- [x] 6.13 Report missing Hands provider launch validation through a deduplicated non-blocking toast with an Open Hands action, preserving rejected launches and detailed dialogs for unexpected errors.
+- [x] 6.14 Fit Apps, Plugins, Settings, Design, Hands and Debug sidebars to their content with viewport caps and scrolling; preserve sticky positioning, resizing and independent widths.
+- [x] 6.15 Center the app Debug title, switch and dropdown with balanced spacing; expose compact dropdowns as reusable shared flags with gallery states, documentation and right-edge popup alignment, including the Design case picker.
+- [x] 6.16 Keep Design maintenance badges beside the title, match circled icon rings with balanced inner glyphs and use solid shared add-action borders at rest and on hover/focus.

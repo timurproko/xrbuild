@@ -104,12 +104,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const editCards = (fn) => save(setCards(store.document, active, fn(preset().cards)));
   const select = (id) => { active = id; try { localStorage.setItem(activeKey, id); } catch { /* ignore */ } render(); };
 
-  const clearDrop = () => board.querySelectorAll('[data-drop-edge]').forEach(element => { delete element.dataset.dropEdge; });
-  const dropEdge = (element, event) => {
-    const r = element.getBoundingClientRect(), x = (event.clientX - r.left) / r.width, y = (event.clientY - r.top) / r.height;
-    const columns = doc.defaultView?.getComputedStyle(board).gridTemplateColumns.split(' ').length ?? 1;
-    return columns === 1 || Math.min(y, 1 - y) < Math.min(x, 1 - x) ? (y < .5 ? 'top' : 'bottom') : (x < .5 ? 'left' : 'right');
-  };
+  const clearDrop = () => board.querySelectorAll('[data-drop-slot]').forEach(element => { delete element.dataset.dropSlot; });
   function renderBoard() {
     for (const card of mounted) card.dispose();
     mounted = [];
@@ -121,12 +116,12 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       card.element.draggable = true;
       card.element.addEventListener('dragstart', (e) => { dragged = topic; clearDrop(); e.dataTransfer?.setData('text/plain', topic); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; card.element.classList.add('dragging'); });
       card.element.addEventListener('dragend', () => { dragged = null; clearDrop(); card.element.classList.remove('dragging'); });
-      card.element.addEventListener('dragover', (e) => { if (dragged && dragged !== topic) { e.preventDefault(); const edge = dropEdge(card.element, e); clearDrop(); card.element.dataset.dropEdge = edge; if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; } });
-      card.element.addEventListener('dragleave', (e) => { if (!card.element.contains(e.relatedTarget)) delete card.element.dataset.dropEdge; });
+      card.element.addEventListener('dragover', (e) => { if (dragged && dragged !== topic) { e.preventDefault(); clearDrop(); card.element.dataset.dropSlot = ''; if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; } });
+      card.element.addEventListener('dragleave', (e) => { if (!card.element.contains(e.relatedTarget)) delete card.element.dataset.dropSlot; });
       card.element.addEventListener('drop', (e) => {
         e.preventDefault();
-        const moved = dragged, edge = dropEdge(card.element, e); dragged = null; clearDrop();
-        if (moved && moved !== topic) void editCards(cards => moveCard(cards, moved, topic, ['top', 'left'].includes(edge) ? 'before' : 'after'));
+        const moved = dragged; dragged = null; clearDrop();
+        if (moved && moved !== topic) void editCards(cards => moveCard(cards, moved, topic));
       });
       card.element.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-drag-handle', 'aria-label': `Move ${card.element.querySelector('.app-debug-card-title').textContent}; use arrow keys`, 'data-no-tooltip': true, 'data-app-icon': 'grip', onkeydown: event => {
         const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];

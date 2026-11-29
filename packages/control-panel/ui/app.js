@@ -175,6 +175,10 @@ function report(e) {
       .then((yes) => { if (yes) return restartPanel(); }).catch(report);
     return;
   }
+  if (e?.status === 409 && rawMessage === 'Hand requires a provider choice in Hands') {
+    toast({ id: 'hands-provider-required', title: 'Provider required', message: rawMessage, tone: 'warn', actions: [{ label: 'Open Hands', href: '/hands/' }] });
+    return;
+  }
   const rawDetails = !blocked && e?.data?.details && !e.data.details.needsConfirm ? e.data.details : '';
   const data = typeof rawDetails === 'string' ? rawDetails : rawDetails ? JSON.stringify(rawDetails, null, 2) : '';
   const details = [rawMessage, data].filter((value, index, values) => value && values.indexOf(value) === index).join('\n\n');
@@ -2622,7 +2626,7 @@ function debugSelect(p) {
   const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
   const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
   const options = doc.presets.map((x) => [x.id, `${x.name}${x.id === doc.defaultPreset ? ' (default)' : ''}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
-  return `<span class="run-debug-controls"><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
+  return `<span class="run-debug-controls"><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact data-xrb-align="end" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
 }
 $('#run-debug-profile').addEventListener('change', (e) => {
   const p = selected();

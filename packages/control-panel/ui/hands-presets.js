@@ -34,7 +34,7 @@ export async function importBrowserPresets(api = request, storage = globalThis.l
 export function mountHandsPresets(tabs, providers, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {} } = {}) {
   const document = tabs.ownerDocument, slot = document.createElement('span');
   slot.className = 'hands-tab-action hands-presets';
-  slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="Presets" aria-haspopup="menu" aria-expanded="false" data-tooltip="Presets">${iconSvg('presets')}</button>
+  slot.innerHTML = `<button type="button" class="xrb-icon-button" data-presets-button aria-label="Presets" aria-haspopup="menu" aria-expanded="false" data-tooltip="Presets">${iconSvg('settings')}</button>
     <div class="menu hands-presets-menu" role="menu" aria-label="Presets" hidden></div>
     <div class="menu hands-presets-context" role="menu" aria-label="Preset actions" hidden>
       <button type="button" role="menuitem" data-preset-action="rename">Rename</button>
@@ -50,7 +50,7 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
   const uniqueName = base => { let name = base, n = 2; while (state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, 40 - suffix.length) + suffix; } return name; };
   function render() {
     if (!state) return;
-    menu.innerHTML = state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" data-preset-id="${p.id}" data-preset-name="${escapeHtml(p.name)}"><span class="hands-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span><span>${escapeHtml(p.name)}</span></button>`).join('')
+    menu.innerHTML = state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" data-preset-id="${p.id}" data-preset-name="${escapeHtml(p.name)}"><span>${escapeHtml(p.name)}</span><span class="hands-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
       + `<hr role="separator">${editing?.mode === 'add' ? '' : '<button type="button" role="menuitem" data-preset-add>Add preset</button>'}<hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>`;
     if (editing) {
       const row = document.createElement('div'); row.className = 'hands-preset-edit';

@@ -17,13 +17,15 @@ Post-processing appears below Skeleton provider only when at least one mesh plug
 
 A selected plugin adds only a mesh from the final processed skeleton, never changes input/gestures/interaction, and runs for explicit Hands sessions and desktop apps launched from this panel. The Hands viewport dispatches its final sampled SDK pose after interaction and draws through the same SDK mesh visual as apps. Geometry changes, acquisition loss and retired settings fence old mesh; Stop/page disposal closes its client and releases GPU geometry. Missing, late or failed output leaves skeleton visibility governed by the person's Joints/Bones switches. Mesh uses opaque, single-sided lighting and the existing bone colour; Skeleton opacity affects only the skeleton. Joints and Bones never automatically hide mesh or one another. Hosted offline packages freeze the chosen layer, settings and declared redistributable runtime; browser previews and published web builds remain skeleton-only. No processor or model is bundled by default; see [plugin setup and contract](hand-mesh-plugins.md).
 
+The right sidebar fits the active tab's content instead of filling the viewer's height, retaining bounded scrolling for long tabs. Missing-provider app launch validation appears as a non-blocking toast with an Open Hands action; launch stays blocked until a provider is selected.
+
 ## Presets and app settings
 
-The presets icon appears on Setup, Transform, Display and Mesh, but not Log. Default is always first and is
+The presets gear icon appears on Setup, Transform, Display and Mesh, but not Log. Default is always first and is
 editable, never renamed or deleted. Add preset copies the selected preset and selects the copy. Right-click a
 named preset to Rename, Duplicate or Delete; Default offers only Duplicate. A rename keeps its stable id.
 Reset to defaults resets Transform, Display and the chosen Mesh layer's settings, retaining its provider and layer.
-Edits stay in the selected preset, which remains checked. Presets saved by older versions in this browser are
+Edits stay in the selected preset, which remains checked at the right edge, matching standard dropdowns. The empty Mesh tab reads “No plugins installed.” Presets saved by older versions in this browser are
 imported once into the workspace; successful import removes the browser copy, and duplicate names get a number.
 Other browsers connected to the same workspace see the same presets and selection.
 

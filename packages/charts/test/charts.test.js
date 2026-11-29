@@ -35,6 +35,57 @@ test('graph draws each series and keeps a bounded history', () => {
   assert.deepEqual(single.history(), { value: [1, 2] });
 });
 
+test('unconstrained flat sparklines center vertically without changing values or gaps', () => {
+  for (const value of [0, 2, 256]) {
+    const g = graph(host().el, { height: 22, capacity: 4, centerFlat: true });
+    g.update(value); g.update(value); g.update(null);
+    g.canvas.context.calls.length = 0; g.update(value);
+    const points = g.canvas.context.calls.filter(c => ['moveTo', 'lineTo'].includes(c.name));
+    assert.deepEqual(points.map(c => c.name), ['moveTo', 'lineTo', 'moveTo']);
+    assert.ok(points.every(c => c.args[1] === 11));
+    assert.deepEqual(g.history().value, [value, value, null, value]);
+    g.canvas.context.calls.length = 0; g.update(value + 1);
+    assert.ok(g.canvas.context.calls.filter(c => c.name === 'lineTo').some(c => c.args[1] !== 11), 'variable data uses its actual range');
+  }
+  for (const domain of [{ min: 0 }, { max: 100 }, { good: 20, warn: 80 }]) {
+    const g = graph(host().el, { height: 22, centerFlat: true, ...domain });
+    g.update(2); g.update(2);
+    assert.notEqual(g.canvas.context.calls.filter(c => c.name === 'lineTo').at(-1).args[1], 11, 'explicit domains and thresholds retain their scale');
+  }
+});
+
+test('data-fitted multi-series graphs use the full height without changing samples or explicit bounds', () => {
+  const g = graph(host().el, { height: 36, fitData: true, series: [{ key: 'cpu' }, { key: 'gpu' }] });
+  g.update({ cpu: 7, gpu: 34 });
+  assert.deepEqual(g.canvas.context.calls.filter(c => c.name === 'moveTo').map(c => c.args[1]), [35, 1]);
+  assert.deepEqual(g.history(), { cpu: [7], gpu: [34] });
+  const bounded = graph(host().el, { height: 36, fitData: true, min: 0, max: 100 }); bounded.update(50);
+  assert.equal(bounded.canvas.context.calls.find(c => c.name === 'moveTo').args[1], 18);
+});
+
+test('data-fitted bars use the canvas height without changing threshold colors or fixed maxima', () => {
+  const b = bars(host().el, { height: 36, fitData: true, good: 17.5, warn: 33.4 });
+  b.update([16, 16]);
+  const rectangles = b.canvas.context.calls.filter(c => c.name === 'fillRect');
+  assert.ok(rectangles.every(c => c.args[1] === 0 && c.args[3] === 36));
+  assert.ok(rectangles.every(c => c.fillStyle === FALLBACK.ok));
+  const fixed = bars(host().el, { height: 36, fitData: true, max: 32 }); fixed.update(16);
+  assert.equal(fixed.canvas.context.calls.filter(c => c.name === 'fillRect').at(-1).args[3], 18);
+});
+
+test('meter and graph share identity colors while numeric warnings retain threshold tone', () => {
+  const { doc, el } = host({ '--chart-violet': '#aa77ee' });
+  const m = meter(el, { color: 'violet', valueTone: true, good: 50, warn: 80, total: 100 });
+  const g = graph(el, { series: [{ key: 'value', color: 'violet' }] });
+  m.update(93); g.update(93);
+  const fill = m.root.children[1].children[0], value = m.root.children[0].children[1];
+  assert.equal(fill.style.background, '#aa77ee'); assert.equal(strokes(g.canvas.context).at(-1), '#aa77ee');
+  assert.equal(value.style.color, FALLBACK.err); assert.equal(m.state().tone, 'bad');
+  doc.tokens['--chart-violet'] = '#bbaaff'; m.update(20); g.update(20);
+  assert.equal(fill.style.background, '#bbaaff'); assert.equal(strokes(g.canvas.context).at(-1), '#bbaaff');
+  assert.equal(value.style.color, FALLBACK.fg);
+});
+
 test('bars colour each sample by its threshold', () => {
   const { el } = host();
   const b = bars(el, { capacity: 8, good: 17.5, warn: 33.4 });

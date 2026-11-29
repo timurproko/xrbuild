@@ -16,7 +16,10 @@ The app's Debug card can disappear when debugging is off, and its profile select
 
 - Give Debug a framed widget area, quiet library checkboxes, a centered dedicated background-session Play/Stop control and a resizable right sidebar matching Hands.
 - Match app/editor preset lists and add an app Debug enable switch that disables profile selection and shows only Debug is off. while retaining the previous profile.
-- Use shared close-icon sizing, pointer-versus-keyboard switch focus, stable longest-option profile sizing and balanced header spacing. Hide disabled-plugin Library entries without altering saved cards, and show centered drag grips with explicit insertion lines.
+- Use shared close-icon sizing, pointer-versus-keyboard switch focus, stable longest-option profile sizing and balanced header spacing. Hide disabled-plugin Library entries without altering saved cards, and show centered drag grips with filled destination-slot previews and persistent idle Run-button chrome.
+- Stack Machine meters vertically as CPU, GPU, RAM and VRAM with matching distinct bar/trace colors and full-height observed-range histories; use stable one-decimal Frame readouts, bottom-aligned graphs, centered flat sparklines and equal Renderer graph widths.
+- Match Hands preset controls to standard dropdowns with right-aligned checks, the shared gear icon and concise Mesh empty-state copy; align widget grips with their close buttons.
+- Fit all workspace sidebars to content, center the app Debug header, reuse a documented compact dropdown in Apps and Design, align popup edges, keep Design maintenance beside the title, balance circled icons and use solid add-action borders. Missing-provider validation uses a toast without allowing launch.
 - Render a small varied diagnostic scene with real counters and reused GPU resources; close hidden hosts gracefully instead of reaching the force-stop timeout.
 
 ## Capabilities
@@ -27,7 +30,9 @@ None.
 
 ### Modified Capabilities
 
-- `debug-module`: Persistent app-page Debug card and header-based per-app profile selection.
+- `debug-module`: Persistent app-page Debug card, aligned widget charts, slot-based editing and header profile selection.
+- `hands-module`: Consistent preset gear/check placement, concise Mesh empty state and content-fit side panels.
+- `control-panel`: Content-fit sidebars, reusable compact dropdowns, aligned header actions and provider-validation toasts.
 
 ## Impact
 

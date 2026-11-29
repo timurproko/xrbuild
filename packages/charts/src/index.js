@@ -8,9 +8,9 @@
 /** Built-in colours: the design system's light palette, used where the page defines no token. */
 export const FALLBACK = Object.freeze({
   accent: '#2c58cf', ok: '#23724a', warn: '#9a6200', err: '#b0261d', muted: '#5b6677', line: '#d7dce5', fg: '#1a2230',
-  surface: '#ffffff', fontMono: 'ui-monospace, Consolas, monospace',
+  surface: '#ffffff', violet: '#8054b7', fontMono: 'ui-monospace, Consolas, monospace',
 });
-const TOKENS = { accent: '--accent', ok: '--ok', warn: '--warn', err: '--err', muted: '--muted', line: '--line', fg: '--fg', surface: '--surface', fontMono: '--font-mono' };
+const TOKENS = { accent: '--accent', ok: '--ok', warn: '--warn', err: '--err', muted: '--muted', line: '--line', fg: '--fg', surface: '--surface', violet: '--chart-violet', fontMono: '--font-mono' };
 /** Series colours after the first (accent): distinct tokens of the design system. */
 const SERIES = ['accent', 'ok', 'warn', 'err', 'muted'];
 
@@ -80,7 +80,9 @@ function empty(element) { while (element.firstChild) element.removeChild(element
 /**
  * Line history of one or more series.
  * options: { series: [{ key, label?, color? }] (default one series 'value'), capacity = 120, height = 48,
- *            min = 0, max (fixed top; default the history's maximum), good, warn (threshold lines) }
+ *            min = 0, max (fixed top; default the history's maximum), good, warn (threshold lines),
+ *            centerFlat = false (center constant, unconstrained single-series sparklines),
+ *            fitData = false (fit the observed range, preserving explicit bounds) }
  * update(values): a number for a single series, or { [key]: number | null }.
  */
 export function graph(element, options = {}) {
@@ -94,10 +96,12 @@ export function graph(element, options = {}) {
     if (!frame) return;
     const { ctx, width, height: h, ratio } = frame, colors = themeColors(element);
     const all = [...rings.values()].flatMap(r => r.values).filter(finite);
-    const min = finite(options.min) ? options.min : Math.min(0, ...all);
-    let max = finite(options.max) ? options.max : Math.max(...all, finite(options.good) ? options.good : -Infinity, finite(options.warn) ? options.warn : -Infinity);
+    const min = finite(options.min) ? options.min : Math.min(options.fitData && all.length ? Infinity : 0, ...all);
+    let max = finite(options.max) ? options.max : options.fitData ? Math.max(...all) : Math.max(...all, finite(options.good) ? options.good : -Infinity, finite(options.warn) ? options.warn : -Infinity);
     if (!finite(max) || max <= min) max = min + 1;
-    const y = (v) => h - 1 - ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (h - 2);
+    const centerFlat = options.centerFlat === true && series.length === 1 && all.length > 0
+      && all.every(value => value === all[0]) && !['min', 'max', 'good', 'warn'].some(key => finite(options[key]));
+    const y = (v) => centerFlat ? h / 2 : h - 1 - ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (h - 2);
     ctx.lineWidth = Math.max(1, ratio);
     for (const [threshold, color] of [[options.good, colors.ok], [options.warn, colors.warn]]) {
       if (!finite(threshold) || threshold < min || threshold > max) continue;
@@ -108,7 +112,7 @@ export function graph(element, options = {}) {
     const step = width / (capacity - 1);
     for (const s of series) {
       const values = rings.get(s.key).values, offset = capacity - values.length;
-      ctx.strokeStyle = s.color ?? colors[SERIES[s.index % SERIES.length]];
+      ctx.strokeStyle = colors[s.color] ?? s.color ?? colors[SERIES[s.index % SERIES.length]];
       ctx.beginPath();
       let pen = false;
       values.forEach((v, i) => {
@@ -137,7 +141,8 @@ export function graph(element, options = {}) {
 
 /**
  * Per-sample bars, each coloured by the thresholds (for example frame times).
- * options: { capacity = 120, height = 48, max (fixed top; default the history's maximum), good, warn }
+ * options: { capacity = 120, height = 48, max (fixed top; default the history's maximum), good, warn,
+ *            fitData = false (auto-scale to actual samples instead of including colour thresholds) }
  * update(value | value[]): appends one or several samples.
  */
 export function bars(element, options = {}) {
@@ -149,7 +154,7 @@ export function bars(element, options = {}) {
     if (!frame) return;
     const { ctx, width, height: h } = frame, colors = themeColors(element);
     const values = ring.values, present = values.filter(finite);
-    let max = finite(options.max) ? options.max : Math.max(...present, finite(options.warn) ? options.warn : 0, finite(options.good) ? options.good : 0);
+    let max = finite(options.max) ? options.max : options.fitData ? Math.max(0, ...present) : Math.max(...present, finite(options.warn) ? options.warn : 0, finite(options.good) ? options.good : 0);
     if (!finite(max) || max <= 0) max = 1;
     const slot = width / capacity, bar = Math.max(1, slot - Math.max(1, slot * 0.2)), offset = capacity - values.length;
     values.forEach((v, i) => {
@@ -174,7 +179,8 @@ export function bars(element, options = {}) {
 
 /**
  * A value against a total: a horizontal bar with the value and total as text.
- * options: { label = '', unit = '', total, good, warn, format(value) }
+ * options: { label = '', unit = '', total, good, warn, format(value), color (literal or theme key),
+ *            valueTone = false (keep warn/bad threshold colour on the value with an identity-coloured fill) }
  * update(value | { value, total }).
  */
 export function meter(element, options = {}) {
@@ -208,10 +214,10 @@ export function meter(element, options = {}) {
       const t = tone(value, options.good, options.warn);
       Object.assign(state, { value: finite(value) ? value : null, total: finite(total) ? total : null, fraction, tone: t });
       text.textContent = finite(value) ? `${format(value)}${finite(total) && options.showTotal !== false ? ` / ${format(total)}` : ''}` : '–';
-      text.style.fontFamily = colors.fontMono; text.style.color = colors.fg; label.style.color = colors.muted;
+      text.style.fontFamily = colors.fontMono; text.style.color = options.valueTone && t && t !== 'good' ? toneColor(colors, t, colors.fg) : colors.fg; label.style.color = colors.muted;
       track.style.background = colors.line;
       fill.style.width = `${fraction === null ? 0 : fraction * 100}%`;
-      fill.style.background = toneColor(colors, t, colors.accent);
+      fill.style.background = options.color ? colors[options.color] ?? options.color : toneColor(colors, t, colors.accent);
     },
     /** The last drawn value, total, fraction (0..1) and tone. */
     state() { return { ...state }; },

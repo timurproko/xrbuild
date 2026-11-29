@@ -41,6 +41,11 @@ test('ordering moves the same nodes into their existing slots, preserving unrela
   assert.deepEqual(f.counts(), { comments: 2, focused: 1 }, 'headers without matching menu actions are unchanged');
 });
 
+test('Design provides a maintenance anchor beside the title before its right-hand picker', async()=>{
+  const html=await fs.readFile(new URL('../ui/design-system.html',import.meta.url),'utf8'),header=html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)![0];
+  assert.match(header,/<\/h1>\s*<span class="spacer"><\/span>\s*<div class="design-case-picker">/);
+});
+
 test('panel and embedded hand default markup follow the same menu order before scripts initialize', async () => {
   for (const file of ['../ui/index.html', '../ui/hands.html', '../ui/debug.html']) {
     const html = await fs.readFile(new URL(file, import.meta.url), 'utf8'), header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)![0];

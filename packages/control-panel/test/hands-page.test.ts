@@ -18,7 +18,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.doesNotMatch(html, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Pause|Restart|Capture|Calibration/);
   assert.equal((html.match(/role="tab"/g) ?? []).length, 5, 'only the Setup, Transform, Display, Mesh and Log tabs');
   assert.match(html, /data-tab="appearance"[^>]*>Display<\/button>\s*<button[^>]*data-tab="post"[^>]*>Mesh<\/button>/, 'Mesh follows Display');
-  assert.match(html, /<div id="hands-post-panel"[^>]*data-tab-panel="post" hidden>\s*<div id="hands-post-empty" class="empty-note">/, 'the Mesh tab holds post-processing with an empty note');
+  assert.match(html, /<div id="hands-post-panel"[^>]*data-tab-panel="post" hidden>\s*<div id="hands-post-empty" class="empty-note">No plugins installed\.<\/div>/, 'the Mesh tab has the concise shared empty-state wording');
   const live = await fs.readFile(path.join(ui, 'hands-live-controls.js'), 'utf8');
   assert.match(live, /next Start or app launch/);
   assert.match(live, /active session is not switched/);

@@ -39,6 +39,10 @@
       <label>Marked options<div class="dropdown" data-options="ready|warning|failed" data-marks='{"ready":"ok","warning":"warn","failed":"err"}' data-details='{"ready":"Verified","warning":"Needs review","failed":"Retry"}'><input type="hidden" value="ready"><button type="button" class="dropdown-btn" aria-label="Marked options" aria-haspopup="listbox" aria-expanded="false">Ready</button></div></label>
       <label>Multiple choices<div class="dropdown" data-options="one|two|three" data-multi="1"><input type="hidden" value='["one"]'><button type="button" class="dropdown-btn" aria-label="Multiple choices" aria-haspopup="listbox" aria-expanded="false">One</button></div></label>
     </div>
+    <div class="row">
+      <label>Compact dropdown<select id="example-compact-select" data-xrb-compact data-xrb-fit-options data-xrb-align="end"><option value="performance">Performance (default)</option><option value="cameras">Cameras</option><option value="everything">Everything</option></select></label>
+      <label>Compact disabled<select data-xrb-compact data-xrb-fit-options disabled><option>Unavailable</option></select></label>
+    </div>
     <div class="xrb-toggle-grid"><label class="toggle"><input type="checkbox">Checkbox</label><label class="toggle"><input type="checkbox" checked>Checked</label><label class="toggle"><input type="checkbox" disabled>Disabled</label><label class="toggle"><input type="checkbox" checked disabled>Checked disabled</label></div>
     <div class="row"><label class="xrb-switch"><input type="checkbox" checked>Switch</label><label class="toggle xrb-toggle-pill"><input type="checkbox" checked>Pill</label><label class="toggle xrb-toggle-pill xrb-toggle-pill-compact"><input type="checkbox">Compact pill</label></div>
     <label>Range<input id="example-range" class="xrb-range" type="range" min="0" max="100" value="40"></label>

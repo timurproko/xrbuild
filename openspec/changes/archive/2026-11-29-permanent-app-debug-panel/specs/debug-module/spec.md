@@ -10,7 +10,7 @@ The primary menu SHALL offer Debug when the debug plugin is enabled. The page SH
 
 #### Scenario: Reorder
 - **WHEN** a person drags a widget by its centered grip or card body toward another widget
-- **THEN** an insertion line, not an outline, marks the exact before/after edge and dropping persists that order across reloads
+- **THEN** a full filled destination slot replaces the target contents without lines, outlines or grid movement, and dropping puts the widget in that slot and persists the order across reloads
 
 #### Scenario: Keyboard reorder and cancelled drag
 - **WHEN** a person uses arrow keys on a drag grip or cancels a drag
@@ -92,7 +92,7 @@ An app's personal run settings SHALL offer the same named preset list as Debug, 
 
 ### Requirement: Debug page uses a shared tabbed sidebar
 
-The Debug page SHALL place Presets, Library and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching tab panels and keyboard navigation. The sidebar SHALL fill available desktop height with internally scrolling content and stack below the board on narrow screens. Lowercase lifecycle badges SHALL follow restart, rebuild and update slots; the board SHALL repeat neither the page title nor status.
+The Debug page SHALL place Presets, Library and Overlay in one right-hand sidebar with design-system tabs, a selection indicator, matching tab panels and keyboard navigation. The sidebar SHALL fit active content within available desktop height with internal scrolling when needed and stack below the board on narrow screens. Lowercase lifecycle badges SHALL follow restart, rebuild and update slots; the board SHALL repeat neither the page title nor status.
 
 #### Scenario: Sidebar tabs
 - **WHEN** a person selects a sidebar tab with a pointer or arrow, Home or End key
@@ -117,6 +117,10 @@ Debug SHALL frame the widget grid, omit idle Library notices and offer centered 
 #### Scenario: Start and stop
 - **WHEN** a person presses Play or Stop on Debug
 - **THEN** the dedicated background session starts or stops, pending states disable repeated actions, failures remain visible and widgets receive real host and varied renderer metrics
+
+#### Scenario: Visible Run controls
+- **WHEN** Apps, Hands or Debug displays Start/Stop at rest, on hover or disabled
+- **THEN** the shared button keeps a visible background and border at rest, retains its dimensions and disabled semantics, and has distinct hover and keyboard-focus styling
 
 #### Scenario: Independent of Apps selection
 - **WHEN** no app is selected or an arbitrary app is selected on Apps
@@ -173,8 +177,24 @@ All debug widgets SHALL keep their empty values and layouts without repeating a 
 
 #### Scenario: Machine card
 - **WHEN** the Machine widget is shown
-- **THEN** its meters and graph remain without the explanatory whole-machine footer
+- **THEN** four full-width stacked meters labeled CPU, GPU, RAM and VRAM and its graph remain without the explanatory whole-machine footer
 
 #### Scenario: Actionable source issue
 - **WHEN** a widget's plugin is disabled or a running app does not publish its topic
 - **THEN** the widget continues to explain that source issue
+
+### Requirement: Debug widgets use consistent readouts and chart geometry
+
+Debug widgets SHALL use stable aligned readouts and chart layouts. Machine SHALL stack four full-width meters with distinct colors matching its history traces; numeric warnings SHALL remain visible. Frame SHALL show labeled, fixed-precision fps and frame-time values. Frame and Machine graphs SHALL align at the bottom. Unconstrained flat sparklines SHALL be centered, and Renderer charts SHALL share equal column widths.
+
+#### Scenario: Frame readouts and graph spacing
+- **WHEN** fps or frame time changes between whole and fractional values
+- **THEN** both have matching labels above equal-size one-decimal values in stable columns, average and low FPS retain one decimal, and graphs have balanced padding
+
+#### Scenario: Machine series identity
+- **WHEN** Machine data or the theme changes
+- **THEN** its four distinct meter colors match the corresponding history traces, while CPU/GPU warning and error values retain severity coloring; normalized history fits its recorded range to the full graph height, without changing samples or absolute meter scales
+
+#### Scenario: Bottom graphs and equal sparklines
+- **WHEN** Frame, Machine and Renderer appear in a stretched grid row
+- **THEN** Frame and Machine histories share bottom position and height, Renderer sparklines share start and width, and unconstrained constant histories draw at vertical center without changing samples or missing-data gaps

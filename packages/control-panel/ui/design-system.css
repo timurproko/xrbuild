@@ -4,7 +4,7 @@
 :root {
   --field-hover-line: color-mix(in srgb, var(--muted) 45%, var(--line));
   --bg: #f4f6f9; --surface: #ffffff; --surface-2: #edf0f5; --fg: #1a2230; --muted: #5b6677; --line: #d7dce5;
-  --accent: #2c58cf; --accent-soft: #e5ebfb; --test: #3b7a20; --test-soft: #e5f1de;
+  --accent: #2c58cf; --accent-soft: #e5ebfb; --chart-violet: #8054b7; --test: #3b7a20; --test-soft: #e5f1de;
   --ok: #23724a; --ok-soft: #dff1e6; --warn: #9a6200; --warn-soft: #fbefd6; --rebuild: #7a45c9; --rebuild-soft: #eee7fa; --update: #0b7285; --update-soft: #daf1f4; --err: #b0261d; --err-soft: #fbe3e0;
   --scrim: rgba(20, 28, 40, .35); --on-accent: #ffffff; --log-bg: #f8f9fb;
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -27,7 +27,7 @@
 /* Keep the automatic and explicit dark palettes identical. */
 :root[data-theme="dark"] {
   --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
-  --accent: #86a4ff; --accent-soft: #1c2747; --test: #91c86f; --test-soft: #1b2d15;
+  --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
   --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
   --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --log-bg: #0b0f15;
   --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
@@ -37,7 +37,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
-    --accent: #86a4ff; --accent-soft: #1c2747; --test: #91c86f; --test-soft: #1b2d15;
+    --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
     --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
     --scrim: rgba(0, 0, 0, .55); --on-accent: #0f131a; --log-bg: #0b0f15;
     --xrb-glyph-filter: brightness(0) saturate(100%) invert(70%) sepia(39%) saturate(1071%) hue-rotate(194deg) brightness(101%) contrast(103%);
@@ -90,14 +90,13 @@ small { font-weight: normal; }
 /* Drag the gap beside the sidebar to resize it, as on Hands; only the cursor shows the split. Double-click resets. */
 .xrb-sidebar-splitter { position: absolute; z-index: 2; top: var(--xrb-workspace-block-start); bottom: var(--xrb-workspace-block-end); left: calc(var(--xrb-workspace-inline) + var(--xrb-sidebar-col)); width: var(--xrb-workspace-gap); cursor: col-resize; touch-action: none; outline: none; }
 .xrb-sidebar-resizing, .xrb-sidebar-resizing * { cursor: col-resize !important; user-select: none; }
-/* Start / Stop: a bare play / stop icon in the header, no button chrome; the label is announced and shown as a tooltip. */
-button.xrb-run-button, button.xrb-run-button:hover:not(:disabled) { display: inline-grid; place-items: center; width: 36px; height: 36px; min-width: 0 !important; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--accent); }
-/* Hover and focus match the other icon buttons (Folder, JSON, search). */
-button.xrb-run-button:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+/* Start / Stop: persistent button chrome, with the accessible label announced and shown as a tooltip. */
+button.xrb-run-button { display: inline-grid; place-items: center; width: 36px; height: 36px; min-width: 0 !important; min-height: 0; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); box-shadow: none; color: var(--accent); }
+button.xrb-run-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--field-hover-line); color: var(--fg); }
 button.xrb-run-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: none; }
 button.xrb-run-button:disabled { color: var(--muted); opacity: .6; }
 button.xrb-run-button svg { width: 24px; height: 24px; }
-.xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-start)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
+.xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }
 .xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 /* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
@@ -488,8 +487,8 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 .empty-note[hidden] { display: none; }
 button.xrb-empty-action { width: 100%; min-height: 48px; font-weight: 400; --fill: color-mix(in srgb, var(--fg) 2%, transparent); --edge: var(--line); --ink: color-mix(in srgb, var(--muted) 62%, transparent); --tint: var(--accent); }
 button.xrb-empty-action:hover:not(:disabled), button.xrb-empty-action:focus-visible { color: var(--accent); border-color: var(--accent); }
-button.xrb-add-action { flex: none; width: 100%; margin: 8px 0 16px; background: transparent; border: 1px dashed var(--line); color: var(--muted); font-size: .82rem; text-align: center; }
-button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { outline: none; background: transparent; color: var(--accent); border-color: var(--accent); }
+button.xrb-add-action { flex: none; width: 100%; margin: 8px 0 16px; background: transparent; border: 1px solid var(--line); color: var(--muted); font-size: .82rem; text-align: center; }
+button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { outline: none; background: transparent; color: var(--accent); border-color: var(--accent); border-style: solid; }
 .xrb-stack > button.xrb-add-action { margin: 0; }
 .empty-note.app-error { color: var(--err); background: var(--err-soft); border-color: var(--err); }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }

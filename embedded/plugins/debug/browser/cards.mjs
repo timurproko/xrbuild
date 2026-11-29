@@ -44,7 +44,7 @@ export const CORE_TOPICS = Object.freeze({
 const STYLE_ID = 'app-debug-cards-style';
 const STYLE = `
 .app-debug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--app-debug-grid-gap,16px);align-items:stretch}
-.app-debug-grid>.app-debug-card{align-content:start}
+.app-debug-grid>.app-debug-card{align-content:stretch;grid-template-rows:auto minmax(0,1fr)}
 .app-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
 .app-debug-card-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 .app-debug-card-title{font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#5b6677)}
@@ -55,13 +55,17 @@ const STYLE = `
 .app-debug-card[data-state="unavailable"] .app-debug-card-note{color:var(--warn,#9a6200)}
 .app-debug-value{font-family:var(--font-mono,ui-monospace,Consolas,monospace);font-variant-numeric:tabular-nums}
 .app-debug-good{color:var(--ok,#23724a)}.app-debug-warn{color:var(--warn,#9a6200)}.app-debug-bad{color:var(--err,#b0261d)}
-.app-debug-headline{display:flex;align-items:baseline;gap:6px}.app-debug-headline .app-debug-value{font-size:1.6rem;font-weight:600;line-height:1}
+.app-debug-frame{display:flex;flex-direction:column;height:100%;gap:12px}
+.app-debug-frame-chart,.app-debug-machine-chart{margin-top:auto;flex:none}
+.app-debug-frame .app-debug-facts{flex:1;align-content:space-between}.app-debug-headline-stat{display:grid;gap:2px;min-width:0}
+.app-debug-headline{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:6px}.app-debug-headline .app-debug-value{font-size:1.6rem;font-weight:600;line-height:1}
 .app-debug-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px 12px}
 .app-debug-fact{display:grid;gap:1px}.app-debug-fact span:last-child{font-size:.7rem;color:var(--muted,#5b6677)}
-.app-debug-metric{display:grid;grid-template-columns:minmax(80px,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;gap:8px}
+.app-debug-metrics{display:grid;grid-template-columns:minmax(0,auto) minmax(64px,auto) minmax(0,1fr);align-items:center;column-gap:8px}
+.app-debug-metric{display:contents}
 .app-debug-metric-label{color:var(--muted,#5b6677)}
 .app-debug-record{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}.app-debug-record dt{color:var(--muted,#5b6677)}.app-debug-record dd{margin:0;text-align:right}
-.app-debug-machine{display:grid;gap:8px}.app-debug-machine-meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 14px}
+.app-debug-machine{display:flex;flex-direction:column;height:100%;gap:12px}.app-debug-machine-meters{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .app-debug-machine-meter{display:grid;gap:2px}.app-debug-machine-na{font-size:.7rem;color:var(--warn,#9a6200)}
 .app-debug-images{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .app-debug-image{position:relative;display:grid;gap:2px}.app-debug-image canvas{width:100%;height:auto;border-radius:4px;background:#000}
@@ -84,7 +88,7 @@ export function formatValue(value, unit = '') {
     const s = Math.max(0, Math.floor(value)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
     return h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`;
   }
-  const text = Math.abs(value) >= 100 || Number.isInteger(value) ? String(Math.round(value)) : value.toFixed(1);
+  const text = unit === 'fps' ? value.toFixed(1) : Math.abs(value) >= 100 || Number.isInteger(value) ? String(Math.round(value)) : value.toFixed(1);
   return unit ? `${text} ${unit}` : text;
 }
 
@@ -120,7 +124,7 @@ export function createCards(charts) {
           const row = el(doc, 'div', 'app-debug-metric'), value = el(doc, 'span', 'app-debug-value', '–'), chart = el(doc, 'div', 'app-debug-metric-chart');
           row.append(el(doc, 'span', 'app-debug-metric-label', field.label ?? field.key), value, chart);
           root.appendChild(row);
-          return { field, value, chart: graph(chart, { height: 22, capacity: 60, good: field.good, warn: field.warn, max: field.max, series: [{ key: field.key }] }) };
+          return { field, value, chart: graph(chart, { height: 22, capacity: 60, centerFlat: true, good: field.good, warn: field.warn, max: field.max, series: [{ key: field.key }] }) };
         });
       },
       update(values) {
@@ -208,8 +212,11 @@ export function createCards(charts) {
       mount(element, declaration) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.frame'].fields.find(f => f.key === key);
         root = el(doc, 'div', 'app-debug-frame');
-        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', '–'), frame = el(doc, 'span', 'app-debug-card-group', '– ms per frame');
-        headline.append(fps, el(doc, 'span', 'app-debug-card-group', 'fps'), frame);
+        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', '–'), frame = el(doc, 'span', 'app-debug-value', '–');
+        const rate = el(doc, 'div', 'app-debug-headline-stat'), timing = el(doc, 'div', 'app-debug-headline-stat');
+        rate.append(el(doc, 'span', 'app-debug-card-group', 'fps'), fps);
+        timing.append(el(doc, 'span', 'app-debug-card-group', 'ms per frame'), frame);
+        headline.append(rate, timing);
         const facts = el(doc, 'div', 'app-debug-facts'), cells = {};
         for (const key of ['avgFps', 'low1', 'low01', 'renderMs', 'latencyMs']) {
           const cell = el(doc, 'div', 'app-debug-fact'), value = el(doc, 'span', 'app-debug-value', '–');
@@ -218,18 +225,19 @@ export function createCards(charts) {
           cells[key] = { value, field: field(key) };
         }
         const chart = el(doc, 'div', 'app-debug-frame-chart');
-        root.append(headline, chart, facts);
+        root.append(headline, facts, chart);
         element.appendChild(root);
         const ms = field('frameMs');
-        frames = bars(chart, { height: 40, capacity: 120, good: ms?.good, warn: ms?.warn });
+        frames = bars(chart, { height: 36, capacity: 120, fitData: true, good: ms?.good, warn: ms?.warn });
         parts = { fps, frame, cells, fields: { fps: field('fps'), frameMs: ms } };
       },
       update(values) {
         if (!parts) return;
         const v = values ?? {};
-        parts.fps.textContent = formatValue(v.fps);
+        parts.fps.textContent = finite(v.fps) ? v.fps.toFixed(1) : '–';
         parts.fps.className = `app-debug-value${toneClass(parts.fields.fps, v.fps)}`;
-        parts.frame.textContent = `${formatValue(v.frameMs)} ms per frame`;
+        parts.frame.textContent = finite(v.frameMs) ? v.frameMs.toFixed(1) : '–';
+        parts.frame.className = `app-debug-value${toneClass(parts.fields.frameMs, v.frameMs)}`;
         for (const [key, cell] of Object.entries(parts.cells)) {
           cell.value.textContent = formatValue(v[key], cell.field?.unit);
           cell.value.className = `app-debug-value${toneClass(cell.field, v[key])}`;
@@ -248,10 +256,10 @@ export function createCards(charts) {
     let root = null, parts = null;
     const percent = (v) => `${Math.round(v)}%`;
     const METERS = [
-      { key: 'cpu', label: 'CPU', series: 'cpu', format: percent, showTotal: false, total: () => 100 },
-      { key: 'gpu', label: 'GPU', series: 'gpu', format: percent, showTotal: false, total: () => 100 },
-      { key: 'memoryUsed', label: 'Memory', series: 'memory', format: formatBytes, total: (v) => v.memoryTotal },
-      { key: 'videoMemoryUsed', label: 'Video memory', series: 'video', format: formatBytes, total: (v) => v.videoMemoryTotal },
+      { key: 'cpu', label: 'CPU', series: 'cpu', color: 'ok', format: percent, showTotal: false, total: () => 100 },
+      { key: 'gpu', label: 'GPU', series: 'gpu', color: 'accent', format: percent, showTotal: false, total: () => 100 },
+      { key: 'memoryUsed', label: 'RAM', series: 'memory', color: 'warn', format: formatBytes, total: (v) => v.memoryTotal },
+      { key: 'videoMemoryUsed', label: 'VRAM', series: 'video', color: 'violet', format: formatBytes, total: (v) => v.videoMemoryTotal },
     ];
     return {
       mount(element, declaration) {
@@ -265,11 +273,11 @@ export function createCards(charts) {
           na.hidden = true;
           grid.appendChild(cell);
           const f = field(m.key);
-          const chartMeter = meter(cell, { label: f?.label ?? m.label, good: f?.good, warn: f?.warn, format: m.format, showTotal: m.showTotal });
+          const chartMeter = meter(cell, { label: m.label, good: f?.good, warn: f?.warn, color: m.color, valueTone: true, format: m.format, showTotal: m.showTotal });
           cell.appendChild(na);
           return { ...m, meter: chartMeter, na };
         });
-        const history = graph(chart, { height: 36, capacity: 60, min: 0, max: 100, series: METERS.map(m => ({ key: m.series, label: m.label })) });
+        const history = graph(chart, { height: 36, capacity: 60, fitData: true, series: METERS.map(m => ({ key: m.series, label: m.label, color: m.color })) });
         parts = { meters, history };
       },
       update(values) {

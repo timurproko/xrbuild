@@ -20,26 +20,26 @@ Opening the Debug page starts nothing and writes nothing.
 - **Library** tab (right sidebar): every card that can be shown, grouped by source (Performance, Input, the running app). Tick
   a card to add it at the end of the board; untick it to remove it. Disabled plugins and their empty groups are omitted; re-enabling restores their saved checkbox states. Plugin changes refresh the Library without changing presets.
   Widget cards show actionable reasons such as an unpublished topic or missing camera images while an app runs.
-- **Board** (left): the active preset's cards. A six-dot grip at each card's top center indicates dragging. An insertion line marks the exact before/after position, not an outline. Arrow keys on a focused grip move the card one position; **×** removes it using the standard shared icon and hover target. Every edit saves at once into the active preset.
+- **Board** (left): the active preset's cards. A six-dot grip at each card's top center indicates dragging. The full destination slot is highlighted with a filled placeholder, not a line or outline. The grid stays steady until drop, which moves the widget to that slot; cancelling changes nothing. Arrow keys on a focused grip move the card one position; **×** removes it using the standard shared icon and hover target. Every edit saves at once into the active preset.
 - With no app running the board keeps its cards with empty values and stays editable. When an app starts, the
   cards fill in without reloading the page. The board repeats neither the Debug heading nor a running-status line; status lives in the header.
 
 ## Cards
 
-Widget headers show only their titles, without repeated source-group subtitles such as Performance. The Debug
+Widget headers show only their titles, without repeated source-group subtitles such as Performance. Frame uses matching fps/ms-per-frame headline blocks with labels above one-decimal values; average and low FPS keep the same precision. Frame and Machine graphs share a bottom baseline, height and padding. Unconstrained constant sparklines are centered vertically, and Renderer rows share column widths so their graphs have equal lengths. The Debug
 page's library still groups available cards by source. Open that page from the app menu to edit presets.
 
 | Card | Source | Shows |
 | --- | --- | --- |
 | Frame | the app page (SDK) | fps, frame time, average fps and the 1% and 0.1% lows over the last 1024 frames, render time, hand latency, frame-time bars |
 | Session | the host | uptime, channel clients, hand state, tracking rate, hand count, size per eye, latency |
-| Machine | the host | CPU, GPU, memory and video memory in use as meters with their totals, and a short shared history |
+| Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
 | System | the host | screen and refresh rate, window, GPU, CPU and cores, memory, operating system, display provider and its current view (2D or 3D), input providers |
 | Cameras | the input provider | its camera images with detections; "No stream" until a stream sends an image |
 | Synthetic samples | the optional synthetic Hand provider | generated sample rate and scenario step; requires explicitly selecting this provider |
 
-Values are coloured by the thresholds their source declares (green, amber, red). The lows are the average fps of
+Values are coloured by the thresholds their source declares (green, amber, red). Machine uses distinct series colors for its bars and matching graph traces; CPU/GPU warning and error colors remain on their numeric values. Machine history normalizes values to percentages and fits the recorded range to the full graph height; meter fills retain their absolute percentage scale. The lows are the average fps of
 the slowest 1% and 0.1% of the last 1024 frames (at least one frame each). The Cameras card turns the input's
 image streams on while it is shown and off when no card shows it; the app does not restart. There is no separate
 Cameras toggle any more.
@@ -75,7 +75,7 @@ shows the built-ins with a notice; the next save keeps a copy as `presets.corrup
 browsers editing at once never overwrite each other: the later save reloads the current presets instead.
 
 The right-hand sidebar has **Presets**, **Library** and **Overlay** tabs using the shared design-system tab bar.
-It fills the available height beside the framed widget area on desktop, with internally scrollable content, and
+It fits the active tab's content beside the framed widget area on desktop, with a viewport cap and internal scrolling for long content, and
 stacks below it on narrow screens.
 Drag its divider to resize it, use Left/Right arrows (Shift for larger steps), or double-click to reset. Debug and
 Hands remember their widths independently in this browser. Idle library checkboxes show no repeated run-state messages.
@@ -86,6 +86,10 @@ no hand provider, camera or platform. A small animated three.js scene cycles rea
 running must be stopped explicitly; Debug never replaces or stops it. Pending actions disable repeated clicks.
 Opening Debug never launches anything. The explicit first Start may prepare an outdated native host only, through
 the normal job dialog, without building apps or refreshing unrelated service caches.
+
+The app header's switch, title and reusable compact profile dropdown share a vertical center with balanced top/bottom spacing; the popup aligns to its right edge. See [shared UI components](ui-components.md).
+
+The shared Start/Stop buttons retain a visible background and border when idle, with distinct hover and keyboard-focus states.
 
 Apps, Hands and Debug use lowercase header lifecycle badges such as **not started**, **starting**, **running**, **stopping** and **stopped**, always after restart, rebuild and update indicators. Debug shows **busy** if another app owns its host.
 
