@@ -171,8 +171,9 @@ The host keeps the newest declaration and value per topic (at most 64 topics), r
 state to a client that connects later, forwards a topic's data only to clients watching it, and drops data for an
 undeclared topic, an unknown kind, an oversized payload or a topic outside the sender's namespace, logging each
 once. Topic names are `core.*` (core), `app.*` (the app page); a later change adds `plugin.<id>.*`. Publishers sample
-only watched topics. Core topics: `core.frame` (SDK, four times a second), `core.session` (host, once a second) and
-`core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
+only watched topics. Core topics: `core.frame` and `core.renderer` (SDK, four times a second), `core.session` and
+`core.machine` (host, once a second), `core.system` (host, once after start and on a view change, replayed to later
+watchers) and `core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
 streams on, no watcher turns them off).
 
 ## Toasts

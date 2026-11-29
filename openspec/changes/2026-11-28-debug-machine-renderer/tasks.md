@@ -17,6 +17,6 @@
 
 ## 4. Cards and presets
 
-- [ ] 4.1 Add the machine card with four meters, totals, unavailable fields and a short history; test rendering from recorded messages in light and dark.
-- [ ] 4.2 Update the built-in Performance and Everything presets, leaving edited presets unchanged; test reset and the edited-preset case.
-- [ ] 4.3 Document the three topics and their limits in the Debug guide.
+- [x] 4.1 Add the machine card with four meters, totals, unavailable fields and a short history; test rendering from recorded messages in light and dark.
+- [x] 4.2 Update the built-in Performance and Everything presets, leaving edited presets unchanged; test reset and the edited-preset case.
+- [x] 4.3 Document the three topics and their limits in the Debug guide.
