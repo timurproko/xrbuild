@@ -12,8 +12,8 @@
 
 ## 3. App topics
 
-- [ ] 3.1 Expose `xrb.debug.declare` and `xrb.debug.publish` for the app namespace with validation errors; test accepted and rejected topics.
-- [ ] 3.2 Group app topics under the app's name in the library and keep preset cards unavailable for other apps; test the grouping.
+- [x] 3.1 Expose `xrb.debug.declare` and `xrb.debug.publish` for the app namespace with validation errors; test accepted and rejected topics.
+- [x] 3.2 Group app topics under the app's name in the library and keep preset cards unavailable for other apps; test the grouping.
 
 ## 4. Sample topic and documentation
 

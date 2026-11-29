@@ -11,7 +11,7 @@ import { addCard, addPreset, deletePreset, duplicatePreset, moveCard, removeCard
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
  * grouped by source, each with whether it is on the board and why it shows no live data.
  */
-export function libraryGroups({ declarations = new Map(), values = new Map(), plugins = [], running = false, cards = [] }) {
+export function libraryGroups({ declarations = new Map(), values = new Map(), plugins = [], running = false, cards = [], appName = null }) {
   const topics = new Map();
   for (const [topic, declaration] of Object.entries(CORE_TOPICS)) topics.set(topic, { declaration, declared: false });
   for (const plugin of plugins) for (const declaration of plugin.topics) topics.set(declaration.topic, { declaration, declared: false });
@@ -20,7 +20,7 @@ export function libraryGroups({ declarations = new Map(), values = new Map(), pl
   const groups = new Map();
   for (const [topic, { declaration, declared }] of topics) {
     const source = pluginTopic(topic, plugins);
-    const group = source?.plugin.title || declaration?.group || (topic.startsWith('app.') ? 'App' : 'Unknown');
+    const group = source?.plugin.title || (topic.startsWith('app.') ? (declared ? appName || declaration?.group || 'App' : 'App') : declaration?.group || 'Unknown');
     const reason = source ? pluginReason(topic, { plugins, running, declared, values: values.get(topic) }) : (declared ? null : defaultReason(topic, { running, declared }));
     const entry = { topic, title: declaration?.title ?? topic, group, kind: declaration?.kind ?? null, checked: cards.includes(topic), available: declared && !reason, reason };
     if (!groups.has(group)) groups.set(group, []);
@@ -100,7 +100,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   }
   function renderLibrary() {
     library.replaceChildren();
-    for (const group of libraryGroups({ declarations: client.declarations, values: client.values, plugins: client.plugins, running: !!run, cards: preset()?.cards ?? [] })) {
+    for (const group of libraryGroups({ declarations: client.declarations, values: client.values, plugins: client.plugins, running: !!run, appName: run?.name, cards: preset()?.cards ?? [] })) {
       const list = h(doc, 'div', { class: 'debug-library-group' }, h(doc, 'h3', { class: 'xrb-section-label', text: group.group }));
       for (const entry of group.entries) {
         const box = h(doc, 'input', { type: 'checkbox', 'data-topic': entry.topic });

@@ -350,6 +350,32 @@ time, camera-to-page hand latency and eye resolution to the host (`xrb.performan
 the same values). The developer control panel shows them while the app runs, and the host logs
 the fps every 10 s.
 
+## App debug topics
+
+Apps publish data, not UI: the [Debug module](../../docs/debug.md) draws the cards. Declare an app-unique
+`app.*` topic once, then publish values while it is watched:
+
+```ts
+xrb.debug.declare('app.example.counters', {
+  title: 'Counters', group: 'Game', kind: 'metrics',
+  fields: [{ key: 'score', label: 'Score' }],
+});
+xrb.debug.publish('app.example.counters', { score: 42 });
+```
+
+`declare(topic, declaration)` and `publish(topic, values)` throw `TypeError` for invalid input, a namespace
+outside `app.*`, an undeclared topic, or a payload over 16 KiB. Kinds are `metrics`, `record`, `images`;
+values are finite numbers, strings up to 200 characters or `null`. Declarations require a title (1–80
+characters), group (1–40), and up to 32 fields (`key`, optional `label`, `unit`, `good`, `warn`, `max`).
+Topic names are lower-case, at most 64 characters, with dot-separated alphanumeric/dash/underscore segments.
+Use an app-unique prefix such as `app.example.*` so different apps' preset cards cannot collide.
+
+Declarations survive channel reconnects. `publish` returns `false` without a host, while disconnected, or
+when nobody watches the topic; it sends no values in those cases. To avoid expensive sampling, check
+`xrb.channel?.debugWatched.has('app.example.counters')` before computing them. The Debug library groups
+live app topics under the app's display name. Presets can keep topics from another app; those cards remain
+unavailable until that app publishes them again. Browser-only apps have the same API but no host transport.
+
 ## App icon
 
 Contract: every app answers the icon view. With `?xrb-icon=<size>` in the URL the app shows

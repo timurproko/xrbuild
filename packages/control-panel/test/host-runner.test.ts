@@ -38,9 +38,10 @@ test('built mode: streams status and log, reports the exit', async () => {
   runner.on('status', (s) => statuses.push(s));
   const exited = new Promise((r) => runner.once('exit', r));
   // The "host exe" is node running the fake script.
-  await runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry,
+  await runner.start({ projectId: 'apps/a', projectName: 'Example app', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry,
     builtUrl: 'https://app.local/index.html?xrb-panel=http%3A%2F%2F127.0.0.1%3A5191%2F', hostArgs: [host] });
   assert.equal(runner.projectId, 'apps/a');
+  assert.equal(runner.state().projectName, 'Example app', 'Debug groups topics under the launch display name');
   assert.equal(await exited, 0);
   const st = runner.state();
   assert.equal(st.phase, 'idle');

@@ -42,6 +42,15 @@ test('declarations reject bad fields, foreign names, duplicates, layouts and ove
   assert.equal(debugTopicDeclarations('tracker', {}).debugWarnings.length, 1);
   assert.equal(debugTopicDeclarations('tracker', undefined).debugWarnings.length, 0);
 });
+test('app topics group under the running app name and another app leaves preset topics unavailable', () => {
+  const declaration = { ...topic, topic: 'app.example.score', group: 'Ignored app-supplied group', op: 'declare' };
+  const groups = libraryGroups({ running: true, appName: 'Example game', declarations: new Map([[declaration.topic, declaration]]), cards: [declaration.topic, 'app.other.score'] });
+  const own = groups.find((group: any) => group.group === 'Example game').entries[0];
+  assert.equal(own.available, true); assert.equal(own.checked, true);
+  const other = groups.find((group: any) => group.group === 'App').entries[0];
+  assert.equal(other.topic, 'app.other.score'); assert.equal(other.available, false); assert.equal(other.checked, true);
+  assert.match(other.reason, /Nothing in the running app/);
+});
 test('plugin library groups under manifest title before a run, with disabled, unselected and silent reasons', () => {
   const declaration = { ...topic, topic: 'plugin.tracker.device', op: 'declare' };
   const plugin = { id: 'tracker', title: 'Hand tracker', enabled: true, topics: [declaration] };
