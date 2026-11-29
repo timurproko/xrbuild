@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "A failed or skipped public build job blocks the ready-PR aggregate and failure reports retain staged paths and reasons.",
     "The fixture runs in about one minute locally with an estimated two to three added Windows runner minutes per CI run."
   ],
-  "archiveDigest": "29d825b308f74cc5d07a91e7fb079f19a7fbfbcd632550ba211c71bd80360320",
-  "specDigest": "7b0f96758413ea4ad5a27331722b734d1e8c77bac57229f43c4f0f19210785c8",
+  "archiveDigest": "12c9213a5c710f4e6adbfe156c7b440047189845493ab5b555b5e7419ed63ac0",
+  "specDigest": "1a1e70be9665d746f7e900ff9a6ccf62f9276955366498adaaf9efb95e11b8c5",
   "tasksDigest": "0756936c88048dcc726675c6d6bdb28fe875ad04b4339e899722d9f6f29ec0f9",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
