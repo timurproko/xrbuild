@@ -68,12 +68,15 @@ export interface TargetBuildOptions {
   readonly source?: StagedTree;
   readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'launchUrl' | 'iconColor'>>;
   readonly out: string;
+  readonly tools?: import('./target-access.ts').TargetTools;
   log(msg: string): void;
 }
 
 export interface PipelineTarget {
   name: string;
   needs: { built: true; source?: boolean };
+  /** Resolve reviewed machine resources before entering the target boundary; setup hooks are unchanged. */
+  prepare?(o: TargetBuildOptions): Promise<Readonly<Record<string, import('./target-access.ts').PreparedTargetTool>>>;
   build(o: TargetBuildOptions): Promise<PackagerBuildResult>;
 }
 
@@ -205,6 +208,7 @@ function isPackager(p: unknown): p is Packager {
     && (o.needs === undefined || !!o.needs && typeof o.needs === 'object' && !Array.isArray(o.needs)
       && Object.keys(o.needs).every(key => key === 'built' || key === 'source') && o.needs.built === true
       && (o.needs.source === undefined || typeof o.needs.source === 'boolean'))
+    && (!('prepare' in o) || o.needs !== undefined && typeof o.prepare === 'function')
     && (o.target === undefined || BUILD_TARGETS.includes(o.target)) && (o.standalone === undefined || typeof o.standalone === 'boolean')
     && ((o.setup === undefined && o.setupStatus === undefined) || (typeof o.setup === 'function' && typeof o.setupStatus === 'function'));
 }

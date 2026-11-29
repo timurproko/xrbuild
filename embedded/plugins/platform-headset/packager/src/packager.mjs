@@ -3,7 +3,7 @@ import path from 'node:path';
 import http from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {contextPaths,inside,locked,plain,read,writable} from './ownership.mjs';
+import {contextPaths,inside,locked,read,writable} from './ownership.mjs';
 import {identityErrors,versionCode} from './identity.mjs';
 import {signingDir,signingKey,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor} from './toolchain.mjs';
@@ -22,33 +22,46 @@ export async function serveIcon(icon){
 export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
  return{
-  name:'headset',label:'Headset',target:'webxr',
+  name:'headset',label:'Headset',target:'webxr',needs:{built:true,source:true},
   identityFields:[{key:'id',label:'Package ID',kind:'text',required:true,fixed:true,hidden:true,deriveStyle:'package',prefix:'com.xrbuild.',hint:'Updates require the same package ID and signing key'},{key:'title',label:'Title',kind:'text',required:true},{key:'version',label:'Version',kind:'version',required:true}],
   validate:identityErrors,
   async setupStatus(){try{await toolchainDescriptor(context);return{state:'ready'};}catch{return{state:'setup-required',reason:'Explicitly provision and review the user-owned headset toolchain. Existing signing identity is also required for each app.'};}},
   async setup(o){if(!o.acceptTerms)throw Error('Review the external toolchain licenses before setup');await toolchainDescriptor(context);o.log('Configured headset toolchain verified; no tools or keys installed');},
-  async build(o){
-   const errors=identityErrors(o.identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
-   const launch=launcherRoute(o.launchUrl),toolchain=await load(context),id=o.identity.id,version=o.identity.version??'0.1.0';
-   const out=await writable(paths,o.out);await plain(o.app);await read(path.join(o.app,'index.html'),8*1024*1024);
-   if(inside(o.app,out)||inside(out,o.app))throw Error('Headset output aliases its app input');
-   return locked(path.join(signingDir(paths,id),'operation.lock'),async()=>{
-    const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
-    return redacting(key.password,async()=>{
-     const work=await writable(paths,path.join(paths.work,id,'g-'+randomUUID()));await fs.mkdir(path.dirname(work),{recursive:true});await fs.mkdir(work);
+  async prepare(o){
+   if(!o.built||!o.source)throw Error('Headset requires pipeline-verified built and source trees');
+   const {identity,launchUrl,iconColor}=o.project;
+   const errors=identityErrors(identity);if(errors.length)throw Error(errors.map(e=>e.message).join('; '));
+   const launch=launcherRoute(launchUrl),toolchain=await load(context),id=identity.id,version=identity.version??'0.1.0';
+   const out=await writable(paths,o.out);
+   for(const tree of[o.built,o.source])if(inside(tree.root,out)||inside(out,tree.root))throw Error('Headset output aliases a verified input');
+   const key=await signingKey(paths,id),keyBefore=await read(key.keystore,8*1024*1024),secretFile=path.join(signingDir(paths,id),'secret.json'),secretBefore=await read(secretFile);
+   const lock=path.join(signingDir(paths,id),'operation.lock');
+   // Only the reviewed native operation sees these resources. Build receives no key, password,
+   // toolchain paths, source options, command, or callback accepting caller-controlled arguments.
+   const defaultIcon=o.built.files['app-icon.png']?null:(await import(pathToFileURL(path.join(paths.core,'packages/app-icon/src/icon.ts')).href)).defaultIcon(512,iconColor);
+   const work=path.join(out,'.headset-work',id,'g-'+randomUUID());
+   return{packageHeadset:{reads:[toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
+    async run(){return redacting(key.password,()=>locked(lock,async()=>{
+     if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secretFile)).equals(secretBefore))throw Error('Headset signing identity changed before build');
+     await fs.mkdir(path.dirname(work),{recursive:true});await fs.mkdir(work);
      const receipt=path.join(work,'receipt.json');await fs.writeFile(receipt,JSON.stringify({state:'building',id,version}));
      try{
-      const icon=o.icon?await read(o.icon,8*1024*1024):(await import(pathToFileURL(path.join(paths.core,'packages/app-icon/src/icon.ts')).href)).defaultIcon(512,o.iconColor);
+      const icon=defaultIcon??await read(path.join(o.built.root,'app-icon.png'),8*1024*1024);
       if(icon.length<24||icon.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Headset icon must be PNG');
-      const local=await serveIcon(icon);let apk;try{apk=await build({projectDir:path.join(work,'mobile'),packageId:id,title:o.identity.title,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),...key,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
+      const local=await serveIcon(icon);let apk;
+      try{apk=await build({projectDir:path.join(work,'mobile'),cacheDir:path.join(out,'.headset-cache','gradle'),packageId:id,title:identity.title,host:launch.host,scopePath:launch.scopePath,iconUrl:local.url,version,versionCode:versionCode(version),assets:{built:o.built,source:o.source},...key,log:m=>o.log(String(m).split(key.password).join('***'))},toolchain);}finally{await local.close();}
       if(!inside(work,path.resolve(apk)))throw Error('Headset toolchain output escaped its generation');
       const bytes=await read(apk,256*1024*1024);if(!bytes.length)throw Error('Headset toolchain produced an empty package');
       if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secretFile)).equals(secretBefore))throw Error('Headset signing identity changed during build');
-      await writable(paths,out);await fs.mkdir(out,{recursive:true});const file=path.join(out,`${id}-${version}.apk`);await fs.writeFile(file,bytes,{flag:'wx'});
+      await fs.mkdir(out,{recursive:true});const file=path.join(out,`${id}-${version}.apk`);await fs.writeFile(file,bytes,{flag:'wx'});
       await fs.writeFile(receipt,JSON.stringify({state:'complete',id,version,file,sizeBytes:bytes.length}));o.log(`Headset package ready; canonical route: ${launch.url}`);return{file,sizeBytes:bytes.length};
      }catch(e){await fs.writeFile(receipt,JSON.stringify({state:'failed',id,version}));throw e;}
-    });
-   });
+    }));}
+   }};
+  },
+  async build(o){
+   if(!o.built||!o.source||!o.tools?.packageHeadset)throw Error('Headset requires pipeline-verified inputs and its prepared tool capability');
+   return o.tools.packageHeadset();
   },
  };
 }

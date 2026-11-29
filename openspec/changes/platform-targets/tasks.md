@@ -11,7 +11,7 @@
 
 ## 3. The headset target embeds the app source
 
-- [ ] 3.1 Move the headset launcher packager onto the contract and embed the staged source tree in its package.
+- [x] 3.1 Move the headset launcher packager onto the contract and embed the staged source tree in its package.
 
 ## 4. Packagers stop reading plugin folders directly
 

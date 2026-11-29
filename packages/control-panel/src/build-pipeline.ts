@@ -2,9 +2,9 @@
 import path from 'node:path';
 import type { DeliveryTarget, PackagerBuildOptions, PackagerBuildResult, TargetBuildOptions } from './packagers.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from './package-staging.ts';
-import { stagedContentFingerprint } from './package-content.ts';
+import { assertPackageDestination, stagedContentFingerprint } from './package-content.ts';
 import { verifyDelivery } from './delivery-gates.ts';
-import { withTargetAccess } from './target-access.ts';
+import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
 
 export async function prepareDelivery(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
@@ -34,22 +34,34 @@ function immutable<T>(value: T): T {
 
 export async function buildDelivery(target: DeliveryTarget, options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildResult> {
   if (target.needs?.source && !options.source) throw new Error(`Target ${target.name} requires a staged source tree`);
+  if (target.needs?.source) await assertPackageDestination(`${folder}-source`, [options.app, options.runtimeDir,
+    ...Object.values(options.pluginDirs ?? {}), ...Object.values(options.pluginPayloads ?? {}).flatMap(payload => [payload.sourceRoot, payload.dependencyRoot]),
+    ...(options.icon ? [options.icon] : []), ...(options.debug ? [options.debug.cardsDir, options.debug.chartsDir] : [])].filter(Boolean));
   const source = target.needs?.source ? await prepareSourceDelivery({ ...options.source!,
     outputFolders: [...options.source!.outputFolders ?? [], folder, options.out, options.workDir], log: options.log }, `${folder}-source`) : undefined;
   const staged = await prepareDelivery(options, folder, staticProjectRoot);
   const trees = [staged.stagedTree!, ...(source ? [source] : [])];
+  const checkTrees = async (phase: string) => {
+    const findings = await Promise.all(trees.map(async tree => {
+      try { if (await stagedContentFingerprint(tree.root) === tree.fingerprint) return ''; } catch { /* missing or unreadable is changed too */ }
+      return `Target ${target.name} ${phase}changed the verified ${tree === source ? 'source' : 'built'} tree`;
+    }));
+    if (findings.some(Boolean)) throw new Error(findings.filter(Boolean).join('\n'));
+  };
   options.log(`pipeline: target ${target.name}`);
   try {
     if (target.needs) {
       const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
         project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
           selection: staged.selection, config: staged.config, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
-      return await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(input));
+      const tools = target.prepare ? bindTargetTools(target.name, await target.prepare(input)) : undefined;
+      await checkTrees('preparation ');
+      return await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(tools ? Object.freeze({ ...input, tools }) : input));
     }
     options.log(`warning: Target ${target.name} uses the previous packager contract; migrate to needs.built before the next release`);
     return await withTargetAccess(target.name, folder, [staged.out, staged.workDir], () => target.build(staged));
   } finally {
-    for (const tree of trees) if (await stagedContentFingerprint(tree.root) !== tree.fingerprint) throw new Error(`Target ${target.name} changed the verified ${tree === source ? 'source' : 'built'} tree`);
+    await checkTrees('');
   }
 }
 
