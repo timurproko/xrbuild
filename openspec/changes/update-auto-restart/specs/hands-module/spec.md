@@ -75,3 +75,11 @@ Synthetic hands SHALL offer built-in looping clips authored in the core, with no
 #### Scenario: Choosing a clip
 - **WHEN** the person selects Wave with Synthetic hands running
 - **THEN** the session restarts and both hands wave in front of the panel
+
+### Requirement: Mesh prerequisite package progress
+
+While a post-processing plugin's Python packages install from their index, the install dialog SHALL show progress in bytes against the declared size of the package set, never reaching 100% before the install finishes, so a large single package does not appear stuck.
+
+#### Scenario: GPU runtime install
+- **WHEN** the GPU runtime's multi-gigabyte package downloads
+- **THEN** the packages line shows growing megabytes of the total instead of 0 of 1

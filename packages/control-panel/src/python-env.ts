@@ -159,6 +159,32 @@ async function prepare(d: PythonDeclaration, options: Options) {
   await run(p.uv, ['python', 'install', d.version], { env, signal: options.signal });
   return { p, run, env };
 }
+/** Bytes in a folder tree (missing folders count as 0); links are not followed. */
+async function treeBytes(dir: string): Promise<number> {
+  let total = 0;
+  const entries = await fs.readdir(dir, { withFileTypes: true, recursive: true }).catch(() => []);
+  for (const entry of entries) if (entry.isFile()) total += (await fs.lstat(path.join(entry.parentPath, entry.name)).catch(() => null))?.size ?? 0;
+  return total;
+}
+/**
+ * uv reports nothing while it downloads, and one wheel can be gigabytes (CUDA torch). While `work` runs, the growth of
+ * uv's download cache is reported against the set's declared size, held below 100% until the install finishes.
+ */
+export async function withPackageProgress<T>(cache: string, s: PythonWheelSet, onProgress: Options['onProgress'], work: () => Promise<T>, intervalMs = 1500): Promise<T> {
+  const total = s.wheels.reduce((sum, w) => sum + (Number.isFinite(w.bytes) ? w.bytes : 0), 0);
+  if (!onProgress || total <= 0) return work();
+  onProgress({ step: 'packages', done: 0, total, unit: 'bytes' });
+  const baseline = await treeBytes(cache);
+  let measuring = false, last = 0;
+  const timer = setInterval(() => {
+    if (measuring) return; measuring = true;
+    void treeBytes(cache).then(bytes => {
+      const done = Math.min(Math.floor(total * .99), Math.max(last, bytes - baseline));
+      if (done > last) { last = done; onProgress({ step: 'packages', done, total, unit: 'bytes' }); }
+    }).finally(() => { measuring = false; });
+  }, intervalMs);
+  try { return await work(); } finally { clearInterval(timer); }
+}
 const requirements = (s: PythonWheelSet) => s.wheels.map(w => `${w.name}==${w.version} --hash=sha256:${w.sha256}`).join('\n') + '\n';
 const pipArgs = (python: string, file: string, s: PythonWheelSet, findLinks?: string) => ['pip', 'install', '--python', python, '--require-hashes', '--no-deps', '--only-binary', ':all:',
   ...(findLinks ? ['--no-index', '--find-links', findLinks] : s.index ? ['--index-url', s.index] : []), '-r', file];
@@ -174,9 +200,8 @@ export async function ensurePythonEnv(owner: string, d: PythonDeclaration, optio
   await fs.rm(e.env, { recursive: true, force: true });
   await run(p.uv, ['venv', e.env, '--python', d.version], { env, signal: options.signal });
   const s = wheelSet(d);
-  options.onProgress?.({ step: 'packages', done: 0, total: s.wheels.length, unit: 'items' });
   const file = path.join(e.env, 'requirements.txt'); await fs.writeFile(file, requirements(s));
-  await run(p.uv, pipArgs(e.python, file, s), { env, signal: options.signal });
+  await withPackageProgress(p.cache, s, options.onProgress, () => run(p.uv, pipArgs(e.python, file, s), { env, signal: options.signal }));
   options.onProgress?.({ step: 'packages', done: s.wheels.length, total: s.wheels.length, unit: 'items' });
   await fs.writeFile(e.ready, JSON.stringify({ owner, python: d.version, uv: UV.version, wheels: s.wheels.map(w => `${w.name}==${w.version}`) }));
   await fs.rm(p.cache, { recursive: true, force: true }).catch(() => {});
@@ -206,11 +231,12 @@ export async function installPythonRuntime(d: PythonDeclaration, dest: string, o
     python = path.join(target, 'python.exe');
   }
   await fs.mkdir(sitePackages, { recursive: true });
-  options.onProgress?.({ step: 'packages', done: 0, total: s.wheels.length, unit: 'items' });
   const file = path.join(p.root, `requirements-${randomBytes(6).toString('hex')}.txt`);
   try {
     await fs.writeFile(file, requirements(s));
-    await run(p.uv, [...pipArgs(found, file, s, options.findLinks), '--target', sitePackages], { env, signal: options.signal });
+    const install = () => run(p.uv, [...pipArgs(found, file, s, options.findLinks), '--target', sitePackages], { env, signal: options.signal });
+    // A local --find-links install copies from disk; only index downloads need byte progress.
+    await (options.findLinks ? install() : withPackageProgress(p.cache, s, options.onProgress, install));
   } finally { await fs.rm(file, { force: true }); }
   options.onProgress?.({ step: 'packages', done: s.wheels.length, total: s.wheels.length, unit: 'items' });
   await fs.rm(p.cache, { recursive: true, force: true }).catch(() => {});

@@ -72,3 +72,7 @@
 
 - [ ] 11.1 Ship the new built-in Debug presets: Performance (frame, renderer, session, machine; overlay bottom at 0.35), Cameras (RGB and IR) and System at full width.
 - [ ] 11.2 Outline the widget library tiles at rest.
+
+## 12. Python package progress
+
+- [ ] 12.1 Report byte progress from uv's download cache while plugin Python packages install, below 100% until done.
