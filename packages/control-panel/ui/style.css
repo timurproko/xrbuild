@@ -42,11 +42,11 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .proj.selected { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); background: var(--accent-soft); box-shadow: none; }
 .proj img { width: 40px; height: 40px; object-fit: contain; }
 .proj .text { min-width: 0; }
-/* The run state (the bulb) is a badge on the row's top-left corner, over the icon's corner. */
+/* The run state (the bulb) is a badge on the row's top-right corner, where it is easy to see. */
 .proj { position: relative; }
 .proj .pill { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
 /* An absolute grid item with a grid area is placed in that area: reset it to place it on the row itself. */
-.proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: 6px; left: 8px; z-index: 1; }
+.proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: 8px; right: 10px; z-index: 1; }
 /* The publication tag sits centred on the right and keeps the shared job-state colors and animation. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
 .proj .published .state { font-size: .66rem; padding: 2px 8px; }
