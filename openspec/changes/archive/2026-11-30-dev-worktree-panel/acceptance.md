@@ -28,7 +28,7 @@ The maintainer integration decision accepts these scenarios:
     "pnpm panel:repo in a development worktree opens the main checkout's private workspace with every private plugin.",
     "A worktree with its own private workspace, and absolute workspace paths, keep their selection."
   ],
-  "archiveDigest": "4c7e5d5c7c24383c4152f1f804bb1a3e809112828db22aced61e226266eee4b3",
+  "archiveDigest": "25d4890bed3e0945ec5d0839bc5885064b6eb7289a16b2a30740398c59550f0e",
   "specDigest": "cbab1faf5e717b5bb714f31704f8281e981b4046101ea512d479cdace2117f02",
   "tasksDigest": "b92069816e783c426e776cedce124c4e8799f1afdc1a945895a9cf0b24a13ed9",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
