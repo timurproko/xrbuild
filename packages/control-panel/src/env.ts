@@ -37,14 +37,47 @@ export function shortcutWorkspace(_env: NodeJS.ProcessEnv = process.env, _repo =
   return undefined;
 }
 
+/** The main checkout of the linked Git worktree at `dir`; undefined in a main checkout or outside Git. */
+export function mainCheckoutOf(dir: string): string | undefined {
+  try {
+    const dotGit = path.join(dir, '.git');
+    if (!fs.statSync(dotGit).isFile()) return undefined;
+    const gitdir = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'))?.[1]?.trim();
+    if (!gitdir) return undefined;
+    const own = path.resolve(dir, gitdir);
+    const common = path.resolve(own, fs.readFileSync(path.join(own, 'commondir'), 'utf8').trim());
+    return path.basename(common) === '.git' ? path.dirname(common) : undefined;
+  } catch { return undefined; }
+}
+/** A private workspace is its own Git repository (an independent clone at `<checkout>/.xrbuild`). */
+const isPrivateWorkspace = (dir: string) => fs.existsSync(path.join(dir, '.git'));
+
+/**
+ * A `--workspace=` value resolved from the launcher's checkout. The repository workspace `.xrbuild` of a linked
+ * development worktree that has no private workspace of its own is the main checkout's, so worktree panels and tools
+ * see every private plugin; `reason` says so. Any other value resolves as given.
+ */
+export function workspaceChoice(value: string, cwd = process.cwd()): { path: string; reason?: string } {
+  const resolved = path.resolve(cwd, value);
+  if (path.normalize(value) !== '.xrbuild' || isPrivateWorkspace(resolved)) return { path: resolved };
+  const main = mainCheckoutOf(cwd), shared = main && path.join(main, '.xrbuild');
+  return shared && isPrivateWorkspace(shared)
+    ? { path: shared, reason: `this worktree has no private workspace; using the main checkout's (${shared})` }
+    : { path: resolved };
+}
+
 /** Explicit `--workspace=<path>` selection; relative paths resolve from the launcher's checkout. */
 export function workspaceFromArgs(args: readonly string[], cwd = process.cwd()): string | undefined {
+  return workspaceSelection(args, cwd)?.path;
+}
+/** Like workspaceFromArgs, with the reason a development worktree uses the main checkout's workspace. */
+export function workspaceSelection(args: readonly string[], cwd = process.cwd()): { path: string; reason?: string } | undefined {
   if (args.includes('--workspace')) throw new Error('--workspace requires --workspace=<path>');
   const values = args.filter((arg) => arg.startsWith('--workspace=')).map((arg) => arg.slice('--workspace='.length));
   if (values.length > 1) throw new Error('--workspace may be given only once');
   if (!values.length) return undefined;
   if (!values[0]) throw new Error('--workspace requires a path');
-  return path.resolve(cwd, values[0]);
+  return workspaceChoice(values[0], cwd);
 }
 
 /** Explicit `--projects=<path>` selection; relative paths resolve from the launcher's checkout. */

@@ -14,6 +14,6 @@
 
 ## 3. A development worktree panel uses the main checkout's private workspace
 
-- [ ] 3.1 Resolve `--workspace=.xrbuild` in a linked worktree without its own private workspace to the main checkout's `.xrbuild`, shared by the panel and the repository CLI tools.
-- [ ] 3.2 Log the chosen workspace and the reason at panel start.
-- [ ] 3.3 Cover worktree fallback, main checkout, worktree with its own workspace and absolute paths in env tests.
+- [x] 3.1 Resolve `--workspace=.xrbuild` in a linked worktree without its own private workspace to the main checkout's `.xrbuild`, shared by the panel and the repository CLI tools.
+- [x] 3.2 Log the chosen workspace and the reason at panel start.
+- [x] 3.3 Cover worktree fallback, main checkout, worktree with its own workspace and absolute paths in env tests.
