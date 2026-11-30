@@ -464,7 +464,8 @@ button.xrb-search-close { margin-left: auto; }
 
 /* Reusable sidebar and content primitives */
 .xrb-sidebar-content { min-height: 0; overflow: auto; margin-inline: calc(-1 * var(--card-inline)); padding: 16px var(--card-inline) 0; }
-.xrb-stack, .xrb-sidebar-section { display: grid; gap: var(--xrb-space-stack); }
+/* One column as wide as the container, never its widest child: long rows and dropdowns shrink or wrap instead of overflowing. */
+.xrb-stack, .xrb-sidebar-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--xrb-space-stack); }
 .xrb-stack > label, .xrb-stack > .toggle, .xrb-stack > p, .xrb-sidebar-section > h2, .xrb-sidebar-section > label, .xrb-sidebar-section > .toggle, .xrb-sidebar-section > p { margin: 0; }
 .xrb-section-divider { margin-top: 0; padding-top: var(--xrb-space-stack); border-top: 1px solid var(--line); }
 .xrb-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--xrb-space-stack); }

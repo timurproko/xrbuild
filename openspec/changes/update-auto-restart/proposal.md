@@ -12,6 +12,7 @@ After an Update that changes loaded code, the panel shows "Updated, restart need
 - A running app shows its status and a Stop button in the header of every page (Hands, Debug, Cameras, Plugins, Settings and tool pages), so it can be stopped without returning to Apps. Debug and Hands sessions keep stopping when their page is left.
 - A workspace plugin built by one checkout of the core stays valid in another checkout that compiles plugins against the same plugin SDK and pinned dependencies, so a development worktree and the main checkout no longer invalidate each other's plugin builds.
 - A hand-mesh plugin, which builds its own program through setup, is never marked invalid by a leftover native build receipt.
+- The Hands Mesh tab fits the sidebar like the other tabs: its dropdowns, help and sliders take the sidebar's width, and in a narrow sidebar a layer's Install and state badge move below its title.
 
 ## Capabilities
 

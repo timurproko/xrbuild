@@ -87,3 +87,12 @@ A workspace plugin's native build receipt SHALL record a fingerprint of what the
 
 - **WHEN** a hand-mesh plugin has a native build receipt left by an older core
 - **THEN** the plugin is not reported invalid because of it
+
+### Requirement: Sidebar content fits its width
+
+Sidebar stacks SHALL be one column as wide as the sidebar, so dropdowns, help text and sliders shrink or wrap instead of extending past its edge. A hand post-processing layer card in a narrow sidebar SHALL keep its title, layer switch and remove control on the first row and show Install and its state badge below.
+
+#### Scenario: Narrow Hands sidebar
+
+- **WHEN** the Hands Mesh tab shows a layer with Install and a Prerequisite badge in a sidebar narrower than its single-row header
+- **THEN** no control extends past the sidebar and the Add layer and setting dropdowns span the sidebar width like the other tabs
