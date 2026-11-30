@@ -126,3 +126,21 @@ test('glass and hardware are complete built-ins listed as theme choices', () => 
   assert.equal(Kit.resolveUiKitTheme('hardware'), Kit.hardwareTheme);
   for (const theme of [Kit.glassTheme, Kit.hardwareTheme]) for (const role of Kit.visualRoles) assert.ok(theme.visuals[role]);
 });
+
+test('Accent builds around any accent colour, one cached definition per colour', () => {
+  assert.equal(Kit.accentThemeFor(undefined), Kit.accentTheme);
+  assert.equal(Kit.accentThemeFor('#4A7DFF'), Kit.accentTheme);
+  assert.equal(Kit.accentThemeFor('orange'), Kit.accentTheme);
+  const warm = Kit.accentThemeFor('#ff6a3d');
+  assert.equal(Kit.accentThemeFor('#FF6A3D'), warm);
+  assert.equal(warm.id, 'accent');
+  assert.equal(warm.colors.cap, '#ff6a3d');
+  assert.equal(warm.colors.selected, '#ff6a3d');
+  assert.notEqual(warm.colors.accent, Kit.accentTheme.colors.accent);
+  assert.equal(Kit.resolveUiKitTheme(warm), warm);
+  const button = new Kit.Button({ title: 'Press', shape: 'pill', text: 'Press', theme: warm }); button.update(1/60);
+  const before = targets(button);
+  button.setTheme(Kit.accentTheme); button.update(1/60);
+  assert.deepEqual(targets(button), before);
+  button.dispose();
+});

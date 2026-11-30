@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { useRuntime } from '@app/runtime/react';
 import { useThree } from '@react-three/fiber';
 import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial } from '@app/runtime/ui/react';
-import { COLORS, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
+import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { ArrowRight } from 'lucide';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { uiKitTheme } from './theme.ts';
@@ -12,9 +12,11 @@ import { uiKitTheme } from './theme.ts';
 const MIDDLE_TITLE = 0.05;
 
 /** Scene content only: importing this module never starts an app or changes the page. */
-export interface UiKitSceneProps { theme?: UiKitThemeSelection }
-export function UiKitScene({ theme }: UiKitSceneProps = {}) {
-  return <UiKitThemeProvider theme={theme} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent /></UiKitThemeProvider>;
+export interface UiKitSceneProps { theme?: UiKitThemeSelection; accentColor?: string }
+export function UiKitScene({ theme, accentColor }: UiKitSceneProps = {}) {
+  // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
+  const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent /></UiKitThemeProvider>;
 }
 function UiKitContent() {
   const app = useRuntime();

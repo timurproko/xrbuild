@@ -25,16 +25,26 @@
           }
         ],
         "default": "default"
+      },
+      "accentColor": {
+        "type": "color",
+        "label": "Accent color",
+        "default": "#4a7dff",
+        "when": {
+          "theme": "accent"
+        }
       }
     }
   },
   "componentLibraries": {
     "bundled:ui-kit": {
       "props": {
-        "theme": "theme"
+        "theme": "theme",
+        "accentColor": "accentColor"
       },
       "defaults": {
-        "theme": "default"
+        "theme": "default",
+        "accentColor": "#4a7dff"
       }
     }
   },

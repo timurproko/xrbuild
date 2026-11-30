@@ -34,7 +34,7 @@ A UI Kit theme SHALL supply geometry, material, state-colour and applicable typo
 
 ### Requirement: Default preserves the reference appearance
 
-Omitting a theme SHALL select Default and retain the existing appearance, authored geometry/materials, text metrics and visual animation, except for two deliberate updates shared by every theme: a round Button's icon is 90 % of its former size with a stroke as wide as the theme's dial pointer, and a disabled control's emissive lights fade out with its disabled look. Default comparisons in deterministic views SHALL be byte-identical to the reference using matching rendering conditions, apart from these updates. Theme support SHALL NOT change product renderer settings to satisfy this guarantee.
+Omitting a theme SHALL select Default and retain the existing appearance, authored geometry/materials, text metrics and visual animation, apart from the round icon and disabled light updates that apply to every theme. Default comparisons in deterministic views SHALL be byte-identical to the reference using matching rendering conditions. Theme support SHALL NOT change product renderer settings to satisfy this guarantee.
 
 #### Scenario: Deterministic Default rendering
 - **WHEN** reference and themed builds use matching viewport, camera, fixed clock, assets, input state and deterministic rendering configuration
@@ -50,7 +50,7 @@ Omitting a theme SHALL select Default and retain the existing appearance, author
 
 ### Requirement: Themes preserve layout and interaction parity
 
-Themes SHALL NOT change target sizes, poke depths/travel, pinch anchors, volume bounds, layout anchors, timing, sounds, input arbitration or event/value semantics. Visual proportions and typography SHALL fit the reference allocation without reflow, overlap or unusable contact surfaces; the one exception is the Glass slider channel, which is as tall as the switch with ends centred on the knob's end positions and may extend up to 7.5 mm past the slider's original track at each end. All themes SHALL support identical mouse and hand-only behavior in mono and stereo.
+Themes SHALL NOT change target sizes, poke depths/travel, pinch anchors, volume bounds, layout anchors, timing, sounds, input arbitration or event/value semantics. Visual proportions and typography SHALL fit the reference allocation without reflow, overlap or unusable contact surfaces, except the Glass slider channel. All themes SHALL support identical mouse and hand-only behavior in mono and stereo.
 
 #### Scenario: Paired input replay
 - **WHEN** matching mouse and Mouse-disabled sampled-hand sequences exercise every control and behavior variant in perspective, orthographic and stereo
@@ -81,3 +81,23 @@ A disabled control SHALL fade its emissive lights to off together with its disab
 #### Scenario: Interactable off
 - **WHEN** the UI Kit showcase turns Interactable off with Hardware or Glass
 - **THEN** every other control's lights are off and its bodies clearly read as disabled, and turning it on restores them
+
+### Requirement: Round Button icons share the dial line weight
+
+In every theme a round Button's icon SHALL be 90 % of its former 22 mm size, and its stroke SHALL be as wide as that theme's dial pointer.
+
+#### Scenario: Icon on a round Button
+- **WHEN** a round Button shows an icon with any built-in theme
+- **THEN** the icon is 19.8 mm across and its lines are as wide as the dial's pointer in that theme
+
+### Requirement: Accent colour is adjustable
+
+The Accent theme SHALL be buildable around any `#rrggbb` accent colour, keeping its id, so bodies and the selected key take that colour, hover and press a lighter tint of it, and the slider fill a half-white blend. The default colour SHALL reproduce Accent exactly. The UI Kit app SHALL expose that colour as an Accent color setting shown only while Accent is chosen.
+
+#### Scenario: Orange accent
+- **WHEN** the UI Kit app runs with Accent and the Accent color `#ff6a3d`
+- **THEN** every Accent body, the selected key and the lit dial tick are orange, with unchanged layout and interaction
+
+#### Scenario: Other themes
+- **WHEN** Glass, Hardware or Default is chosen
+- **THEN** the Accent color setting is hidden and has no effect

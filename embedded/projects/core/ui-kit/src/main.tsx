@@ -9,9 +9,10 @@ await import.meta.hot?.data.teardown;
 const lifetime = new AbortController();
 // The theme chosen in the panel's Settings tab, live while the app runs (the same path Launcher uses).
 const settings = await connectComponentSettings(import.meta.env.VITE_APP_COMPONENTS ?? {}, { signal: lifetime.signal });
-// Development preview only: `?theme=glass` overrides the Settings choice so styles can be compared in a browser.
+// Development preview only: `?theme=glass` (and `&accent=ff6a3d` for Accent) overrides Settings in a browser.
 const previewTheme = import.meta.env.DEV ? new URLSearchParams(location.search).get('theme') : null;
-const preview = <T extends object>(props: T): T => previewTheme ? { ...props, theme: previewTheme } : props;
+const previewAccent = import.meta.env.DEV ? new URLSearchParams(location.search).get('accent') : null;
+const preview = <T extends object>(props: T): T => ({ ...props, ...(previewTheme ? { theme: previewTheme } : {}), ...(previewAccent ? { accentColor: `#${previewAccent.replace('#', '')}` } : {}) });
 let Scene = UiKitScene;
 const mount = mountApp(document.body, <Scene {...preview(settings.props)} />, {
   camera: { position: [0, 0, 0.6], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.336 },

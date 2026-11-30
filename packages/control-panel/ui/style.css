@@ -366,3 +366,7 @@ dialog.ask .log { max-height: 200px; }
 .run-debug-controls > .xrb-switch { flex: none; }
 .run-debug-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: .8rem; color: var(--muted); }
 .run-debug-choice .dropdown { min-width: 0; max-width: 100%; }
+
+/* Component colour settings: the shared swatch at its full row height, with the hex beside it. */
+.component-settings-group button.xrb-swatch.component-color { width: 28px; height: 28px; }
+.component-settings-group .component-color-hex { font: var(--mono, 500 .85rem ui-monospace, monospace); color: var(--muted); }

@@ -73,7 +73,7 @@ and a slider that fills inside its dark channel with a half-accent, half-white f
 | Dialog and GlassEdge | A solid dark satin panel with a faint accent tint instead of frosted glass; no glass highlight edge |
 | Label, Icon, touch cues | Fixed text metrics; text and icons on control bodies take the `onCap` ink |
 
-A saved `chamfer` choice, the style Accent replaced, resolves to `accent`.
+A saved `chamfer` choice, the style Accent replaced, resolves to `accent`. `accentThemeFor('#ff6a3d')` builds the same Accent style around another accent colour (one cached definition per colour; its id stays `accent`): bodies and the selected key take the colour, hover and press a lighter tint of it, and the slider fill a half-white blend.
 
 `glass` is visionOS-like frosted glass: control bodies transmit and blur what is behind them, reduce its colour, and
 carry a bright silhouette edge and a soft contact shadow; it reads best over a scene or window with something behind it.

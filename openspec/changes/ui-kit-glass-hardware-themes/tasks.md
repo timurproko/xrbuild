@@ -24,8 +24,14 @@
 - [x] 4.1 Move the app item run dot to the top-right corner.
 - [x] 4.2 Rename the Hands settings field to Preset.
 
-## 5. Tests and documentation
+## 5. Accent exposes its colour as a Settings colour picker
 
-- [x] 5.1 Cover Glass and Hardware completeness, footprints, targets and switching in theme contract tests.
-- [x] 5.2 Cover both styles in the UI Kit app layout tests.
-- [x] 5.3 Document both styles in the UI Kit README.
+- [x] 5.1 Add colour parameters and conditional (`when`) parameters to the component-library contract and validation.
+- [x] 5.2 Edit colour parameters in app Settings with the shared colour picker, shown only while their `when` matches.
+- [x] 5.3 Build Accent around any colour and map UI Kit's Accent color setting to it.
+
+## 6. Tests and documentation
+
+- [x] 6.1 Cover Glass and Hardware completeness, footprints, targets and switching in theme contract tests.
+- [x] 6.2 Cover both styles, colour parameters and Accent colours in tests.
+- [x] 6.3 Document both styles, colour parameters and Accent colour.

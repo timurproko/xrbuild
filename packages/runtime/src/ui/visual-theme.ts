@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COLORS, roundedBox, roundedDisc, disc, iconStrokeFor } from './theme.ts';
-import { createAccentTheme } from './accent-theme.ts';
+import { ACCENT, createAccentTheme } from './accent-theme.ts';
 import { createGlassTheme } from './glass-theme.ts';
 import { createHardwareTheme } from './hardware-theme.ts';
 
@@ -68,6 +68,18 @@ export const defaultTheme: UiKitTheme = Object.freeze({
 });
 
 export const accentTheme: UiKitTheme = createAccentTheme(defaultTheme, visualRoles);
+const accentThemes = new Map<string, UiKitTheme>();
+/**
+ * The Accent style around another accent colour (`#rrggbb`), one cached definition per colour so a provider sees
+ * the same theme object and does not restyle on every render. Anything other than a `#rrggbb` colour gives Accent.
+ */
+export function accentThemeFor(color: string | undefined): UiKitTheme {
+  const key = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : null;
+  if (!key || key === ACCENT) return accentTheme;
+  let theme = accentThemes.get(key);
+  if (!theme) { theme = createAccentTheme(defaultTheme, visualRoles, key); accentThemes.set(key, theme); }
+  return theme;
+}
 export const glassTheme: UiKitTheme = createGlassTheme(defaultTheme, visualRoles);
 export const hardwareTheme: UiKitTheme = createHardwareTheme(defaultTheme, visualRoles);
 // Immutable definitions, not a global mutable style installation registry.

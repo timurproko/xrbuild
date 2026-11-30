@@ -13,7 +13,7 @@ import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} 
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -1127,6 +1127,28 @@ function field(label, name, value, opts = {}) {
   return renderField(label, shown, { hint: opts.hint, error: err });
 }
 
+/**
+ * A colour setting: a swatch opening the shared colour popover, with a hidden input carrying `#rrggbb` so the form and
+ * its autosave treat it like any field. Dragging previews on the swatch; closing the popover commits (one change).
+ */
+function colorField(label, name, value) {
+  const err = state.fieldErrors[name];
+  const input = `<span class="xrb-inline-icons"><input type="hidden" name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''}><button type="button" class="xrb-swatch component-color" data-component-color="${esc(name)}" style="background-color:${esc(value ?? '')}" aria-label="Choose ${esc(String(label).toLowerCase())}" aria-haspopup="dialog"></button><span class="component-color-hex">${esc(value ?? '')}</span></span>`;
+  return renderField(label, input, { error: err });
+}
+document.addEventListener('click', (event) => {
+  const swatch = event.target.closest?.('[data-component-color]');
+  if (!swatch) return;
+  const input = swatch.closest('form')?.querySelector(`input[name="${CSS.escape(swatch.dataset.componentColor)}"]`);
+  if (!input) return;
+  const hex = swatch.parentElement.querySelector('.component-color-hex');
+  const show = (color) => { swatch.style.backgroundColor = color; if (hex) hex.textContent = color; };
+  openColorPopover(swatch, {
+    value: input.value || '#000000', onInput: show,
+    onClose: (color) => { if (color === input.value) return; input.value = color; show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },
+  });
+});
+
 // Shared design-system dropdown behavior is state-model agnostic; this panel only supplies values.
 installIcons(document);
 installDropdowns(document);
@@ -1996,7 +2018,15 @@ function renderDetail(force = false) {
     ? `${displayField(m, { monitorsOnly: headset })}${inputField(m)}`
     : '';
   const live = componentsSurface ? runOverrides(p)?.componentSettings : null;
-  const componentFields = componentsSurface ? (p.componentGroups ?? []).map(group => `<div class="xrb-stack component-settings-group xrb-section-divider"><h2>${esc(group.label)}</h2><div class="settings-grid">${Object.entries(group.parameters).map(([name, parameter]) => field(esc(parameter.label), `componentSettings.${group.id}.${name}`, live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`).join('') : '';
+  const componentFields = componentsSurface ? (p.componentGroups ?? []).map(group => {
+    const value = name => live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name];
+    const values = Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)]));
+    // A parameter with `when` shows only while its sibling parameters have those values (Accent colour for Accent).
+    const shown = Object.entries(group.parameters).filter(([, parameter]) => Object.entries(parameter.when ?? {}).every(([sibling, wanted]) => values[sibling] === wanted));
+    return `<div class="xrb-stack component-settings-group xrb-section-divider"><h2>${esc(group.label)}</h2><div class="settings-grid">${shown.map(([name, parameter]) => parameter.type === 'color'
+      ? colorField(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name])
+      : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
+  }).join('') : '';
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
   const presets = p.handPresets ?? [{ id: 'default', name: 'Default' }];

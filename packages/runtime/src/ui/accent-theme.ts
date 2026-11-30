@@ -6,18 +6,28 @@ import { sampleHead, SAMPLE_HEAD_HALF } from './sample-head.ts';
 import { iconStrokeFor } from './theme.ts';
 import { referenceGeometry, type GeometryInput, type UiKitTheme, type VisualRole, type VisualRecipe } from './visual-theme.ts';
 
-const ACCENT = '#4a7dff';
-const COLORS = {
-  background: '#15181d', base: '#262c36', well: '#1a1e25',
-  // Bodies are the accent; hover and press tint them toward a lighter accent.
-  // capDark: unselected segments, neutral like the switch's off track, so only the selected one carries the accent.
-  cap: ACCENT, capDark: '#38404d', track: '#39414f', accent: '#8fb0ff',
-  text: '#e8ecf2', muted: '#8a94a6', done: '#5bd18b', onCap: '#ffffff', selected: ACCENT,
-} as const;
-/** The slider fill: half accent, half white, so it is never a flat, harsh accent. */
+/** The default accent; `createAccentTheme` builds the same style around any other accent colour. */
+export const ACCENT = '#4a7dff';
 /** The dialog panel: a dark satin surface between the scene background and the control bodies. */
 const PANEL = '#232a35';
-const FILL = new THREE.Color(ACCENT).lerp(new THREE.Color('#ffffff'), 0.5).getStyle();
+interface Palette { colors: UiKitTheme['colors'] & { readonly onCap: string; readonly selected: string }; accent: string; fill: string }
+const lighter = (color: string, t: number) => new THREE.Color(color).lerp(new THREE.Color('#ffffff'), t).getHexString();
+function palette(accent: string): Palette {
+  // The default accent keeps its authored hover colour exactly; any other gets the same lift toward white.
+  const hover = accent === ACCENT ? '#8fb0ff' : `#${lighter(accent, 0.39)}`;
+  return {
+    accent,
+    // The slider fill: half accent, half white, so it is never a flat, harsh accent.
+    fill: `#${lighter(accent, 0.5)}`,
+    colors: Object.freeze({
+      background: '#15181d', base: '#262c36', well: '#1a1e25',
+      // Bodies are the accent; hover and press tint them toward a lighter accent.
+      // capDark: unselected segments, neutral like the switch's off track, so only the selected one carries the accent.
+      cap: accent, capDark: '#38404d', track: '#39414f', accent: hover,
+      text: '#e8ecf2', muted: '#8a94a6', done: '#5bd18b', onCap: '#ffffff', selected: accent,
+    }),
+  };
+}
 
 /** A rounded rectangle extruded along +z (0..depth) with a smooth fillet on its front and back edges. */
 export function slab(w: number, h: number, depth: number, radius: number, maxFillet = 0.0014): THREE.BufferGeometry {
@@ -99,7 +109,7 @@ function geometry(role: VisualRole, input: GeometryInput): THREE.BufferGeometry 
 }
 
 const solidRoles = new Set<VisualRole>(['buttonPill', 'buttonRound', 'switchKnob', 'segmentCap', 'sliderHandle', 'dialKnob']);
-function material(role: VisualRole, authored: THREE.Material): THREE.Material {
+function material(role: VisualRole, authored: THREE.Material, { colors: COLORS, accent: ACCENT, fill: FILL }: Palette): THREE.Material {
   if (authored instanceof THREE.MeshStandardMaterial && role !== 'dialogPane' && !role.startsWith('robot')) {
     // Satin: a soft highlight that reads as a finished surface without an environment map.
     authored.roughness = solidRoles.has(role) ? 0.3 : 0.55;
@@ -119,14 +129,16 @@ function material(role: VisualRole, authored: THREE.Material): THREE.Material {
   return authored;
 }
 
-export function createAccentTheme(reference: UiKitTheme, roles: readonly VisualRole[]): UiKitTheme {
+/** The Accent style around `accent` (`#rrggbb`); the id stays 'accent', so a project's saved choice keeps applying. */
+export function createAccentTheme(reference: UiKitTheme, roles: readonly VisualRole[], accent = ACCENT): UiKitTheme {
+  const p = palette(accent.toLowerCase());
   return Object.freeze({
-    id: 'accent', colors: Object.freeze({ ...COLORS }),
+    id: 'accent', colors: p.colors,
     // Identical line metrics keep captions and consumer layouts stable.
     typography: Object.freeze({ ...reference.typography }),
     icon: Object.freeze({ stroke: iconStrokeFor(MARK_W), lineCap: 'round', lineJoin: 'round' }),
     visuals: Object.freeze(Object.fromEntries(roles.map(role => [role, Object.freeze({
-      geometry: (input: GeometryInput) => geometry(role, input), material: (authored: THREE.Material) => material(role, authored),
+      geometry: (input: GeometryInput) => geometry(role, input), material: (authored: THREE.Material) => material(role, authored, p),
     })])) as Record<VisualRole, VisualRecipe>),
   });
 }
