@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { refineHandStep, forwardHandKinematics, neutralRefinerPose, defaultHandAnatomy, HAND_PARENTS,
-  type RawRefinerFrame, type RefinerResult, type RefinerState, type RefinedPose, type Point } from '../src/hand-refiner.ts';
-import { fromRotationVector, distance } from '../src/hand-refiner-math.ts';
+  refinerTemporalResidual, type RawRefinerFrame, type RefinerResult, type RefinerState, type RefinedPose, type Point } from '../src/hand-refiner.ts';
+import { fromRotationVector, distance, rigidFit, add, rotate } from '../src/hand-refiner-math.ts';
 
+import { motionPose } from './hand-refiner-fixtures.ts';
 const options={graceMs:250};
 const frame=(t:number,pose=neutralRefinerPose()):RawRefinerFrame=>({joints:forwardHandKinematics(pose),scores:Array(21).fill(1),captureTimeMs:t,handId:1,handedness:'right',sourceId:'test',epoch:1,geometryRevision:1});
 function usable(r:RefinerResult):asserts r is Extract<RefinerResult,{available:true}> {assert.ok(r.available);}
@@ -90,6 +91,61 @@ test('causal scalar scales distinguish noisy anchors, fixed knee stays 8 mm and 
   assert.ok(fixed.diagnostics.every(d=>d.noiseScaleM===.004));
   state=null;
   for(let i=0;i<50;i++) {const r=refineHandStep(frame(i*20,{...bent,wrist:[i*.005,0,0],rotation:fromRotationVector([0,0,i*.05])}),state,options);usable(r);state=r.state;assert.ok(r.diagnostics.every(d=>d.noiseScaleM===.004));}
+});
+
+test('continuity alias precedence and relative quaternion residual are explicit',()=>{
+  const first=refineHandStep(frame(0,bent),null,options);usable(first);
+  const raw=frame(20);
+  const legacy=refineHandStep(raw,first.state,{...options,shapeConsistency:false});
+  const named=refineHandStep(raw,first.state,{...options,articulationContinuity:false});
+  assert.deepEqual(named,legacy);
+  assert.deepEqual(named,refineHandStep(raw,first.state,{...options,articulationContinuity:false,shapeConsistency:true}));
+  const p={...bent,wrist:[.02,0,0] as Point,rotation:fromRotationVector([0,0,Math.PI+.001])};
+  const predicted={...bent,rotation:fromRotationVector([0,0,Math.PI-.001])};
+  const residual=refinerTemporalResidual(p,predicted);
+  const opposite={...p,rotation:p.rotation.map(v=>-v) as unknown as typeof p.rotation};
+  residual.forEach((v,k)=>assert.ok(Math.abs(v-refinerTemporalResidual(opposite,predicted)[k])<1e-12));
+  assert.ok(Math.abs(residual[0]-1)<1e-12);assert.ok(Math.abs(residual[5]-.008)<1e-12);
+  assert.throws(()=>refinerTemporalResidual(p,predicted,0));
+});
+
+test('near-collinear palm is rejected without flips while planar palms work at every scale',()=>{
+  for(const scale of [.25,1,2.5]) {
+    const source:Point[]=[[0,0,0],[-.03,.05,0],[0,.07,0],[.04,.04,0]].map(p=>p.map(v=>v*scale) as unknown as Point);
+    const target=source.map(p=>add([.1,.2,.3],rotate(fromRotationVector([.4,.7,.9]),p)));
+    const fit=rigidFit(source,target,[1,.7,1,1]);assert.ok(fit);
+    source.forEach((p,j)=>assert.ok(distance(add(fit.translation,rotate(fit.rotation,p)),target[j])<1e-8));
+    for(const sign of [-1,1]) assert.equal(rigidFit(source,source.map((_,j)=>[j*.02*scale,sign*(j%2)*1e-5*scale,0]),[1,1,1,1]),null);
+  }
+  const first=refineHandStep(frame(0,bent),null,options);usable(first);let state=first.state;
+  for(let t=20;t<=240;t+=20) {
+    const raw=frame(t), r=refineHandStep({...raw,joints:raw.joints.map((_,j)=>[j*.004,(j%2 ? 1 : -1)*1e-6,0])},state,options);usable(r);
+    assert.equal(r.status,'insufficient-measurements');assert.deepEqual(r.state.pose.rotation,first.state.pose.rotation);state=r.state;
+  }
+  const end=refineHandStep({...frame(260),scores:Array(21).fill(0)},state,options);assert.equal(end.available,false);
+});
+
+test('pinch geometry start, reversal, stop and loss report continuity lag without gesture claims',t=>{
+  const target=motionPose('pinch',0);
+  const poseAt=(time:number):RefinedPose=>{
+    const x=Math.max(0,Math.min(1,(time-80)/160,(400-time)/160));
+    return {...neutralRefinerPose(),fingers:target.fingers.map(a=>a.map(v=>v*x) as unknown as typeof a)};
+  };
+  for(const articulationContinuity of [false,true]) {
+    let state:RefinerState|null=null;const shown:{time:number;joints:readonly Point[]}[]=[];
+    for(let time=0;time<=600;time+=10) {
+      const raw=frame(time,poseAt(time)), loss=time>=450&&time<=490;
+      const r=refineHandStep({...raw,scores:raw.scores.map((v,j)=>loss&&j>=1&&j<=8 ? 0 : v)},state,{...options,articulationContinuity});usable(r);bones(r);state=r.state;
+      if(!loss) shown.push({time,joints:r.joints});
+      if(loss) {assert.equal(r.provenance[8],'held');assert.ok(r.observationAgeMs[8]!>0);}
+    }
+    const errorAt=(lagMs:number)=>shown.reduce((s,o)=>s+forwardHandKinematics(poseAt(o.time-lagMs)).reduce((v,p,j)=>v+distance(p,o.joints[j])**2,0),0);
+    const lag=Array.from({length:33},(_,i)=>(i-16)*1.25).sort((a,b)=>errorAt(a)-errorAt(b))[0];
+    const rms=1000*Math.sqrt(errorAt(0)/(shown.length*21));
+    const overshoot=Math.max(...shown.filter(o=>o.time>=400).map(o=>Math.max(...o.joints.map((p,j)=>distance(p,frame(0).joints[j])))))*1000;
+    assert.ok(Math.abs(lag)<10);assert.ok(rms<2);assert.ok(overshoot<2);
+    t.diagnostic(JSON.stringify({articulationContinuity,lagMs:lag,captureRmsMm:rms,postStopOvershootMm:overshoot}));
+  }
 });
 
 test('coherent large rigid motion reacquires immediately, isolated displacement remains unsupported',()=>{

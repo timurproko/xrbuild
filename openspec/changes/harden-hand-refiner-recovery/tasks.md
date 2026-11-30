@@ -32,10 +32,10 @@ Planning only: all boxes remain unchecked until approval. PR 91 is verified merg
 
 ## 5. Mathematical contract and conditioning
 
-- [ ] 5.1 Rename the configuration penalty to articulationContinuity with deprecated shapeConsistency alias and documented new-option precedence; alias/independent-ablation tests must agree and preserve zero rigid-motion penalty.
-- [ ] 5.2 Express temporal rotation error through shortest relative quaternion rotation with separately scaled angular/translation residuals; sign-equivalence/wrap tests must stay continuous and no mixed Euler/metre subtraction may enter fitting.
-- [ ] 5.3 Strengthen scale-relative weighted palm conditioning after robust reweighting; nearly collinear perturbation tests must hold or expire without flips, while normal planar positive controls across supported anatomy sizes remain valid with fixed scale.
-- [ ] 5.4 Add known-motion start/reversal/stop/loss articulation geometry tests, on/off continuity lag and overshoot measurements; runtime README results must distinguish model capture-time geometry from unmeasured gesture events and deferred display prediction.
+- [x] 5.1 Rename the configuration penalty to articulationContinuity with deprecated shapeConsistency alias and documented new-option precedence; alias/independent-ablation tests must agree and preserve zero rigid-motion penalty.
+- [x] 5.2 Express temporal rotation error through shortest relative quaternion rotation with separately scaled angular/translation residuals; sign-equivalence/wrap tests must stay continuous and no mixed Euler/metre subtraction may enter fitting.
+- [x] 5.3 Strengthen scale-relative weighted palm conditioning after robust reweighting; nearly collinear perturbation tests must hold or expire without flips, while normal planar positive controls across supported anatomy sizes remain valid with fixed scale.
+- [x] 5.4 Add known-motion start/reversal/stop/loss articulation geometry tests, on/off continuity lag and overshoot measurements; runtime README results must distinguish model capture-time geometry from unmeasured gesture events and deferred display prediction.
 
 ## 6. Comparable stability variant and measured results
 

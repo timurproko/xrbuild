@@ -106,10 +106,10 @@ original grace; cold/expired support remains unavailable. This work allowance is
 timeout or a fallback-policy instruction. This is not neural inference, a delay buffer, a statistical shape model or a contact solver.
 
 Motion prediction uses bounded previous parameter velocities for at most 50 ms. The temporal penalty is toward
-that predicted FK pose. A separate shape-consistency penalty compares the previous refined shape rigidly aligned
-to the current palm, using previous local FK rather than world-space coordinates. Rigid motion alone costs no
-shape error. Set `shapeConsistency:false` to disable it or `temporalPrior:false` to disable prediction regularization
-independently; both default to true. Prior weights decay exponentially over unsupported age and reach zero at
+that predicted FK pose. A separate articulation-continuity penalty compares previous local finger configuration after current-palm
+alignment, not bone dimensions. Rigid motion alone costs zero continuity error. Set `articulationContinuity:false`
+to disable it or `temporalPrior:false` to disable prediction regularization independently; both default true.
+`shapeConsistency` remains a deprecated alias; the named articulation option wins when both are supplied. Prior weights decay exponentially over unsupported age and reach zero at
 grace expiry. No typical/mean-pose penalty is added in either mode. Expired unsupported finger parameters forget
 old articulation whether the palm is supported or held; a later palm dropout never restarts their older deadlines.
 Whole-palm fallback does not extrapolate motion or refresh support, and expires on the original palm deadline.
@@ -120,12 +120,25 @@ are not observable/recoverable from this compact skeleton; residuals expose mode
 import { refineHandStep } from '@app/runtime/hand-refiner';
 // raw contains 21 panel-metre joints, untouched scores, capture time and reset context.
 const result = refineHandStep(raw, previousState, {
-  graceMs: 250, limits: true, shapeConsistency: true, temporalPrior: true,
+  graceMs: 250, limits: true, articulationContinuity: true, temporalPrior: true,
 });
 previousState = result.state;
 if (result.available) consumeCorrectedJoints(result.joints, result.provenance, result.residualM);
 // On unavailability do not reuse an older result as a fresh pose.
 ```
+
+Palm conditioning uses weighted spatial spread relative to squared total spread (rank-two ratio > 1e-4)
+on both correspondence sets after each robust pass. A normal planar palm is valid; near-collinear support
+holds within grace or becomes unavailable rather than choosing an arbitrary orientation. Scale remains fixed.
+`refinerTemporalResidual` and result `temporalResidual` describe translation / 20 mm and shortest relative
+quaternion rotation / .25 rad, separately dimensionless. Equivalent quaternion signs and angle wraps are
+continuous. These errors drive rigid re-anchoring diagnostics; the closed-form palm fit deliberately has no
+extra rotation-prior penalty, so no mixed Euler/metre subtraction or coupled optimizer was introduced.
+
+Capture-geometry pinch start/reversal/stop/loss regression (10 ms captures, 1.25 ms lag-search resolution):
+continuity off/on best lag 0/0 ms, RMS 0.0188/0.0360 mm, post-stop overshoot 0.1118/0.1086 mm. These are
+model-generated capture estimates, not display latency or gesture-event results; the continuity term has
+measurable error/lag trade-offs and does not stabilize already fixed dimensions.
 
 ### Focused regressions and cost
 

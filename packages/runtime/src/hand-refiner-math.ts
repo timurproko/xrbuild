@@ -59,8 +59,15 @@ export function rigidFit(source: readonly Point[], target: readonly Point[], wei
   const total = ids.reduce((s,i) => s + weights[i], 0);
   const centroid = (p: readonly Point[]): Point => mul(ids.reduce<Point>((s,i) => add(s, mul(p[i], weights[i])), [0,0,0]), 1/total);
   const a = centroid(source), b = centroid(target);
-  const noncollinear = (p: readonly Point[]): boolean => ids.some((i,k) => ids.slice(k+1).some(j => norm(cross(sub(p[i], p[ids[0]]), sub(p[j], p[ids[0]]))) > 1e-6));
-  if (!noncollinear(source) || !noncollinear(target)) return null;
+  // Rank two is enough: a normal palm is planar. Weighted relative spread is scale invariant.
+  const rankTwo = (points: readonly Point[], center:Point): boolean => {
+    const c=Array.from({length:3},()=>[0,0,0]);
+    for(const i of ids) {const v=sub(points[i],center);for(let r=0;r<3;r++) for(let k=0;k<3;k++) c[r][k]+=weights[i]*v[r]*v[k]/total;}
+    const trace=c[0][0]+c[1][1]+c[2][2];
+    const area=c[0][0]*c[1][1]-c[0][1]**2+c[0][0]*c[2][2]-c[0][2]**2+c[1][1]*c[2][2]-c[1][2]**2;
+    return Number.isFinite(trace) && trace>1e-16 && area/trace**2>1e-4;
+  };
+  if (!rankTwo(source,a) || !rankTwo(target,b)) return null;
   const s = Array.from({length:3}, () => [0,0,0]);
   for (const i of ids) {
     const x = sub(source[i], a), y = sub(target[i], b);

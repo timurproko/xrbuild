@@ -33,7 +33,9 @@ export interface RefinerOptions {
   readonly noiseModel?: 'adaptive' | 'fixed-8mm';
   /** Wide hard feasibility bounds only; no typical-pose penalty. Default true. */
   readonly limits?: boolean;
-  /** Rigidly palm-aligned previous shape penalty, separate from motion prediction. Default true. */
+  /** Previous palm-local articulation penalty, separate from motion prediction. Default true. */
+  readonly articulationContinuity?: boolean;
+  /** @deprecated Alias used only when articulationContinuity is absent. */
   readonly shapeConsistency?: boolean;
   /** Pull toward the motion-predicted previous pose. Default true. */
   readonly temporalPrior?: boolean;
@@ -102,6 +104,8 @@ export type RefinerResult = {
   readonly recovery: RecoveryDiagnostics;
   readonly observationAgeMs: readonly (number | null)[];
   readonly diagnostics: readonly JointRefinementDiagnostics[];
+  /** Dimensionless rigid temporal error: translation / 20 mm, shortest relative rotation / .25 rad. */
+  readonly temporalResidual: readonly number[];
   readonly status: SolverStatus;
   readonly solver: { readonly budget: number; readonly usedIterations: number; readonly fits: readonly FingerSolveDiagnostics[] };
   readonly state: RefinerState;
@@ -135,6 +139,12 @@ export function constrainRefinerPose(pose: RefinedPose, limits = true): RefinedP
     if (f.length !== 4 || !f.every(Number.isFinite)) throw new RangeError('Invalid finger angles');
     return f.map((v, j) => limits ? clamp(v, ...HAND_ANGLE_LIMITS[i][j]) : v) as unknown as FingerAngles;
   }) };
+}
+/** Relative rigid temporal residual, with explicit independent metre/radian scales. */
+export function refinerTemporalResidual(pose:RefinedPose,prediction:RefinedPose,translationScaleM=.02,rotationScaleRad=.25): readonly number[] {
+  if(!Number.isFinite(translationScaleM) || translationScaleM<=0 || !Number.isFinite(rotationScaleRad) || rotationScaleRad<=0) throw new RangeError('Invalid prior scales');
+  return [...mul(sub(pose.wrist,prediction.wrist),1/translationScaleM),
+    ...mul(rotationVector(product(normalizeQ(pose.rotation),conjugate(normalizeQ(prediction.rotation)))),1/rotationScaleRad)];
 }
 /** Canonical finger points including its base. Caller supplies already bounded angles. */
 export function fingerKinematics(anatomy: HandAnatomy, finger: number, angles: FingerAngles): Point[] {
@@ -174,7 +184,7 @@ function validateFrame(frame: RawRefinerFrame, options: RefinerOptions): void {
       !Number.isFinite(options.graceMs) || options.graceMs < 0 || options.graceMs > 400 ||
       (options.noiseModel !== undefined && !['adaptive','fixed-8mm'].includes(options.noiseModel)) ||
       (options.maxIterations !== undefined && (!Number.isSafeInteger(options.maxIterations) || options.maxIterations < 0 || options.maxIterations > 120)) ||
-      [options.limits,options.shapeConsistency,options.temporalPrior].some(v => v !== undefined && typeof v !== 'boolean')) throw new RangeError('Invalid refinement frame or options');
+      [options.limits,options.articulationContinuity,options.shapeConsistency,options.temporalPrior].some(v => v !== undefined && typeof v !== 'boolean')) throw new RangeError('Invalid refinement frame or options');
 }
 function sameContext(a: RefinerState['context'], b: RawRefinerFrame): boolean {
   return a.handId === b.handId && a.handedness === b.handedness && a.sourceId === b.sourceId && a.epoch === b.epoch && a.geometryRevision === b.geometryRevision;
@@ -408,7 +418,7 @@ function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, po
       return age >= options.graceMs ? 0 : Math.exp(-age/100);
     });
     const prior=ageWeights.map(a=>previous && options.temporalPrior !== false ? .02*a : 0);
-    const shapeWeights=ageWeights.map(a=>previous && anatomy===previous.anatomy && options.shapeConsistency !== false ? .012*a : 0);
+    const shapeWeights=ageWeights.map(a=>previous && anatomy===previous.anatomy && (options.articulationContinuity ?? options.shapeConsistency) !== false ? .012*a : 0);
     const tracked=fitFinger(anatomy,f,target,w,start,prediction,shape,prior,shapeWeights,options.limits !== false,work,'tracking',active);
     const mw=measured.slice(base,base+4), current=measurementLocal.slice(base,base+4);
     // A translated/corrupt digit is not a plausible articulation of the current palm.
@@ -491,7 +501,8 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
   const fitted=palm ? fittedFingers(frame,previous,pose,anatomy,weights,options,work) :
     {fingers:[...pose.fingers],recovered:Array(5).fill(false),since:Array(5).fill(null),scores:Array(5).fill(null)};
   pose={...pose,fingers:fitted.fingers};
-  const coherent=!!previous && !!palm && (distance(pose.wrist,predicted.wrist)>.06 || norm(rotationVector(product(pose.rotation,conjugate(predicted.rotation))))>.8);
+  const temporalResidual=refinerTemporalResidual(pose,predicted);
+  const coherent=!!previous && !!palm && (Math.hypot(...temporalResidual.slice(0,3))>3 || Math.hypot(...temporalResidual.slice(3))>3.2);
   const recovery:RecoveryDiagnostics={fingers:fitted.recovered,palm:coherent,motion:coherent ? 'coherent' : fitted.recovered.some(Boolean) ? 'local' : 'steady',scores:fitted.scores};
   const joints = forwardHandKinematics(pose,anatomy,side,options);
   const residualM = frame.joints.map((p,j) => finitePoint(p) ? distance(p,joints[j]) : null);
@@ -528,7 +539,7 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
     return {providerScore:frame.scores[j],noiseScaleM:noise[j],consistencyFlags:flags,normalizedResidual:residual===null ? null : residual/noise[j],
       robustWeight:accepted[j] && residual!==null ? Math.min(1,2/Math.max(1e-12,residual/noise[j])) : 0,supported:accepted[j],observationAgeMs:observationAgeMs[j]};
   });
-  return {available:true,joints,residualM,recovery,observationAgeMs,status,diagnostics,solver:{budget:work.budget,usedIterations:work.budget-work.remaining,fits:work.fits},provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
+  return {available:true,joints,residualM,recovery,observationAgeMs,status,diagnostics,temporalResidual,solver:{budget:work.budget,usedIterations:work.budget-work.remaining,fits:work.fits},provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
 }
 
 function validateAnatomy(a: HandAnatomy): void {
