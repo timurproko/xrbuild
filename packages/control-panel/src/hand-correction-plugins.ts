@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
+import { parse } from 'acorn';
 import { containedModule, pluginEnabled, resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import type { HandCorrectionDeclaration } from './hand-correction-contract.ts';
 
@@ -16,16 +17,11 @@ const hash = (value: string | Buffer) => createHash('sha256').update(value).dige
 
 /** Parse, never evaluate. This is consistency checking for trusted code, not a sandbox. */
 function imports(file: string, text: string): string[] {
+  // TypeScript's syntactic diagnostics omit module/strict-mode early errors.
+  // Parse every file as an ES module before walking imports; never link or evaluate it.
+  try { parse(text, { ecmaVersion: 'latest', sourceType: 'module' }); }
+  catch { throw new Error('Correction module has invalid JavaScript module syntax'); }
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  // Grammar diagnostics also reject TypeScript-only syntax in a .js/.mjs artifact.
-  // This host cannot read ambient files or emit/build anything.
-  const program = ts.createProgram([file], { allowJs: true, noResolve: true, noLib: true, noEmit: true }, {
-    getSourceFile: name => name === file ? source : undefined, getDefaultLibFileName: () => '',
-    writeFile: () => { throw new Error('Correction discovery cannot emit files'); }, getCurrentDirectory: () => '',
-    getDirectories: () => [], fileExists: name => name === file, readFile: () => undefined,
-    getCanonicalFileName: name => name, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n',
-  });
-  if (program.getSyntacticDiagnostics(source).length) throw new Error('Correction module has invalid JavaScript syntax');
   const found: string[] = [];
   function visit(node: ts.Node): void {
     if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(node.expression) && node.expression.text === 'require'))

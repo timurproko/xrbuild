@@ -91,6 +91,47 @@ test('closure rejects ambient/remote/traversing/dynamic imports, reexports and m
   assert.equal((await checkCorrectionModuleClosure(base, declaration().module)).files.length, 2);
 });
 
+test('ES-module early errors reject entries and dependencies before publishing availability', async t => {
+  const f = await fixture(t), base = await f.install();
+  const entry = path.join(base, declaration().module), helper = path.join(base, 'dist/helper.js');
+  const invalid = [
+    'const x = 1; const x = 2;', // Duplicate lexical binding.
+    'return 1;', // Not a script/function body, even without import/export syntax.
+    'with ({}) {}', 'const x = 010;', // Modules are always strict.
+    'break;', 'continue;', 'function f(a, a) {}',
+    'const eval = 1;', 'var arguments;',
+    'export { missing };', 'var x; let x;',
+    'class A { constructor() {} constructor() {} }',
+    'const x = /(/;', 'const x = /a/gg;',
+    'export const x = 1; export { x };',
+  ];
+  for (const location of ['entry', 'dependency']) {
+    for (const code of invalid) {
+      await fs.writeFile(entry, location === 'entry' ? code : "export { create } from './helper.js';");
+      await fs.writeFile(helper, location === 'dependency' ? `export function create() {} ${code}` : 'export function create() {}');
+      await assert.rejects(checkCorrectionModuleClosure(base, declaration().module), /module syntax/, `${location}: ${code}`);
+      const plugin = (await discoverHandCorrectionPlugins(f.core, f.workspace)).plugins[0];
+      assert.equal(plugin.available, false, `${location}: ${code}`);
+      assert.equal(plugin.closure, null, 'Invalid syntax must not publish a checked content hash');
+    }
+  }
+});
+
+test('valid module-only syntax and evaluation-time throws remain passive during discovery', async t => {
+  const f = await fixture(t), base = await f.install();
+  await fs.writeFile(path.join(base, declaration().module), `
+    export { create } from './helper.js';
+    const moduleUrl = import.meta.url;
+    await Promise.reject(new Error('Discovery evaluated top-level await'));
+    throw new Error('Discovery evaluated a valid module');
+  `);
+  const registry = await discoverHandCorrectionPlugins(f.core, f.workspace);
+  assert.deepEqual(registry.problems, []);
+  assert.equal(registry.plugins[0].available, true);
+  assert.equal(registry.plugins[0].closure!.files.length, 2);
+  assert.deepEqual(await fs.readdir(f.workspace), ['plugins']);
+});
+
 test('closure handles cycles, hashes all dependencies and refuses changes and linked files', async t => {
   const f = await fixture(t), base = await f.install(), helper = path.join(base, 'dist/helper.js');
   await fs.writeFile(helper, `import './correction.js'; export function create() {}`);

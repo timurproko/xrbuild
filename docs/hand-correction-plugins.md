@@ -54,8 +54,9 @@ text/path/command fields, duplicate setting keys, `program`, `args`, runtime set
 are refused. `handCorrectionSettings` resolves declared defaults but does not persist preferences.
 
 The module is built browser-compatible `.js` or `.mjs`, not raw TypeScript or a native executable. Discovery
-parses source syntax without importing/evaluating code. It follows static `./` imports and reexports only,
-including cycles. Nested files are allowed; `../`, absolute, bare, remote, query/fragment, dynamic imports and
+validates each file as an ES module, including strict-mode early errors (such as duplicate lexical bindings,
+illegal control flow and invalid regex literals), without importing, linking or evaluating code. It then follows
+static `./` imports and reexports only, including cycles. Nested files are allowed; `../`, absolute, bare, remote, query/fragment, dynamic imports and
 `require(...)` calls are rejected. Build dependencies into this portable closure rather than looking them up
 in an ambient package tree. Existing contained-file checks reject symlinks/junctions/hard links. Bounds are
 64 files, 1 MiB per file and 4 MiB total. Invalid UTF-8 or syntax is refused.
