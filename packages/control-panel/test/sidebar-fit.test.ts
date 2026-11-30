@@ -16,6 +16,6 @@ test('workspace sidebar scrollbars sit in the side padding and unready mesh laye
   const [system,hands,handsCss,post]=await Promise.all(['design-system.css','hands.js','hands.css','hands-postprocessing.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
   assert.match(system,/\.xrb-workspace-sidebar-content \{[^}]*margin-inline: calc\(-1 \* var\(--card-inline\)\); padding-inline: var\(--card-inline\); \}/);
   assert.match(post,/onLayer\(p && \([^)]*\) \? \{ label: p\.label, ready: !prerequisite \} : null\)/);
-  assert.match(hands,/box\.checked = ready && value\.includes\(key\); box\.disabled = !ready;/);
+  assert.match(hands,/box\.checked = ready && value\.includes\(choice\); box\.disabled = !ready;/);
   assert.match(handsCss,/\.hands-display-check:has\(input:disabled\) \{ opacity: \.5; cursor: default; \}/);
 });

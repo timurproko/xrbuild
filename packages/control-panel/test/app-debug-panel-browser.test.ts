@@ -72,7 +72,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]')).map(t=>t.textContent.trim())`), ['Develop','Settings','Publish','Build']);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
-    await wait(`document.querySelector('#run-state').textContent==='ready'`);
+    await wait(`document.querySelector('#run-state').textContent==='Ready'`);
     assert.equal(await evaluate(`document.querySelectorAll('#detail #act-debug').length`), 0);
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 4);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#run-debug .app-debug-card')).map(c=>c.dataset.topic)`), ['core.frame', 'core.renderer', 'core.session', 'core.machine'], 'the default Performance profile shows its built-in widgets');
@@ -311,7 +311,7 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     await navigate(server.url + 'debug/', `!!document.querySelector('#debug-start-stop svg') && !document.querySelector('#debug-root').hidden`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start', 'background Start is independent of Apps selection');
-    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'ready');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'Ready');
     assert.equal(await evaluate(`document.querySelector('#debug-live-state').dataset.tone`), 'idle');
     assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#debug-live-state'),c=s.parentElement;return {control:c.classList.contains('xrb-run-control'),status:s.classList.contains('xrb-run-status'),children:Array.from(c.children).map(e=>e.id||(e.matches('[data-run-pause]')?'pause':e.className))}})()`),
       { control: true, status: true, children: ['debug-start-stop', 'pause', 'debug-live-state'] }, 'status sits inside the run control after Start/Stop and Pause');
@@ -336,7 +336,7 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     await wait(`__requests.length===1`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').disabled`), true);
     assert.deepEqual(await evaluate(`__requests[0]`), { url: '/api/debug/session/start', body: {} }, 'no app selection, provider or launch options are sent');
-    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'starting');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'Starting');
     const run = { ...server.panel.runner.state(), phase: 'starting', projectId: 'debug:background', startedMs: Date.now() };
     await evaluate(`__diagnostic=${JSON.stringify({ owned: true, blocked: false, state: run })}`);
     server.hub.send('debug-session', { owned: true, blocked: false, state: run });
@@ -347,11 +347,11 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     server.hub.send('debug-session', { owned: true, blocked: false, state: running });
     await evaluate(`__finishAction(false)`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
-    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'running');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'Running');
     await evaluate(`localStorage.removeItem('panel.selected');dispatchEvent(new StorageEvent('storage',{key:'panel.selected'}));document.querySelector('#debug-start-stop').click()`);
     await wait(`__requests.length===2`);
     assert.equal(await evaluate(`__requests[1].url`), '/api/debug/session/stop');
-    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'stopping');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'Stopping');
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Stop');
     await evaluate(`__finishAction(true)`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
@@ -363,14 +363,14 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     server.hub.send('debug-session', { owned: true, blocked: false, state: idle });
     await evaluate(`__finishAction(false)`);
     await wait(`document.querySelector('#debug-start-stop').getAttribute('aria-label')==='Start' && !document.querySelector('#debug-start-stop').disabled`);
-    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'stopped');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'Stopped');
     const occupied = { owned: false, blocked: true, state: { ...run, phase: 'running', projectId: 'ordinary-app' } };
     await evaluate(`__diagnostic=${JSON.stringify(occupied)}`); server.hub.send('debug-session', occupied);
     await wait(`document.querySelector('#debug-start-stop').disabled`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start');
     await evaluate(`document.querySelector('#debug-start-stop').click()`);
     assert.equal(await evaluate(`__requests.length`), 3, 'Debug never stops an ordinary app');
-    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'busy');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'Busy');
   });
   assert.equal(server.panel.jobs.list().length, 0, 'browser fixture intercepted explicit actions; opening Debug performed no work');
 });
@@ -591,11 +591,11 @@ test('leaving Debug stops its preview session but never an ordinary app', {skip:
   server.panel.runner.stop=async()=>{stopped++;(server.panel.runner as any).s={...server.panel.runner.state(),projectId:null,phase:'idle'};server.panel.runner.emit('state',server.panel.runner.state());};
   run('debug:background');
   await withBrowser(async({navigate})=>{
-    await navigate(server.url+'debug/',`document.querySelector('#debug-live-state')?.textContent==='running'&&!document.querySelector('#debug-root').hidden`);
+    await navigate(server.url+'debug/',`document.querySelector('#debug-live-state')?.textContent==='Running'&&!document.querySelector('#debug-root').hidden`);
     await navigate(server.url,`!!document.querySelector('#projects .proj')`);
     for(let i=0;i<100&&stopped===0;i++)await sleep(20);
     assert.equal(stopped,1,'navigation sends a keepalive stop for the diagnostic session');
-    run('sample');await navigate(server.url+'debug/',`document.querySelector('#debug-live-state')?.textContent==='busy'&&!document.querySelector('#debug-root').hidden`);
+    run('sample');await navigate(server.url+'debug/',`document.querySelector('#debug-live-state')?.textContent==='Busy'&&!document.querySelector('#debug-root').hidden`);
     await navigate(server.url,`!!document.querySelector('#projects .proj')`);await sleep(50);assert.equal(stopped,1,'ordinary Apps runs are not stopped when leaving Debug');
   });
 });

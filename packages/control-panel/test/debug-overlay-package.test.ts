@@ -12,6 +12,9 @@ import type { PackagerBuildOptions } from '../src/packagers.ts';
 import { assertDebugAssets, portableDebugConfig } from '../src/package-content.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';
 
+/** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
+const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
+
 test('debug inventories require the topic helper under both legacy and pipeline roots', () => {
   for (const root of ['xrb-debug', 'app-debug']) {
     const debug = { shortcut: 'Ctrl+KeyD', module: `./${root}/cards.mjs`, charts: `./${root}/charts/index.js`, preset: { cards: ['core.frame'] } };
@@ -67,7 +70,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     await stageDesktopPackage(inputs, path.join(root, 'package'));
     const frozen = JSON.parse(await fs.readFile(path.join(root, 'package/xrb-app.json'), 'utf8'));
     assert.equal(frozen.debug.preset.id, 'cameras'); assert.equal(frozen.debug.preset.name, 'Cameras');
-    assert.deepEqual(frozen.debug.preset.cards, ['core.frame', 'core.cameras']);
+    assert.deepEqual(frozen.debug.preset.cards, CAMERAS_CARDS);
     assert.equal(frozen.debug.shortcut, 'Ctrl+KeyD');
     assert.equal(frozen.debug.module, './app-debug/cards.mjs');
     assert.equal(frozen.debug.charts, './app-debug/charts/index.js');
@@ -80,7 +83,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     const charts = await import(pathToFileURL(path.join(root, 'package/app/app-debug/charts/index.js')).href);
     assert.equal(typeof cards.createCards(charts).mountCards, 'function');
     debug!.config.preset.cards.length = 0;
-    assert.deepEqual(inputs.config!.debug!.preset.cards, ['core.frame', 'core.cameras'], 'later preset edits cannot mutate staged config');
+    assert.deepEqual(inputs.config!.debug!.preset.cards, CAMERAS_CARDS, 'later preset edits cannot mutate staged config');
     const none = await stagePackagerInputs({ ...options, debug: await tools.packageSnapshot('none') }, path.join(root, 'none-inputs'));
     await stageDesktopPackage(none, path.join(root, 'none-package'));
     assert.equal(JSON.parse(await fs.readFile(path.join(root, 'none-package/xrb-app.json'), 'utf8')).debug, undefined);

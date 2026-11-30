@@ -8,7 +8,7 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
   assert.equal(appRunPresentation(null),null);
   assert.equal(appRunPresentation({phase:'idle',projectId:'launcher',startedMs:1}),null);
   assert.equal(appRunPresentation({phase:'running',projectId:DEBUG_RUN_ID,projectName:'Debug background'}),null,'Debug owns its run and stops it on leave');
-  assert.deepEqual(appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1}),{status:'running',name:'Launcher',tooltip:'Stop Launcher',disabled:false,paused:false,pausable:false});
+  assert.deepEqual(appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1}),{status:'Running',name:'Launcher',tooltip:'Stop Launcher',disabled:false,paused:false,pausable:false});
   assert.equal(appRunPresentation({phase:'starting',projectId:'launcher',startedMs:1})?.disabled,true);
   assert.equal(appRunPresentation({phase:'stopping',projectId:'launcher',startedMs:1})?.name,'launcher');
 });
@@ -26,8 +26,9 @@ test('every page other than Apps mounts the running app header',async()=>{
 
 test('run controls pair Start/Stop with a fixed-width status whose tone follows the lifecycle',async()=>{
   const {runStatusTone}=await import('../ui/design-system.js');
-  assert.deepEqual(['running','no hands','waiting','starting','stopping','failed','busy','stalled','dropped','ready','stopped'].map(runStatusTone),
-    ['live','live','live','busy','stopping','err','warn','warn','warn','idle','idle']);
+  const captions=['Running','No hands','Waiting','Starting','Stopping','Failed','Busy','Stalled','Dropped','Ready','Stopped'],tones=['live','live','live','busy','stopping','err','warn','warn','warn','idle','idle'];
+  assert.deepEqual(captions.map(runStatusTone),tones);
+  assert.deepEqual(captions.map(caption=>runStatusTone(caption.toLowerCase())),tones,'tones match captions case-insensitively');
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');
   assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 12px; text-align: center;/);
   assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
@@ -63,11 +64,11 @@ test('Synthetic hands are offered on the Hands page and held still in an open po
 
 test('Pause holds a native run and every run control shows it',async()=>{
   const {lifecycleStatusLabel,runStatusTone}=await import('../ui/design-system.js');
-  assert.equal(lifecycleStatusLabel('running',{paused:true}),'paused');
-  assert.equal(lifecycleStatusLabel('idle',{paused:true}),'ready','an ended run is never paused');
-  assert.equal(runStatusTone('paused'),'paused');
+  assert.equal(lifecycleStatusLabel('running',{paused:true}),'Paused');
+  assert.equal(lifecycleStatusLabel('idle',{paused:true}),'Ready','an ended run is never paused');
+  assert.equal(runStatusTone('Paused'),'paused');
   const p=appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1,paused:true,channelUrl:'ws://127.0.0.1:1/?token=x'});
-  assert.equal(p?.status,'paused'); assert.equal(p?.paused,true); assert.equal(p?.pausable,true);
+  assert.equal(p?.status,'Paused'); assert.equal(p?.paused,true); assert.equal(p?.pausable,true);
   const ui=path.resolve(import.meta.dirname,'../ui'), src=path.resolve(import.meta.dirname,'../src');
   const [app,debug,hands,session,runner,panel]=await Promise.all([fs.readFile(path.join(ui,'app.js'),'utf8'),fs.readFile(path.join(ui,'debug.html'),'utf8'),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.join(ui,'hands-session.js'),'utf8'),fs.readFile(path.join(src,'host-runner.ts'),'utf8'),fs.readFile(path.join(src,'panel.ts'),'utf8')]);
   assert.match(app,/api\('POST', '\/api\/run\/pause', \{ paused: !r\.paused \}\)/);
