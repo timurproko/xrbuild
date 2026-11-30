@@ -147,3 +147,11 @@ Header maintenance chips SHALL read Restart, Rebuild and Update, and every run s
 #### Scenario: Outdated panel
 - **WHEN** the panel's server code changed after it started
 - **THEN** the header shows Restart, consistent with Running or Ready in the run control
+
+### Requirement: Rate widgets stay in the header
+
+On Apps and Hands, the header's frame-rate and hand-tracking widgets SHALL stay visible beside the run control when nothing runs, reading a dash instead of disappearing, so the header keeps one layout.
+
+#### Scenario: Nothing running
+- **WHEN** no app or Hands session runs
+- **THEN** the header still shows the fps and Hz widgets with a dash

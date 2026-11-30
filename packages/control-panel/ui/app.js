@@ -2703,10 +2703,12 @@ $('#run-debug-profile').addEventListener('change', (e) => {
 // rebinding the current action and when it crosses above the sticky bar.
 let runDockVisible = false;
 
-function renderStatsDock(s) {
+function renderStatsDock(running) {
   const dock = $('#stats-dock');
-  dock.hidden = !s || !runDockVisible;
+  // Always shown beside the run control; without a run its rates read – instead of disappearing.
+  dock.hidden = !runDockVisible;
   if (dock.hidden) return;
+  const s = running ?? { pageFps: null, handsHz: null, handState: null };
   const fpsCls = s.pageFps == null ? '' : s.pageFps >= 55 ? 'good' : s.pageFps >= 40 ? 'warn' : 'bad';
   const handsOff = s.handState === 'off';
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);

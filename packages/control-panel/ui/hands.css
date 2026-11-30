@@ -4,7 +4,7 @@
 .hands-page > .xrb-app-bar { min-width: 0; }
 #hands-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w), var(--xrb-tool-sidebar-w, 340px)); flex: 1; min-height: 0; }
 /* The frame-rate dock shows only while a hand session runs, like the Apps dock while an app runs. */
-body:not([data-hands-session="live"]) #hands-stats { display: none; }
+/* The view and tracking rates stay in the header; without a live session tracking reads —. */
 .hands-panel { align-self: start; height: auto; max-height: 100%; min-width: 0; min-height: 0; margin: 0; display: flex; flex-direction: column; }
 .hands-source { overflow: auto; }
 .hands-adjustment-sections { gap: var(--xrb-space-section); }
