@@ -31,3 +31,9 @@
 
 - [ ] 5.1 Add a shared fixed-width run control pairing the run button with a coloured lifecycle status.
 - [ ] 5.2 Use it on Apps, Hands, Debug and the running-app header, and colour the Apps list run dot the same way.
+- [ ] 5.3 Size the status to its longest caption and centre it.
+
+## 6. Restart shows no spurious errors
+
+- [ ] 6.1 Keep the last loaded plugins when a refresh is refused and treat missing plugins as none in platform choices.
+- [ ] 6.2 Do not report unreachable-panel errors while the page's restart dialog is open.

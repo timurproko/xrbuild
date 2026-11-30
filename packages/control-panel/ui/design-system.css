@@ -106,7 +106,8 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-run-control button.xrb-run-button { height: 100%; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; }
 .xrb-run-control button.xrb-run-button:hover:not(:disabled) { border-color: var(--line); }
 .xrb-run-control button.xrb-run-button:focus-visible { outline-offset: -2px; }
-.xrb-run-status { display: block; width: 8.75rem; padding: 0 12px; font-size: .78rem; font-weight: 600; line-height: calc(var(--xrb-header-control-h) - 2px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* As wide as the longest caption, "observation dropped" (about 16ch), so no state resizes the control; captions are centred. */
+.xrb-run-status { display: block; width: calc(17ch + 24px); padding: 0 12px; text-align: center; font-size: .78rem; font-weight: 600; line-height: calc(var(--xrb-header-control-h) - 2px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Before the first state arrives the status keeps its width, so the control never resizes. */
 .xrb-run-status[hidden] { display: block; visibility: hidden; }
 /* The same colours as the running app's dot in the Apps list: starting yellow, running green, stopping red. */

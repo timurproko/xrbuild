@@ -114,3 +114,12 @@ Each page's Start/Stop SHALL share one fixed-width control, centred in the heade
 
 - **WHEN** the person presses Start
 - **THEN** the control's status reads starting in yellow, then running in green, without the control changing size or position, and the app's list dot follows the same colours
+
+### Requirement: Restart keeps the page consistent
+
+While the panel restarts, a page SHALL keep the plugin list it already loaded when a refresh is refused, and SHALL NOT report a request that the restarting panel refused or could not answer while its restart dialog is open.
+
+#### Scenario: Restart from the menu
+
+- **WHEN** the person chooses Restart and background refreshes fail while the new process starts
+- **THEN** the page shows only the restart progress and reloads, without a Something went wrong dialog

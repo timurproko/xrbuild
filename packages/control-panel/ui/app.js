@@ -8,7 +8,7 @@ import { mountNameEditor } from './name-editor.js';
 import {installJobLogCopy, readJobLog} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
-import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse} from './navigation.js';
+import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
@@ -168,6 +168,8 @@ function report(e) {
   const rawMessage = String(e?.message ?? e ?? 'Unknown error');
   // While the panel restarts it answers every request with 503; the restart dialog reloads the page, so this is not a failure.
   if (isRestartingResponse(e)) return;
+  // Between the old and the new process nothing answers at all; the open restart dialog reloads the page when it is back.
+  if (isPanelUnavailable(e) && document.querySelector('[data-xrb-restart-dialog][open]')) return;
   const blocked = e?.data?.details && typeof e.data.details.reason === 'string' ? e.data.details : null;
   if (e?.data?.details?.needsRebuild) {
     void ask({ title: 'Rebuild needed', message: rawMessage, ok: 'Rebuild', cancel: 'Close' })
@@ -442,7 +444,8 @@ const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/pa
 const loadRemoteUpdates = async () => { state.remoteUpdates = await api('GET', '/api/update/available'); renderUpdate(); };
 const loadMonitors = async () => { try { state.monitors = (await api('GET', '/api/monitors')).monitors ?? []; } finally { state.monitorsLoaded = true; } };
 const loadPlugins = async () => {
-  state.plugins = await api('GET', '/api/plugins').catch(() => null);
+  // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
+  state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
   state.pluginsLoaded = true;
   renderDetail();
   renderHost();

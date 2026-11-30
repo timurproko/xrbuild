@@ -29,9 +29,15 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.deepEqual(['running','no hands','waiting','starting','stopping','failed','busy','stalled','not started','stopped','running · Launcher'].map(runStatusTone),
     ['live','live','live','busy','stopping','err','warn','warn','idle','idle','live']);
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');
-  assert.match(css,/\.xrb-run-status \{ display: block; width: 8\.75rem;/);
+  assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(17ch \+ 24px\); padding: 0 12px; text-align: center;/);
   assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/style.css'),'utf8');
   assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--err\);/);
   assert.match(css,/\.xrb-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
+});
+
+test('a restart never reports a refused or unreachable panel, nor erases the loaded plugins',async()=>{
+  const app=await fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8');
+  assert.match(app,/if \(isPanelUnavailable\(e\) && document\.querySelector\('\[data-xrb-restart-dialog\]\[open\]'\)\) return;/);
+  assert.match(app,/state\.plugins = await api\('GET', '\/api\/plugins'\)\.catch\(\(\) => state\.plugins \?\? null\);/);
 });

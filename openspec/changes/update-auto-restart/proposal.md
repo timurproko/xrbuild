@@ -14,6 +14,7 @@ After an Update that changes loaded code, the panel shows "Updated, restart need
 - A hand-mesh plugin, which builds its own program through setup, is never marked invalid by a leftover native build receipt.
 - The Hands Mesh tab fits the sidebar like the other tabs: its dropdowns, help and sliders take the sidebar's width, and in a narrow sidebar a layer's Install and state badge move below its title.
 - Start/Stop and its status form one compact run control centred in every header; the status is coloured like the running app's dot in the Apps list (starting yellow, running green, stopping red), and neither moves as the state changes.
+- Restarting the panel never shows an error dialog for requests refused or unanswered while the new process starts, and it keeps the loaded plugin list meanwhile.
 - Workspace sidebar scrollbars sit in the sidebar's side padding instead of over the list items.
 - The Hands Display widget shows a mesh layer whose prerequisites are not installed as disabled and unchecked, and the host never queries a hand-mesh plugin's folder for provider DLLs.
 

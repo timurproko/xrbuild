@@ -11,6 +11,7 @@ export function refreshedDesktopDisplay(manifest, monitors) {
 }
 
 export function platformChoices(manifest, plugins = {}, surface = 'all') {
+  plugins ??= {}; // Not loaded yet, or unavailable while the panel restarts.
   const disabled = new Set((plugins.disabled ?? []).filter((p) => p.role === 'platform').map((p) => p.name));
   const runtime = new Set((plugins.providers ?? []).filter((p) => p.role === 'platform' && p.name && p.name !== 'standalone').map((p) => p.name));
   const packagers = new Set(plugins.packagers ?? []);
