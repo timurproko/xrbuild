@@ -93,3 +93,36 @@ test('reference geometry keeps plain grip boxes and exact rounded shape builders
   const a = Kit.roundedBox(0.07,0.028,0.008,0.014), b = referenceGeometry({shape:'box',args:[0.07,0.028,0.008,0.014]});
   assert.deepEqual(b.getAttribute('position').array,a.getAttribute('position').array); a.dispose(); b.dispose();
 });
+
+/**
+ * Glass widens the slider channel to the switch's height (27 mm) with its rounded ends centred on the knob's end
+ * positions, so the channel runs up to 7.5 mm past the slider's original track at each end; every other control and
+ * axis stays inside its footprint.
+ */
+const allowance = (theme: string, index: number, axis: 'x' | 'y' | 'z') => theme === 'glass' && (index === 4 || index === 5) && axis === 'x' ? 0.0076 : 0;
+/** The trackball keeps its model's geometry in these styles (only materials change). */
+const TRACKBALL = 7;
+for (const theme of ['glass', 'hardware'] as const) for (const [i, make] of controls.entries()) test(`${theme} ${i}: visuals change inside the footprint while targets and hosts survive`, () => {
+  const object = make(); object.update(1/60);
+  const before = graphics(object), bounds = targets(object), children = object.children.slice();
+  const envelope = new THREE.Box3().setFromObject(object);
+  object.setTheme(theme);
+  assert.equal(object.themeId, theme);
+  if (i !== TRACKBALL) assert.notDeepEqual(graphics(object), before);
+  const styled = new THREE.Box3().setFromObject(object);
+  for (const axis of ['x','y','z'] as const) {
+    assert.ok(styled.min[axis] >= envelope.min[axis] - 0.00001 - allowance(theme, i, axis), `${axis} lower visual bound`);
+    assert.ok(styled.max[axis] <= envelope.max[axis] + 0.00001 + allowance(theme, i, axis), `${axis} upper visual bound`);
+  }
+  assert.deepEqual(targets(object), bounds); assert.deepEqual(object.children, children);
+  object.update(1/60);
+  object.setTheme('default');
+  assert.deepEqual(graphics(object), before);
+  object.dispose();
+});
+
+test('glass and hardware are complete built-ins listed as theme choices', () => {
+  assert.equal(Kit.resolveUiKitTheme('glass'), Kit.glassTheme);
+  assert.equal(Kit.resolveUiKitTheme('hardware'), Kit.hardwareTheme);
+  for (const theme of [Kit.glassTheme, Kit.hardwareTheme]) for (const role of Kit.visualRoles) assert.ok(theme.visuals[role]);
+});
