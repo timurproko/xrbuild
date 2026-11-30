@@ -1143,8 +1143,28 @@ document.addEventListener('click', (event) => {
   if (!input) return;
   const hex = swatch.parentElement.querySelector('.component-color-hex');
   const show = (color) => { swatch.style.backgroundColor = color; if (hex) hex.textContent = color; };
+  // While the app runs, dragging recolours it live (play-mode style: temporary run settings, never saved, so Stop
+  // restores the saved colour). Updates are throttled to one in flight; the last colour always lands.
+  let pending = null, sending = false;
+  const live = (color) => {
+    const p = selected();
+    if (!p || !projectRunning(p)) return;
+    pending = color;
+    if (sending) return;
+    sending = true;
+    void (async () => {
+      while (pending) {
+        const next = pending; pending = null;
+        const [, id, name] = /^componentSettings\.(.+)\.([^.]+)$/.exec(input.name) ?? [];
+        if (!id) break;
+        const current = runOverrides(p)?.componentSettings ?? {};
+        await applyRuntimeSettings(p, { componentSettings: { ...current, [id]: { ...current[id], [name]: next } } });
+      }
+      sending = false;
+    })();
+  };
   openColorPopover(swatch, {
-    value: input.value || '#000000', onInput: show,
+    value: input.value || '#000000', onInput: (color) => { show(color); live(color); },
     onClose: (color) => { if (color === input.value) return; input.value = color; show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },
   });
 });
