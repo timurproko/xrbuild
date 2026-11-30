@@ -4,10 +4,10 @@ Planning only: all boxes remain unchecked until approval. PR 91 is verified merg
 
 ## 1. Measurement-initialized recovery
 
-- [ ] 1.1 Separate current-measurement eligibility from prediction-derived tracking gates and add elapsed-time persistent-disagreement state; focused frozen-input tests must show returning clean measurements remain recovery-eligible.
-- [ ] 1.2 Fit normal and weaker-prior measured-geometry candidates, compare identical-support measurement objectives and apply validity checks; wrong-palm/wrong-finger exact-model tests must recover within 2 mm within 100 ms and never relearn accepted anatomy.
-- [ ] 1.3 Recover only affected fingers when possible and reset recovered velocity; tests must preserve unrelated state and prevent next-capture relapse, while matched coherent whole-hand versus isolated-joint motion remains correctly classified.
-- [ ] 1.4 Update the runtime README recovery/evidence contract and run focused recovery/context/immutability regressions; record exact commands and outcomes alongside the delivered API behavior.
+- [x] 1.1 Separate current-measurement eligibility from prediction-derived tracking gates and add elapsed-time persistent-disagreement state; focused frozen-input tests must show returning clean measurements remain recovery-eligible.
+- [x] 1.2 Fit normal and weaker-prior measured-geometry candidates, compare identical-support measurement objectives and apply validity checks; wrong-palm/wrong-finger exact-model tests must recover within 2 mm within 100 ms and never relearn accepted anatomy.
+- [x] 1.3 Recover only affected fingers when possible and reset recovered velocity; tests must preserve unrelated state and prevent next-capture relapse, while matched coherent whole-hand versus isolated-joint motion remains correctly classified.
+- [x] 1.4 Update the runtime README recovery/evidence contract and run focused recovery/context/immutability regressions; record exact commands and outcomes alongside the delivered API behavior.
 
 ## 2. Palm-local unsupported articulation
 

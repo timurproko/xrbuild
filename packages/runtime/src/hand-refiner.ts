@@ -34,6 +34,13 @@ export interface RefinerOptions {
   /** Pull toward the motion-predicted previous pose. Default true. */
   readonly temporalPrior?: boolean;
 }
+export interface RecoveryDiagnostics {
+  readonly fingers: readonly boolean[];
+  readonly palm: boolean;
+  readonly motion: 'coherent' | 'local' | 'steady';
+  /** Same current-measurement objective for tracking and recovery, never prior cost. */
+  readonly scores: readonly (readonly [number, number] | null)[];
+}
 export interface CalibrationSample {
   readonly timeMs: number;
   readonly lengths: readonly number[];
@@ -53,6 +60,7 @@ export interface RefinerState {
   readonly angularVelocity: Point;
   readonly fingerVelocity: readonly FingerAngles[];
   readonly acceptedRaw: readonly (Point | null)[];
+  readonly disagreementSinceMs: readonly (number | null)[];
 }
 export type RefinerResult = {
   readonly available: true;
@@ -60,6 +68,7 @@ export type RefinerResult = {
   readonly provenance: readonly JointProvenance[];
   /** Euclidean raw-to-refined displacement, metres; null for nonfinite raw coordinates. */
   readonly residualM: readonly (number | null)[];
+  readonly recovery: RecoveryDiagnostics;
   readonly state: RefinerState;
 } | {
   readonly available: false;
@@ -294,10 +303,15 @@ function fitFinger(anatomy: HandAnatomy, f: number, target: readonly Point[], we
   return angles;
 }
 function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, pose: RefinedPose, anatomy: HandAnatomy,
-  weights: readonly number[], options: RefinerOptions): readonly FingerAngles[] {
+  weights: number[], options: RefinerOptions): { fingers: FingerAngles[]; recovered: boolean[]; since: (number | null)[]; scores: (readonly [number, number] | null)[] } {
   const side=frame.handedness as HandSide;
-  const local=frame.joints.map((p,j)=>weights[j]>=.05 ? mirror(rotate(conjugate(pose.rotation),sub(p,pose.wrist)),side) : [0,0,0] as Point);
-  return pose.fingers.map((start,f)=>{
+  // Recovery evidence deliberately excludes prediction and previous-raw jump gates.
+  const measured=lengthWeights(frame,anatomy,previous?.calibrated ?? false);
+  const toLocal=(p:Point):Point=>mirror(rotate(conjugate(pose.rotation),sub(p,pose.wrist)),side);
+  const local=frame.joints.map((p,j)=>weights[j]>=.05 ? toLocal(p) : [0,0,0] as Point);
+  const measurementLocal=frame.joints.map((p,j)=>measured[j]>=.05 ? toLocal(p) : [0,0,0] as Point);
+  const recovered:boolean[]=[], since:(number|null)[]=[], scores:(readonly [number,number]|null)[]=[];
+  const fingers=pose.fingers.map((start,f)=>{
     const base=1+f*4, w=weights.slice(base,base+4).map(v=>v>=.05 ? v : 0), target=local.slice(base,base+4);
     const prediction=fingerKinematics(anatomy,f,start);
     // Previous anatomy is preserved in the aligned-shape term; no world-space motion penalty.
@@ -309,8 +323,29 @@ function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, po
     });
     const prior=ageWeights.map(a=>previous && options.temporalPrior !== false ? .02*a : 0);
     const shapeWeights=ageWeights.map(a=>previous && anatomy===previous.anatomy && options.shapeConsistency !== false ? .012*a : 0);
-    return fitFinger(anatomy,f,target,w,start,prediction,shape,prior,shapeWeights,options.limits !== false);
+    const tracked=fitFinger(anatomy,f,target,w,start,prediction,shape,prior,shapeWeights,options.limits !== false);
+    const mw=measured.slice(base,base+4), current=measurementLocal.slice(base,base+4);
+    // A translated/corrupt digit is not a plausible articulation of the current palm.
+    const reliable=mw.every(v=>v>=.5) && distance(current[0],anatomy.bases[f])<.015 &&
+      [1,2,3].every(k=>Math.abs(distance(current[k],current[k-1])/anatomy.segments[f][k-1]-1)<.35);
+    const disagrees=!!previous && reliable && Math.max(...current.slice(1).map((p,k)=>distance(p,prediction[k+1])))>.006;
+    since[f]=disagrees ? previous?.disagreementSinceMs[f] ?? frame.captureTimeMs : null;
+    recovered[f]=false;scores[f]=null;
+    if(since[f]!==null && frame.captureTimeMs-since[f]!>=20) {
+      const seed=measuredSeed(f,current,mw,[0,0,0,0],options.limits !== false);
+      const recovery=fitFinger(anatomy,f,current,mw,seed,prediction,shape,prior.map(v=>v*.05),shapeWeights.map(v=>v*.05),options.limits !== false);
+      const score=(a:FingerAngles):number=>fingerKinematics(anatomy,f,a).slice(1).reduce((s,p,k)=>s+mw[k+1]*huber(distance(p,current[k+1])),0);
+      const normalScore=score(tracked), recoveryScore=score(recovery);
+      scores[f]=[normalScore,recoveryScore];
+      if(Number.isFinite(recoveryScore) && recovery.every(Number.isFinite) && recoveryScore<normalScore*.98-1e-10) {
+        recovered[f]=true;since[f]=null;
+        mw.forEach((v,k)=>{weights[base+k]=v;});
+        return recovery;
+      }
+    }
+    return tracked;
   });
+  return {fingers,recovered,since,scores};
 }
 
 function poseVelocity(previous: RefinerState | null, pose: RefinedPose, frame: RawRefinerFrame, accepted: readonly boolean[], palm: boolean): Pick<RefinerState,'linearVelocity'|'angularVelocity'|'fingerVelocity'> {
@@ -333,10 +368,21 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
   const side = frame.handedness;
   let anatomy = previous?.anatomy ?? seededAnatomy(frame);
   let weights = lengthWeights(frame,anatomy,previous?.calibrated ?? false);
-  let palm = palmFit(frame,anatomy,weights,side);
-  let pose: RefinedPose = {...(previous ? predictPose(previous,frame,options) : neutralRefinerPose()), ...(palm ? {wrist:palm.translation,rotation:palm.rotation} : {})};
+  const measurementPalm = palmFit(frame,anatomy,weights,side);
+  const predicted=previous ? predictPose(previous,frame,options) : neutralRefinerPose();
+  let palm=measurementPalm;
+  let pose: RefinedPose = {...predicted, ...(palm ? {wrist:palm.translation,rotation:palm.rotation} : {})};
   weights = trustWeights(frame,anatomy,previous,pose,options);
   palm = palmFit(frame,anatomy,weights,side);
+  // Rigid motion is measured from the whole anchor set, never vetoed by old XYZ.
+  if(!palm && measurementPalm) {
+    const current=lengthWeights(frame,anatomy,previous?.calibrated ?? false);
+    const good=PALM.filter(j=>{
+      const source=mirror(j ? anatomy.bases[(j-1)/4] : [0,0,0],side);
+      return current[j]>=.5 && distance(frame.joints[j],add(measurementPalm.translation,rotate(measurementPalm.rotation,source)))<.008;
+    });
+    if(good.length>=4) {palm=measurementPalm;for(const j of PALM) weights[j]=current[j];}
+  }
   if (!palm && (!previous || frame.captureTimeMs-previous.lastPalmSupportMs >= options.graceMs)) {
     return {available:false,reason:previous || expiredGap ? 'expired' : 'unsupported-palm',state:null};
   }
@@ -352,18 +398,27 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
     if(updated) {palm=updated;pose={...pose,wrist:updated.translation,rotation:updated.rotation};}
   }
   anatomy = calibrated.anatomy;
-  if(palm) pose={...pose,fingers:fittedFingers(frame,previous,pose,anatomy,weights,options)};
+  const fitted=palm ? fittedFingers(frame,previous,pose,anatomy,weights,options) :
+    {fingers:[...pose.fingers],recovered:Array(5).fill(false),since:Array(5).fill(null),scores:Array(5).fill(null)};
+  pose={...pose,fingers:fitted.fingers};
+  const coherent=!!previous && !!palm && (distance(pose.wrist,predicted.wrist)>.06 || norm(rotationVector(product(pose.rotation,conjugate(predicted.rotation))))>.8);
+  const recovery:RecoveryDiagnostics={fingers:fitted.recovered,palm:coherent,motion:coherent ? 'coherent' : fitted.recovered.some(Boolean) ? 'local' : 'steady',scores:fitted.scores};
   const joints = forwardHandKinematics(pose,anatomy,side,options);
   const residualM = frame.joints.map((p,j) => finitePoint(p) ? distance(p,joints[j]) : null);
   const accepted = weights.map(w => w >= .05);
+  const velocity=poseVelocity(previous,pose,frame,accepted,!!palm);
   const state: RefinerState = {
     context:{handId:frame.handId,handedness:side,sourceId:frame.sourceId,epoch:frame.epoch,geometryRevision:frame.geometryRevision},
     captureTimeMs:frame.captureTimeMs,lastPalmSupportMs:palm ? frame.captureTimeMs : previous!.lastPalmSupportMs,
     supportTimeMs:accepted.map((ok,j) => ok ? frame.captureTimeMs : previous?.supportTimeMs[j] ?? null),
-    ...calibrated,limits,pose,...poseVelocity(previous,pose,frame,accepted,!!palm),
+    ...calibrated,limits,pose,...velocity,
+    linearVelocity:coherent ? [0,0,0] : velocity.linearVelocity,
+    angularVelocity:coherent ? [0,0,0] : velocity.angularVelocity,
+    fingerVelocity:velocity.fingerVelocity.map((v,f)=>fitted.recovered[f] ? [0,0,0,0] : v),
+    disagreementSinceMs:fitted.since,
     acceptedRaw:frame.joints.map((p,j) => accepted[j] ? [...p] as Point : previous?.acceptedRaw[j] ? [...previous.acceptedRaw[j]!] as Point : null),
   };
-  return {available:true,joints,residualM,provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
+  return {available:true,joints,residualM,recovery,provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
 }
 
 function validateAnatomy(a: HandAnatomy): void {

@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { refineHandStep, forwardHandKinematics, neutralRefinerPose, defaultHandAnatomy, HAND_PARENTS,
+  type RawRefinerFrame, type RefinerResult, type RefinerState, type RefinedPose, type Point } from '../src/hand-refiner.ts';
+import { fromRotationVector, distance } from '../src/hand-refiner-math.ts';
+
+const options={graceMs:250};
+const frame=(t:number,pose=neutralRefinerPose()):RawRefinerFrame=>({joints:forwardHandKinematics(pose),scores:Array(21).fill(1),captureTimeMs:t,handId:1,handedness:'right',sourceId:'test',epoch:1,geometryRevision:1});
+function usable(r:RefinerResult):asserts r is Extract<RefinerResult,{available:true}> {assert.ok(r.available);}
+function frozen<T>(v:T):T {if(v && typeof v==='object') {Object.freeze(v);Object.values(v).forEach(frozen);}return v;}
+function bones(r:Extract<RefinerResult,{available:true}>) {const expected=forwardHandKinematics(r.state.pose,r.state.anatomy);for(let j=1;j<21;j++) assert.ok(Math.abs(distance(r.joints[j],r.joints[HAND_PARENTS[j]])-distance(expected[j],expected[HAND_PARENTS[j]]))<1e-10);}
+const bent:RefinedPose={...neutralRefinerPose(),fingers:[[0,0,0,0],[.15,1.4,1.6,1],[0,0,0,0],[0,0,0,0],[0,0,0,0]]};
+
+test('measurement recovery escapes a wrong accepted finger without resetting other fingers or anatomy',()=>{
+  const first=refineHandStep(frame(0,bent),null,options);usable(first);
+  let state=frozen({...first.state,calibrated:true,calibration:[]}), recovered=false;
+  for(let t=20;t<=100;t+=20) {
+    const input=frozen(frame(t)), r=refineHandStep(input,state,options);usable(r);bones(r);
+    assert.deepEqual(r,refineHandStep(input,state,options));
+    if(r.recovery.fingers[1]) {
+      recovered=true;assert.deepEqual(r.state.fingerVelocity[1],[0,0,0,0]);
+      assert.ok(r.recovery.scores[1]![1]<r.recovery.scores[1]![0]);
+    }
+    assert.deepEqual(r.state.anatomy,first.state.anatomy);
+    for(const f of [0,2,3,4]) assert.deepEqual(r.state.pose.fingers[f],first.state.pose.fingers[f]);
+    state=frozen(r.state);
+  }
+  assert.ok(recovered);assert.ok(distance(forwardHandKinematics(neutralRefinerPose())[8],forwardHandKinematics(state.pose,state.anatomy)[8])<.002);
+});
+
+test('coherent large rigid motion reacquires immediately, isolated displacement remains unsupported',()=>{
+  const initial=refineHandStep(frame(0),null,options);usable(initial);
+  const moved={...bent,wrist:[.15,-.1,.2] as Point,rotation:fromRotationVector([.7,.2,1])};
+  let state:RefinerState=initial.state;
+  for(let t=20;t<=100;t+=20) {
+    const raw=frame(t,moved), r=refineHandStep(raw,state,options);usable(r);bones(r);
+    assert.ok(distance(r.joints[0],raw.joints[0])<1e-8);
+    if(t===20) {assert.equal(r.recovery.motion,'coherent');assert.deepEqual(r.state.linearVelocity,[0,0,0]);assert.deepEqual(r.state.angularVelocity,[0,0,0]);}
+    state=r.state;
+  }
+  assert.ok(distance(forwardHandKinematics(state.pose,state.anatomy)[8],frame(100,moved).joints[8])<.002);
+  const raw=frame(20), spike={...raw,joints:raw.joints.map((p,j)=>j===8 ? [p[0]+.15,p[1]-.1,p[2]+.2] as Point : p)};
+  const r=refineHandStep(spike,initial.state,options);usable(r);
+  assert.equal(r.provenance[8],'held');assert.equal(r.state.supportTimeMs[8],0);assert.equal(r.recovery.fingers[1],false);
+});

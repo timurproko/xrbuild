@@ -64,6 +64,17 @@ one-time geometry change. High native scores cannot reveal inaccessible camera t
 hard feasibility checks only; neither mode adds a typical-pose/mean-angle penalty. Thumb opposition uses its own
 frame rather than generic swing caps. Error/lag comparisons with limits on and off belong in synthetic results.
 
+### Recovery from incorrect accepted state
+
+Tracking keeps the previous predicted initialization. Reliable palm-local disagreement persisting for 20 ms
+also tries a measured-direction finger initialization with 5% of the tracking priors. Both candidates are
+compared on the same current geometric evidence and measurement-only Huber score, not their prior costs.
+A recovery must improve that score by 2% plus a numerical floor; a single inconsistent joint cannot trigger it.
+`recovery` identifies recovered fingers, shared scores and coherent rigid re-anchoring. Only recovered finger
+velocities are cleared; accepted anatomy and unaffected history remain. A large coherent measured palm move
+can re-anchor immediately and clears stale rigid velocity rather than rejecting all joints by old world XYZ.
+All recovery remains capture-time, pure and opt-in; it supplies neither display prediction nor gesture policy.
+
 ### Robust fitting and causal priors
 
 The palm uses weighted closed-form proper-rotation registration with three Huber reweighting passes (8-mm knee).
