@@ -1,0 +1,54 @@
+## MODIFIED Requirements
+
+### Requirement: Update completes setup and reports activation requirements
+
+Update SHALL prepare changed public core dependencies through the pinned frozen hook-disabled setup, prepare required changed bundled services and rebuild required native output. Each follow-up SHALL depend only on sources it actually consumes. Failures SHALL preserve fetched commits and retain only unfinished work for retry. Results SHALL distinguish disk changes from loaded code and state pending work and required restart. After a successful Update that requires a restart, the panel SHALL restart in place automatically when it is idle; it SHALL NOT force a restart over a running app or active panel work.
+
+#### Scenario: Public core dependencies changed
+
+- **WHEN** an accepted core fast-forward changes required public app dependency inputs
+- **THEN** Update runs the pinned frozen-lockfile install with lifecycle hooks disabled, streams its output and reports failure if dependencies cannot be prepared, even if workspace source update was refused
+
+#### Scenario: Native rebuild required
+
+- **WHEN** either repository advanced or has unfinished build work
+- **THEN** Update rebuilds safe native plugins and the host when missing or outdated, without automatically installing native prerequisites or private JS packages; work requiring a refused source alone is deferred and named
+
+#### Scenario: Panel activation
+
+- **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
+- **THEN** the panel restarts in place and reloads the page without asking for a Restart click
+
+#### Scenario: Panel activation while busy
+
+- **WHEN** an Update that requires a restart succeeds while an app runs or other panel work is active
+- **THEN** the panel does not stop that work and the result offers the existing in-place Restart control
+
+#### Scenario: Panel activation after partial failure
+
+- **WHEN** core code or loaded workspace plugin code changed during an Update that failed
+- **THEN** the result preserves the Restart requirement and offers the existing in-place Restart control without automatically restarting
+
+#### Scenario: Post-pull failure
+
+- **WHEN** preparation or rebuild fails after one or both repositories advanced
+- **THEN** Update reports the actual before/after commits, fails rather than claiming completion and retains resumable unfinished work without rerunning completed independent work unnecessarily
+
+#### Scenario: Public service inputs changed
+
+- **WHEN** Update pulls changed embedded service inputs
+- **THEN** it prepares current public services before reporting that preparation complete, and names any remaining preparation or activation needed
+
+#### Scenario: Retry at an unchanged commit
+
+- **WHEN** service preparation failed after a successful pull and Update is retried at the same commit
+- **THEN** it retries unfinished preparation and reports actual readiness instead of falsely claiming completion
+
+### Requirement: Maintenance progress dialog actions
+
+The maintenance progress dialog SHALL NOT offer View job. When a finished job needs a restart that was not performed automatically, the actions SHALL be Restart as the primary action and Close as a secondary action. Otherwise Close SHALL be the primary action, with Retry beside it where recovery applies.
+
+#### Scenario: Update needs a restart
+
+- **WHEN** an Update finishes, reports that a restart is needed and the panel did not restart automatically
+- **THEN** the dialog shows exactly Restart (primary) and Close (secondary), plus the Autoclose toggle
