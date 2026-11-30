@@ -41,3 +41,11 @@ test('a restart never reports a refused or unreachable panel, nor erases the loa
   assert.match(app,/if \(isPanelUnavailable\(e\) && document\.querySelector\('\[data-xrb-restart-dialog\]\[open\]'\)\) return;/);
   assert.match(app,/state\.plugins = await api\('GET', '\/api\/plugins'\)\.catch\(\(\) => state\.plugins \?\? null\);/);
 });
+
+test('the list bulb follows the header status in place and blinks only while starting or stopping',async()=>{
+  const ui=path.resolve(import.meta.dirname,'../ui');
+  const [app,style]=await Promise.all(['app.js','style.css'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  assert.match(app,/runStatusTone\(lifecycleStatusLabel\(r\.phase, \{ startedMs: r\.startedMs, pageFps: state\.status\?\.pageFps \}\)\)/);
+  assert.match(app,/renderStatsDock\(running \? s : null\);\n\s*syncRunDot\(\);/);
+  assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: 50%; \}\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
+});

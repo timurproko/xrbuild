@@ -13,7 +13,7 @@ import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} 
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setRunStatus,lifecycleStatusLabel} from './design-system.js';
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -2551,12 +2551,22 @@ function tile(k, v, cls = '') {
   return `<div class="tile ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
 }
 
-/** The run-state bulb follows the managed lifecycle: muted while starting/stopping, Stop red while running. */
-function runPill() {
+/** The running app's bulb in the list: the same caption and colour as the header's run status (starting, running, stopping). */
+function runPhase() {
   const r = state.run;
   if (!r || r.phase === 'idle') return '';
-  const phase = r.phase === 'stopping' ? 'stopping' : r.phase === 'starting' ? 'launching' : 'running';
-  return `<span class="run-dot ${phase}" title="${phase}" aria-label="${phase}"></span>`;
+  const tone = runStatusTone(lifecycleStatusLabel(r.phase, { startedMs: r.startedMs, pageFps: state.status?.pageFps }));
+  return tone === 'live' ? 'running' : tone === 'stopping' ? 'stopping' : 'launching';
+}
+function runPill() {
+  const phase = runPhase();
+  return phase ? `<span class="run-dot ${phase}" title="${phase}" aria-label="${phase}"></span>` : '';
+}
+/** Updates the list bulb in place with the header status, so it never lags and its blink is not restarted by redraws. */
+function syncRunDot() {
+  const phase = runPhase(), dot = document.querySelector('#projects .run-dot:not(.plugin-issue)');
+  if (!phase || !dot) { if (!!phase !== !!dot) renderProjects(); return; }
+  if (!dot.classList.contains(phase)) { dot.className = `run-dot ${phase}`; dot.title = phase; dot.setAttribute('aria-label', phase); }
 }
 
 function renderRun() {
@@ -2582,6 +2592,7 @@ function renderRun() {
   if (runState) runState.hidden = !r;
   if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps }));
   renderStatsDock(running ? s : null);
+  syncRunDot();
   renderRunLog();
 }
 

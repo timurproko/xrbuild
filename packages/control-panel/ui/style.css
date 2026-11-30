@@ -50,7 +50,9 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* The publication tag sits centred on the right and keeps the shared job-state colors and animation. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
 .proj .published .state { font-size: .66rem; padding: 2px 8px; }
-.run-dot { display: block; width: 9px; height: 9px; border-radius: 50%; animation: blink 1.4s ease-in-out infinite; }
+/* Steady while running like the header status; only starting and stopping blink. */
+.run-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
+.run-dot:is(.launching, .stopping) { animation: blink 1.4s ease-in-out infinite; }
 .run-dot.launching { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* the header run status colours: starting yellow, */
 .run-dot.running { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }  /* running green, */
 .run-dot.stopping { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }  /* stopping red */

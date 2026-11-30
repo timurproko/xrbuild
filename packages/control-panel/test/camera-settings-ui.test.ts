@@ -29,7 +29,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const flatMode = \(p\) => appRunOption\('flat', p\)/);
   assert.match(app, /const fullscreenMode = \(p\) => appRunOption\('fullscreen', p\)/);
   assert.match(style, /\.run-dot\.running \{ background: var\(--ok\); box-shadow: 0 0 0 3px var\(--ok-soft\); \}/);
-  assert.match(app, /const phase = r\.phase === 'stopping' \? 'stopping' : r\.phase === 'starting' \? 'launching' : 'running'/);
+  assert.match(app, /return tone === 'live' \? 'running' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(app, /const workflowTabs = m \? `<div class="project-workflow-tabs xrb-tabs"[\s\S]*data-surface="display"[\s\S]*>Develop<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /platformField\(m, surface\)/);
