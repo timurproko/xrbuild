@@ -8,25 +8,43 @@
         "label": "Theme",
         "options": [
           {
-            "value": "default",
+            "value": "accent",
             "label": "Default"
           },
           {
-            "value": "accent",
-            "label": "Accent"
+            "value": "default",
+            "label": "Classic"
+          },
+          {
+            "value": "glass",
+            "label": "Glass"
+          },
+          {
+            "value": "hardware",
+            "label": "Hardware"
           }
         ],
-        "default": "default"
+        "default": "accent"
+      },
+      "accentColor": {
+        "type": "color",
+        "label": "Color",
+        "default": "#4a7dff",
+        "when": {
+          "theme": "accent"
+        }
       }
     }
   },
   "componentLibraries": {
     "bundled:ui-kit": {
       "props": {
-        "theme": "theme"
+        "theme": "theme",
+        "accentColor": "accentColor"
       },
       "defaults": {
-        "theme": "default"
+        "theme": "accent",
+        "accentColor": "#4a7dff"
       }
     }
   },

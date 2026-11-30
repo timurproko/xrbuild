@@ -201,7 +201,8 @@ export function hexToHsv(hex){const n=parseInt(String(hex).replace('#',''),16),r
 export function hsvToHex(h,s,v){const f=n=>{const k=(n+h/60)%6;return Math.round(255*(v-v*s*Math.max(0,Math.min(k,4-k,1))));};return'#'+[f(5),f(3),f(1)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 let activeColor=null;
 export function closeColorPopover(){activeColor?.close();}
-export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=()=>{}}={}){
+/** Opens under the swatch from its left edge (`align: 'end'` lines up the right edges instead). The hex field has a Copy/Paste menu. */
+export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=()=>{},align='start'}={}){
  // A second click on the same swatch closes its popover instead of reopening it.
  if(activeColor?.anchor===anchor){activeColor.close();return null;}
  closeColorPopover();
@@ -221,11 +222,24 @@ export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=
  hue.addEventListener('input',()=>{h=Number(hue.value);paint(true);});
  hex.addEventListener('input',()=>{const text=hex.value.trim();if(/^#?[0-9a-f]{6}$/i.test(text)){[h,s,v]=hexToHsv(text.startsWith('#')?text:'#'+text);paint(true);}});
  hex.addEventListener('blur',()=>{hex.value=current;});
+ // Right-click the hex field: Copy puts the colour on the clipboard, Paste takes a #rrggbb (or rrggbb) from it.
+ const menu=doc.createElement('div');menu.className='menu xrb-color-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Color value');menu.hidden=true;
+ menu.innerHTML='<button type="button" role="menuitem" data-color-menu="copy">Copy</button><button type="button" role="menuitem" data-color-menu="paste">Paste</button>';
+ pop.append(menu);
+ const hideMenu=()=>{menu.hidden=true;};
+ hex.addEventListener('mousedown',e=>{if(e.button===2)e.preventDefault();});
+ hex.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();menu.hidden=false;positionFloating(menu,{x:e.clientX,y:e.clientY});menu.querySelector('button').focus();});
+ menu.addEventListener('click',async e=>{const action=e.target.closest('[data-color-menu]')?.dataset.colorMenu;if(!action)return;hideMenu();
+  if(action==='copy'){await doc.defaultView.navigator.clipboard?.writeText(current).catch(()=>{});hex.focus();return;}
+  const text=String(await doc.defaultView.navigator.clipboard?.readText().catch(()=>'')??'').trim();
+  if(/^#?[0-9a-f]{6}$/i.test(text)){[h,s,v]=hexToHsv(text.startsWith('#')?text:'#'+text);paint(true);hex.value=current;}hex.focus();});
+ menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hideMenu();hex.focus();}});
+ pop.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target))hideMenu();});
  const outside=e=>{if(!pop.contains(e.target)&&!anchor.contains(e.target))close();};
  const key=e=>{if(e.key==='Escape'||e.key==='Enter'&&e.target===hex){e.preventDefault();close();anchor.focus();}};
  doc.addEventListener('pointerdown',outside,true);pop.addEventListener('keydown',key);
  function close(){if(activeColor?.pop!==pop)return;activeColor=null;doc.removeEventListener('pointerdown',outside,true);pop.remove();onClose(current);}
- activeColor={pop,anchor,close};paint(false);openFloating(pop,{anchor,align:'end',focus:false});area.focus();
+ activeColor={pop,anchor,close};paint(false);openFloating(pop,{anchor,align,focus:false});area.focus();
  return activeColor;
 }
 /** Re-render a dropdown button after its value changed in code. */

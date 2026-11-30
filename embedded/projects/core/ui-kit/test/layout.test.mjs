@@ -11,7 +11,7 @@ const all=state=>{const controls=[];state.app.scene.updateMatrixWorld(true);stat
 test('public entry exports scene and controls without running the showcase',async()=>{
  const state=await componentApp(root,{entry:'index.ts'});assert.equal(typeof state.exports.UiKitScene,'function');
  for(const name of ['Board','Button','Slider','Switch','Segmented','Dial','Trackball','Dialog','Label','Icon','GlassEdge'])assert.equal(typeof state.exports[name],'function',name);
- assert.equal(state.exports.uiKitTheme.defaultTheme,'default');assert.equal(typeof state.exports.UiKitThemeProvider,'function');
+ assert.equal(state.exports.uiKitTheme.defaultTheme,'accent');assert.equal(typeof state.exports.UiKitThemeProvider,'function');
  assert.equal(state.app,undefined);assert.equal(state.pending.size,0);assert.deepEqual(state.calls,[]);
 });
 test('relocated public entry resolves core metadata without checkout-relative traversal',async t=>{
@@ -22,10 +22,10 @@ test('relocated public entry resolves core metadata without checkout-relative tr
  await fs.cp(path.join(root,'src'),path.join(relocated,'src'),{recursive:true});
  const state=await componentApp(relocated,{entry:'index.ts'});
  assert.equal(typeof state.exports.UiKitScene,'function');
- assert.deepEqual(Array.from(state.exports.componentLibrary.parameters.theme.options,option=>option.value),['default','accent']);
+ assert.deepEqual(Array.from(state.exports.componentLibrary.parameters.theme.options,option=>option.value),['accent','default','glass','hardware']);
  assert.equal(state.app,undefined);assert.equal(state.pending.size,0);assert.deepEqual(state.calls,[]);
 });
-for(const theme of ['default','accent'])test(`${theme} component composition retains authored layout, axes, dialog and Interactable policy`,async()=>{
+for(const theme of ['default','accent','glass','hardware'])test(`${theme} component composition retains authored layout, axes, dialog and Interactable policy`,async()=>{
  const state=await componentApp(root);try{
  const {UiKitScene}=await state.importEntry();state.handle.update(React.createElement(UiKitScene,{theme}));await new Promise(r=>setTimeout(r,35));
  const controls=all(state),find=title=>controls.find(c=>c.title.text===title);

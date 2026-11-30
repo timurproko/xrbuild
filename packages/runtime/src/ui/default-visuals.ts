@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Label } from './label.ts';
 import { Icon } from './icon.ts';
 import type { ButtonOptions } from './button.ts';
-import { COLORS, material, roundedBox, roundedDisc, disc } from './theme.ts';
+import { COLORS, material, roundedBox, roundedDisc, disc, ROUND_ICON_SIZE } from './theme.ts';
 import { styleMesh, type VisualRole } from './visual-theme.ts';
 
 export const boxVisual = (role: VisualRole, w: number, h: number, d: number, r: number, m: THREE.MeshStandardMaterial, bevel?: number) =>
@@ -19,7 +19,7 @@ export function buttonVisual(options: ButtonOptions, w: number, h: number, depth
   const base = pill ? boxVisual('buttonWellPill', w + 0.008, h + 0.008, 0.004, (h + 0.008) / 2, material(COLORS.well)) : roundVisual('buttonWellRound', w / 2 + 0.004, 0.004, material(COLORS.well));
   const cap = new THREE.Group(), capMaterial = material(COLORS.cap, { roughness: 0.35 });
   const capMesh = pill ? boxVisual('buttonPill', w, h, depth, h / 2, capMaterial) : roundVisual('buttonRound', w / 2, depth, capMaterial);
-  const glyph = !pill && options.icon ? new Icon(options.icon, { size: 0.022, stroke: options.iconStroke }) : new Label(options.text, { size: pill ? 0.0085 : 0.019, tone: 'onCap', weight: pill ? 600 : 900 });
+  const glyph = !pill && options.icon ? new Icon(options.icon, { size: ROUND_ICON_SIZE, stroke: options.iconStroke }) : new Label(options.text, { size: pill ? 0.0085 : 0.019, tone: 'onCap', weight: pill ? 600 : 900 });
   glyph.position.z = depth + 0.0003; cap.add(capMesh, glyph); cap.position.z = rest;
   return { base, cap, capMaterial };
 }
@@ -37,7 +37,8 @@ export function segmentVisual(text: string, x: number, w: number, h: number, dep
 }
 export function sliderVisual(length: number, steps: number | null, trackH: number, trackD: number, handleW: number, handleH: number, handleD: number, handleZ: number) {
   const root = new THREE.Group(), handle = new THREE.Group(), handleMaterial = material(COLORS.cap, { roughness: 0.4 });
-  const track = boxVisual('sliderTrack', length + trackH, trackH, trackD, trackH / 2, material(COLORS.track));
+  // A matte channel: the stepped and continuous sliders read as one colour wherever they sit on screen.
+  const track = boxVisual('sliderTrack', length + trackH, trackH, trackD, trackH / 2, material(COLORS.track, { roughness: 0.95, metalness: 0 }));
   const fill = styleMesh(new THREE.Mesh(new THREE.BufferGeometry(), material(COLORS.accent)), 'sliderFill', { shape: 'empty', args: [] }); fill.visible = !steps;
   root.add(track, fill);
   if (steps) for (let i = 0; i < steps; i++) {
