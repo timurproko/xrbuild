@@ -50,7 +50,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
   }
   function retire(s, reason = '') {
     if (!s || current !== s || s.retired) return;
-    s.retired = true; s.pending = null; clearInterval(s.heartbeat); clearInterval(s.pingTimer); clearTimeout(s.syncTimer); clearTimeout(s.freshness); s.socket?.close(); view.clearSession();
+    s.retired = true; s.pending = null; view.setFrozen?.(false); clearInterval(s.heartbeat); clearInterval(s.pingTimer); clearTimeout(s.syncTimer); clearTimeout(s.freshness); s.socket?.close(); view.clearSession();
     for (const listener of lifecycle) listener({ phase: 'retired', reason, epoch: s.epoch, sessionId: s.sessionId });
     onStatus({ phase: reason ? 'failed' : 'stopping', reason, epoch: s.epoch, sessionId: s.sessionId });
   }
@@ -201,7 +201,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     get active() { return !!current && !current.retired; },
     get paused() { return !!current?.paused && !current.retired; },
     /** Freezes the preview on its last hands while the session keeps acquiring; Resume draws live frames again. */
-    setPaused(value) { const s = current; if (!s || s.retired) return; s.paused = !!value; clearTimeout(s.freshness); if (!s.paused) s.lastFresh = now(); },
+    setPaused(value) { const s = current; if (!s || s.retired) return; s.paused = !!value; clearTimeout(s.freshness); view.setFrozen?.(s.paused); if (!s.paused) s.lastFresh = now(); },
     get stopping() { return !!current?.retired && !current.unresolved; },
     get blocked() { return !!current?.unresolved; },
     recordingSource() { const s = current; return s && !s.retired && s.accepted && view.profile ? { kind: 'xrbuild-hand-session', version: 1, source: { owner: s.source.owner, id: s.source.id, ...(s.source.version ? { version: s.source.version } : {}) }, sessionId: s.sessionId, epoch: s.epoch, profile: view.profile, frameSpace: 'panel-metres', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', axes: 'x-right,y-up,z-viewer' } : null; },
