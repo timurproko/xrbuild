@@ -2,7 +2,14 @@
 
 ## Context
 
-See `proposal.md` for motivation. This is a plan, not an implemented pipeline. Public source inspection grounds the following seams:
+See `proposal.md` for motivation. The person approved the architecture and authorized only slice 1 in this PR. The remainder below is a roadmap, not an implemented pipeline.
+
+### Recorded approval and current scope
+
+- **Approved decision 1:** correction runs in-process as a trusted synchronous TypeScript module at `HandFrameIngress`, with a soft 2 ms callback/validation allowance and latched raw-skeleton bypass on failure. The same-thread non-preemptive limitation is accepted.
+- **Approved decision 2:** with correction on, SDK per-axis One Euro and prediction are skipped; the correction plugin owns both constrained smoothing and display-time prediction, and computed pinch/grab use corrected joints. Off retains today's processing exactly.
+- **Required follow-up, not delivered here:** the parallel refiner (`@app/runtime/hand-refiner`, `refineHandStep`, public PR 91) returns corrected capture-time joints/provenance/residuals only. It does NOT yet satisfy the plugin's smoothing/display-time-prediction responsibility. Implement and benchmark that temporal adapter before enabling correction, after refiner PR 91 and benchmark PR 90 merge. This PR must not present capture-only refinement as a complete enabled plugin.
+- **Current PR scope:** declaration/settings parser, passive catalog and checked static module closure, immutable capture contract/types/validators, documentation and focused tests. No ingress calls, callback budget enforcement, SDK behavior change, settings UI, run loader, replay, mesh or packaging integration. Public source inspection grounds the following seams:
 
 - `packages/runtime/src/hand-source.ts`: `HandFrameIngress.push` currently calls `prepareHandFrame` then `HandInput.push`. Native and browser joint adapters already converge here; Hands uses it through `ui/hands-stream.js`.
 - `packages/runtime/src/hands.ts`: 21 independent XYZ One Euro filters, guarded per-axis velocity and up to 50 ms prediction; pinch/curl classification uses adjusted incoming joints, not display-predicted joints. Native pinch is off by default, native grab on. Scores gate a hand at 11 supported joints; zero-score joints still have finite coordinates.
@@ -19,9 +26,9 @@ See `proposal.md` for motivation. This is a plan, not an implemented pipeline. P
 
 ## Decisions
 
-### 1. Execution location — approval decision, not an implicit implementation choice
+### 1. Execution location — approved in-process module
 
-**Recommendation for approval: a trusted, synchronous TypeScript-authored module, built to a contained browser-compatible ES module and run inside the consuming runtime at ingress.** This avoids another IPC/HTTP round trip before interaction, works for every admitted provider, and permits a pure dependency-light adapter around the parallel refiner. It is NOT safe containment for a hanging or malicious plugin. Approval must explicitly accept the non-preemptive timeout limitation below. If hard interruption is required, choose the external-worker alternative and revise this plan before implementation.
+**Approved: a trusted, synchronous TypeScript-authored module, built to a contained browser-compatible ES module and run inside the consuming runtime at ingress.** This avoids another IPC/HTTP round trip before interaction, works for every admitted provider, and permits a pure dependency-light adapter around the parallel refiner. It is NOT safe containment for a hanging or malicious plugin. The person accepted the non-preemptive timeout limitation. The alternatives below retain the decision's evidence; no execution integration is included in slice 1.
 
 | Option | Repository timing evidence and incremental cost | Trade-off |
 | --- | --- | --- |
@@ -45,12 +52,13 @@ provider calibration/panel conversion
  -> HandInput.push in corrected-input mode
       no independent XYZ One Euro; no XYZ velocity extrapolation
       compute pinch and curl grab from corrected adjusted capture pose
- -> HandInput.sample (age/grace only, no spatial prediction)
+ -> correction.sample(target display time), plugin-owned constrained prediction
+ -> HandInput.sample (age/grace, no independent SDK spatial prediction)
  -> interaction/pointer and common scene mapping
  -> copy of same final panel-space pose -> existing optional mesh fitter
 ```
 
-V1 deliberately bypasses **both** SDK One Euro filtering and prediction while correction is successfully active. Applying independent joint filters or prediction after a constrained solve can stretch bones again. The module owns any temporal stabilization in its own constrained representation at capture cadence. We do not claim its first implementation supplies prediction or equal display-time latency. No generic second projection is added: that would require a shared rig/constraint model that core does not currently have. Constraint-space smoothing/prediction is a future separately approved contract, not a hidden postpass. Uniform wrist-relative size preserves corrected length ratios, with all lengths scaled by the user's size.
+The approved enabled policy bypasses **both** SDK One Euro filtering and prediction. Applying independent joint filters or prediction after a constrained solve can stretch bones again. The correction plugin MUST supply its own constraint-preserving smoothing at capture cadence and display-time prediction through `sample({token,samplePageMs})`; the SDK must not silently substitute its axis filters. `process` returns a corrected capture pose; `sample` returns a separately time-labelled pose without refreshing evidence or capture-count gestures. Sampling does not create new observations or alter capture debounce. The temporal adapter and sample validation/reset/budget integration are REQUIRED follow-up work: `refineHandStep` currently solves capture-time anatomy only. No such adapter or sampling implementation is added in this slice. Uniform wrist-relative size/offset applies once to both capture and sampled corrected poses. A future ingress integration must consume the plugin sample before interaction/mesh, rather than call a second independent SDK predictor.
 
 None/off follows today's `prepareHandFrame -> HandInput.push -> sample` unchanged, including constructor filter/gesture options, native grab policy and grace behavior. Do not implement disabled mode by using new options with approximately equivalent defaults. Active correction overrides author axis-smoothing/prediction and native-gesture choices only for that corrected stream; explicit status/API identifies the policy without adding user-facing tuning switches.
 
@@ -60,14 +68,14 @@ Correction v1 preserves wrist position, hand IDs, handedness, order, count and c
 
 ### 3. Version-one module contract
 
-The following shapes describe the new contract, not code added by this PR:
+Slice 1 publishes the contract at `@app/runtime/hand-correction`, with capture validation/copy/freeze helpers. It does not load a module or invoke this interface in a running app.
 
-- `create({version:1, settings, settingsVersion}) -> instance`; synchronous `process(input) -> output`, `reset(context)`, `dispose()`. No asynchronous per-frame return, model loading, network or DOM work in callbacks. Creation/import happens outside frame processing. Pure module imports have no acquisition side effects; a selected module is trusted installed code.
-- Input: read-only owned snapshot in panel-centred metres, 21 ordered joint XYZ and exact provider scores per hand; native evidence accessible read-only; raw provider ID/clock stamps plus mapped `capturePageMs`, arrival page time, mapping uncertainty (null if unknown), provider/session identity, epoch, source sequence, ingress generation, geometry generation and correction configuration generation. Optional existing per-joint observation support/last-supported mapped capture time is separate from scores. Per-camera/depth quality is unknown unless a future negotiated provider extension supplies it.
-- Output: exactly matching identity token and hand set, 21 finite corrected XYZ per hand, same wrist, and exactly 21 joint provenance entries. No new hands, ID reassignment, native-field edits, gesture flags, timestamps, score changes or mesh output. The core owns/validates/copies returned arrays before publishing them; mutation of input/output after return cannot alter SDK or recorder state.
+- `create({version:1, settings, settingsVersion}) -> instance`; synchronous `process(input) -> captureOutput`, `sample({token,samplePageMs}) -> sampledOutput`, `reset(context)`, `dispose()`. Both smoothing and display-time prediction belong to this plugin interface. The standalone refiner core is only one component of its future adapter. No asynchronous per-frame return, model loading, network or DOM work in callbacks. Creation/import happens outside frame processing. Pure module imports have no acquisition side effects; a selected module is trusted installed code.
+- Input: read-only owned snapshot in panel-centred metres, 21 ordered joint XYZ and exact provider scores per hand; the original native packet/signals are retained outside this editable skeleton contract, not rewritten by outputs; raw provider ID/clock stamps plus mapped `capturePageMs`, arrival page time, mapping uncertainty (null if unknown), provider/session identity, epoch, source sequence, ingress generation, geometry generation and correction configuration generation. Optional existing per-joint observation support/last-supported mapped capture time is separate from scores. Per-camera/depth quality is unknown unless a future negotiated provider extension supplies it.
+- Output: exactly matching identity token and hand set, 21 finite corrected XYZ per hand, same wrist, and exactly 21 joint provenance entries. No new hands, ID reassignment, native-field edits, gesture flags, capture timestamp edits, score changes or mesh output. Capture results preserve the wrist; a separately labelled display sample can predict wrist motion without overwriting capture evidence. The core owns/validates/copies returned arrays before publishing them; mutation of input/output after return cannot alter SDK or recorder state.
 - Joint provenance: `kind: unchanged | constrained | inferred | held`, bounded reason code, raw-to-corrected displacement in metres and nullable constraint residual in metres. `held` additionally identifies the original supporting source sequence/capture time; it cannot be later than current input. Core verifies unchanged means identical, computes displacement itself, and checks all provenance bounds. Mixed constraints with imputation use `inferred`/`held`, not `unchanged`. Diagnostic residuals are never measurement confidence.
 - Acquisition evidence: retain exact provider scores, whether this capture actually observed a joint, and last-supported capture time; unknown stays null. Inferred/held coordinates with raw score zero remain unsupported with ageing or unknown evidence. Even a constrained observed joint retains the provider's score and original supporting time, not solve completion time.
-- Core attaches state `off | preparing | active | bypassed | failed`, correction owner/id/version/content hash, configuration generation and timing (`durationMs`, completion time on page clock). Time spent solving is not added to or substituted for capture time. Consumers distinguish corrected capture coordinates from a predicted display-time pose; v1 does not predict.
+- Core attaches state `off | preparing | active | bypassed | failed`, correction owner/id/version/content hash, configuration generation and timing (`durationMs`, completion time on page clock). Time spent solving is not added to or substituted for capture time. Consumers distinguish corrected capture coordinates from the plugin's display-time sample. The contract assigns prediction to the plugin, but slice 1 and the capture-only refiner do not implement it.
 
 Do not add these fields to HANDS v2 or native ABI, or overload a float score. They are renderer-side companion metadata on the new processing snapshot/optional SDK fields. A negotiated future mesh metadata capability can expose correction provenance; old mesh v1/v2 continue receiving their existing XYZ/evidence contract, now from the corrected final SDK sample. No fitter upgrade is required just to fit corrected XYZ.
 
@@ -83,7 +91,7 @@ Mode/configuration changes and active-to-failure bypass atomically release held 
 
 No selected/enabled plugin means no import, callback or correction copy on the legacy path. Preparing/missing/incompatible/failed correction uses current validated provider input through the legacy pipeline, with a compact existing-layer reason; never another plugin/source. Selection and intended on/off remain saved. Applied is acknowledged only at a frame boundary for the matching run, preset and correction generation, not merely after a save/import.
 
-Proposed v1 soft per-frame wall allowance: **2 ms for the complete process callback plus output validation**, core-owned, not an extra slider or plugin-provided infinite timeout. This is provisional approval scope to be checked on the real module, not a measured capability. If a callback returns after allowance, throws, returns a Promise, modifies input, changes IDs/count/wrist, or supplies malformed output/provenance, discard the whole corrected frame, reset/retire that instance and enter latched failed-bypass on the current raw frame. No partial corrected/raw hand mix, no queue, no automatic retry on every frame. Retrying through the existing failed-layer Retry, a new valid configuration or a new run creates a fresh fenced instance. A failing reset/dispose also retires the instance, with bounded errors and no further callbacks.
+Approved v1 soft allowance: **2 ms for each complete process/sample callback plus its output validation**, core-owned, not an extra slider or plugin-provided infinite timeout. Benchmark total capture/render cost as well; this is an approved allowance, not a measured capability. Slice 1 publishes the constant only, without invoking callbacks or enforcing a running budget. If a callback returns after allowance, throws, returns a Promise, modifies input, changes IDs/count or the capture-result wrist, or supplies malformed output/provenance, discard the whole corrected frame, reset/retire that instance and enter latched failed-bypass on the current raw frame. No partial corrected/raw hand mix, no queue, no automatic retry on every frame. Retrying through the existing failed-layer Retry, a new valid configuration or a new run creates a fresh fenced instance. A failing reset/dispose also retires the instance, with bounded errors and no further callbacks.
 
 **A synchronous infinite loop cannot be timed out on the same thread.** Measuring elapsed time only discards an overrun after return; a timer/AbortSignal cannot preempt it. Import/creation has the same trusted-code limitation. Async loading can retire a late completion after a proposed 3 s preparation deadline, but cannot interrupt synchronous module evaluation. Do not describe these as hard deadlines or guarantee uninterrupted interaction for hostile/hung modules. Requiring that guarantee rejects this recommendation in favor of contained external execution.
 
@@ -120,7 +128,7 @@ Example **proposed** `xrb-plugin.json` member (no proprietary implementation emb
 }
 ```
 
-One local declaration per plugin, stable catalog owner plus local ID (for example `workspace:example/anatomy`), same enabled/origin conflict behavior as `handMesh` and `handProviders`. Runtime code is a plugin-shipped module, not a provider DLL or mesh executable. Validate bounded metadata and a regular unlinked contained module and its complete statically declared relative dependency closure; no absolute/traversing/link escapes, bare/remote imports, dynamic arbitrary imports, native addons or ambient runtime search. Discovery reads metadata/stats only, never imports/builds/installs/acquires. Content hashes bind snapshots; checks are not a sandbox. Bundling rejects nonportable closure/dependencies before activation.
+One local declaration per plugin, stable catalog owner plus local ID (for example `workspace:example/anatomy`), same enabled/origin conflict behavior as `handMesh` and `handProviders`. Runtime code is a plugin-shipped module, not a provider DLL or mesh executable. Validate bounded metadata and a regular unlinked contained module and its complete statically declared relative dependency closure; no absolute/traversing/link escapes, bare/remote imports, dynamic arbitrary imports, native addons or ambient runtime search. Discovery reads metadata/stats and bounded static source syntax only, never evaluates/builds/installs/acquires. Content hashes bind snapshots; checks are not a sandbox. Bundling rejects nonportable closure/dependencies before activation.
 
 Use the mesh schema's limits: at most eight boolean/bounded-number/select settings, defaults mandatory, select options 1–16, 2 KiB values, section bound 8 KiB. Do not reuse the mesh `program` or its preparation/job semantics. Core selects fixed stage order and failure policy; plugins cannot declare arbitrary order or bypass switches.
 
@@ -138,7 +146,7 @@ Hosted Desktop/headset packages, source exports and browser publications include
 
 ### 9. Touched contract drift and delta ownership
 
-The three delta files in this change are normative proposals; main specs are not edited now.
+The two delta files in this change cover ONLY the published capture/module contract and passive declaration/discovery. The previously proposed runtime/profile/replay/package deltas are deferred to their owning slices; they must not be finalized as delivered by this first slice. Main specs are not edited here. The following list retains the later slices' intended delta ownership.
 
 - `hand-input`: qualify unchanged/default behavior by correction off; make correction-before-user-size and computed gesture semantics explicit; preserve native evidence; add optional raw/corrected/provenance without changing provider wire. Mesh remains input-neutral relative to whichever skeleton mode is active.
 - `hand-postprocessing`: add separate correction contract, selection, checked module and soft failure semantics. Preserve mesh-only output and independent supervision. Reconcile `Mesh selection per hand preset`, whose last scenario currently incorrectly excludes offline mesh packages, with existing `Excluded contexts remain skeleton-only` and `Supervised local desktop lifecycle` hosted-package support. Scope the browser exclusions to mesh.
@@ -149,7 +157,7 @@ The three delta files in this change are normative proposals; main specs are not
 
 ### 10. Small pull-request sequence
 
-The current PR is **planning only**. No boxes are completed. After approval, execute six dependency-ordered slices, each as a separately scoped draft PR with its own OpenSpec change for that slice; do not link several implementation PRs to this umbrella change's finalization marker. Narrow/replace the umbrella execution checklist with approval before using it as an implementation PR. No code starts solely because this planning PR exists.
+The person authorized **only slice 1 in this PR**. Its narrowed proposal/specs/tasks and PR outcome cover that declaration/contract foundation; the architecture below is retained for later tasks. Slices 2–6 remain separate tasks/changes after refiner PR 91 and benchmark PR 90 merge. They are not current implementation checkboxes or acceptance claims.
 
 | Slice / outcome | Narrow code boundary and focused acceptance |
 | --- | --- |
@@ -165,7 +173,7 @@ No slice promises proprietary fitter tuning, physical hardware proof or algorith
 ## Risks / Trade-offs
 
 - [Renderer blocking/hung trusted module] -> Explicit non-preemptive limitation and approval gate; benchmark real module, latch overruns off; require external containment if hard interruption is necessary.
-- [Less prediction and potentially higher apparent motion lag when on] -> Deliberately trade axis prediction for constraint preservation in v1; compare enabled/disabled latency and jitter honestly, no hidden extra filter.
+- [Capture-only core mistaken for complete temporal stabilization] -> Require the plugin-owned constrained smoothing/display-time prediction adapter before activation; compare latency and jitter honestly rather than silently restoring SDK axis filters.
 - [Native/computed gesture change and automatic bypass can release a hold] -> Explicit corrected gesture policy; all mode changes release without click and restart capture-count debounce; off remains baseline.
 - [Plausible inferred joints mistaken for evidence] -> Preserve raw score/support/age; per-joint inferred/held provenance, no confidence inflation, no correction-based hand admission.
 - [Different existing mesh policies distort cross-consumer comparisons] -> Preserve them for exact off-path compatibility, disclose both, use matched policies in isolated fixtures, and seek separate approval for production parity repair. Existing wall-benchmark 7% fast unavailability and severe-articulation >80% are limitations, not solved anatomy or real fitter rates.
@@ -174,7 +182,7 @@ No slice promises proprietary fitter tuning, physical hardware proof or algorith
 
 ## Migration Plan
 
-1. Get explicit approval of execution location/non-preemptive allowance and correction-on filter/gesture policy; present production mesh parity repair as a separate approval decision. The brief requests these decisions as a plan; this document does not choose on the person's behalf.
+1. Execution location/non-preemptive allowance and plugin-owned smoothing/prediction/computed gestures are approved. Deliver only the declaration/contract slice now; production mesh parity repair remains a separate approval decision.
 2. Land scoped slices disabled by default; old presets, raw recordings and consumers behave unchanged. Do not auto-enable the parallel refiner merely because it is installed.
 3. Use fake identity/constrained/throwing/overrun modules and raw replay first, then adapter-level real-module timing. Refuse activation/release claims if targets are missed; revisit execution location instead of hiding stalls.
 4. Check focused fixtures: fixed-bone variance before/after, partial support, still jitter, fast/reversal articulation, pinch/fist, crossing/reused IDs, empty/stale/Stop mid-hold, geometry and settings fences. Replay "truth" is provider interpolation, not independent anatomical ground truth. Report maximum length deviation after sampling/user scaling as well as timing P50/P95/P99 and bypass counts.
