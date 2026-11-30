@@ -28,7 +28,7 @@
       },
       "accentColor": {
         "type": "color",
-        "label": "Accent color",
+        "label": "Color",
         "default": "#4a7dff",
         "when": {
           "theme": "accent"

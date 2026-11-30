@@ -960,7 +960,8 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   [l.sections[index], l.sections[to]] = [l.sections[to], l.sections[index]];
   await saveLayout(l);
 }));
-addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, #project-tools, .dropdown')) closeMenu(); });
+// A colour swatch opens its own popover (a .menu) on this same click; closing menus here would hide it at once.
+addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, #project-tools, .dropdown, [data-component-color]')) closeMenu(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);

@@ -168,12 +168,12 @@ In every theme a round Button's icon SHALL be 90 % of its former 22 mm size, and
 
 ### Requirement: Accent colour is adjustable
 
-The Accent theme SHALL be buildable around any `#rrggbb` accent colour, keeping its id, so bodies and the selected key take that colour, hover and press a lighter tint of it, and the slider fill a half-white blend. The default colour SHALL reproduce Accent exactly. The UI Kit app SHALL expose that colour as an Accent color setting shown only while Accent is chosen.
+The Accent theme SHALL be buildable around any `#rrggbb` accent colour, keeping its id, so bodies and the selected key take that colour, hover and press a lighter tint of it, and the slider fill a half-white blend. The default colour SHALL reproduce Accent exactly. The UI Kit app SHALL expose that colour as a Color setting shown only while Accent is chosen.
 
 #### Scenario: Orange accent
-- **WHEN** the UI Kit app runs with Accent and the Accent color `#ff6a3d`
+- **WHEN** the UI Kit app runs with Accent and the Color `#ff6a3d`
 - **THEN** every Accent body, the selected key and the lit dial tick are orange, with unchanged layout and interaction
 
 #### Scenario: Other themes
 - **WHEN** Glass, Hardware or Default is chosen
-- **THEN** the Accent color setting is hidden and has no effect
+- **THEN** the Color setting is hidden and has no effect

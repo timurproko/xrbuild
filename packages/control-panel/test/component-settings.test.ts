@@ -17,7 +17,7 @@ test('typed declarations match UI Kit registration and consumer defaults without
   const kit = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/ui-kit/app.json'), 'utf8'));
   const launcher = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/launcher/app.json'), 'utf8'));
   // UI Kit declares the theme choice and Accent's colour, shown only for Accent.
-  assert.deepEqual(kit.componentLibrary, { parameters: { ...library.parameters, accentColor: { type: 'color', label: 'Accent color', default: kitTheme.accentColor, when: { theme: 'accent' } } } });
+  assert.deepEqual(kit.componentLibrary, { parameters: { ...library.parameters, accentColor: { type: 'color', label: 'Color', default: kitTheme.accentColor, when: { theme: 'accent' } } } });
   assert.equal(kit.componentLibrary.parameters.theme.default, kitTheme.defaultTheme);
   assert.equal(launcher.componentLibraries['bundled:ui-kit'].defaults.theme, launcherTheme.defaultTheme);
   // UI Kit consumes its own library, so its Settings tab chooses the theme it shows when run.

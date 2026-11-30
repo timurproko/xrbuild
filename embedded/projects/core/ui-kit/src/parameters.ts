@@ -7,6 +7,6 @@ export const componentLibrary = {
   parameters: {
     theme: { type: 'choice', label: 'Theme', options: uiKitThemeChoices, default: uiKitTheme.defaultTheme },
     // Shown in Settings only while Accent is chosen.
-    accentColor: { type: 'color', label: 'Accent color', default: uiKitTheme.accentColor, when: { theme: 'accent' } },
+    accentColor: { type: 'color', label: 'Color', default: uiKitTheme.accentColor, when: { theme: 'accent' } },
   },
 } as const satisfies ComponentLibrary;
