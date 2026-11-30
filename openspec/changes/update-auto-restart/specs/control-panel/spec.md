@@ -108,7 +108,7 @@ The Hands Display widget SHALL show the active mesh layer's choice disabled and 
 
 ### Requirement: One run control per header
 
-Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so the status no longer follows the maintenance labels and neither part moves as the state changes. Its captions SHALL be short lifecycle words (idle before any run, starting, running, stopping, stopped, and on Hands waiting, no hands, stalled, dropped, busy, cleanup and failed), with an app or provider name only in the hover text, and the status SHALL be as wide as the longest caption with the caption centred. The status SHALL be coloured yellow while starting, green while running, red while stopping or failed and muted when idle, and the running app's dot in the Apps list SHALL use the same colours.
+Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so the status no longer follows the maintenance labels and neither part moves as the state changes. Its captions SHALL be short lifecycle words (ready before any run, starting, running, stopping, stopped, and on Hands waiting, no hands, stalled, dropped, busy, cleanup and failed), with an app or provider name only in the hover text, and the status SHALL be as wide as the longest caption with the caption centred. The status SHALL be coloured yellow while starting, green while running, red while stopping or failed and muted when idle, and the running app's dot in the Apps list SHALL use the same colours.
 
 #### Scenario: Starting an app
 

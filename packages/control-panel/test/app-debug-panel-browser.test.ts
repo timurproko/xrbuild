@@ -63,7 +63,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]')).map(t=>t.textContent.trim())`), ['Develop','Settings','Publish','Build']);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
-    await wait(`document.querySelector('#run-state').textContent==='idle'`);
+    await wait(`document.querySelector('#run-state').textContent==='ready'`);
     assert.equal(await evaluate(`document.querySelectorAll('#detail #act-debug').length`), 0);
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 5);
     assert.doesNotMatch(await evaluate(`document.querySelector('#run-debug').textContent`), /No app is running/);
@@ -301,7 +301,7 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     await navigate(server.url + 'debug/', `!!document.querySelector('#debug-start-stop svg') && !document.querySelector('#debug-root').hidden`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start', 'background Start is independent of Apps selection');
-    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'idle');
+    assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'ready');
     assert.equal(await evaluate(`document.querySelector('#debug-live-state').previousElementSibling.id`), 'update-chip', 'status stays after the fixed maintenance slots');
     await evaluate(`for(const e of document.querySelectorAll('.xrb-app-bar [data-maintenance]'))e.hidden=false`);
     assert.ok(await evaluate(`(()=>{const r=document.querySelector('#debug-live-state').getBoundingClientRect();return Array.from(document.querySelectorAll('.xrb-app-bar [data-maintenance]')).every(e=>e.getBoundingClientRect().right<r.left)})()`), 'status follows restart, rebuild and update when all are shown');

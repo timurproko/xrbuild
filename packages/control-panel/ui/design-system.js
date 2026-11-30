@@ -246,9 +246,9 @@ export function installDropdowns(root=document){
 
 /** Shared lowercase lifecycle captions; source names are formatted separately. */
 export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null } = {}) {
-  if (phase === 'idle') return startedMs ? 'stopped' : 'idle';
+  if (phase === 'idle') return startedMs ? 'stopped' : 'ready';
   if (phase === 'starting' && pageFps != null) return 'running';
-  return ({ 'not-started': 'idle', starting: 'starting', waiting: 'waiting', running: 'running', 'no-hands': 'no hands', rejected: 'dropped', stalled: 'stalled', stopping: 'stopping', stopped: 'stopped', failed: 'failed', cleanup: 'cleanup', occupied: 'busy' })[phase] ?? 'idle';
+  return ({ 'not-started': 'ready', starting: 'starting', waiting: 'waiting', running: 'running', 'no-hands': 'no hands', rejected: 'dropped', stalled: 'stalled', stopping: 'stopping', stopped: 'stopped', failed: 'failed', cleanup: 'cleanup', occupied: 'busy' })[phase] ?? 'ready';
 }
 /** The run status tone from its lowercase lifecycle caption: live, busy, stopping, warn, err or idle. */
 export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/.test(text)?'live':/^(starting|cleanup)\b/.test(text)?'busy':/^stopping\b/.test(text)?'stopping':/^failed\b/.test(text)?'err':/^(busy|stalled|dropped)\b/.test(text)?'warn':'idle';}

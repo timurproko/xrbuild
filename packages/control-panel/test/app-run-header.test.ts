@@ -26,7 +26,7 @@ test('every page other than Apps mounts the running app header',async()=>{
 
 test('run controls pair Start/Stop with a fixed-width status whose tone follows the lifecycle',async()=>{
   const {runStatusTone}=await import('../ui/design-system.js');
-  assert.deepEqual(['running','no hands','waiting','starting','stopping','failed','busy','stalled','dropped','idle','stopped'].map(runStatusTone),
+  assert.deepEqual(['running','no hands','waiting','starting','stopping','failed','busy','stalled','dropped','ready','stopped'].map(runStatusTone),
     ['live','live','live','busy','stopping','err','warn','warn','warn','idle','idle']);
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');
   assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 12px; text-align: center;/);
