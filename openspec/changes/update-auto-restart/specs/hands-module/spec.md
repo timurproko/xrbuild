@@ -2,7 +2,11 @@
 
 ### Requirement: Paired numeric adjustment rows
 
-Each numeric adjustment SHALL have its label above one row with a number input on the left and synchronized slider on the right, all sliders in a tab sharing one width. Both controls SHALL retain existing bounds, steps and validation. Color swatches SHALL sit at the row end, aligned with the panel's content edge. Joints, bones and the pinch/grab indicator SHALL be Display checkboxes shown directly, each saved on change. The panel SHALL fit narrow widths without horizontal scrolling in light and dark themes.
+Each numeric adjustment SHALL have its label above one row with a number input on the left and synchronized slider on the right, all sliders in a tab sharing one width. Both controls SHALL retain existing bounds, steps and validation. Color swatches SHALL sit at the row end, aligned with the panel's content edge. The panel SHALL fit narrow widths without horizontal scrolling in light and dark themes.
+
+#### Scenario: Display checkboxes
+- **WHEN** the person opens the Display tab
+- **THEN** joints, bones and the pinch/grab indicator are checkboxes shown directly, each saved on change
 
 #### Scenario: Every numeric setting has paired controls
 - **WHEN** the person opens Transform or Display
@@ -24,13 +28,17 @@ Each numeric adjustment SHALL have its label above one row with a number input o
 
 ### Requirement: Permanent Default preset
 
-Hands SHALL always keep its base settings: the workspace's existing global skeleton provider, Transform, Display and Mesh values, which apply whenever no added preset is selected. Like Debug, the preset menu SHALL list only presets the person added, so it lists none until one is added; every listed preset SHALL be renamable, reorderable and deletable with a confirmation, and deleting the selected preset SHALL return to the base settings. The base settings SHALL NOT be renamed, deleted or listed. Introducing presets SHALL NOT rewrite or move those existing values.
+Hands SHALL always keep its base settings: the workspace's existing global skeleton provider, Transform, Display and Mesh values, which apply whenever no added preset is selected. Like Debug, the preset menu SHALL list only presets the person added; the base settings SHALL NOT be renamed, deleted or listed. Introducing presets SHALL NOT rewrite or move those existing values.
+
+#### Scenario: Managing added presets
+- **WHEN** the person renames, reorders or deletes an added preset
+- **THEN** the change applies, a delete asks for confirmation, and deleting the selected preset returns to the base settings
 
 #### Scenario: Existing workspace
 - **WHEN** a workspace with saved Hands values is opened after this change
 - **THEN** the base settings apply with nothing checked in the preset menu, showing exactly those values, and no file is rewritten by opening the page
 
-#### Scenario: Base settings cannot be removed
+#### Scenario: Default cannot be removed
 - **WHEN** a rename or delete is requested for the base settings
 - **THEN** it is refused and the base settings are unchanged
 
@@ -42,7 +50,11 @@ Hands SHALL always keep its base settings: the workspace's existing global skele
 
 ### Requirement: Skeleton shininess
 
-The hand appearance SHALL include a portable Skeleton shininess from 0 (matte) to 1 (glossy), default 0.9, saved with the other Display adjustments and applied live to running apps. It SHALL change only the skeleton material: bones use roughness 1 minus shininess, joints stay softer than bones, and a built-in studio reflection owned by the hand material is scaled by shininess, so a matte skeleton reflects nothing and a glossy one shows a clear reflection in any app scene. The native host SHALL accept it within the same 0..1 bounds.
+The hand appearance SHALL include a portable Skeleton shininess from 0 (matte) to 1 (glossy), default 0.9, saved with the other Display adjustments and applied live to running apps. It SHALL change only the skeleton material, scaling a built-in studio reflection owned by the hand material, and the native host SHALL accept it within the same 0..1 bounds.
+
+#### Scenario: Matte and glossy
+- **WHEN** shininess is 0 or 1
+- **THEN** bones use roughness 1 minus shininess with joints softer than bones, so a matte skeleton reflects nothing and a glossy one shows a clear reflection in any app scene
 
 #### Scenario: Adjusting shininess
 - **WHEN** the person moves Skeleton shininess on the Display tab

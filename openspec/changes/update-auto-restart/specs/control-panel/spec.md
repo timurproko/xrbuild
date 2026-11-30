@@ -2,7 +2,7 @@
 
 ### Requirement: Update completes setup and reports activation requirements
 
-Update SHALL prepare changed public core dependencies through the pinned frozen hook-disabled setup, prepare required changed bundled services and rebuild required native output. Each follow-up SHALL depend only on sources it actually consumes. Failures SHALL preserve fetched commits and retain only unfinished work for retry. Results SHALL distinguish disk changes from loaded code and state pending work and required restart. After a successful Update that requires a restart, the panel SHALL restart in place automatically when it is idle; it SHALL NOT force a restart over a running app or active panel work.
+Update SHALL prepare changed public core dependencies through the pinned frozen hook-disabled setup, prepare required changed bundled services and rebuild required native output. Each follow-up SHALL depend only on sources it actually consumes. Failures SHALL preserve fetched commits and retain only unfinished work for retry. Results SHALL distinguish disk changes from loaded code, state pending work, and restart automatically only an idle panel.
 
 #### Scenario: Public core dependencies changed
 
@@ -71,7 +71,11 @@ While an app run started from Apps is starting, running or stopping, the header 
 
 ### Requirement: Workspace plugin builds are shared between core checkouts
 
-A workspace plugin's native build receipt SHALL record a fingerprint of what the plugin compiles against in the core: the plugin SDK headers and the pinned core dependencies, independent of line endings. A complete receipt written by another checkout of the core SHALL be valid when its fingerprint matches the current core; a receipt without a fingerprint SHALL still require the same core. Hand-mesh plugins, which build their own program through setup, SHALL NOT be judged by a native build receipt, and the host SHALL NOT query their folders for provider DLLs.
+A workspace plugin's native build receipt SHALL record a line-ending-independent fingerprint of the plugin SDK headers and pinned core dependencies. A complete receipt from another core checkout SHALL be valid when its fingerprint matches; a receipt without one SHALL still require the same core. Hand-mesh plugins SHALL NOT be judged by a native build receipt.
+
+#### Scenario: Hand-mesh folders are not provider folders
+- **WHEN** the host lists provider DLL folders
+- **THEN** it skips hand-mesh plugin folders, which build their own program through setup
 
 #### Scenario: Development worktree and main checkout
 
@@ -108,7 +112,19 @@ The Hands Display widget SHALL show the active mesh layer's choice disabled and 
 
 ### Requirement: One run control per header
 
-Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so the status no longer follows the maintenance labels and neither part moves as the state changes. Its captions SHALL be capitalised lifecycle words describing the run only (Ready before any run, Starting, Running, Paused, Stopping, Stopped, Failed, Busy and Cleanup); on Hands, tracking detail (Waiting, No hands, Stalled, Dropped) SHALL appear in the viewport's Display box, not in the run control, with an app or provider name only in the hover text, and the status SHALL be as wide as the longest caption with the caption centred. The status SHALL be coloured yellow while starting, green while running, red while stopping or failed and muted when idle, and the running app's dot in the Apps list SHALL follow the same status at the same moment, steady while running and blinking only while starting or stopping.
+Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so neither part moves as the state changes. The status SHALL be as wide as its longest caption, centred, coloured yellow while starting, green while running, red while stopping or failed and muted when idle. The running app's dot in the Apps list SHALL follow the same status at the same moment.
+
+#### Scenario: Run captions
+- **WHEN** the run control shows a state
+- **THEN** it reads one capitalised lifecycle word (Ready before any run, Starting, Running, Paused, Stopping, Stopped, Failed, Busy or Cleanup), with an app or provider name only in the hover text
+
+#### Scenario: Tracking detail on Hands
+- **WHEN** Hands is waiting for hands, sees none, stalls or drops observations
+- **THEN** the run control keeps its lifecycle word and the viewport's Display box shows Waiting, No hands, Stalled or Dropped
+
+#### Scenario: Apps list dot
+- **WHEN** an app runs
+- **THEN** its list dot is steady while running and blinks only while starting or stopping
 
 #### Scenario: Starting an app
 
@@ -126,7 +142,15 @@ While the panel restarts, a page SHALL keep the plugin list it already loaded wh
 
 ### Requirement: Pause in the run control
 
-Every run control SHALL have a Pause button between Start/Stop and the status, present at all times and enabled only while something runs. Pausing a native app or Debug run SHALL hold the page's animation-frame loop so the last frame stays on screen until Resume; the host SHALL keep the paused state for pages that reconnect, and a new or ended run SHALL never be paused. While a run is paused, its Debug cards on the Debug page and the app's Debug card SHALL hold their values, showing the newest values again on Resume. Pausing Hands SHALL keep its last hands drawn in the preview, still following Display changes, while acquisition continues. While paused the button SHALL stay pressed in, the status SHALL read paused in yellow, and the control SHALL respond on the click before the host confirms.
+Every run control SHALL have a Pause button between Start/Stop and the status, enabled only while something runs. Pausing an app or Debug run SHALL hold the page's animation-frame loop so the last frame stays on screen until Resume; the host SHALL keep the paused state for reconnecting pages, and a new or ended run SHALL never be paused. The control SHALL respond on the click before the host confirms.
+
+#### Scenario: Paused Debug cards
+- **WHEN** a run is paused
+- **THEN** its Debug cards on the Debug page and the app's Debug card hold their values and show the newest values again on Resume
+
+#### Scenario: Pausing Hands
+- **WHEN** the person pauses Hands
+- **THEN** the last hands stay drawn and follow Display changes while acquisition continues
 
 #### Scenario: Pausing a running app
 - **WHEN** the person presses Pause while an app runs
