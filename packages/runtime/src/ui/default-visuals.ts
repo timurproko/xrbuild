@@ -37,7 +37,8 @@ export function segmentVisual(text: string, x: number, w: number, h: number, dep
 }
 export function sliderVisual(length: number, steps: number | null, trackH: number, trackD: number, handleW: number, handleH: number, handleD: number, handleZ: number) {
   const root = new THREE.Group(), handle = new THREE.Group(), handleMaterial = material(COLORS.cap, { roughness: 0.4 });
-  const track = boxVisual('sliderTrack', length + trackH, trackH, trackD, trackH / 2, material(COLORS.track));
+  // A matte channel: the stepped and continuous sliders read as one colour wherever they sit on screen.
+  const track = boxVisual('sliderTrack', length + trackH, trackH, trackD, trackH / 2, material(COLORS.track, { roughness: 0.95, metalness: 0 }));
   const fill = styleMesh(new THREE.Mesh(new THREE.BufferGeometry(), material(COLORS.accent)), 'sliderFill', { shape: 'empty', args: [] }); fill.visible = !steps;
   root.add(track, fill);
   if (steps) for (let i = 0; i < steps; i++) {

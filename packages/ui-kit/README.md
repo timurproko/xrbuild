@@ -59,6 +59,8 @@ Visuals must fit the original footprint, text allocation and contact plane. Targ
 
 ### Built-in styles
 
+Settings lists the styles as **Default** (id `accent`), **Classic** (id `default`), **Glass** and **Hardware**. Ids are stable, so a saved choice keeps its look; the UI Kit and Launcher apps default to `accent`. In code, omitting a theme still gives the `default` (Classic) look.
+
 `default` retains the original rounded controls. `accent` builds every control around one accent colour: solid accent
 bodies with soft filleted edges and a satin finish, white text and icons on them (the theme's optional `onCap` ink),
 and a slider that fills inside its dark channel with a half-accent, half-white fill:

@@ -1134,7 +1134,7 @@ function field(label, name, value, opts = {}) {
  */
 function colorField(label, name, value) {
   const err = state.fieldErrors[name];
-  const input = `<span class="component-color-row"><input type="hidden" name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''}><button type="button" class="xrb-swatch component-color" data-component-color="${esc(name)}" style="background-color:${esc(value ?? '')}" aria-label="Choose ${esc(String(label).toLowerCase())}" aria-haspopup="dialog" title="${esc(value ?? '')}"></button></span>`;
+  const input = `<span class="component-color-row"><input type="hidden" name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''}><button type="button" class="xrb-swatch component-color" data-component-color="${esc(name)}" data-color-value="${esc(value ?? '')}" aria-label="Choose ${esc(String(label).toLowerCase())}" aria-haspopup="dialog" title="${esc(value ?? '')}"></button></span>`;
   return renderField(label, input, { error: err });
 }
 document.addEventListener('click', (event) => {
@@ -2214,6 +2214,8 @@ function renderDetail(force = false) {
   if (platformGroup) wirePlatformDrag(platformGroup);
   syncRunDock(p);
   lockSavedSettingsWhileRunning(p);
+  // Swatch colours come from data, not inline markup styles.
+  for (const swatch of document.querySelectorAll('[data-component-color][data-color-value]')) swatch.style.backgroundColor = swatch.dataset.colorValue;
   renderSettingsStatus();
   // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
   // A title saves on Enter or blur, never while half typed.

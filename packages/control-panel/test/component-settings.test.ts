@@ -17,12 +17,14 @@ test('typed declarations match UI Kit registration and consumer defaults without
   const kit = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/ui-kit/app.json'), 'utf8'));
   const launcher = JSON.parse(await fs.readFile(path.join(root, 'embedded/projects/core/launcher/app.json'), 'utf8'));
   // UI Kit declares the theme choice and Accent's colour, shown only for Accent.
-  assert.deepEqual(kit.componentLibrary, { parameters: { ...library.parameters, accentColor: { type: 'color', label: 'Color', default: kitTheme.accentColor, when: { theme: 'accent' } } } });
+  // The Accent style is offered first, as Default, and is both apps' default; ids stay stable for saved choices.
+  assert.deepEqual(kit.componentLibrary, { parameters: { theme: { ...library.parameters.theme, default: 'accent' }, accentColor: { type: 'color', label: 'Color', default: kitTheme.accentColor, when: { theme: 'accent' } } } });
   assert.equal(kit.componentLibrary.parameters.theme.default, kitTheme.defaultTheme);
   assert.equal(launcher.componentLibraries['bundled:ui-kit'].defaults.theme, launcherTheme.defaultTheme);
   // UI Kit consumes its own library, so its Settings tab chooses the theme it shows when run.
   assert.deepEqual(kit.componentLibraries, { 'bundled:ui-kit': { props: { theme: 'theme', accentColor: 'accentColor' }, defaults: { theme: kitTheme.defaultTheme, accentColor: kitTheme.accentColor } } });
-  assert.deepEqual(launcher.componentLibraries, consumer.componentLibraries);
+  assert.deepEqual(launcher.componentLibraries, { 'bundled:ui-kit': { props: { theme: 'theme' }, defaults: { theme: 'accent' } } });
+  assert.deepEqual(uiKitThemeChoices.map(c => [c.value, c.label]), [['accent', 'Default'], ['default', 'Classic'], ['glass', 'Glass'], ['hardware', 'Hardware']]);
   assert.deepEqual(validateManifest(kit, root), []);
   assert.deepEqual(validateManifest(launcher, root), []);
   const registry = await fs.readFile(path.join(root, 'packages/runtime/src/ui/visual-theme.ts'), 'utf8');

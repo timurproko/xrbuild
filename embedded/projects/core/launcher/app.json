@@ -4,7 +4,7 @@
   "componentLibraries": {
     "bundled:ui-kit": {
       "props": { "theme": "theme" },
-      "defaults": { "theme": "default" }
+      "defaults": { "theme": "accent" }
     }
   },
   "catalog": true,
