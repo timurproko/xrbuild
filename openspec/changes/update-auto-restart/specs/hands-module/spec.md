@@ -86,11 +86,11 @@ While a post-processing plugin's Python packages install from their index, the i
 
 ### Requirement: Post-processing activity in the viewport
 
-While the selected post-processing layer is preparing, starting or has failed, the Hands viewport SHALL show a small label with its state (such as Preparing and its percentage) centred in the viewport, visible on every tab, and hide it once the layer runs, is off or only needs Install. The viewport's Display choice SHALL hide a running mesh layer even while it keeps producing surfaces.
+While the selected post-processing layer is preparing, starting or has failed, the Hands viewport's Display box SHALL show its state (such as Preparing and its percentage) as a small badge after the layer's name, visible on every tab, and hide it once the layer runs, is off or only needs Install. The viewport's Display choice SHALL hide a running mesh layer even while it keeps producing surfaces.
 
 #### Scenario: Preparing while on another tab
 - **WHEN** SOMA hand mesh is preparing and the person switches to the Display tab
-- **THEN** the centre of the viewport shows Preparing with its percentage
+- **THEN** the Display box shows Preparing with its percentage after SOMA hand mesh
 
 #### Scenario: Mesh unchecked in Display
 - **WHEN** a mesh layer is running and its Display checkbox is cleared

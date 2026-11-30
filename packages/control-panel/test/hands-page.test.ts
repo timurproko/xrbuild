@@ -136,10 +136,11 @@ test('adjustment save failures show as a toast with Retry instead of an inline b
   assert.match(css, /\.hands-adjustments-recovery \{ display: none !important; \}/);
 });
 
-test('a post-processing layer at work shows in the viewport, and Display hides a running mesh', async () => {
+test('a post-processing layer at work shows after its name in Display, and Display hides a running mesh', async () => {
   const ui = path.resolve(import.meta.dirname, '../ui');
   const [html, js, post, visual] = await Promise.all([fs.readFile(path.join(ui, 'hands.html'), 'utf8'), fs.readFile(path.join(ui, 'hands.js'), 'utf8'), fs.readFile(path.join(ui, 'hands-postprocessing.js'), 'utf8'), fs.readFile(path.resolve(import.meta.dirname, '../../runtime/src/hand-visual.ts'), 'utf8')]);
-  assert.match(html, /<p id="hands-view-activity" class="hands-view-activity" role="status" hidden><\/p>/);
+  assert.doesNotMatch(html, /hands-view-activity/, 'no separate viewport label');
+  assert.match(js, /if \(key === 'mesh' && displayActivity\) \{ const state = document\.createElement\('span'\); state\.className = 'hands-display-state';/);
   assert.match(post, /onActivity\(active \? \{ text: label, tone \} : null\);/);
   assert.match(js, /onActivity: activity =>/);
   assert.match(visual, /this\.meshVisual\.update\(surfaces, panel, this\.style\);[\s\S]{0,120}?if \(!this\.displayMesh\) this\.meshVisual\.visible = false;/);

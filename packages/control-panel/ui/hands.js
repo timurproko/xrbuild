@@ -214,7 +214,7 @@ const displayValue = () => { try { return JSON.parse($('hands-display-options').
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
 const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); };
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); });
-let displayLayer;
+let displayLayer, displayActivity = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 const renderDisplayChoices = () => {
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
@@ -228,7 +228,9 @@ const renderDisplayChoices = () => {
       const next = displayValue().filter(item => item !== key); if (box.checked) next.push(key);
       $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
     });
-    pill.append(box, label); root.append(pill);
+    pill.append(box, label);
+    if (key === 'mesh' && displayActivity) { const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = displayActivity.tone; state.textContent = displayActivity.text; pill.append(state); }
+    root.append(pill);
   }
   $('hands-display-count').textContent = `${choices.filter(([key, , ready]) => ready && value.includes(key)).length} of ${choices.length}`;
 };
@@ -244,12 +246,8 @@ const showLayer = layer => {
 renderDisplayChoices();
 const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
   onLayer: showLayer,
-  onActivity: activity => {
-    const label = $('hands-view-activity'); if (!label) return;
-    label.hidden = !activity; if (!activity) return;
-    if (label.textContent !== activity.text) label.textContent = activity.text;
-    label.dataset.tone = activity.tone;
-  },
+  // The layer's preparing/starting/failed state shows after its name in the viewport's Display box.
+  onActivity: activity => { if (activity?.text === displayActivity?.text && activity?.tone === displayActivity?.tone) return; displayActivity = activity; renderDisplayChoices(); },
   serialize: operation => enqueue(async () => {
     beginWrite();
     try { return await operation(); } finally { endWrite(); }
