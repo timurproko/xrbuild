@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fromRotationVector, rigidFit, rotate, add } from '../src/hand-refiner-math.ts';
+import { fromRotationVector, rigidFit, rotate, add, conjugate, sub } from '../src/hand-refiner-math.ts';
+import { MOTIONS, FAULTS, fixtureTrace, motionPose, localTruth } from './hand-refiner-fixtures.ts';
 import { HAND_ANGLE_LIMITS, HAND_PARENTS, constrainRefinerPose, defaultHandAnatomy, forwardHandKinematics,
   handBoneLengths, neutralRefinerPose, refineHandStep, type HandAnatomy, type RefinedPose, type Point,
   type RawRefinerFrame, type RefinerState, type RefinerResult } from '@app/runtime/hand-refiner';
@@ -135,6 +136,7 @@ test('cold and warm robust solves recover strongly articulated bilateral poses a
     [[1.4,.3,.7,.6],[.1,1.4,1.7,1.2],[0,1.4,1.7,1.2],[-.1,1.4,1.7,1.2],[-.1,1.4,1.7,1.2]],
     [[1.9,.2,.5,.4],[0,.5,.9,.3],[0,1.2,1.7,1],[0,1.2,1.7,1],[0,1.2,1.7,1]],
     [[1.7,.2,0,0],[0,0,0,0],[0,1.4,1.7,1.2],[0,1.4,1.7,1.2],[0,1.4,1.7,1.2]],
+    [[2.2,-.4,.7,.5],[.2,2,1.9,1.3],[0,2,1.9,1.3],[-.2,2,1.9,1.3],[-.2,2,1.9,1.3]],
   ];
   for(const side of ['left','right'] as const) for(const limits of [true,false]) for(const fingers of configs) {
     const pose={wrist:[.1,.2,.3] as Point,rotation:fromRotationVector([.6,.8,1.2]),fingers};
@@ -190,3 +192,81 @@ test('shape consistency is separately switchable, rigid-aligned and never a typi
   for(let i=0;i<100;i++) {const r=refineHandStep(frameAt(i*1000/120),high,{graceMs:250});available(r);high=r.state;}
   assert.ok(high!.calibrated,'bounded calibration works above 60 Hz');
 });
+
+test('pinch fixtures really oppose fingertips and noisy cold startup improves without a clean calibration window',()=>{
+  for(const side of ['left','right'] as const) {
+    const pinch=forwardHandKinematics(motionPose('pinch',0),defaultHandAnatomy(),side);
+    assert.ok(dist(pinch[4],pinch[8])<.015,'pinch must represent actual near-contact, not an arbitrary named pose');
+    for(const motion of MOTIONS) {
+      let state:RefinerState|null=null, rawError=0,error=0,n=0;
+      for(const sample of fixtureTrace(motion,side,60,'noise').filter(s=>s.raw.captureTimeMs>650)) {
+        const r=refineHandStep(sample.raw,state,{graceMs:250});available(r);state=r.state;exactBones(r.joints,state.anatomy);
+        rawError+=sample.truth.reduce((s,p,j)=>s+dist(p,sample.raw.joints[j])**2,0);
+        error+=sample.truth.reduce((s,p,j)=>s+dist(p,r.joints[j])**2,0);n++;
+      }
+      assert.ok(n>0 && error<rawError,`cold ${side} ${motion}: ${error} >= ${rawError}`);
+    }
+  }
+});
+
+for(const limits of [true,false]) for(const shapeConsistency of [true,false]) {
+  const mode=`limits=${limits} shape=${shapeConsistency}`;
+  test(`seeded motion/fault matrix improves truth and tip error, exact bones and provenance (${mode})`, t=>{
+    const totals:Record<string,{raw:number;corrected:number;rawTip:number;tip:number;n:number}>={};
+    for(const fault of FAULTS) for(const motion of MOTIONS) for(const hz of [30,60]) for(const side of ['left','right'] as const) {
+      let state:RefinerState|null=null, rawError=0,error=0,rawTip=0,tip=0,count=0,faultCount=0;
+      for(const sample of fixtureTrace(motion,side,hz,fault)) {
+        const r=refineHandStep(sample.raw,state,{graceMs:250,limits,shapeConsistency}); available(r); state=r.state;
+        exactBones(r.joints,state.anatomy);
+        if(sample.raw.captureTimeMs<650) continue;
+        count++;
+        for(let j=0;j<21;j++) {
+          const a=dist(sample.truth[j],sample.raw.joints[j])**2, b=dist(sample.truth[j],r.joints[j])**2;
+          rawError+=a;error+=b;
+          if(j>0&&j%4===0) {rawTip+=a;tip+=b;}
+        }
+        for(const j of sample.faulted) {
+          faultCount++; assert.equal(r.provenance[j],'held',`${mode} ${fault} ${motion} joint ${j}`);
+          assert.notEqual(state.supportTimeMs[j],sample.raw.captureTimeMs);
+        }
+      }
+      const label=`${mode} ${fault} ${motion} ${hz} ${side}`;
+      assert.ok(error<rawError,`${label} RMS ${Math.sqrt(error/count/21)} >= raw ${Math.sqrt(rawError/count/21)}`);
+      assert.ok(tip<rawTip,`${label} tip ${Math.sqrt(tip/count/5)} >= raw ${Math.sqrt(rawTip/count/5)}`);
+      if(fault!=='noise') assert.ok(faultCount>0);
+      assert.ok(state!.calibrated,'clean leading window calibrates before corruption');
+      const row=totals[fault]??={raw:0,corrected:0,rawTip:0,tip:0,n:0};
+      row.raw+=rawError;row.corrected+=error;row.rawTip+=rawTip;row.tip+=tip;row.n+=count;
+    }
+    t.diagnostic(JSON.stringify(Object.fromEntries(Object.entries(totals).map(([fault,m])=>[fault,{
+      rawRmsMm:1000*Math.sqrt(m.raw/m.n/21),refinedRmsMm:1000*Math.sqrt(m.corrected/m.n/21),
+      rawTipRmsMm:1000*Math.sqrt(m.rawTip/m.n/5),refinedTipRmsMm:1000*Math.sqrt(m.tip/m.n/5)}]))));
+  });
+  test(`clean fast turn/articulation has bounded error and sub-frame lag (${mode})`, t=>{
+    let worstRms=0,worstLocalLag=0,worstWorldLag=0;
+    for(const hz of [30,60]) for(const side of ['left','right'] as const) {
+      let state:RefinerState|null=null, squared=0,n=0;
+      const outputs: {time:number;world:readonly Point[];local:readonly Point[]}[]=[];
+      for(const sample of fixtureTrace('fast-turn',side,hz,'clean')) {
+        const r=refineHandStep(sample.raw,state,{graceMs:250,limits,shapeConsistency}); available(r);state=r.state;
+        if(sample.raw.captureTimeMs<650) continue;
+        squared+=sample.truth.reduce((s,p,j)=>s+dist(p,r.joints[j])**2,0);n+=21;
+        const local=r.joints.map(p=>rotate(conjugate(r.state.pose.rotation),sub(p,r.state.pose.wrist)))
+          .map(p=>side==='left' ? [-p[0],p[1],p[2]] as Point : p);
+        outputs.push({time:sample.raw.captureTimeMs,world:r.joints,local});
+      }
+      const rms=Math.sqrt(squared/n);worstRms=Math.max(worstRms,rms);assert.ok(rms<=.003,`${mode} clean ${hz} ${side} RMS ${rms}`);
+      const candidates=Array.from({length:33},(_,i)=>(i-16)/8);
+      for(const kind of ['world','local'] as const) {
+        const scores=candidates.map(lag=>({lag,error:outputs.reduce((sum,o)=>{
+          const time=o.time-lag*1000/hz;
+          const truth=kind==='world' ? forwardHandKinematics(motionPose('fast-turn',time),defaultHandAnatomy(),side) : localTruth('fast-turn',time);
+          return sum+truth.reduce((s,p,j)=>s+dist(p,o[kind][j])**2,0);
+        },0)})).sort((a,b)=>a.error-b.error);
+        assert.ok(Math.abs(scores[0].lag)<1,`${mode} ${kind} lag ${scores[0].lag} frames`);
+        if(kind==='world') worstWorldLag=Math.max(worstWorldLag,Math.abs(scores[0].lag));else worstLocalLag=Math.max(worstLocalLag,Math.abs(scores[0].lag));
+      }
+    }
+    t.diagnostic(JSON.stringify({worstCleanRmsMm:worstRms*1000,worstWorldLagFrames:worstWorldLag,worstArticulationLagFrames:worstLocalLag,lagResolutionFrames:.125}));
+  });
+}

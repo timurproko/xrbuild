@@ -52,7 +52,9 @@ measurements displaced at most 2 mm, `corrected` for larger accepted displacemen
 measurements. It is not sensor ground truth. `residualM` is raw-to-refined Euclidean distance (null for nonfinite raw
 positions), not a replacement confidence score. State retains per-joint accepted support capture times.
 
-Anatomy uses one robust bounded default-scale seed, then requires at least 12 fully supported stable samples
+Anatomy uses one robust bounded scale seed from long palm dimensions and finger-chain ratios; shifts below their
+robust dimension disagreement keep unit-scale defaults rather than freezing single-frame noise. It then requires
+at least 12 fully supported stable samples
 spanning 500 ms, at most 1.5% relative median absolute dimension deviation, to personalize all 20 lengths.
 Accepted anatomy is frozen until reset; unsupported/noisy samples never relearn it. Calibration may introduce a
 one-time geometry change. High native scores cannot reveal inaccessible camera truth or hidden provider prediction.
@@ -90,6 +92,53 @@ previousState = result.state;
 if (result.available) consumeCorrectedJoints(result.joints, result.provenance, result.residualM);
 // On unavailability do not reuse an older result as a fresh pose.
 ```
+
+### Focused regressions and cost
+
+From the repository root:
+
+```bash
+pnpm --dir packages/runtime exec tsx --test test/hand-refiner.test.ts test/entries.test.ts
+pnpm --dir packages/runtime exec tsx test/hand-refiner-bench.ts
+```
+
+Seeded tests generate open, fist, actual thumb/index pinch, pointing and fast-turn/articulation motion for both sides
+at 30/60 Hz, with noise and each teleport/drop/zero-score-garbage/jump fault independently and combined. Each mode
+covers 120 motion/fault/side/rate sequences; every sequence must improve whole-hand and fingertip truth RMS, and
+every frame must preserve each active bone length within 1e-9 m. Clean leading windows calibrate held anatomy;
+separate tests cover unstable and noisy cold startup, larger/wider anatomy, 120-Hz calibration, resets, provenance,
+nonfinite input, exact-model recovery and full opposed thumbs. No real camera accuracy is inferred from FK truth.
+
+Measured synthetic results (millimetres; raw noise-only RMS 2.485, raw tip RMS 2.493):
+
+| Hard limits | Shape term | Noise RMS | Noise tip RMS | Combined-fault RMS | Worst clean fast RMS | Best lag, world/local |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| on | on | 1.769 | 1.985 | 1.791 | 0.123 | 0 / 0 frames |
+| on | off | 1.778 | 1.999 | 1.802 | 0.060 | 0 / 0 frames |
+| off | on | 1.769 | 1.985 | 1.792 | 0.123 | 0 / 0 frames |
+| off | off | 1.778 | 2.000 | 1.802 | 0.060 | 0 / 0 frames |
+
+Lag search spans ±2 captures at 1/8-frame resolution and checks both world joints and palm-local articulation.
+The shape term slightly improves noisy error here but increases clean dynamic error; neither is a general tracking
+accuracy claim. Wide limits have little effect on these feasible poses; this is not proof that tighter bounds help.
+With default options, separate raw → refined whole-hand RMS is teleport 12.728 → 1.803, drop 25.452 → 1.782,
+zero-score garbage 903.810 → 1.801 and jump 4.299 → 1.784 mm. Extreme invalid coordinates inflate raw error;
+the independent noise-only and unaffected-tip assertions prevent that from being the sole improvement evidence.
+
+Cost sample: Node 24.21.0, win32 x64 development machine, 24 logical CPUs. Inputs are pregenerated and JIT warmed;
+cold means cold hand state, not process startup. Each mode uses 501 cold-state, 360 calibration and 2,400 steady
+frames. This is engine-only cost, excluding transport, devices, mesh, drawing and input generation.
+
+| Hard limits | Shape term | Steady elapsed mean | P50 | P95 | P99 | Process CPU mean |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| on | on | 0.291 ms | 0.266 | 0.478 | 0.680 | 0.365 ms |
+| on | off | 0.292 ms | 0.267 | 0.416 | 0.829 | 0.358 ms |
+| off | on | 0.292 ms | 0.268 | 0.423 | 0.863 | 0.300 ms |
+| off | off | 0.340 ms | 0.299 | 0.618 | 0.970 | 0.352 ms |
+
+Default cold-state elapsed mean/P95: 0.181/0.369 ms; calibration: 0.340/0.508 ms. The runner separately reports
+aggregate process CPU mean (including runtime/GC activity) and elapsed per-call percentiles; these are different
+measurements, not a portable real-time deadline. Run-order/runtime scheduling affects small timing differences.
 
 ## Retained app compatibility
 

@@ -22,7 +22,7 @@
 
 ## 4. Pluggable motion regressions and isolated CPU runner
 
-- [ ] 4.1 Add reusable deterministic FK motion fixtures at 30/60 Hz for both sides and each required pose/fault independently and combined; verify and report corrected truth RMS and fingertip error improve over noisy/corrupted raw inputs with limits and shape consistency on and off without relying on one pooled teleport statistic.
-- [ ] 4.2 Add cross-sequence clean fast-motion acceptance with at most 3-mm RMS after initialization and lag below one capture interval, plus provenance/reset regression coverage; verify with the focused hand-refiner test file only.
-- [ ] 4.3 Add an explicit warmed CPU runner with pregenerated inputs, cold/calibration/steady-state mean and P50/P95/P99 cost per hand per frame, runtime/CPU and sample counts; verify runner output and record actual measurements with reproducible commands in the runtime README.
-- [ ] 4.4 Check the dedicated export and existing standalone entry contracts with targeted tests and validate this OpenSpec change; document known expressivity and synthetic-only accuracy limits without claiming live-pipeline or real-camera results.
+- [x] 4.1 Add reusable deterministic FK motion fixtures at 30/60 Hz for both sides and each required pose/fault independently and combined; verify and report corrected truth RMS and fingertip error improve over noisy/corrupted raw inputs with limits and shape consistency on and off without relying on one pooled teleport statistic.
+- [x] 4.2 Add cross-sequence clean fast-motion acceptance with at most 3-mm RMS after initialization and lag below one capture interval, plus provenance/reset regression coverage; verify with the focused hand-refiner test file only.
+- [x] 4.3 Add an explicit warmed CPU runner with pregenerated inputs, cold/calibration/steady-state mean and P50/P95/P99 cost per hand per frame, runtime/CPU and sample counts; verify runner output and record actual measurements with reproducible commands in the runtime README.
+- [x] 4.4 Check the dedicated export and existing standalone entry contracts with targeted tests and validate this OpenSpec change; document known expressivity and synthetic-only accuracy limits without claiming live-pipeline or real-camera results.

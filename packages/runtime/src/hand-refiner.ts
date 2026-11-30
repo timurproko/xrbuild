@@ -137,21 +137,32 @@ function measuredLengths(frame: RawRefinerFrame): number[] {
   return HAND_PARENTS.slice(1).map((p,i) => distance(frame.joints[p],frame.joints[i+1]));
 }
 function seededAnatomy(frame: RawRefinerFrame): HandAnatomy {
-  const defaults = defaultHandAnatomy(), lengths = handBoneLengths(defaults);
-  const ratios = measuredLengths(frame).flatMap((l,i) => frame.scores[i+1] >= .5 && frame.scores[HAND_PARENTS[i+1]] >= .5 &&
-    Number.isFinite(l) && l > .005 && l < .2 ? [l/lengths[i]] : []);
-  return defaultHandAnatomy(ratios.length >= 8 ? clamp(median(ratios),.25,2.5) : 1);
+  const defaults = defaultHandAnatomy(), lengths = measuredLengths(frame), ratios:number[]=[];
+  const supported=(j:number):boolean=>frame.scores[j]>=.5 && finitePoint(frame.joints[j]);
+  const palm:Point[]=[[0,0,0],...defaults.bases];
+  // Long dimensions have less relative noise than single short distal segments.
+  for(let a=0;a<PALM.length;a++) for(let b=a+1;b<PALM.length;b++) {
+    const expected=distance(palm[a],palm[b]), actual=distance(frame.joints[PALM[a]],frame.joints[PALM[b]]);
+    if(expected>=.04 && supported(PALM[a]) && supported(PALM[b]) && actual>.008 && actual<.4) ratios.push(actual/expected);
+  }
+  for(let f=0;f<5;f++) if([0,1,2,3].every(k=>supported(1+f*4+k))) {
+    const actual=lengths.slice(f*4+1,f*4+4).reduce((s,l)=>s+l,0), expected=defaults.segments[f].reduce((s,l)=>s+l,0);
+    if(actual>.015 && actual<.5) ratios.push(actual/expected);
+  }
+  const scale=median(ratios), uncertainty=1.5*median(ratios.map(r=>Math.abs(r-scale)));
+  // Do not freeze a noisy single-frame scale shift that is smaller than its dimension disagreement.
+  return defaultHandAnatomy(ratios.length>=5 && Math.abs(scale-1)>uncertainty ? clamp(scale,.25,2.5) : 1);
 }
-function lengthWeights(frame: RawRefinerFrame, anatomy: HandAnatomy, calibrated: boolean): number[] {
+function lengthWeights(frame: RawRefinerFrame, anatomy: HandAnatomy, calibrated: boolean, excluded: readonly boolean[] = []): number[] {
   const expected = handBoneLengths(anatomy), adjacent: number[][] = Array.from({length:21}, () => []);
   for (let j=1;j<21;j++) {
     const p = HAND_PARENTS[j];
-    if (frame.scores[j] <= 0 || frame.scores[p] <= 0 || !finitePoint(frame.joints[j]) || !finitePoint(frame.joints[p])) continue;
+    if (excluded[j] || excluded[p] || frame.scores[j] <= 0 || frame.scores[p] <= 0 || !finitePoint(frame.joints[j]) || !finitePoint(frame.joints[p])) continue;
     const e = Math.abs(distance(frame.joints[j],frame.joints[p])/expected[j-1]-1);
     adjacent[j].push(e); adjacent[p].push(e);
   }
   return frame.scores.map((s,j) => {
-    if (!finitePoint(frame.joints[j]) || s <= 0) return 0;
+    if (excluded[j] || !finitePoint(frame.joints[j]) || s <= 0) return 0;
     // A bad child must not condemn a proximal joint whose own bone remains coherent.
     const error = adjacent[j].length ? Math.min(...adjacent[j]) : 0;
     if (error > (calibrated ? .65 : 1)) return 0;
@@ -170,21 +181,24 @@ function palmFit(frame: RawRefinerFrame, anatomy: HandAnatomy, weights: readonly
   return fit;
 }
 function trustWeights(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: RefinerState | null, pose: RefinedPose, options: RefinerOptions): number[] {
-  const weights = lengthWeights(frame,anatomy,previous?.calibrated ?? false);
-  if (!previous) return weights;
+  if (!previous) return lengthWeights(frame,anatomy,false);
   const dt = Math.max(0,frame.captureTimeMs-previous.captureTimeMs)/1000;
   const motion = frame.joints.map((p,j) => {
     const old = previous.acceptedRaw[j];
-    if (!old || weights[j] <= 0 || previous.supportTimeMs[j] !== previous.captureTimeMs) return null;
+    if (!old || frame.scores[j] <= 0 || !finitePoint(p) || previous.supportTimeMs[j] !== previous.captureTimeMs) return null;
     const local = rotate(conjugate(previous.pose.rotation),sub(old,previous.pose.wrist));
     return distance(p,add(pose.wrist,rotate(pose.rotation,local)));
   });
+  const excluded=motion.map((m,j)=>{
+    const neighbors=HAND_PARENTS.flatMap((p,k)=>p===j ? [k] : []).concat(j ? [HAND_PARENTS[j]] : []);
+    const near=neighbors.flatMap(k=>motion[k]===null ? [] : [motion[k]!]);
+    return m!==null && m>.025+.25*dt && near.length>0 && median(near)<m*.5;
+  });
+  // Once an isolated bad joint is identified, its incident edges are not evidence against good neighbours.
+  const weights=lengthWeights(frame,anatomy,previous.calibrated,excluded);
   const predicted = forwardHandKinematics(pose,anatomy,frame.handedness as HandSide,options);
   return weights.map((w,j) => {
     if (!w) return 0;
-    const neighbors = HAND_PARENTS.flatMap((p,k) => p === j ? [k] : []).concat(j ? [HAND_PARENTS[j]] : []);
-    const near = neighbors.flatMap(k => motion[k] === null ? [] : [motion[k]!]);
-    if (motion[j] !== null && motion[j]! > .035 + .5*dt && near.length && median(near) < motion[j]!*.35) return 0;
     const predictionFactor = Math.max(.25,1/(1+(distance(frame.joints[j],predicted[j])/.06)**2));
     const age = previous.supportTimeMs[j] === null ? 0 : frame.captureTimeMs-previous.supportTimeMs[j]!;
     return w * predictionFactor * Math.max(.3,1/(1+Math.max(0,age-50)/400));
@@ -226,7 +240,7 @@ function predictPose(previous: RefinerState, frame: RawRefinerFrame, options: Re
   return constrainRefinerPose({wrist:add(previous.pose.wrist,mul(previous.linearVelocity,dt)),
     rotation:product(fromRotationVector(mul(previous.angularVelocity,dt)),previous.pose.rotation),fingers},options.limits !== false);
 }
-function measuredSeed(anatomy: HandAnatomy, f: number, target: readonly Point[], weights: readonly number[], fallback: FingerAngles, limits: boolean): FingerAngles {
+function measuredSeed(f: number, target: readonly Point[], weights: readonly number[], fallback: FingerAngles, limits: boolean): FingerAngles {
   const dirs=target.slice(1).map((p,k)=>sub(p,target[k]));
   if (weights[0] < .05 || weights[1] < .05 || norm(dirs[0]) < 1e-8) return fallback;
   let yaw=Math.atan2(-dirs[0][0],dirs[0][1]);
@@ -248,7 +262,7 @@ function fitFinger(anatomy: HandAnatomy, f: number, target: readonly Point[], we
   const cost=(angles:FingerAngles):number=>fingerKinematics(anatomy,f,angles).slice(1).reduce((sum,p,k)=>sum +
     weights[k+1]*huber(distance(p,target[k+1])) + .5*priorWeights[k]*distance(p,prediction[k+1])**2 + .5*shapeWeights[k]*distance(p,shape[k+1])**2,0);
   let angles=bound(start), value=cost(angles), damping=1e-6;
-  const seed=measuredSeed(anatomy,f,target,weights,angles,limits), seedCost=cost(seed);
+  const seed=measuredSeed(f,target,weights,angles,limits), seedCost=cost(seed);
   if(seedCost<value) {angles=seed;value=seedCost;}
   for(let iteration=0;iteration<6;iteration++) {
     const points=fingerKinematics(anatomy,f,angles);
@@ -310,7 +324,8 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
   let previous = previousState && sameContext(previousState.context,frame) && previousState.limits === limits ? previousState : null;
   if (frame.handedness === 'unknown') return {available:false,reason:'unknown-handedness',state:null};
   if (previous && frame.captureTimeMs <= previous.captureTimeMs) return {available:false,reason:'stale-capture',state:previous};
-  if (previous && frame.captureTimeMs-previous.captureTimeMs > Math.max(options.graceMs,50)) previous = null;
+  let expiredGap=false;
+  if (previous && frame.captureTimeMs-previous.captureTimeMs > Math.max(options.graceMs,50)) {previous=null;expiredGap=true;}
   const side = frame.handedness;
   let anatomy = previous?.anatomy ?? seededAnatomy(frame);
   let weights = lengthWeights(frame,anatomy,previous?.calibrated ?? false);
@@ -319,7 +334,7 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
   weights = trustWeights(frame,anatomy,previous,pose,options);
   palm = palmFit(frame,anatomy,weights,side);
   if (!palm && (!previous || frame.captureTimeMs-previous.lastPalmSupportMs >= options.graceMs)) {
-    return {available:false,reason:previousState ? 'expired' : 'unsupported-palm',state:null};
+    return {available:false,reason:previous || expiredGap ? 'expired' : 'unsupported-palm',state:null};
   }
   if (palm) pose = {...pose,wrist:palm.translation,rotation:palm.rotation};
   else { pose = previous!.pose; weights = Array(21).fill(0); }
