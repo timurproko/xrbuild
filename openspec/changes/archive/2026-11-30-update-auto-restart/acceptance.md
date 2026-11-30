@@ -28,7 +28,7 @@ The maintainer integration decision accepts these scenarios:
     "Synthetic hands runs without a tracker and plays the chosen animation clip.",
     "Cancel in the Rebuild dialog stops a running host rebuild and the job ends as cancelled."
   ],
-  "archiveDigest": "0f2cf1240cf7d29ffa23fad3dcf08ddea711782572e6f517ac6c7fb4c8ca4859",
+  "archiveDigest": "72224e6e8322df7f723bda57643d208e5559b1f21e2e70ae1f47ca8f58181a4d",
   "specDigest": "3e80bb715c41472aa5216207226be926ed616b3a1cff42d594415956a570fc0b",
   "tasksDigest": "67367872ba6302efcdafc468ea76ae134731b57788ad6ea540ae3b71b15a9400",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
