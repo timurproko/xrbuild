@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fromRotationVector, rigidFit, rotate, add } from '../src/hand-refiner-math.ts';
 import { HAND_ANGLE_LIMITS, HAND_PARENTS, constrainRefinerPose, defaultHandAnatomy, forwardHandKinematics,
   handBoneLengths, neutralRefinerPose, refineHandStep, type HandAnatomy, type RefinedPose, type Point,
   type RawRefinerFrame, type RefinerState, type RefinerResult } from '@app/runtime/hand-refiner';
@@ -82,7 +83,7 @@ test('pure transition preserves evidence and zero-score garbage has no influence
   assert.deepEqual(a,refineHandStep(frameA,initial.state,{graceMs:250}));
   const bad=refineHandStep({...raw,joints:raw.joints.map((p,j) => j===8 ? [NaN,0,0] as Point : p)},initial.state,{graceMs:250});
   available(bad); assert.equal(bad.residualM[8],null); assert.equal(bad.provenance[8],'held');
-  const moved=refineHandStep({...raw,joints:raw.joints.map((p,j) => j===8 ? [p[0]+.004,p[1],p[2]] as Point : p)},initial.state,{graceMs:250});
+  const moved=refineHandStep({...raw,joints:raw.joints.map((p,j) => j===8 ? [p[0],p[1]+.006,p[2]] as Point : p)},initial.state,{graceMs:250});
   available(moved); assert.equal(moved.provenance[8],'corrected'); assert.equal(moved.provenance[0],'observed');
 });
 
@@ -116,4 +117,76 @@ test('context fences, capture ordering, finite validation and caller grace never
   assert.equal(refineHandStep({...frameAt(),joints:Array.from({length:21},(_,i) => [i*.01,0,0] as Point)},null,{graceMs:250}).available,false);
   assert.throws(() => refineHandStep(frameAt(),null,{graceMs:401}));
   assert.throws(() => refineHandStep({...frameAt(),scores:Array(21).fill(NaN)},null,{graceMs:250}));
+});
+
+test('closed-form registration recovers proper rotations, reflections are explicit and degeneracy is rejected', () => {
+  const source: Point[]=[[0,0,0],[.03,.05,0],[-.03,.05,0],[0,.07,0]], shift:Point=[.1,-.2,.3];
+  for(const axis of [[.3,.7,.2],[0,0,Math.PI],[Math.PI,0,0]] as Point[]) {
+    const rotation=fromRotationVector(axis), target=source.map(p=>add(shift,rotate(rotation,p)));
+    const fit=rigidFit(source,target,[1,.8,1,.6]); assert.ok(fit);
+    source.forEach((p,j)=>assert.ok(dist(add(fit.translation,rotate(fit.rotation,p)),target[j])<1e-9));
+  }
+  assert.equal(rigidFit(source,source.map((_,j)=>[j*.01,0,0]),[1,1,1,1]),null);
+});
+
+test('cold and warm robust solves recover strongly articulated bilateral poses and full thumb opposition', () => {
+  const configs: RefinedPose['fingers'][]=[
+    [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]],
+    [[1.4,.3,.7,.6],[.1,1.4,1.7,1.2],[0,1.4,1.7,1.2],[-.1,1.4,1.7,1.2],[-.1,1.4,1.7,1.2]],
+    [[1.9,.2,.5,.4],[0,.5,.9,.3],[0,1.2,1.7,1],[0,1.2,1.7,1],[0,1.2,1.7,1]],
+    [[1.7,.2,0,0],[0,0,0,0],[0,1.4,1.7,1.2],[0,1.4,1.7,1.2],[0,1.4,1.7,1.2]],
+  ];
+  for(const side of ['left','right'] as const) for(const limits of [true,false]) for(const fingers of configs) {
+    const pose={wrist:[.1,.2,.3] as Point,rotation:fromRotationVector([.6,.8,1.2]),fingers};
+    const truth=forwardHandKinematics(pose,defaultHandAnatomy(),side,{limits});
+    let state:RefinerState|null=null;
+    for(let i=0;i<8;i++) {
+      const raw={...frameAt(i*20),handedness:side,joints:truth};
+      const result=refineHandStep(raw,state,{graceMs:250,limits}); available(result); state=result.state;
+      exactBones(result.joints,state.anatomy);
+      const error=Math.sqrt(truth.reduce((s,p,j)=>s+dist(p,result.joints[j])**2,0)/21);
+      assert.ok(error<.001,`exact recovery ${side} ${limits}: ${error}`);
+    }
+  }
+});
+
+test('isolated tip faults do not move a coherent palm, corrupt anchors are robust and expired fingers forget priors', () => {
+  const f=frameAt(), init=refineHandStep(f,null,{graceMs:250}); available(init);
+  const bad={...frameAt(20),joints:f.joints.map((p,j)=>j===8 ? [p[0]+.2,p[1]-.1,p[2]+.1] as Point : p)};
+  const refined=refineHandStep(bad,init.state,{graceMs:250}); available(refined);
+  assert.equal(refined.provenance[8],'held'); assert.equal(refined.state.supportTimeMs[8],0);
+  assert.ok(dist(refined.joints[8],f.joints[8])<.001); assert.ok(dist(refined.joints[0],f.joints[0])<1e-9);
+  const anchor={...frameAt(20),joints:f.joints.map((p,j)=>j===5 ? [p[0]+.2,p[1]+.1,p[2]] as Point : p)};
+  const palm=refineHandStep(anchor,init.state,{graceMs:250}); available(palm);
+  assert.ok(dist(palm.joints[0],f.joints[0])<.001); assert.equal(palm.provenance[5],'held');
+  const bent={...neutralRefinerPose(),fingers:[[0,0,0,0],[0,1.2,1.4,1],[0,0,0,0],[0,0,0,0],[0,0,0,0]] as RefinedPose['fingers']};
+  const first=refineHandStep(frameAt(0,defaultHandAnatomy(),bent),null,{graceMs:250}); available(first);
+  let state=first.state;
+  for(let i=1;i<=20;i++) {
+    const raw=frameAt(i*20,defaultHandAnatomy(),bent), r=refineHandStep({...raw,scores:raw.scores.map((s,j)=>j>=6&&j<=8 ? 0 : s)},state,{graceMs:250});
+    available(r); state=r.state;
+  }
+  assert.ok(state.pose.fingers[1].every(v=>Math.abs(v)<1e-8),'expired unsupported articulation is not held indefinitely');
+});
+
+test('shape consistency is separately switchable, rigid-aligned and never a typical-pose penalty', () => {
+  const p={...neutralRefinerPose(),fingers:[[1.6,.3,.5,.6],[.1,.6,.9,.4],[0,.7,.8,.5],[0,.7,.8,.5],[0,.7,.8,.5]] as RefinedPose['fingers']};
+  const first=refineHandStep(frameAt(0,defaultHandAnatomy(),p),null,{graceMs:250}); available(first);
+  const rotated={...p,wrist:[.2,-.1,.4] as Point,rotation:fromRotationVector([.8,1.2,.5])};
+  for(const shapeConsistency of [true,false]) {
+    const raw=frameAt(20,defaultHandAnatomy(),rotated), r=refineHandStep(raw,first.state,{graceMs:250,shapeConsistency}); available(r);
+    assert.ok(r.residualM.every(e=>e!==null&&e<1e-8),'shape alignment must not resist rigid motion');
+  }
+  const newPose={...p,fingers:p.fingers.map(a=>[a[0],a[1]+.25,a[2],a[3]] as const)};
+  const raw=frameAt(20,defaultHandAnatomy(),newPose);
+  const on=refineHandStep(raw,first.state,{graceMs:250,shapeConsistency:true,temporalPrior:false});
+  const off=refineHandStep(raw,first.state,{graceMs:250,shapeConsistency:false,temporalPrior:false});
+  available(on); available(off); assert.notDeepEqual(on.joints,off.joints);
+  assert.ok(Math.max(...off.residualM.map(e=>e??0))<1e-8,'without temporal/shape priors observations alone recover articulation');
+  const wrong=freeze({...first.state,fingerVelocity:Array.from({length:5},()=>[20,20,20,20] as const)});
+  const recovered=refineHandStep(frameAt(20,defaultHandAnatomy(),p),wrong,{graceMs:250}); available(recovered);
+  assert.ok(Math.sqrt(recovered.residualM.reduce<number>((s,r)=>s+(r??0)**2,0)/21)<.001,'fresh coherent observations override bad prediction');
+  let high:RefinerState|null=null;
+  for(let i=0;i<100;i++) {const r=refineHandStep(frameAt(i*1000/120),high,{graceMs:250});available(r);high=r.state;}
+  assert.ok(high!.calibrated,'bounded calibration works above 60 Hz');
 });

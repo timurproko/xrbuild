@@ -47,6 +47,17 @@ Refinement SHALL fit current measurements robustly under anatomical constraints 
 - **WHEN** a fully supported hand translates, rotates or articulates quickly with coherent bone lengths
 - **THEN** the library tracks current motion without treating the whole movement as isolated joint corruption or adding a frame buffer
 
+### Requirement: Switchable aligned shape consistency
+Refinement SHALL offer a switchable penalty that keeps current shape close to the previous refined hand after rigid palm alignment. This penalty SHALL be distinct from the independently switchable motion-predicted pose prior, weaken as support ages and never penalize coherent whole-hand rigid motion or pull toward typical articulation. Quality and lag comparisons SHALL report shape consistency on and off.
+
+#### Scenario: Rigid motion preserves shape
+- **WHEN** an unchanged articulation undergoes a supported rigid turn and translation
+- **THEN** the aligned-shape term does not resist that motion
+
+#### Scenario: Independent prior ablation
+- **WHEN** shape consistency or the predicted-pose prior is disabled independently
+- **THEN** the disabled term has no fitting influence while exact bone lengths and provider evidence remain unchanged
+
 ### Requirement: Refinement provenance and bounded lifetime
 Each available joint SHALL carry observed, corrected or held provenance, separate from provider score, and a residual in metres against a finite raw position or explicit unknown otherwise. Held or rejected evidence SHALL NOT refresh support age. State SHALL reset on identity, handedness, source, epoch or geometry changes and bounded loss of support. No pose SHALL be held beyond the caller's grace deadline or the library's 400-ms ceiling.
 

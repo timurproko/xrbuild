@@ -62,6 +62,35 @@ one-time geometry change. High native scores cannot reveal inaccessible camera t
 hard feasibility checks only; neither mode adds a typical-pose/mean-angle penalty. Thumb opposition uses its own
 frame rather than generic swing caps. Error/lag comparisons with limits on and off belong in synthetic results.
 
+### Robust fitting and causal priors
+
+The palm uses weighted closed-form proper-rotation registration with three Huber reweighting passes (8-mm knee).
+Each finger uses a four-angle damped least-squares fit with a numerical Jacobian, up to six iterations and three
+bounded damping retries per iteration. It starts from previous predicted angles or measured-direction initialization,
+keeps the best finite cost-reducing candidate, and regenerates all joints from FK. A local numerical failure cannot
+rewrite evidence. This is not neural inference, a delay buffer, a statistical shape model or a contact solver.
+
+Motion prediction uses bounded previous parameter velocities for at most 50 ms. The temporal penalty is toward
+that predicted FK pose. A separate shape-consistency penalty compares the previous refined shape rigidly aligned
+to the current palm, using previous local FK rather than world-space coordinates. Rigid motion alone costs no
+shape error. Set `shapeConsistency:false` to disable it or `temporalPrior:false` to disable prediction regularization
+independently; both default to true. Prior weights decay exponentially over unsupported age and reach zero at
+grace expiry. No typical/mean-pose penalty is added in either mode. Expired unsupported finger parameters forget
+old articulation even while the palm remains supported; an unsupported whole palm is held only within grace.
+Calibration skips the shape penalty for its one-time anatomy transition. Palm cupping, axial skin twist and contact
+are not observable/recoverable from this compact skeleton; residuals expose model mismatch instead of inventing support.
+
+```ts
+import { refineHandStep } from '@app/runtime/hand-refiner';
+// raw contains 21 panel-metre joints, untouched scores, capture time and reset context.
+const result = refineHandStep(raw, previousState, {
+  graceMs: 250, limits: true, shapeConsistency: true, temporalPrior: true,
+});
+previousState = result.state;
+if (result.available) consumeCorrectedJoints(result.joints, result.provenance, result.residualM);
+// On unavailability do not reuse an older result as a fresh pose.
+```
+
 ## Retained app compatibility
 
 Launch helpers emit the canonical app query namespace and the historical namespace for already-built apps. Readers accept either; input-off restrictions win if aliases disagree. Historical return targets use only their own namespace so an older destination can update projection or remove launch state without leaving stale canonical fields. Both preview projection channels remain supported. Headset launches use `app-xr=enter`, while previously installed start URLs are still accepted.

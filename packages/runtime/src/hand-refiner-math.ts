@@ -37,6 +37,21 @@ export function fromRotationVector(v: Point): Quaternion {
   return normalizeQ([v[0] * s, v[1] * s, v[2] * s, Math.cos(a / 2)]);
 }
 
+/** Pivoted small dense solve. A singular or nonfinite system never yields a candidate. */
+export function solveSmall(matrix: readonly (readonly number[])[], rhs: readonly number[]): number[] | null {
+  const n=rhs.length, a=matrix.map((row,i) => [...row,rhs[i]]);
+  for(let c=0;c<n;c++) {
+    let p=c;
+    for(let r=c+1;r<n;r++) if(Math.abs(a[r][c])>Math.abs(a[p][c])) p=r;
+    if(!Number.isFinite(a[p][c]) || Math.abs(a[p][c])<1e-15) return null;
+    [a[c],a[p]]=[a[p],a[c]];
+    for(let r=c+1;r<n;r++) {const f=a[r][c]/a[c][c]; for(let k=c;k<=n;k++) a[r][k]-=f*a[c][k];}
+  }
+  const x=Array(n).fill(0);
+  for(let r=n-1;r>=0;r--) x[r]=(a[r][n]-a[r].slice(r+1,n).reduce((s,v,k)=>s+v*x[r+1+k],0))/a[r][r];
+  return x.every(Number.isFinite) ? x : null;
+}
+
 /** Horn's weighted absolute orientation, solved by symmetric Jacobi eigendecomposition. */
 export function rigidFit(source: readonly Point[], target: readonly Point[], weights: readonly number[]): { rotation: Quaternion; translation: Point } | null {
   const ids = weights.flatMap((w,i) => w > .01 && finitePoint(target[i]) ? [i] : []);

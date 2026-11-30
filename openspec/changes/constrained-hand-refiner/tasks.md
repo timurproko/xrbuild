@@ -15,14 +15,14 @@
 
 ## 3. Robust causal palm and finger fitting
 
-- [ ] 3.1 Add weighted closed-form proper-rotation palm registration with 8-mm Huber reweighting and degeneracy checks; verify known rigid transforms, bilateral reflection, coherent fast turns, corrupt anchors and cold/warm unsupported palms.
-- [ ] 3.2 Add bounded parameter-velocity prediction and age-decaying pose priors; verify no future access or delay buffer, stale support expiry and fresh coherent evidence overriding an inaccurate prediction.
-- [ ] 3.3 Add warm-started four-angle finger damped least-squares solves with numerical Jacobians, bounded retries, joint-limit projection and finite best-candidate fallback; verify clean model recovery, strong articulation, opposition and individual teleport/drop/jump regressions with exact bones.
-- [ ] 3.4 Document solver limits and calibration transition behavior; verify runtime usage examples invoke only the standalone solver and no ingress, live SDK filter, gesture or mesh wiring is changed.
+- [x] 3.1 Add weighted closed-form proper-rotation palm registration with 8-mm Huber reweighting and degeneracy checks; verify known rigid transforms, bilateral reflection, coherent fast turns, corrupt anchors and cold/warm unsupported palms.
+- [x] 3.2 Add bounded parameter-velocity prediction, age-decaying pose priors and a separately switchable rigid-aligned previous-shape term; verify independent ablations, rigid-motion invariance, no future access or delay buffer, stale support expiry and fresh coherent evidence overriding an inaccurate prediction.
+- [x] 3.3 Add warm-started four-angle finger damped least-squares solves with numerical Jacobians, bounded retries, joint-limit projection and finite best-candidate fallback; verify clean model recovery, strong articulation, opposition and individual teleport/drop/jump regressions with exact bones.
+- [x] 3.4 Document solver limits and calibration transition behavior; verify runtime usage examples invoke only the standalone solver and no ingress, live SDK filter, gesture or mesh wiring is changed.
 
 ## 4. Pluggable motion regressions and isolated CPU runner
 
-- [ ] 4.1 Add reusable deterministic FK motion fixtures at 30/60 Hz for both sides and each required pose/fault independently and combined; verify and report corrected truth RMS and fingertip error improve over noisy/corrupted raw inputs with limits on and off without relying on one pooled teleport statistic.
+- [ ] 4.1 Add reusable deterministic FK motion fixtures at 30/60 Hz for both sides and each required pose/fault independently and combined; verify and report corrected truth RMS and fingertip error improve over noisy/corrupted raw inputs with limits and shape consistency on and off without relying on one pooled teleport statistic.
 - [ ] 4.2 Add cross-sequence clean fast-motion acceptance with at most 3-mm RMS after initialization and lag below one capture interval, plus provenance/reset regression coverage; verify with the focused hand-refiner test file only.
 - [ ] 4.3 Add an explicit warmed CPU runner with pregenerated inputs, cold/calibration/steady-state mean and P50/P95/P99 cost per hand per frame, runtime/CPU and sample counts; verify runner output and record actual measurements with reproducible commands in the runtime README.
 - [ ] 4.4 Check the dedicated export and existing standalone entry contracts with targeted tests and validate this OpenSpec change; document known expressivity and synthetic-only accuracy limits without claiming live-pipeline or real-camera results.
