@@ -99,3 +99,16 @@ test('a paused Hands session keeps its last hands on screen',async()=>{
   assert.match(session,/view\.setFrozen\?\.\(s\.paused\)/);
   assert.match(session,/s\.retired = true; s\.pending = null; view\.setFrozen\?\.\(false\);/);
 });
+
+test('a paused run holds the debug cards still and resume shows the newest values',async()=>{
+  const {createDebugClient}=await import('../../../embedded/plugins/debug/browser/client.mjs');
+  const client=createDebugClient({WebSocket:class{} as never}), seen:number[]=[];
+  const stop=client.subscribe('core.frame',()=>seen.push(1));
+  const before=seen.length;
+  client.setPaused(true); client.setPlugins([]); assert.equal(seen.length,before,'no card update while paused');
+  client.setPaused(false); assert.ok(seen.length>before,'resume refreshes the cards');
+  stop(); client.close();
+  const [board,app]=await Promise.all([fs.readFile(path.resolve(import.meta.dirname,'../../../embedded/plugins/debug/browser/board.mjs'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8')]);
+  assert.match(board,/client\.setPaused\(!!live\?\.paused\);/);
+  assert.match(app,/debugView\.client\?\.setPaused\?\.\(!!r\?\.paused\);/);
+});

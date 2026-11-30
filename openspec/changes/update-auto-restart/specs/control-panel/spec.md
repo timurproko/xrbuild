@@ -126,7 +126,7 @@ While the panel restarts, a page SHALL keep the plugin list it already loaded wh
 
 ### Requirement: Pause in the run control
 
-Every run control SHALL have a Pause button between Start/Stop and the status, present at all times and enabled only while something runs. Pausing a native app or Debug run SHALL hold the page's animation-frame loop so the last frame stays on screen until Resume; the host SHALL keep the paused state for pages that reconnect, and a new or ended run SHALL never be paused. Pausing Hands SHALL keep its last hands drawn in the preview, still following Display changes, while acquisition continues. While paused the button SHALL stay pressed in, the status SHALL read paused in yellow, and the control SHALL respond on the click before the host confirms.
+Every run control SHALL have a Pause button between Start/Stop and the status, present at all times and enabled only while something runs. Pausing a native app or Debug run SHALL hold the page's animation-frame loop so the last frame stays on screen until Resume; the host SHALL keep the paused state for pages that reconnect, and a new or ended run SHALL never be paused. While a run is paused, its Debug cards on the Debug page and the app's Debug card SHALL hold their values, showing the newest values again on Resume. Pausing Hands SHALL keep its last hands drawn in the preview, still following Display changes, while acquisition continues. While paused the button SHALL stay pressed in, the status SHALL read paused in yellow, and the control SHALL respond on the click before the host confirms.
 
 #### Scenario: Pausing a running app
 - **WHEN** the person presses Pause while an app runs

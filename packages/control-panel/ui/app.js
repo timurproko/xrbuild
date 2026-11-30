@@ -2649,6 +2649,7 @@ function renderDebugCard(p, running) {
   const box = $('#run-debug'), r = state.run;
   const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
   debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
+  debugView.client?.setPaused?.(!!r?.paused);
   $('.run-debug-heading').hidden = !resolved;
   const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
   // Status events arrive frequently: do not replace a focused/open dropdown on each update.
