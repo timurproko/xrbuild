@@ -453,8 +453,6 @@ int main() {
     // 2D/3D and managed-camera projection changes asked by channel clients: -1 none.
     std::atomic<int> viewRequest{-1};
     std::atomic<int> projectionRequest{-1};
-    // Pause or resume of the page's frame loop asked by the control panel: -1 none.
-    std::atomic<int> pauseRequest{-1};
     chan.onMessage = [&](const uint8_t* d, size_t n) {
       if (n >= 16 && (d[0] == handprofile::kSetProfile || d[0] == handprofile::kAckProfile)) {
         const auto j = handprofile::decode(d, n, d[0]);
@@ -485,7 +483,10 @@ int main() {
         return;
       }
       if (bool want = false; decodeSetPause(d, n, &want)) {
-        pauseRequest = want ? 1 : 0;
+        // Forwarded at once (this runs on the client's reader thread, which holds no channel lock), so the page
+        // holds its frame loop on its next frame instead of after the host's next main-loop pass.
+        const uint8_t value = want ? 1 : 0;
+        chan.publish(channel::kPause, &value, 1);
         return;
       }
       PageReport r;
@@ -705,11 +706,6 @@ int main() {
         } else if (GetTickCount64() - startMs > 30000) {
           throw std::runtime_error("icon render: the page did not call iconReady() within 30 s (does the app support ?app-icon?)");
         }
-      }
-      if (const int want = pauseRequest.exchange(-1); want >= 0) {
-        const uint8_t value = want == 1 ? 1 : 0;
-        LOGI("[host] page frame loop -> %s", value ? "paused" : "running");
-        chan.publish(channel::kPause, &value, 1);
       }
       if (const int want = projectionRequest.exchange(-1); want >= 0 && (want == 1) != orthographic) {
         orthographic = want == 1;
