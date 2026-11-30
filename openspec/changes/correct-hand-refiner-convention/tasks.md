@@ -11,10 +11,10 @@ Implementation is blocked until explicit plan approval and the merge of PR #95 i
 
 ## 2. Robust partial anatomy with visible accepted updates
 
-- [ ] 2.1 Replace whole-hand calibration admission with bounded independent dimension evidence using supported finite endpoints and raw palm conditioning; tests must calibrate observed bones without any fully supported hand frame and must exclude zero-score garbage.
-- [ ] 2.2 Seed early measured size, base offsets and segment proportions through a robust multi-frame window, then finalize dimensions with stronger stable evidence; startup, bad-first-frame, single-outlier, unstable-window and sparse/alternating-support tests must prevent a noisy frame freezing the wrong size.
-- [ ] 2.3 Expose anatomy revision, accepted update kind/time/changed dimensions and per-dimension progress; tests must show every active change is diagnosed, unchanged bones stay fixed and all output bones match active anatomy within 1e-9 m.
-- [ ] 2.4 Refit under newly accepted anatomy without transferring stale continuity or refreshing acquisition support, preserve context reset semantics and finalized-dimension fault immunity; targeted recovery/reset tests and documented calibration constants must agree.
+- [x] 2.1 Replace whole-hand calibration admission with bounded independent dimension evidence using supported finite endpoints and raw palm conditioning; tests must calibrate observed bones without any fully supported hand frame and must exclude zero-score garbage.
+- [x] 2.2 Seed early measured size, base offsets and segment proportions through a robust multi-frame window, then finalize dimensions with stronger stable evidence; startup, bad-first-frame, single-outlier, unstable-window and sparse/alternating-support tests must prevent a noisy frame freezing the wrong size.
+- [x] 2.3 Expose anatomy revision, accepted update kind/time/changed dimensions and per-dimension progress; tests must show every active change is diagnosed, unchanged bones stay fixed and all output bones match active anatomy within 1e-9 m.
+- [x] 2.4 Refit under newly accepted anatomy without transferring stale continuity or refreshing acquisition support, preserve context reset semantics and finalized-dimension fault immunity; targeted recovery/reset tests and documented calibration constants must agree.
 
 ## 3. Recorded-provider regression bounds and reference metrics
 

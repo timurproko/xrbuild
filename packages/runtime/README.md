@@ -64,12 +64,22 @@ They do not integrate velocity; stored unsupported velocity decays with an 80 ms
 capture cadence. Positive-score rejected measurements cannot refresh support. Each parameter forgets expired
 articulation at its original grace deadline; later palm loss cannot renew it.
 
-Anatomy uses one robust bounded scale seed from long palm dimensions and finger-chain ratios; shifts below their
-robust dimension disagreement keep unit-scale defaults rather than freezing single-frame noise. It then requires
-at least 12 fully supported stable samples
-spanning 500 ms, at most 1.5% relative median absolute dimension deviation, to personalize all 20 lengths.
-Accepted anatomy is frozen until reset; unsupported/noisy samples never relearn it. Calibration may introduce a
-one-time geometry change. High native scores cannot reveal inaccessible camera truth or hidden provider prediction.
+Anatomy starts from a bounded robust scale fallback, then learns measured palm offsets and individual segment
+proportions independently from raw observations, not the fitted small template. Each dimension needs finite
+endpoints scoring at least 0.35 and a plausible length (0.2..3 times its template dimension); palm offsets also
+need a non-collinear wrist plus at least three finger bases. Zero-score/held coordinates never contribute.
+Evidence is bounded to 64 samples over 600 ms, at most one every 8 ms; missing fingers do not clear other progress.
+An early seed needs four samples spanning 50 ms, MAD at most max(2 mm, 8%); final acceptance needs eight spanning
+150 ms, MAD at most max(1 mm, 3%). At least 75% of samples and the current sample must be within three MAD-gate
+widths of the median. Palm-vector dispersion is checked too. A single outlier neither freezes size nor clears
+unrelated evidence. Finalized dimensions freeze until context reset; unseen dimensions continue learning.
+`state.calibrated` means all 20 dimensions finalized, not that a partial hand has learned nothing.
+`calibrationDiagnostics` exposes revision, accepted update capture time (null otherwise), seeded/finalized/changed
+dimension indices, stages and sample counts. Dimensions use bone order (joint index minus one). Every active
+anatomy change increments revision; active lengths stay fixed between accepted seed/finalization events.
+Updates refit the current geometry, omit old-anatomy priors, clear affected velocities and restart noise innovations
+without changing provider scores or refreshing unsupported observations. Calibration transitions can cause jumps;
+whole-track CV includes them. High scores cannot reveal inaccessible camera truth or hidden provider prediction.
 
 `limits:false` disables angle clipping in the transition, `constrainRefinerPose(pose, false)`, and
 `forwardHandKinematics(pose, anatomy, side, {limits:false})`. Mode changes reset state. Default wide bounds are
@@ -121,7 +131,7 @@ to disable it or `temporalPrior:false` to disable prediction regularization inde
 grace expiry. No typical/mean-pose penalty is added in either mode. Expired unsupported finger parameters forget
 old articulation whether the palm is supported or held; a later palm dropout never restarts their older deadlines.
 Whole-palm fallback does not extrapolate motion or refresh support, and expires on the original palm deadline.
-Calibration skips the shape penalty for its one-time anatomy transition. Palm cupping, axial skin twist and contact
+An accepted anatomy change skips old-anatomy shape and prediction penalties for that capture. Palm cupping, axial skin twist and contact
 are not observable/recoverable from this compact skeleton; residuals expose model mismatch instead of inventing support.
 
 ```ts
