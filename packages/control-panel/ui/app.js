@@ -10,6 +10,9 @@ import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './p
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse} from './navigation.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
+import {mountAppRunHeader} from './app-run-header.js';
+// Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
+mountAppRunHeader(document.querySelector('header.top'));
 import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';

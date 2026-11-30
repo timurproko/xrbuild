@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {test} from 'node:test';
+import {DEBUG_RUN_ID,appRunPresentation} from '../ui/app-run-header.js';
+
+test('a running app is shown with its status and Stop; idle and Debug runs are not',()=>{
+  assert.equal(appRunPresentation(null),null);
+  assert.equal(appRunPresentation({phase:'idle',projectId:'launcher',startedMs:1}),null);
+  assert.equal(appRunPresentation({phase:'running',projectId:DEBUG_RUN_ID,projectName:'Debug background'}),null,'Debug owns its run and stops it on leave');
+  assert.deepEqual(appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1}),{status:'running',name:'Launcher',tooltip:'Stop Launcher',disabled:false});
+  assert.equal(appRunPresentation({phase:'starting',projectId:'launcher',startedMs:1})?.disabled,true);
+  assert.equal(appRunPresentation({phase:'stopping',projectId:'launcher',startedMs:1})?.name,'launcher');
+});
+
+test('every page other than Apps mounts the running app header',async()=>{
+  const root=path.resolve(import.meta.dirname,'..');
+  const [navigation,app,css,panel]=await Promise.all(['ui/navigation.js','ui/app.js','ui/design-system.css','src/panel.ts'].map(file=>fs.readFile(path.join(root,file),'utf8')));
+  assert.match(navigation,/maintenance && safe === location\.origin \? mountAppRunHeader\(button\.closest\('\.xrb-app-bar, \.top'\)\)/);
+  assert.match(navigation,/disposeAppRun\(\)/);
+  assert.match(app,/mountAppRunHeader\(document\.querySelector\('header\.top'\)\)/);
+  assert.match(css,/body:not\(\.plugins-page\):not\(\.settings-page\) \.top \[data-app-run-header\] \{ display: none; \}/);
+  assert.match(css,/body\[data-app-run="active"\]:not\(\[data-hands-session="live"\]\)/);
+  assert.match(panel,/case 'GET run\/state':\s*\/\/[^\n]*\n\s*sendJson\(res, 200, this\.runner\.state\(\)\);/);
+});

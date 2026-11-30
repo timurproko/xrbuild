@@ -52,3 +52,19 @@ The maintenance progress dialog SHALL NOT offer View job. When a finished job ne
 
 - **WHEN** an Update finishes, reports that a restart is needed and the panel did not restart automatically
 - **THEN** the dialog shows exactly Restart (primary) and Close (secondary), plus the Autoclose toggle
+
+## ADDED Requirements
+
+### Requirement: Running app control in every header
+
+While an app run started from Apps is starting, running or stopping, the header of every panel page other than Apps SHALL show that app's name and lifecycle status and a Stop button that stops it. Debug's background run and Hands sessions SHALL NOT be shown this way; they keep stopping when their page is left. While the app runs, a page's own idle Start and status SHALL be replaced by the app's control, except a live Hands session keeps its own Stop.
+
+#### Scenario: Switching pages while an app runs
+
+- **WHEN** an app runs and the person opens Hands, Debug, Cameras, Plugins or Settings
+- **THEN** the header shows the app's status and an enabled Stop, and pressing Stop stops the app
+
+#### Scenario: Debug background run
+
+- **WHEN** Debug's background scene runs and the person leaves the Debug page
+- **THEN** the run stops as before and no app control appears in other headers

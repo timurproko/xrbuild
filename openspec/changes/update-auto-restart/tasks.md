@@ -5,3 +5,10 @@
 - [ ] 1.1 Add a non-forcing in-place restart that reports a refusal instead of failing when the panel is busy.
 - [ ] 1.2 After a successful Update with a restart requirement, close the result dialog and run that restart; on refusal, show the result with Restart and Close.
 - [ ] 1.3 Cover success, busy refusal and failed-Update paths in the rebuild dialog tests.
+
+## 2. A running app shows its status and Stop in every page header
+
+- [ ] 2.1 Serve the run state without its log at `GET /api/run/state`.
+- [ ] 2.2 Add a shared header control that polls it and stops the running app, excluding Debug's background run.
+- [ ] 2.3 Mount it on every tool page and on Plugins and Settings, replacing the page's idle Start and status while an app runs.
+- [ ] 2.4 Cover the presentation and mounting in tests.

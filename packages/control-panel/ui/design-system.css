@@ -125,6 +125,12 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-app-bar, .top { min-width: var(--xrb-workspace-min); display: flex; align-items: center; gap: 14px; height: var(--top-h); padding: 0 var(--xrb-workspace-inline); border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 4; }
 .xrb-app-bar::after, .top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--bg); pointer-events: none; }
 .xrb-app-bar h1, .top h1 { flex: none; }
+/* The running app's status and Stop, shown in the header of every page other than Apps (app-run-header.js). */
+.xrb-header-app-run { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; }
+.xrb-header-app-run[hidden], [data-app-run-header][hidden] { display: none; }
+body:not(.plugins-page):not(.settings-page) .top [data-app-run-header] { display: none; }
+/* While an app runs, it replaces the page's own idle Start and status; a live Hands session keeps its own Stop. */
+body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-run, #hands-header-status, .debug-header-run, #debug-live-state) { display: none !important; }
 .xrb-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: 8px; }
 .xrb-product-menu, .panel-menu-button { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 3px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 500; }
 .xrb-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }

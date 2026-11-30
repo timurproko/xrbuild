@@ -2656,6 +2656,10 @@ export class Panel {
       case 'GET run':
         sendJson(res, 200, { state: this.runner.state(), log: this.runner.logLines() });
         return true;
+      case 'GET run/state':
+        // The shared header on every page polls this: the run state alone, without the log.
+        sendJson(res, 200, this.runner.state());
+        return true;
       case 'POST run/clear-log':
         this.runner.clearLog();
         sendJson(res, 200, { cleared: true });
