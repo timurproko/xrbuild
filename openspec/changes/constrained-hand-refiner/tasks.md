@@ -8,10 +8,10 @@
 
 ## 2. Stable anatomy, evidence and bounded immutable state
 
-- [ ] 2.1 Add one-time default scale seeding and bounded fully supported calibration windows with frozen accepted lengths; verify stable larger/wider hands calibrate and noisy, partial or jumping windows do not.
-- [ ] 2.2 Implement internal trust from score, adjacent-length consistency, palm/neighbour-compensated isolated jumps, predicted distance and support age without rewriting scores; verify zero-score garbage has no measurement/calibration influence and rejected evidence does not refresh support.
-- [ ] 2.3 Add capture-time admission, identity/side/source/epoch/geometry resets, required caller grace up to 400 ms and explicit expiry; verify immutable prior state, duplicate/backwards clocks, fresh-epoch clock restart and 0/250/400-ms expiry boundaries.
-- [ ] 2.4 Add observed/corrected/held provenance, finite raw residuals and null unknown residuals; verify aligned 21-joint metadata and document provenance versus acquisition evidence and caller reset responsibilities.
+- [x] 2.1 Add one-time default scale seeding and bounded fully supported calibration windows with frozen accepted lengths; verify stable larger/wider hands calibrate and noisy, partial or jumping windows do not.
+- [x] 2.2 Implement internal trust from score, adjacent-length consistency, palm/neighbour-compensated isolated jumps, predicted distance and support age without rewriting scores; verify zero-score garbage has no measurement/calibration influence and rejected evidence does not refresh support.
+- [x] 2.3 Add capture-time admission, identity/side/source/epoch/geometry resets, switchable wide hard limits without a typical-pose penalty, required caller grace up to 400 ms and explicit expiry; verify immutable prior state, duplicate/backwards clocks, fresh-epoch clock restart, limit-mode reset and 0/250/400-ms expiry boundaries.
+- [x] 2.4 Add observed/corrected/held provenance, finite raw residuals and null unknown residuals; verify aligned 21-joint metadata and document provenance versus acquisition evidence and caller reset responsibilities.
 
 ## 3. Robust causal palm and finger fitting
 
@@ -22,7 +22,7 @@
 
 ## 4. Pluggable motion regressions and isolated CPU runner
 
-- [ ] 4.1 Add reusable deterministic FK motion fixtures at 30/60 Hz for both sides and each required pose/fault independently and combined; verify corrected truth RMS and fingertip error improve over noisy/corrupted raw inputs without relying on one pooled teleport statistic.
+- [ ] 4.1 Add reusable deterministic FK motion fixtures at 30/60 Hz for both sides and each required pose/fault independently and combined; verify and report corrected truth RMS and fingertip error improve over noisy/corrupted raw inputs with limits on and off without relying on one pooled teleport statistic.
 - [ ] 4.2 Add cross-sequence clean fast-motion acceptance with at most 3-mm RMS after initialization and lag below one capture interval, plus provenance/reset regression coverage; verify with the focused hand-refiner test file only.
 - [ ] 4.3 Add an explicit warmed CPU runner with pregenerated inputs, cold/calibration/steady-state mean and P50/P95/P99 cost per hand per frame, runtime/CPU and sample counts; verify runner output and record actual measurements with reproducible commands in the runtime README.
 - [ ] 4.4 Check the dedicated export and existing standalone entry contracts with targeted tests and validate this OpenSpec change; document known expressivity and synthetic-only accuracy limits without claiming live-pipeline or real-camera results.

@@ -14,7 +14,7 @@ An explicitly invoked refinement library SHALL accept one raw 21-joint hand with
 - **THEN** its existing input, filtering, native fields, gestures, recording and mesh behavior remain unchanged
 
 ### Requirement: Fixed hand anatomy and opposition
-Refined joints SHALL obey fixed bone lengths and joint-specific angular limits by construction. Per-hand lengths SHALL use bounded scaled defaults until a fully supported stable window calibrates them, then remain held until a reset. Limits SHALL permit open hand, fist, pointing, pinch and full thumb opposition rather than generic swing clipping.
+Refined joints SHALL obey fixed bone lengths and joint-specific angular limits by construction. Per-hand lengths SHALL use bounded scaled defaults until a fully supported stable window calibrates them, then remain held until a reset. Switchable wide hard bounds SHALL permit open, fist, pointing, pinch and full thumb opposition, without a typical-pose penalty.
 
 #### Scenario: Stable supported calibration
 - **WHEN** a sufficient fully supported window has stable measured dimensions
@@ -27,6 +27,10 @@ Refined joints SHALL obey fixed bone lengths and joint-specific angular limits b
 #### Scenario: Opposed thumb
 - **WHEN** a supported thumb opposes across the palm toward finger pads within the model limits
 - **THEN** refinement preserves that range without clipping it to a generic finger swing limit
+
+#### Scenario: Limits comparison
+- **WHEN** the same generated motion and fault fixtures run with hard limits enabled and disabled
+- **THEN** quality and lag results are reported separately, with exact bones in both modes and no typical-pose penalty in either
 
 ### Requirement: Causal robust skeleton fitting
 Refinement SHALL fit current measurements robustly under anatomical constraints using only provider scores, adjacent length consistency, isolated-jump consistency, predicted-pose distance and support age as trust evidence. It SHALL use previous refined motion as a bounded causal prediction, weakening the prior as support ages, without future frames or a delay buffer. Unsupported coordinates SHALL NOT become trusted measurements.

@@ -36,3 +36,39 @@ export function fromRotationVector(v: Point): Quaternion {
   const a = norm(v), s = a < 1e-12 ? 0.5 : Math.sin(a / 2) / a;
   return normalizeQ([v[0] * s, v[1] * s, v[2] * s, Math.cos(a / 2)]);
 }
+
+/** Horn's weighted absolute orientation, solved by symmetric Jacobi eigendecomposition. */
+export function rigidFit(source: readonly Point[], target: readonly Point[], weights: readonly number[]): { rotation: Quaternion; translation: Point } | null {
+  const ids = weights.flatMap((w,i) => w > .01 && finitePoint(target[i]) ? [i] : []);
+  if (ids.length < 3) return null;
+  const total = ids.reduce((s,i) => s + weights[i], 0);
+  const centroid = (p: readonly Point[]): Point => mul(ids.reduce<Point>((s,i) => add(s, mul(p[i], weights[i])), [0,0,0]), 1/total);
+  const a = centroid(source), b = centroid(target);
+  const noncollinear = (p: readonly Point[]): boolean => ids.some((i,k) => ids.slice(k+1).some(j => norm(cross(sub(p[i], p[ids[0]]), sub(p[j], p[ids[0]]))) > 1e-6));
+  if (!noncollinear(source) || !noncollinear(target)) return null;
+  const s = Array.from({length:3}, () => [0,0,0]);
+  for (const i of ids) {
+    const x = sub(source[i], a), y = sub(target[i], b);
+    for (let r=0;r<3;r++) for (let c=0;c<3;c++) s[r][c] += weights[i]*x[r]*y[c];
+  }
+  const [[xx,xy,xz],[yx,yy,yz],[zx,zy,zz]] = s;
+  const m = [[xx+yy+zz,yz-zy,zx-xz,xy-yx], [yz-zy,xx-yy-zz,xy+yx,xz+zx],
+    [zx-xz,xy+yx,-xx+yy-zz,yz+zy], [xy-yx,xz+zx,yz+zy,-xx-yy+zz]];
+  const v = Array.from({length:4}, (_,i) => Array.from({length:4}, (_,j) => Number(i === j)));
+  for (let it=0;it<40;it++) {
+    let p=0,q=1;
+    for (let i=0;i<4;i++) for (let j=i+1;j<4;j++) if (Math.abs(m[i][j]) > Math.abs(m[p][q])) {p=i;q=j;}
+    if (Math.abs(m[p][q]) < 1e-14) break;
+    const angle = .5*Math.atan2(2*m[p][q],m[q][q]-m[p][p]), c=Math.cos(angle), sn=Math.sin(angle);
+    const pp=m[p][p], qq=m[q][q], pq=m[p][q];
+    for (let k=0;k<4;k++) if(k!==p && k!==q) {
+      const kp=m[k][p], kq=m[k][q]; m[k][p]=m[p][k]=c*kp-sn*kq; m[k][q]=m[q][k]=sn*kp+c*kq;
+    }
+    m[p][p]=c*c*pp-2*c*sn*pq+sn*sn*qq; m[q][q]=sn*sn*pp+2*c*sn*pq+c*c*qq; m[p][q]=m[q][p]=0;
+    for (let k=0;k<4;k++) {const kp=v[k][p], kq=v[k][q]; v[k][p]=c*kp-sn*kq; v[k][q]=sn*kp+c*kq;}
+  }
+  const k = m.reduce((best,row,i) => row[i] > m[best][best] ? i : best, 0);
+  const rotation = normalizeQ([v[1][k],v[2][k],v[3][k],v[0][k]]);
+  return {rotation, translation:sub(b,rotate(rotation,a))};
+}
+
