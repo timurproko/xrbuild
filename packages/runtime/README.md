@@ -85,7 +85,14 @@ The palm uses weighted closed-form proper-rotation registration with three Huber
 Each finger uses a four-angle damped least-squares fit with a numerical Jacobian, up to six iterations and three
 bounded damping retries per iteration. It starts from previous predicted angles or measured-direction initialization,
 keeps the best finite cost-reducing candidate, and regenerates all joints from FK. A local numerical failure cannot
-rewrite evidence. This is not neural inference, a delay buffer, a statistical shape model or a contact solver.
+rewrite evidence. `maxIterations` supplies a shared deterministic work allowance (default 60, range 0..120)
+across tracking and recovery, with the existing six-iteration/three-retry limits per finger unchanged.
+`solver.fits` records strictly decreasing accepted costs, rejected-step count, iterations and damping; no
+rejected tentative update replaces accepted angles. `status` distinguishes `converged`, `stalled`,
+`budget-exhausted` and `insufficient-measurements`. Work exhaustion returns best accepted FK, even with zero
+iterative allowance, never raw-coordinate substitution. Warm insufficient palm support holds only within
+original grace; cold/expired support remains unavailable. This work allowance is not a wall-clock plugin
+timeout or a fallback-policy instruction. This is not neural inference, a delay buffer, a statistical shape model or a contact solver.
 
 Motion prediction uses bounded previous parameter velocities for at most 50 ms. The temporal penalty is toward
 that predicted FK pose. A separate shape-consistency penalty compares the previous refined shape rigidly aligned

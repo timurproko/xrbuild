@@ -47,6 +47,26 @@ test('missing articulation is local to moving palm, ages and decays by elapsed t
   a.fingerVelocity[1].forEach((v,k)=>{assert.ok(Math.abs(v-b.fingerVelocity[1][k])<1e-12);assert.ok(Math.abs(v-4*Math.exp(-.12/.08))<1e-12);});
 });
 
+test('solver keeps best accepted costs, rolls back with damping and labels forced budgets',()=>{
+  for(const budget of [0,1,4,60]) {
+    const r=refineHandStep(frame(0,bent),null,{...options,maxIterations:budget});usable(r);bones(r);
+    assert.ok(r.joints.every(p=>p.every(Number.isFinite)));assert.ok(r.solver.usedIterations<=budget);
+    if(budget===0) assert.equal(r.status,'budget-exhausted');
+    for(const fit of r.solver.fits) {
+      assert.ok(fit.iterations<=6);assert.ok(fit.rejectedSteps<=18);
+      fit.acceptedCosts.forEach((v,k)=>{assert.ok(Number.isFinite(v));if(k) assert.ok(v<fit.acceptedCosts[k-1]);});
+      assert.equal(fit.acceptedCosts.at(-1),Math.min(...fit.acceptedCosts));
+    }
+  }
+  const still=refineHandStep(frame(0),null,options);usable(still);
+  assert.ok(still.solver.fits.some(f=>f.rejectedSteps>0 && f.maxDamping>1e-6),'nonimproving steps increase damping without replacing accepted pose');
+  const held=refineHandStep({...frame(20),scores:Array(21).fill(0)},still.state,options);usable(held);
+  assert.equal(held.status,'insufficient-measurements');assert.deepEqual(held.joints,still.joints);
+  assert.ok(held.observationAgeMs.every(age=>age===20));
+  assert.equal(refineHandStep({...frame(300),scores:Array(21).fill(0)},held.state,options).available,false);
+  for(const bad of [-1,NaN,121,1.5]) assert.throws(()=>refineHandStep(frame(0),null,{...options,maxIterations:bad}));
+});
+
 test('coherent large rigid motion reacquires immediately, isolated displacement remains unsupported',()=>{
   const initial=refineHandStep(frame(0),null,options);usable(initial);
   const moved={...bent,wrist:[.15,-.1,.2] as Point,rotation:fromRotationVector([.7,.2,1])};

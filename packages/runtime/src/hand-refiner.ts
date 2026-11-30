@@ -27,6 +27,8 @@ export interface RawRefinerFrame {
 }
 export interface RefinerOptions {
   readonly graceMs: number;
+  /** Shared deterministic DLS iteration allowance; retries stay bounded at three. Default 60, range 0..120. */
+  readonly maxIterations?: number;
   /** Wide hard feasibility bounds only; no typical-pose penalty. Default true. */
   readonly limits?: boolean;
   /** Rigidly palm-aligned previous shape penalty, separate from motion prediction. Default true. */
@@ -34,6 +36,18 @@ export interface RefinerOptions {
   /** Pull toward the motion-predicted previous pose. Default true. */
   readonly temporalPrior?: boolean;
 }
+export type SolverStatus = 'converged' | 'stalled' | 'budget-exhausted' | 'insufficient-measurements';
+export interface FingerSolveDiagnostics {
+  readonly finger: number;
+  readonly candidate: 'tracking' | 'recovery';
+  readonly status: SolverStatus;
+  readonly iterations: number;
+  readonly rejectedSteps: number;
+  readonly acceptedCosts: readonly number[];
+  readonly finalDamping: number;
+  readonly maxDamping: number;
+}
+interface SolverWork { remaining: number; readonly budget: number; readonly fits: FingerSolveDiagnostics[] }
 export interface RecoveryDiagnostics {
   readonly fingers: readonly boolean[];
   readonly palm: boolean;
@@ -72,6 +86,8 @@ export type RefinerResult = {
   readonly residualM: readonly (number | null)[];
   readonly recovery: RecoveryDiagnostics;
   readonly observationAgeMs: readonly (number | null)[];
+  readonly status: SolverStatus;
+  readonly solver: { readonly budget: number; readonly usedIterations: number; readonly fits: readonly FingerSolveDiagnostics[] };
   readonly state: RefinerState;
 } | {
   readonly available: false;
@@ -140,6 +156,7 @@ function validateFrame(frame: RawRefinerFrame, options: RefinerOptions): void {
       !Number.isSafeInteger(frame.handId) || !['left','right','unknown'].includes(frame.handedness) || typeof frame.sourceId !== 'string' ||
       ![frame.epoch, frame.geometryRevision].every(v => typeof v === 'string' || typeof v === 'number' && Number.isFinite(v)) ||
       !Number.isFinite(options.graceMs) || options.graceMs < 0 || options.graceMs > 400 ||
+      (options.maxIterations !== undefined && (!Number.isSafeInteger(options.maxIterations) || options.maxIterations < 0 || options.maxIterations > 120)) ||
       [options.limits,options.shapeConsistency,options.temporalPrior].some(v => v !== undefined && typeof v !== 'boolean')) throw new RangeError('Invalid refinement frame or options');
 }
 function sameContext(a: RefinerState['context'], b: RawRefinerFrame): boolean {
@@ -278,14 +295,19 @@ function measuredSeed(f: number, target: readonly Point[], weights: readonly num
 const huber = (r:number):number => r <= .008 ? .5*r*r : .008*(r-.004);
 function fitFinger(anatomy: HandAnatomy, f: number, target: readonly Point[], weights: readonly number[], start: FingerAngles,
   prediction: readonly Point[], shape: readonly Point[], priorWeights: readonly number[], shapeWeights: readonly number[], limits: boolean,
-  active:readonly boolean[]=[true,true,true,true]): FingerAngles {
+  work:SolverWork, candidateKind:'tracking'|'recovery', active:readonly boolean[]=[true,true,true,true]): FingerAngles {
   const bound=(a:readonly number[]):FingerAngles=>a.map((v,k)=>!active[k] ? start[k] : limits ? clamp(v,...HAND_ANGLE_LIMITS[f][k]) : v) as unknown as FingerAngles;
   const cost=(angles:FingerAngles):number=>fingerKinematics(anatomy,f,angles).slice(1).reduce((sum,p,k)=>sum +
     weights[k+1]*huber(distance(p,target[k+1])) + .5*priorWeights[k]*distance(p,prediction[k+1])**2 + .5*shapeWeights[k]*distance(p,shape[k+1])**2,0);
   let angles=bound(start), value=cost(angles), damping=1e-6;
+  const acceptedCosts=[value];let iterations=0,rejectedSteps=0,maxDamping=damping;
+  let status:SolverStatus='budget-exhausted';
   const seed=measuredSeed(f,target,weights,angles,limits), seedCost=cost(seed);
-  if(seedCost<value) {angles=seed;value=seedCost;}
-  for(let iteration=0;iteration<6;iteration++) {
+  if(Number.isFinite(seedCost) && seedCost<value) {angles=seed;value=seedCost;acceptedCosts.push(value);}
+  if(!weights.slice(1).some(w=>w>=.05) || !active.some(Boolean)) status='insufficient-measurements';
+  for(let iteration=0;iteration<6 && status!=='insufficient-measurements';iteration++) {
+    if(work.remaining<=0) break;
+    work.remaining--;iterations++;
     const points=fingerKinematics(anatomy,f,angles);
     const jacobian=angles.map((_,k)=>fingerKinematics(anatomy,f,angles.map((a,i)=>a+(active[k] && i===k ? 1e-5 : 0)) as unknown as FingerAngles)
       .map((p,j)=>mul(sub(p,points[j]),1e5)));
@@ -301,17 +323,19 @@ function fitFinger(anatomy: HandAnatomy, f: number, target: readonly Point[], we
     let improved=false;
     for(let retry=0;retry<3;retry++) {
       const matrix=h.map((row,i)=>row.map((v,j)=>v+(i===j ? damping : 0))), delta=solveSmall(matrix,g.map(v=>-v));
-      if(!delta) {damping*=10;continue;}
+      if(!delta) {damping*=10;maxDamping=Math.max(maxDamping,damping);rejectedSteps++;continue;}
       const candidate=bound(angles.map((v,k)=>v+clamp(delta[k],-.5,.5))), next=cost(candidate);
-      if(Number.isFinite(next) && next<value) {angles=candidate;value=next;damping=Math.max(1e-9,damping/2);improved=true;break;}
-      damping*=10;
+      if(candidate.every(Number.isFinite) && Number.isFinite(next) && next<value) {angles=candidate;value=next;acceptedCosts.push(value);damping=Math.max(1e-9,damping/2);improved=true;break;}
+      damping*=10;maxDamping=Math.max(maxDamping,damping);rejectedSteps++;
     }
-    if(!improved || value<1e-16) break;
+    if(!improved || value<1e-16) {status=value<1e-16 ? 'converged' : 'stalled';break;}
+    if(acceptedCosts.length>1 && acceptedCosts[acceptedCosts.length-2]-value<1e-12) {status='converged';break;}
   }
+  work.fits.push({finger:f,candidate:candidateKind,status,iterations,rejectedSteps,acceptedCosts,finalDamping:damping,maxDamping});
   return angles;
 }
 function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, pose: RefinedPose, anatomy: HandAnatomy,
-  weights: number[], options: RefinerOptions): { fingers: FingerAngles[]; recovered: boolean[]; since: (number | null)[]; scores: (readonly [number, number] | null)[] } {
+  weights: number[], options: RefinerOptions, work:SolverWork): { fingers: FingerAngles[]; recovered: boolean[]; since: (number | null)[]; scores: (readonly [number, number] | null)[] } {
   const side=frame.handedness as HandSide;
   // Recovery evidence deliberately excludes prediction and previous-raw jump gates.
   const measured=lengthWeights(frame,anatomy,previous?.calibrated ?? false);
@@ -337,7 +361,7 @@ function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, po
     });
     const prior=ageWeights.map(a=>previous && options.temporalPrior !== false ? .02*a : 0);
     const shapeWeights=ageWeights.map(a=>previous && anatomy===previous.anatomy && options.shapeConsistency !== false ? .012*a : 0);
-    const tracked=fitFinger(anatomy,f,target,w,start,prediction,shape,prior,shapeWeights,options.limits !== false,active);
+    const tracked=fitFinger(anatomy,f,target,w,start,prediction,shape,prior,shapeWeights,options.limits !== false,work,'tracking',active);
     const mw=measured.slice(base,base+4), current=measurementLocal.slice(base,base+4);
     // A translated/corrupt digit is not a plausible articulation of the current palm.
     const reliable=mw.every(v=>v>=.5) && distance(current[0],anatomy.bases[f])<.015 &&
@@ -347,7 +371,7 @@ function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, po
     recovered[f]=false;scores[f]=null;
     if(since[f]!==null && frame.captureTimeMs-since[f]!>=20) {
       const seed=measuredSeed(f,current,mw,[0,0,0,0],options.limits !== false);
-      const recovery=fitFinger(anatomy,f,current,mw,seed,prediction,shape,prior.map(v=>v*.05),shapeWeights.map(v=>v*.05),options.limits !== false);
+      const recovery=fitFinger(anatomy,f,current,mw,seed,prediction,shape,prior.map(v=>v*.05),shapeWeights.map(v=>v*.05),options.limits !== false,work,'recovery');
       const score=(a:FingerAngles):number=>fingerKinematics(anatomy,f,a).slice(1).reduce((s,p,k)=>s+mw[k+1]*huber(distance(p,current[k+1])),0);
       const normalScore=score(tracked), recoveryScore=score(recovery);
       scores[f]=[normalScore,recoveryScore];
@@ -375,6 +399,7 @@ function poseVelocity(previous: RefinerState | null, pose: RefinedPose, frame: R
 export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerState | null, options: RefinerOptions): RefinerResult {
   validateFrame(frame,options);
   const limits = options.limits !== false;
+  const work:SolverWork={remaining:options.maxIterations ?? 60,budget:options.maxIterations ?? 60,fits:[]};
   let previous = previousState && sameContext(previousState.context,frame) && previousState.limits === limits ? previousState : null;
   if (frame.handedness === 'unknown') return {available:false,reason:'unknown-handedness',state:null};
   if (previous && frame.captureTimeMs <= previous.captureTimeMs) return {available:false,reason:'stale-capture',state:previous};
@@ -413,7 +438,7 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
     if(updated) {palm=updated;pose={...pose,wrist:updated.translation,rotation:updated.rotation};}
   }
   anatomy = calibrated.anatomy;
-  const fitted=palm ? fittedFingers(frame,previous,pose,anatomy,weights,options) :
+  const fitted=palm ? fittedFingers(frame,previous,pose,anatomy,weights,options,work) :
     {fingers:[...pose.fingers],recovered:Array(5).fill(false),since:Array(5).fill(null),scores:Array(5).fill(null)};
   pose={...pose,fingers:fitted.fingers};
   const coherent=!!previous && !!palm && (distance(pose.wrist,predicted.wrist)>.06 || norm(rotationVector(product(pose.rotation,conjugate(predicted.rotation))))>.8);
@@ -436,7 +461,9 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
     acceptedRaw:frame.joints.map((p,j) => accepted[j] ? [...p] as Point : previous?.acceptedRaw[j] ? [...previous.acceptedRaw[j]!] as Point : null),
   };
   const observationAgeMs=state.supportTimeMs.map(t=>t===null ? null : frame.captureTimeMs-t);
-  return {available:true,joints,residualM,recovery,observationAgeMs,provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
+  const status:SolverStatus=!palm || work.fits.every(f=>f.status==='insufficient-measurements') ? 'insufficient-measurements' :
+    work.fits.some(f=>f.status==='budget-exhausted') ? 'budget-exhausted' : work.fits.some(f=>f.status==='stalled') ? 'stalled' : 'converged';
+  return {available:true,joints,residualM,recovery,observationAgeMs,status,solver:{budget:work.budget,usedIterations:work.budget-work.remaining,fits:work.fits},provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
 }
 
 function validateAnatomy(a: HandAnatomy): void {

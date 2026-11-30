@@ -18,10 +18,10 @@ Planning only: all boxes remain unchecked until approval. PR 91 is verified merg
 
 ## 3. Accepted solver state and explicit bounded outcomes
 
-- [ ] 3.1 Instrument the existing finite feasible objective-improving DLS acceptance/rollback/damping path; focused tests must show rejected steps cannot alter accepted state or increase accepted objective.
-- [ ] 3.2 Share a deterministic bounded work allowance across tracking and recovery, preserving the best accepted initial/iterated pose; forced zero/small-budget tests must return finite fixed-bone output with explicit budget exhaustion.
-- [ ] 3.3 Distinguish convergence, budget exhaustion and insufficient measurements, retaining stale/cold/unknown/expired reasons and per-finger diagnostics; focused available-held and unavailable tests must establish status/support semantics.
-- [ ] 3.4 Document solver work allowance and outcome handling in the runtime README and run only the solver/status regressions; routine work exhaustion must never request raw runtime bypass.
+- [x] 3.1 Instrument the existing finite feasible objective-improving DLS acceptance/rollback/damping path; focused tests must show rejected steps cannot alter accepted state or increase accepted objective.
+- [x] 3.2 Share a deterministic bounded work allowance across tracking and recovery, preserving the best accepted initial/iterated pose; forced zero/small-budget tests must return finite fixed-bone output with explicit budget exhaustion.
+- [x] 3.3 Distinguish convergence, budget exhaustion and insufficient measurements, retaining stale/cold/unknown/expired reasons and per-finger diagnostics; focused available-held and unavailable tests must establish status/support semantics.
+- [x] 3.4 Document solver work allowance and outcome handling in the runtime README and run only the solver/status regressions; routine work exhaustion must never request raw runtime bypass.
 
 ## 4. Interpretable noise-normalized evidence
 
