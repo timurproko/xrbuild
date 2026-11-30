@@ -23,6 +23,7 @@ export const REFINER_CONFIGURATION={graceMs:250,maxIterations:60,limits:true,tem
   anatomyInitialMaxStep:.5,anatomyRecoveryMaxStep:.25,anatomyRecoveryQualityBand:.1,anatomyRecoveryLengthQuantile:.75,
   anatomyShrinkSamples:12,anatomyShrinkSpanMs:500,anatomyGoodQuality:.65,anatomyShrinkQualityGain:.1,
   anatomyShrinkContinuationQualitySlack:.05,anatomyVectorRecoveryMinFraction:.75,
+  anatomyDirectionOnlyHoldsRadius:true,anatomyDirectionOnlyPreservesRadialEvidence:true,
   recoveryPersistenceMs:20,recoveryPriorMultiplier:.05,recoveryRelativeImprovement:.02,unsupportedVelocityTimeConstantMs:80,palmRankTwoRatio:1e-4} as const;
 
 /** A kernel argument permits exact-revision before comparisons without vendoring old project source. */

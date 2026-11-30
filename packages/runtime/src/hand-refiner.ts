@@ -83,7 +83,10 @@ export interface AnatomyUpdate {
   readonly newLengthM: number;
   readonly oldBase: Point | null;
   readonly newBase: Point | null;
-  /** Accepted target can differ from this event's bounded newLengthM. */
+  /** Radial estimate is held while a separately admitted direction update is applied. */
+  readonly directionOnly: boolean;
+  readonly measuredTargetLengthM: number;
+  /** Accepted target can differ from the measurement and this event's bounded newLengthM. */
   readonly targetLengthM: number;
   readonly shrinkBaselineQuality: number | null;
   readonly evidenceCount: number;
@@ -120,6 +123,7 @@ export interface RefinerState {
   readonly anatomyRevision: number;
   readonly calibrationStages: readonly CalibrationStage[];
   readonly calibrationUpdatedMs: readonly (number | null)[];
+  /** Last radial acceptance quality; direction-only updates cannot promote this baseline. */
   readonly calibrationQuality: readonly number[];
   readonly calibrationHighWaterM: readonly number[];
   /** Authorization for remaining bounded steps, not reusable measurement evidence. */
@@ -387,6 +391,7 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
     if(!recovery && (!final && stages[i]==='seeded' || last!==null && frame.captureTimeMs-last<100)) continue;
     const evidenceQuality=median(inliers.map(s=>s.quality[i]));
     let target=recovery ? quantile(inliers.map(s=>s.lengths[i]!),.75) : medianLength;
+    const measuredTarget=target;
     const oldLength=activeLengths[i], pending=shrinkTargets[i];
     // Continue only the same authorized target with fresh consistent evidence at comparable quality.
     // Do not demand another confidence improvement for each bounded step toward it.
@@ -420,9 +425,16 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
     // Noise's upper tail alone is not a persistent size discrepancy. A previously authorized
     // bounded shrink may finish inside this initial-trigger deadband, but still needs all gates.
     if(recovery && !continuingShrink && !vectorDisagrees && Math.abs(medianLength-oldLength)<trigger) continue;
-    const shrink=target<oldLength-1e-12;
-    if(shrink && highWater[i]>target+1e-12) continue;
-    if(recovery && shrink && (inliers.length<12 || evidenceSpan<500 || evidenceQuality<.65 || evidenceQuality<shrinkBaseline+.1)) continue;
+    let shrink=target<oldLength-1e-12, directionOnly=false;
+    const radialRejected=shrink && (highWater[i]>target+1e-12 ||
+      recovery && (inliers.length<12 || evidenceSpan<500 || evidenceQuality<.65 || evidenceQuality<shrinkBaseline+.1));
+    if(radialRejected) {
+      if(!recovery || !base || !vectorDisagrees) continue;
+      // A radius veto must not veto an independently supported direction. Hold the active
+      // radius exactly; do not lower its high-water protection or borrow shrink permission.
+      directionOnly=true;target=oldLength;shrink=false;
+      base=mul(base,oldLength/norm(base));
+    }
     const step=recovery ? .25 : .5;
     let nextLength=clamp(target,oldLength*(1-step),oldLength*(1+step));
     if(base) {
@@ -440,15 +452,18 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
     }
     const changed=Math.abs(oldLength-nextLength)>1e-12 || base!==null && distance(base,nextBases[i/4])>1e-12;
     updates.push({dimension:i,kind:recovery ? 'reestimate' : final ? 'calibration' : 'seed',oldLengthM:oldLength,newLengthM:nextLength,
-      oldBase:base ? nextBases[i/4] : null,newBase:base,targetLengthM:target,shrinkBaselineQuality:recovery && shrink ? shrinkBaseline : null,evidenceCount:inliers.length,evidenceSpanMs:evidenceSpan,quality:evidenceQuality});
+      oldBase:base ? nextBases[i/4] : null,newBase:base,directionOnly,measuredTargetLengthM:measuredTarget,targetLengthM:target,shrinkBaselineQuality:recovery && shrink ? shrinkBaseline : null,evidenceCount:inliers.length,evidenceSpanMs:evidenceSpan,quality:evidenceQuality});
     if(changed) {
       changedDimensions.push(i);
       if(base) nextBases[i/4]=base; else nextSegments[Math.floor(i/4)][i%4-1]=nextLength;
     }
-    shrinkTargets[i]=recovery && shrink && nextLength>target+1e-12 ?
-      {lengthM:target,baselineQuality:shrinkBaseline,evidenceQuality:continuingShrink ? Math.max(pending!.evidenceQuality,evidenceQuality) : evidenceQuality} : null;
-    updated[i]=frame.captureTimeMs;quality[i]=evidenceQuality;
-    if(evidenceQuality>=.65 && final) highWater[i]=Math.max(highWater[i],target);
+    if(!directionOnly) {
+      shrinkTargets[i]=recovery && shrink && nextLength>target+1e-12 ?
+        {lengthM:target,baselineQuality:shrinkBaseline,evidenceQuality:continuingShrink ? Math.max(pending!.evidenceQuality,evidenceQuality) : evidenceQuality} : null;
+      quality[i]=evidenceQuality;
+      if(evidenceQuality>=.65 && final) highWater[i]=Math.max(highWater[i],target);
+    }
+    updated[i]=frame.captureTimeMs;
     stages[i]=final ? 'calibrated' : 'seeded';
     if(!recovery) (final ? calibratedDimensions : seededDimensions).push(i);
   }

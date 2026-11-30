@@ -95,14 +95,21 @@ cross that high-water value, and re-estimated shrink additionally needs twelve c
 An accepted shrink target retains that baseline across bounded steps; every continuation still needs fresh
 sustained evidence consistent with the same target, quality within 0.05 of its accepted evidence, cooldown and
 high-water protection. Updating the current quality cannot demand an impossible further confidence increase
-at each step. The pending authorization retires on completion or a superseding accepted correction. This can correct an
+at each step. The pending authorization retires on completion or a superseding accepted radial correction. This can correct an
 unprotected lower-quality overestimate but cannot shrink a longer good-support measurement merely because a
 later view looks shorter. Best support and robust upper length are only **foreshortening proxies**: panel joints
 supply no optical-view/occlusion truth, and a confidently biased measurement can still protect a wrong length.
+
+A radial-shrink veto (protected length or insufficient shrink evidence/quality) does not veto an independently
+admitted palm direction. All five bases, including thumb, can rotate through bounded direction-only steps at
+their unchanged active radius. Such an event preserves radial quality, high-water and pending shrink
+authorization; it cannot promote directional confidence into a new radial baseline. Direction consistency,
+sustained evidence, cooldown and velocity/prior resets still apply. Later genuinely stronger radial evidence
+can therefore authorize shrink where no protected longer measurement forbids it.
 `state.calibrated` means all 20 dimensions finalized, not that a partial hand has learned nothing.
 `calibrationDiagnostics` exposes revision, accepted update capture time (null otherwise), seeded/finalized/changed
 dimension indices, stages, admission and sample counts. Each accepted event's `updates` includes kind, dimension,
-old/new length and base vector, accepted target length, shrink authorization baseline, evidence count, inlier span and quality. Dimensions use bone order (joint index
+old/new length and base vector, measured versus accepted target length, direction-only decision, shrink authorization baseline, evidence count, inlier span and quality. Dimensions use bone order (joint index
 minus one). Every active anatomy change increments revision; active lengths stay fixed between accepted events.
 Stage-only acceptance can retain the same revision and old/new value; it still has explicit evidence diagnostics.
 Updates refit the current geometry, omit old-anatomy priors, clear affected velocities and restart noise innovations
