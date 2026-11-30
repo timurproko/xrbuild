@@ -2,10 +2,10 @@
 
 ## 1. Comparable replay variants and skeleton metrics
 
-- [ ] 1.1 Add copied raw and default SDK adapters plus an explicit-state pure correction seam; focused tests demonstrate a third dummy variant, fresh state per scenario, immutable inputs and unchanged SDK replay results.
-- [ ] 1.2 Add stillness/display-lag metrics matching replay.ts with coverage and all 20 per-track bone CV results; focused tests cover exact formulas, edge enumeration, gaps, missing support and empty sets.
-- [ ] 1.3 Add speed-qualified angle-jump counts, sizes and settings; focused tests distinguish rigid motion, isolated jumps and degenerate geometry.
-- [ ] 1.4 Document metric/reference definitions and correction adapter usage in developer documentation; examples match exported test-side interfaces and identify the reference as recorded provider data.
+- [x] 1.1 Add copied raw and default SDK adapters plus an explicit-state pure correction seam; focused tests demonstrate a third dummy variant, fresh state per scenario, immutable inputs and unchanged SDK replay results.
+- [x] 1.2 Add stillness/display-lag metrics matching replay.ts with coverage and all 20 per-track bone CV results; focused tests cover exact formulas, edge enumeration, gaps, missing support and empty sets.
+- [x] 1.3 Add speed-qualified angle-jump counts, sizes and settings; focused tests distinguish rigid motion, isolated jumps and degenerate geometry.
+- [x] 1.4 Document metric/reference definitions and correction adapter usage in developer documentation; examples match exported test-side interfaces and identify the reference as recorded provider data.
 
 ## 2. Seeded faults and clean-reference recovery
 

@@ -1,0 +1,191 @@
+// Offline-only hand stability metrics and variant adapters. No runtime import points here.
+import { DEFAULT_HAND_INPUT, HandInput, KP, type HandInputOptions } from '../src/hands.ts';
+import type { HandsMessage, Vec3 } from '../src/protocol.ts';
+
+export const BONES: [number, number][] = Array.from({ length: 5 }, (_, f) => {
+  const b = 1 + f * 4;
+  return [[0, b], [b, b + 1], [b + 1, b + 2], [b + 2, b + 3]] as [number, number][];
+}).flat();
+export const ANGLES: [number, number, number][] = Array.from({ length: 5 }, (_, f) => {
+  const b = 1 + f * 4;
+  return [[0, b, b + 1], [b, b + 1, b + 2], [b + 1, b + 2, b + 3]] as [number, number, number][];
+}).flat();
+export const METRIC_SETTINGS = { maxGapMs: 50, stillSpeedMps: 0.03, angleBaseDeg: 20 };
+export interface PoseHand { id: number; handedness: number; keypoints: Vec3[]; supported: boolean[] }
+export interface PoseFrame { t: number; hands: PoseHand[] }
+export interface Correction<S> {
+  initialState: () => S;
+  /** Pure step: never mutate frame or previous state. Return explicit next state. */
+  step: (frame: HandsMessage, state: S) => { frame: HandsMessage; state: S };
+}
+export interface Variant<S = unknown> {
+  name: string;
+  sdk: boolean;
+  options?: HandInputOptions;
+  correction?: Correction<S>;
+}
+export const BUILTIN_VARIANTS: Variant[] = [{ name: 'provider raw', sdk: false }, { name: 'SDK defaults', sdk: true }];
+export const effectiveOptions = (v: Variant<any>) => v.sdk ? { ...DEFAULT_HAND_INPUT, ...v.options } : null;
+export const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, k) => v - b[k]));
+export const finitePoint = (p: Vec3 | undefined): p is Vec3 => !!p && p.length === 3 && p.every(Number.isFinite);
+export const percentile = (xs: number[], p: number): number | null => xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))] : null;
+export function errors(xs: number[]) {
+  return { samples: xs.length, rms: xs.length ? Math.sqrt(xs.reduce((s, x) => s + x * x, 0) / xs.length) : null,
+    p95: percentile(xs, 0.95), peak: xs.length ? Math.max(...xs) : null };
+}
+
+/** Each call is an independent run. Correction state resets on roster/chirality/gap changes. */
+export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, leadMs = 30): PoseFrame[] {
+  const input = variant.sdk ? new HandInput(variant.options) : null;
+  let state = variant.correction?.initialState(), previousRoster = '', last = -Infinity;
+  return frames.map((original) => {
+    const roster = original.hands.map((h) => `${h.id}:${h.handedness}`).sort().join(',');
+    if (roster !== previousRoster || original.captureTimeMs - last > 50 || original.captureTimeMs <= last) state = variant.correction?.initialState();
+    previousRoster = roster; last = original.captureTimeMs;
+    let frame = structuredClone(original);
+    if (variant.correction) {
+      const next = variant.correction.step(frame, state as S);
+      frame = next.frame; state = next.state;
+    }
+    let hands: PoseHand[];
+    if (input) {
+      input.push(frame, original.captureTimeMs);
+      hands = input.sample(original.captureTimeMs + leadMs).filter((h) => !h.coasting).map((h) => ({
+        id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1,
+        keypoints: structuredClone(h.keypoints), supported: h.observations?.supported.map((s) => s === true) ?? Array(21).fill(false),
+      }));
+    } else hands = frame.hands.map((h) => ({ id: h.id, handedness: h.handedness,
+      keypoints: structuredClone(h.keypoints), supported: h.scores.map((s) => s > 0) }));
+    return { t: original.captureTimeMs, hands };
+  });
+}
+
+export interface Observation { t: number; frame: number; hand: PoseHand; track: string }
+/** Split identities across absence, handedness changes and clock discontinuities. */
+export function observations(frames: PoseFrame[]): Observation[] {
+  let previous = new Map<number, Observation>();
+  const epochs = new Map<number, number>(), out: Observation[] = [];
+  frames.forEach((f, i) => {
+    const current = new Map<number, Observation>();
+    for (const hand of f.hands) {
+      const old = previous.get(hand.id);
+      if (!old || old.hand.handedness !== hand.handedness || f.t <= old.t || f.t - old.t > 50) epochs.set(hand.id, (epochs.get(hand.id) ?? 0) + 1);
+      const o = { t: f.t, frame: i, hand, track: `${hand.id}:${epochs.get(hand.id)}` };
+      current.set(hand.id, o); out.push(o);
+    }
+    previous = current;
+  });
+  return out;
+}
+
+/** Binary lookup; never interpolate unsupported points, outside a track, or across >50 ms. */
+export function pointAt(track: Observation[], t: number, joint: number): Vec3 | null {
+  if (!track.length || t < track[0].t || t > track[track.length - 1].t) return null;
+  let lo = 0, hi = track.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (track[mid].t <= t) lo = mid; else hi = mid; }
+  const a = track[lo], b = track[hi];
+  if (b.t - a.t > 50 || !a.hand.supported[joint] || !b.hand.supported[joint]) return null;
+  const x = a.hand.keypoints[joint], y = b.hand.keypoints[joint];
+  if (!finitePoint(x) || !finitePoint(y)) return null;
+  const k = a.t === b.t ? 0 : (t - a.t) / (b.t - a.t);
+  return x.map((v, j) => v + (y[j] - v) * k) as Vec3;
+}
+export function groupTracks(frames: PoseFrame[]) {
+  const tracks = new Map<string, Observation[]>();
+  for (const o of observations(frames)) { if (!tracks.has(o.track)) tracks.set(o.track, []); tracks.get(o.track)!.push(o); }
+  return tracks;
+}
+
+// Deliberately follows replayAccuracy's index-tip definition, including its raw-speed gate.
+export function accuracy(reference: PoseFrame[], shown: PoseFrame[], leadMs = 30) {
+  const byId = new Map<number, { t: number; tip: Vec3 }[]>();
+  for (const f of reference) for (const h of f.hands) {
+    if (!byId.has(h.id)) byId.set(h.id, []);
+    byId.get(h.id)!.push({ t: f.t, tip: h.keypoints[KP.INDEX_TIP] });
+  }
+  const lag: number[] = [], still: number[] = [], rawStill: number[] = [];
+  let lagEligible = 0, stillEligible = 0;
+  const outputs = new Map<number, Map<number, Vec3>>();
+  for (const f of shown) for (const h of f.hands) {
+    if (!outputs.has(h.id)) outputs.set(h.id, new Map());
+    outputs.get(h.id)!.set(f.t, h.keypoints[KP.INDEX_TIP]);
+  }
+  for (const [id, raw] of byId) {
+    const out = outputs.get(id);
+    let lo = 0;
+    for (const s of raw) {
+      const t = s.t + leadMs;
+      if (t < raw[0].t || t > raw[raw.length - 1].t) continue;
+      while (lo + 1 < raw.length - 1 && raw[lo + 1].t <= t) lo++;
+      const a = raw[lo], b = raw[Math.min(lo + 1, raw.length - 1)];
+      if (b.t - a.t > 50) continue;
+      lagEligible++;
+      const p = out?.get(s.t), k = b.t === a.t ? 0 : (t - a.t) / (b.t - a.t);
+      if (p) lag.push(distance(p, a.tip.map((v, j) => v + (b.tip[j] - v) * k) as Vec3));
+    }
+    for (let i = 2; i < raw.length; i++) {
+      const [a, b, c] = [raw[i - 2], raw[i - 1], raw[i]];
+      if (c.t - a.t > 50 || distance(c.tip, b.tip) / ((c.t - b.t) / 1000) >= 0.03) continue;
+      stillEligible++;
+      rawStill.push(distance(c.tip, b.tip.map((v, j) => 2 * v - a.tip[j]) as Vec3));
+      const [x, y, z] = [out?.get(a.t), out?.get(b.t), out?.get(c.t)];
+      if (x && y && z) still.push(distance(z, y.map((v, j) => 2 * v - x[j]) as Vec3));
+    }
+  }
+  return { lag: { ...errors(lag), eligible: lagEligible }, still: { ...errors(still), eligible: stillEligible }, rawStill: errors(rawStill) };
+}
+
+function supported(h: PoseHand, joints: number[]) { return joints.every((j) => h.supported[j] && finitePoint(h.keypoints[j])); }
+function bend(h: PoseHand, [a, b, c]: [number, number, number]) {
+  if (!supported(h, [a, b, c])) return null;
+  const x = h.keypoints[a].map((v, j) => v - h.keypoints[b][j]);
+  const y = h.keypoints[c].map((v, j) => v - h.keypoints[b][j]);
+  const lx = Math.hypot(...x), ly = Math.hypot(...y);
+  if (Math.min(lx, ly) <= 1e-9) return null;
+  return { angle: Math.acos(Math.max(-1, Math.min(1, x.reduce((s, v, j) => s + v * y[j], 0) / (lx * ly)))), length: Math.min(lx, ly) };
+}
+
+export function skeletonMetrics(shown: PoseFrame[]) {
+  const tracks = groupTracks(shown);
+  const boneTracks = [];
+  const jumps: number[] = [], excess: number[] = [], speeds: number[] = [];
+  let eligible = 0, unsupported = 0, degenerate = 0, missingSpeed = 0;
+  for (const [track, samples] of tracks) {
+    const bones = BONES.map(([parent, child]) => {
+      const lengths: number[] = []; let missing = 0, zero = 0;
+      for (const s of samples) {
+        if (!supported(s.hand, [parent, child])) { missing++; continue; }
+        const d = distance(s.hand.keypoints[parent], s.hand.keypoints[child]);
+        if (d <= 1e-9) { zero++; continue; } lengths.push(d);
+      }
+      const mean = lengths.length ? lengths.reduce((s, x) => s + x, 0) / lengths.length : null;
+      const stddev = mean === null ? null : Math.sqrt(lengths.reduce((s, x) => s + (x - mean) ** 2, 0) / lengths.length);
+      return { parent, child, samples: lengths.length, unsupported: missing, degenerate: zero, mean, stddev, cv: mean === null ? null : stddev! / mean };
+    });
+    boneTracks.push({ track, id: samples[0].hand.id, bones });
+    for (let i = 1; i < samples.length; i++) {
+      const a = samples[i - 1], b = samples[i], dt = (b.t - a.t) / 1000;
+      const motion = [0, 1, 5, 9, 13, 17].filter((j) => supported(a.hand, [j]) && supported(b.hand, [j]))
+        .map((j) => distance(a.hand.keypoints[j], b.hand.keypoints[j]) / dt);
+      if (motion.length < 3) { missingSpeed += ANGLES.length; continue; }
+      const speed = percentile(motion, 0.5)!; speeds.push(speed);
+      for (const js of ANGLES) {
+        if (!supported(a.hand, js) || !supported(b.hand, js)) { unsupported++; continue; }
+        const x = bend(a.hand, js), y = bend(b.hand, js);
+        if (!x || !y) { degenerate++; continue; }
+        eligible++;
+        const jump = Math.abs(y.angle - x.angle);
+        const allowance = Math.min(Math.PI, METRIC_SETTINGS.angleBaseDeg * Math.PI / 180 + speed * dt / Math.min(x.length, y.length));
+        if (jump > allowance) { jumps.push(jump * 180 / Math.PI); excess.push((jump - allowance) * 180 / Math.PI); }
+      }
+    }
+  }
+  const cvs = boneTracks.flatMap((t) => t.bones.flatMap((b) => b.cv === null ? [] : [b.cv]));
+  return { boneTracks, boneCv: { median: percentile(cvs, 0.5), worst: cvs.length ? Math.max(...cvs) : null },
+    angleJumps: { count: jumps.length, eligible, unsupported, degenerate, missingSpeed,
+      sizeDeg: errors(jumps), excessDeg: errors(excess), handSpeedMps: errors(speeds) } };
+}
+
+export function baselineMetrics(reference: PoseFrame[], shown: PoseFrame[], leadMs = 30) {
+  return { ...accuracy(reference, shown, leadMs), ...skeletonMetrics(shown) };
+}
