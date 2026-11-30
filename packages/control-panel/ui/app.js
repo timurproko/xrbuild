@@ -1128,12 +1128,12 @@ function field(label, name, value, opts = {}) {
 }
 
 /**
- * A colour setting: a swatch opening the shared colour popover, with a hidden input carrying `#rrggbb` so the form and
+ * A colour setting: a swatch (its hex in the tooltip and the popover) opening the shared colour popover, with a hidden input carrying `#rrggbb` so the form and
  * its autosave treat it like any field. Dragging previews on the swatch; closing the popover commits (one change).
  */
 function colorField(label, name, value) {
   const err = state.fieldErrors[name];
-  const input = `<span class="component-color-row"><input type="hidden" name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''}><button type="button" class="xrb-swatch component-color" data-component-color="${esc(name)}" style="background-color:${esc(value ?? '')}" aria-label="Choose ${esc(String(label).toLowerCase())}" aria-haspopup="dialog"></button><span class="component-color-hex">${esc(value ?? '')}</span></span>`;
+  const input = `<span class="component-color-row"><input type="hidden" name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''}><button type="button" class="xrb-swatch component-color" data-component-color="${esc(name)}" style="background-color:${esc(value ?? '')}" aria-label="Choose ${esc(String(label).toLowerCase())}" aria-haspopup="dialog" title="${esc(value ?? '')}"></button></span>`;
   return renderField(label, input, { error: err });
 }
 document.addEventListener('click', (event) => {
@@ -1141,8 +1141,7 @@ document.addEventListener('click', (event) => {
   if (!swatch) return;
   const input = swatch.closest('form')?.querySelector(`input[name="${CSS.escape(swatch.dataset.componentColor)}"]`);
   if (!input) return;
-  const hex = swatch.parentElement.querySelector('.component-color-hex');
-  const show = (color) => { swatch.style.backgroundColor = color; if (hex) hex.textContent = color; };
+  const show = (color) => { swatch.style.backgroundColor = color; swatch.title = color; };
   // While the app runs, dragging recolours it live (play-mode style: temporary run settings, never saved, so Stop
   // restores the saved colour). Updates are throttled to one in flight; the last colour always lands.
   let pending = null, sending = false;

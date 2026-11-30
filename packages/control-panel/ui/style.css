@@ -368,9 +368,8 @@ dialog.ask .log { max-height: 200px; }
 .run-debug-choice .dropdown { min-width: 0; max-width: 100%; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
-   the box, so nothing shifts), with its hex to the right, centred on a row as tall as a dropdown beside it. */
+   the box, so nothing shifts), centred on a row as tall as a dropdown beside it. */
 .component-color-row { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .component-color-row button.xrb-swatch.component-color { width: 24px; height: 24px; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; transform: none; }
 .component-color-row button.xrb-swatch.component-color:hover:not(:disabled) { transform: none; outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
 .component-color-row button.xrb-swatch.component-color:focus-visible { transform: none; outline: 2px solid var(--accent); outline-offset: -2px; }
-.component-color-row .component-color-hex { font-size: .9rem; font-weight: 500; color: var(--muted); line-height: 1; }
