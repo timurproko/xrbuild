@@ -123,3 +123,11 @@ While the panel restarts, a page SHALL keep the plugin list it already loaded wh
 
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
 - **THEN** the page shows only the restart progress and reloads, without a Something went wrong dialog
+
+### Requirement: Pause in the run control
+
+Every run control SHALL have a Pause button between Start/Stop and the status, present at all times and enabled only while something runs. Pausing a native app or Debug run SHALL hold the page's animation-frame loop so the last frame stays on screen until Resume; the host SHALL keep the paused state for pages that reconnect, and a new or ended run SHALL never be paused. Pausing Hands SHALL freeze the preview on its last hands while acquisition continues. While paused the button SHALL stay pressed in, the status SHALL read paused in yellow, and the control SHALL respond on the click before the host confirms.
+
+#### Scenario: Pausing a running app
+- **WHEN** the person presses Pause while an app runs
+- **THEN** the button shows pressed and the status reads paused at once, the app stops updating with its last frame visible, and Resume continues it

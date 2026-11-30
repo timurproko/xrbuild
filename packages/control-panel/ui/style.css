@@ -55,7 +55,8 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .run-dot:is(.launching, .stopping) { animation: blink 1.4s ease-in-out infinite; }
 .run-dot.launching { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* the header run status colours: starting yellow, */
 .run-dot.running { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }  /* running green, */
-.run-dot.stopping { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }  /* stopping red */
+.run-dot.stopping { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }  /* stopping red, */
+.run-dot.paused { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* paused steady yellow */
 /* A plugin with a badge (not compiled, invalid) carries the same corner bulb in its badge colour, steady. */
 .run-dot.plugin-issue { animation: none; }
 .run-dot.plugin-issue.rebuild { background: var(--rebuild); box-shadow: 0 0 0 3px var(--rebuild-soft); }

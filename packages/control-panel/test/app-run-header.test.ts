@@ -8,7 +8,7 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
   assert.equal(appRunPresentation(null),null);
   assert.equal(appRunPresentation({phase:'idle',projectId:'launcher',startedMs:1}),null);
   assert.equal(appRunPresentation({phase:'running',projectId:DEBUG_RUN_ID,projectName:'Debug background'}),null,'Debug owns its run and stops it on leave');
-  assert.deepEqual(appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1}),{status:'running',name:'Launcher',tooltip:'Stop Launcher',disabled:false});
+  assert.deepEqual(appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1}),{status:'running',name:'Launcher',tooltip:'Stop Launcher',disabled:false,paused:false,pausable:false});
   assert.equal(appRunPresentation({phase:'starting',projectId:'launcher',startedMs:1})?.disabled,true);
   assert.equal(appRunPresentation({phase:'stopping',projectId:'launcher',startedMs:1})?.name,'launcher');
 });
@@ -45,7 +45,7 @@ test('a restart never reports a refused or unreachable panel, nor erases the loa
 test('the list bulb follows the header status in place and blinks only while starting or stopping',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [app,style]=await Promise.all(['app.js','style.css'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(app,/runStatusTone\(lifecycleStatusLabel\(r\.phase, \{ startedMs: r\.startedMs, pageFps: state\.status\?\.pageFps \}\)\)/);
+  assert.match(app,/runStatusTone\(lifecycleStatusLabel\(r\.phase, \{ startedMs: r\.startedMs, pageFps: state\.status\?\.pageFps, paused: r\.paused \}\)\)/);
   assert.match(app,/renderStatsDock\(running \? s : null\);\n\s*syncRunDot\(\);/);
   assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: 50%; \}\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
 });
@@ -59,4 +59,34 @@ test('Synthetic hands are offered on the Hands page and held still in an open po
   assert.match(selection,/else if \(row\.id === 'simulated'\) settings = SYNTHETIC_HANDS;/);
   assert.match(native,/const bool motion = jsonOr\(s->cfg, "motion", true\);/);
   assert.match(native,/const double t = motion \? \(due - t0\) \/ 1000\.0 : 0\.0;/);
+});
+
+test('Pause holds a native run and every run control shows it',async()=>{
+  const {lifecycleStatusLabel,runStatusTone}=await import('../ui/design-system.js');
+  assert.equal(lifecycleStatusLabel('running',{paused:true}),'paused');
+  assert.equal(lifecycleStatusLabel('idle',{paused:true}),'ready','an ended run is never paused');
+  assert.equal(runStatusTone('paused'),'paused');
+  const p=appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1,paused:true,channelUrl:'ws://127.0.0.1:1/?token=x'});
+  assert.equal(p?.status,'paused'); assert.equal(p?.paused,true); assert.equal(p?.pausable,true);
+  const ui=path.resolve(import.meta.dirname,'../ui'), src=path.resolve(import.meta.dirname,'../src');
+  const [app,debug,hands,session,runner,panel]=await Promise.all([fs.readFile(path.join(ui,'app.js'),'utf8'),fs.readFile(path.join(ui,'debug.html'),'utf8'),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.join(ui,'hands-session.js'),'utf8'),fs.readFile(path.join(src,'host-runner.ts'),'utf8'),fs.readFile(path.join(src,'panel.ts'),'utf8')]);
+  assert.match(app,/api\('POST', '\/api\/run\/pause', \{ paused: !r\.paused \}\)/);
+  assert.match(debug,/id="debug-start-stop"[\s\S]*?data-run-pause[\s\S]*?id="debug-live-state"/);
+  assert.match(hands,/session\.setPaused\(!session\.paused\)/);
+  assert.match(session,/Paused: keep the provider's credit and freshness, draw nothing new/);
+  assert.match(runner,/if \(patch\.phase === 'idle' \|\| patch\.phase === 'starting'\) patch = \{ \.\.\.patch, paused: false \};/);
+  assert.match(panel,/case 'POST run\/pause':/);
+});
+
+test('the runtime holds animation frames while paused and runs them on resume',async()=>{
+  const {installFramePause}=await import('../../runtime/src/frame-pause.ts');
+  const queue:FrameRequestCallback[]=[]; let id=0;
+  const win={requestAnimationFrame:(cb:FrameRequestCallback)=>{queue.push(cb);return ++id;},cancelAnimationFrame:()=>{}};
+  const pause=installFramePause(win as never), ran:number[]=[];
+  const loop=(t:number)=>{ran.push(t);win.requestAnimationFrame(loop);};
+  win.requestAnimationFrame(loop); queue.shift()!(1); assert.deepEqual(ran,[1]);
+  pause.setPaused(true); queue.shift()!(2); assert.deepEqual(ran,[1],'held while paused');
+  assert.equal(queue.length,0,'the loop does not spin while paused');
+  pause.setPaused(false); queue.shift()!(3); assert.deepEqual(ran,[1,3],'resumes on the next frame');
+  pause.dispose();
 });

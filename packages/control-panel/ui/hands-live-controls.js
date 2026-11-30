@@ -1,7 +1,7 @@
 import { handsLog, clearHandsLog } from './hands-log.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
-import { setRunButtonLabel, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
 export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider') }) {
@@ -12,7 +12,8 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   diagnostic.id ||= 'hands-live-diagnostic'; diagnostic.hidden = true;
   button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'xrb-run-button'; state.id = 'hands-live-state'; state.className = 'xrb-run-status'; state.setAttribute('role', 'status');
   // Start/Stop and its status form the header's run control; diagnostics stay beside the provider.
-  root.replaceChildren(button, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
+  const pause = document.getElementById('hands-pause') ?? document.createElement('button'); pause.type = 'button'; pause.id = 'hands-pause'; pause.dataset.runPause = '';
+  root.replaceChildren(button, pause, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
   if (!diagnostic.isConnected) (provider.closest('label') ?? provider).before(diagnostic);
   // Diagnostics and reasons become timestamped lines in the Log tab (newest last, bounded), never repeated back to back.
   // Diagnostics and reasons become rows in the Log tab through the shared Hands log.
@@ -50,6 +51,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     let label = lifecycleStatusLabel(phase);
     const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
     setRunStatus(state, label, running);
+    setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending });
     const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? status.trackingFps.toFixed(1) : '—';
     if (rates.textContent !== fps) rates.textContent = fps;
     globalThis.xrbRateTone?.(rates, fps, 45, 25);
@@ -64,7 +66,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
       actions: setup ? [{ label: 'Open Setup', onClick: () => setup.click() }] : [] });
   }
   // Provider lifecycle in the Log: one line per start, start confirmation and stop, not per running/no-hands flip.
-  const LIVE = ['waiting', 'running', 'no-hands', 'rejected', 'stalled'];
+  const LIVE = ['waiting', 'running', 'no-hands', 'rejected', 'stalled', 'paused'];
   let lastPhase = 'not-started';
   function logLifecycle(phase) {
     if (phase === lastPhase) return;
@@ -105,6 +107,8 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     finally { if (own === generation) { starting = false; render(); } }
   };
   button.addEventListener('click', click);
+  const togglePause = () => { if (!pause.disabled && session.active) { session.setPaused(!session.paused); render(); } };
+  pause.addEventListener('click', togglePause);
   const poll = async () => {
     if (closed || polling || starting || stopping || session.active) return; polling = true; const own = generation;
     try {
@@ -120,5 +124,5 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   };
   const timer = setInterval(() => { if (session.active) render(); else void poll(); }, 1000);
   render(); void poll();
-  return { update, dispose() { closed = true; generation++; clearInterval(timer); closeToast('hands-start-blocked'); unsubscribe(); provider.removeEventListener('change', changed); button.removeEventListener('click', click); root.remove(); } };
+  return { update, dispose() { closed = true; generation++; clearInterval(timer); closeToast('hands-start-blocked'); unsubscribe(); provider.removeEventListener('change', changed); button.removeEventListener('click', click); pause.removeEventListener('click', togglePause); root.remove(); } };
 }

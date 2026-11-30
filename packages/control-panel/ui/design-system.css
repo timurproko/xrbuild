@@ -106,13 +106,16 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-run-control button.xrb-run-button { height: 100%; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; }
 .xrb-run-control button.xrb-run-button:hover:not(:disabled) { border-color: var(--line); }
 .xrb-run-control button.xrb-run-button:focus-visible { outline-offset: -2px; }
-/* As wide as the longest caption, "no hands" (about 7ch), so no state resizes the control; captions are centred. */
+/* Pause sits between Start/Stop and the status; while paused it stays pressed in. */
+.xrb-run-control button.xrb-run-pause[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 2px 5px rgb(0 0 0 / .35); }
+.xrb-run-control button.xrb-run-pause[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); }
+/* As wide as the longest caption, "stopping" or "no hands" (about 7ch), so no state resizes the control; captions are centred. */
 .xrb-run-status { display: block; width: calc(7.5ch + 24px); padding: 0 12px; text-align: center; font-size: .78rem; font-weight: 600; line-height: calc(var(--xrb-header-control-h) - 2px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Before the first state arrives the status keeps its width, so the control never resizes. */
 .xrb-run-status[hidden] { display: block; visibility: hidden; }
 /* The same colours as the running app's dot in the Apps list: starting yellow, running green, stopping red. */
 .xrb-run-status[data-tone="live"] { color: var(--ok); }
-.xrb-run-status:is([data-tone="busy"], [data-tone="warn"]) { color: var(--warn); }
+.xrb-run-status:is([data-tone="busy"], [data-tone="warn"], [data-tone="paused"]) { color: var(--warn); }
 .xrb-run-status:is([data-tone="stopping"], [data-tone="err"]) { color: var(--err); }
 .xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }

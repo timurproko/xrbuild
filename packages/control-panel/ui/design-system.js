@@ -245,17 +245,20 @@ export function installDropdowns(root=document){
 }
 
 /** Shared lowercase lifecycle captions; source names are formatted separately. */
-export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null } = {}) {
+export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null, paused = false } = {}) {
+  if (paused && (phase === 'running' || phase === 'starting')) return 'paused';
   if (phase === 'idle') return startedMs ? 'stopped' : 'ready';
   if (phase === 'starting' && pageFps != null) return 'running';
-  return ({ 'not-started': 'ready', starting: 'starting', waiting: 'waiting', running: 'running', 'no-hands': 'no hands', rejected: 'dropped', stalled: 'stalled', stopping: 'stopping', stopped: 'stopped', failed: 'failed', cleanup: 'cleanup', occupied: 'busy' })[phase] ?? 'ready';
+  return ({ 'not-started': 'ready', starting: 'starting', waiting: 'waiting', running: 'running', 'no-hands': 'no hands', rejected: 'dropped', paused: 'paused', stalled: 'stalled', stopping: 'stopping', stopped: 'stopped', failed: 'failed', cleanup: 'cleanup', occupied: 'busy' })[phase] ?? 'ready';
 }
-/** The run status tone from its lowercase lifecycle caption: live, busy, stopping, warn, err or idle. */
-export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/.test(text)?'live':/^(starting|cleanup)\b/.test(text)?'busy':/^stopping\b/.test(text)?'stopping':/^failed\b/.test(text)?'err':/^(busy|stalled|dropped)\b/.test(text)?'warn':'idle';}
+/** The run status tone from its lowercase lifecycle caption: live, busy, paused, stopping, warn, err or idle. */
+export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/.test(text)?'live':/^(starting|cleanup)\b/.test(text)?'busy':/^stopping\b/.test(text)?'stopping':/^failed\b/.test(text)?'err':/^paused\b/.test(text)?'paused':/^(busy|stalled|dropped)\b/.test(text)?'warn':'idle';}
 /** Writes a run control's status caption and tone; a detail such as the app or provider name is only in the hover text. */
 export function setRunStatus(element,label,detail=''){const text=String(label??''),title=detail?`${text} · ${detail}`:text;if(element.textContent!==text)element.textContent=text;element.dataset.tone=runStatusTone(text);if(element.title!==title)element.title=title;}
+/** The run control's Pause/Resume: always present so the control keeps its width, enabled only while something runs. */
+export function setPauseButton(button,{paused=false,enabled=false}={}){if(!button.querySelector('svg'))setRunButtonLabel(button,'Pause');const label=paused?'Resume':'Pause';button.setAttribute('aria-label',label);button.dataset.tooltip=label;button.classList.add('xrb-run-pause');button.disabled=!enabled;button.setAttribute('aria-pressed',String(!!paused));}
 /** Start/Stop style buttons: a play or stop icon before the label; textContent stays the label. */
-export function setRunButtonLabel(button,label){const icon=/^stop/i.test(label)?'stop':/^(start|take over)/i.test(label)?'play':'reset';const text=String(label).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));button.innerHTML=`${iconSvg(icon)}<span class="xrb-visually-hidden">${text}</span>`;button.classList.add('xrb-run-button');button.setAttribute('aria-label',String(label));button.dataset.tooltip=String(label);}
+export function setRunButtonLabel(button,label){const icon=/^stop/i.test(label)?'stop':/^pause/i.test(label)?'pause':/^(start|take over|resume)/i.test(label)?'play':'reset';const text=String(label).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));button.innerHTML=`${iconSvg(icon)}<span class="xrb-visually-hidden">${text}</span>`;button.classList.add('xrb-run-button');button.setAttribute('aria-label',String(label));button.dataset.tooltip=String(label);}
 export function mountSidebarSplitter(grid,{key='xrb.sidebar.width',min=null}={}){
   if(!grid||grid.querySelector(':scope > .xrb-sidebar-splitter'))return;
   min??=parseFloat(getComputedStyle(grid).getPropertyValue('--xrb-sidebar-min'))||270;

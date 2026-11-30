@@ -1,5 +1,5 @@
 // The running app's status and Stop in the header of every page other than Apps, so an app can be stopped from anywhere.
-import { setRunButtonLabel, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */
 export const DEBUG_RUN_ID = 'debug:background';
@@ -9,7 +9,9 @@ export function appRunPresentation(run) {
   if (!run || run.phase === 'idle' || !run.projectId || run.projectId === DEBUG_RUN_ID) return null;
   const name = run.projectName || run.projectId;
   return {
-    status: lifecycleStatusLabel(run.phase, { startedMs: run.startedMs }),
+    status: lifecycleStatusLabel(run.phase, { startedMs: run.startedMs, paused: run.paused }),
+    paused: !!run.paused,
+    pausable: run.phase === 'running' && !!run.channelUrl,
     name,
     tooltip: `Stop ${name}`,
     disabled: run.phase === 'starting' || run.phase === 'stopping',
@@ -23,9 +25,11 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   slot.className = 'xrb-run-control'; slot.dataset.appRunHeader = 'control'; slot.hidden = true;
   const button = doc.createElement('button');
   button.type = 'button'; setRunButtonLabel(button, 'Stop');
+  const pause = doc.createElement('button');
+  pause.type = 'button'; setPauseButton(pause);
   const chip = doc.createElement('span');
   chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status');
-  slot.append(button, chip);
+  slot.append(button, pause, chip);
   header.append(slot);
 
   let run = null, stopping = false, disposed = false, polling = false;
@@ -37,6 +41,7 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
     setRunStatus(chip, view.status, view.name);
     button.dataset.tooltip = view.tooltip; button.setAttribute('aria-label', view.tooltip);
     button.disabled = stopping || view.disabled;
+    setPauseButton(pause, { paused: view.paused, enabled: !stopping && view.pausable });
   };
   const refresh = async () => {
     if (disposed || polling || doc.visibilityState === 'hidden') return;
@@ -55,6 +60,16 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
       if (response.ok) { run = await response.json(); }
     } catch { /* Keep the current state; the next poll shows whether it stopped. */ }
     finally { stopping = false; render(); }
+  });
+  pause.addEventListener('click', async () => {
+    if (pause.disabled || !run) return;
+    const want = !run.paused;
+    run = { ...run, paused: want }; render();  // respond on the click; the next answer or poll corrects it
+    try {
+      const response = await request('/api/run/pause', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paused: want }) });
+      if (response.ok) run = await response.json(); else run = { ...run, paused: !want };
+    } catch { run = { ...run, paused: !want }; }
+    finally { render(); }
   });
   const timer = setInterval(refresh, intervalMs);
   const onVisible = () => { if (doc.visibilityState === 'visible') void refresh(); };

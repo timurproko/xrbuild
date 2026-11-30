@@ -13,7 +13,7 @@ import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} 
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -2555,8 +2555,8 @@ function tile(k, v, cls = '') {
 function runPhase() {
   const r = state.run;
   if (!r || r.phase === 'idle') return '';
-  const tone = runStatusTone(lifecycleStatusLabel(r.phase, { startedMs: r.startedMs, pageFps: state.status?.pageFps }));
-  return tone === 'live' ? 'running' : tone === 'stopping' ? 'stopping' : 'launching';
+  const tone = runStatusTone(lifecycleStatusLabel(r.phase, { startedMs: r.startedMs, pageFps: state.status?.pageFps, paused: r.paused }));
+  return tone === 'live' ? 'running' : tone === 'paused' ? 'paused' : tone === 'stopping' ? 'stopping' : 'launching';
 }
 function runPill() {
   const phase = runPhase();
@@ -2590,7 +2590,7 @@ function renderRun() {
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
   if (runState) runState.hidden = !r;
-  if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps }));
+  if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps, paused: r?.paused }));
   renderStatsDock(running ? s : null);
   syncRunDot();
   renderRunLog();
@@ -4127,11 +4127,22 @@ function syncRunDock(p) {
   setRunButtonLabel(btn, running ? 'Stop' : 'Start');
   btn.title = running ? 'Stop' : 'Start';
   btn.disabled = pending || (!running && (busy || !available));
+  // Pause holds a native run's frame loop; browser previews have no host channel to pause.
+  setPauseButton(dock.querySelector('[data-run-pause]'), { paused: !!state.run?.paused, enabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   runDockVisible = true;
   dock.hidden = false;
   renderStatsDock(state.run && state.run.phase !== 'idle' ? state.status : null);
 }
-$('#run-dock button').addEventListener('click', action(async () => {
+$('#run-dock [data-run-pause]').addEventListener('click', action(async () => {
+  const r = state.run;
+  if (!r || r.phase !== 'running') return;
+  const show = () => { renderRun(); const p = selected(); if (p) syncRunDock(p); };
+  state.run = { ...r, paused: !r.paused }; show();  // respond on the click; the host confirms below
+  try { state.run = await api('POST', '/api/run/pause', { paused: !r.paused }); }
+  catch (error) { if (state.run?.startedMs === r.startedMs) state.run = { ...state.run, paused: r.paused }; show(); throw error; }
+  show();
+}));
+$('#run-dock button:not([data-run-pause])').addEventListener('click', action(async () => {
   const p = selected();
   if (!p) return;
   if (projectRunning(p)) return stopManagedRun();

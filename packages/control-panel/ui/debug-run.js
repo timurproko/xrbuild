@@ -1,9 +1,9 @@
-import { setRunButtonLabel, setRunStatus, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 import { followStartedJobInPlace } from './rebuild-dialog.js';
 
 /** Explicit background diagnostics only. Never reads or launches the Apps selection. */
 export function mountDebugRun(root, { notify = () => {}, fetch: request = globalThis.fetch } = {}) {
-  const button = document.getElementById('debug-start-stop'), badge = document.getElementById('debug-live-state');
+  const button = document.getElementById('debug-start-stop'), badge = document.getElementById('debug-live-state'), pause = button.parentElement.querySelector('[data-run-pause]');
   let state = null, pending = null, disposed = false, revision = 0, stopRequested = false;
   const stopOnLeave = () => {
     if (stopRequested || !(state?.owned || pending === 'starting')) return;
@@ -13,8 +13,8 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   };
   const onVisibility=()=>{if(document.visibilityState==='hidden')stopOnLeave();};
   document.addEventListener('visibilitychange',onVisibility);
-  const api = async (method, url) => {
-    const response = await request(url, { method, cache: 'no-store', ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: '{}' } : {}) });
+  const api = async (method, url, body = {}) => {
+    const response = await request(url, { method, cache: 'no-store', ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const value = await response.json();
     if (!response.ok) throw new Error(value.error || `${response.status}`);
     return value;
@@ -25,10 +25,11 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
     setRunButtonLabel(button, running ? 'Stop' : 'Start');
     button.disabled = pending || !state || state.blocked || running && ['starting', 'stopping'].includes(state.state.phase);
     button.dataset.tooltip = running ? 'Stop' : 'Start';
+    if (pause) setPauseButton(pause, { paused: !!state?.state.paused, enabled: !pending && running && state.state.phase === 'running' && !!state.state.channelUrl });
     if (badge) {
       const occupied = state?.blocked && state.state.phase !== 'idle' && !state.owned;
       badge.hidden = !state && !pending;
-      setRunStatus(badge, occupied ? 'busy' : lifecycleStatusLabel(pending ?? state?.state.phase, { startedMs: state?.state.startedMs }));
+      setRunStatus(badge, occupied ? 'busy' : lifecycleStatusLabel(pending ?? state?.state.phase, { startedMs: state?.state.startedMs, paused: !pending && state?.state.paused }));
     }
   };
   const refresh = async () => {
@@ -53,7 +54,16 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   const onRun = () => { void refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); };
   events.addEventListener('debug-session', onSession); events.addEventListener('run', onRun);
   const onFocus = () => { void refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); };
+  const togglePause = async () => {
+    if (!pause || pause.disabled || !state) return;
+    const want = !state.state.paused;
+    state = { ...state, state: { ...state.state, paused: want } }; render();  // respond on the click
+    try { await api('POST', '/api/run/pause', { paused: want }); }
+    catch (error) { if (!disposed) notify(error.message, 'warn'); }
+    finally { await refresh().catch(() => {}); render(); }
+  };
+  pause?.addEventListener('click', togglePause);
   addEventListener('focus', onFocus); button.addEventListener('click', action);
   render(); onFocus();
-  return () => { stopOnLeave(); disposed = true; document.removeEventListener('visibilitychange',onVisibility); events.close(); removeEventListener('focus', onFocus); button.removeEventListener('click', action); };
+  return () => { stopOnLeave(); disposed = true; document.removeEventListener('visibilitychange',onVisibility); events.close(); removeEventListener('focus', onFocus); button.removeEventListener('click', action); pause?.removeEventListener('click', togglePause); };
 }

@@ -15,7 +15,9 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.ok(html.indexOf('id="hands-session-actions"') < html.indexOf('id="hands-provider"'));
   assert.doesNotMatch(html, /hands-save|hands-reload|hands-availability|hands-session-status|hands-previous-session|hands-record/);
   assert.match(html, /id="hands-postprocessing-root" hidden/);
-  assert.doesNotMatch(html, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Pause|Restart|Capture|Calibration/);
+  assert.doesNotMatch(html, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Restart|Capture|Calibration/);
+  assert.equal((html.match(/Pause/g) ?? []).length, 1, 'the only Pause is the run control\'s');
+  assert.match(html, /<button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled><\/button>/);
   assert.equal((html.match(/role="tab"/g) ?? []).length, 5, 'only the Setup, Transform, Display, Mesh and Log tabs');
   assert.match(html, /data-tab="appearance"[^>]*>Display<\/button>\s*<button[^>]*data-tab="post"[^>]*>Mesh<\/button>/, 'Mesh follows Display');
   assert.match(html, /<div id="hands-post-panel"[^>]*data-tab-panel="post" hidden>\s*<div id="hands-post-empty" class="empty-note">No plugins installed\.<\/div>/, 'the Mesh tab has the concise shared empty-state wording');
@@ -28,7 +30,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(markup, /aria-label="View options" data-no-tooltip/);
   assert.match(markup, /<section id="hands-viewport"[\s\S]*<section class="xrb-card hands-panel" aria-label="Hand setup and adjustments">[\s\S]*?role="tablist"[\s\S]*?<\/div>\s*<div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source">/, 'setup moved into the single right card after the viewer');
   assert.equal((markup.match(/class="xrb-card hands-panel"/g) ?? []).length, 1);
-  assert.match(markup, /<div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions"><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
+  assert.match(markup, /<div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions"><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled><\/button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
   assert.match(live, /document\.getElementById\('hands-start-stop'\) \?\? document\.createElement\('button'\)/);
   assert.match(markup, /<div id="hands-adjustments-root" class="xrb-sidebar-content xrb-stack" hidden><\/div>/, 'adjustments stay hidden until their editor mounts');
   assert.doesNotMatch(markup, /unavailable in this version/);

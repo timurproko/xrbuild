@@ -11,6 +11,7 @@
 // runtime.setAnimationLoop, which works in all three).
 import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
+import { installFramePause } from './frame-pause.ts';
 import { launchParameters, launchParameterNames } from './launch-parameters.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
@@ -241,6 +242,11 @@ export class Runtime {
     this.display = this.host?.display ?? (this.xrOptions.panel ? virtualDisplay(DEFAULT_DISPLAY, this.xrOptions.panel) : DEFAULT_DISPLAY);
     this.displayLatencyMs = options.displayLatencyMs ?? 8;
     this.channel = this.host ? new HostChannel(this.host) : null;
+    // The control panel's Pause holds this page's frame loop until it resumes.
+    if (this.channel && typeof globalThis.requestAnimationFrame === 'function') {
+      const pause = installFramePause();
+      this.channel.onPause(paused => pause.setPaused(paused));
+    }
     this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
     this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;

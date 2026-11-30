@@ -160,7 +160,11 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
   function tick() {
     const s = current;
     if (s && !s.retired && s.socket) {
-      if (s.pending && s.clock.mapping) {
+      if (s.pending && s.clock.mapping && s.paused) {
+        // Paused: keep the provider's credit and freshness, draw nothing new; the view keeps the last hands.
+        const event = s.pending; s.pending = null; s.lastFresh = now();
+        const ack = new ArrayBuffer(5), v = new DataView(ack); v.setUint8(0, 110); v.setUint32(1, event.transportSequence, true); s.socket.send(ack);
+      } else if (s.pending && s.clock.mapping) {
         const event = s.pending; s.pending = null;
         try {
           const mapped = s.clock.admit(event);
@@ -176,7 +180,8 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
           const ack = new ArrayBuffer(5), v = new DataView(ack); v.setUint8(0, 110); v.setUint32(1, event.transportSequence, true); s.socket.send(ack);
         } catch (error) { void stop(error.message); }
       }
-      if (!s.retired) {
+      if (!s.retired && s.paused) notify({ phase: 'paused', source: s.source, epoch: s.epoch, sessionId: s.sessionId, diagnostic: s.diagnostic || '', trackingFps: null, frameAgeMs: null });
+      else if (!s.retired) {
         const at = now();
         if (s.socket && at - (s.lastFresh ?? s.consumerStarted) > 10000) { void stop('Tracking stalled: no fresh usable provider frames for 10 seconds (callback, transport or capture age)'); }
         s.times = s.times.filter(t => at - t <= 1000);
@@ -194,6 +199,9 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     async refreshProfile() { const s = current; if (!s || s.retired) return; const status = await request('/status', {}); if (!s.retired && current === s && status.owns && status.sessionId === s.sessionId && status.profile) await applyProfile(s, status.profile); },
     async status() { await bootstrap(); const s = current, ownGeneration = generation; const status = await request('/status', {}); if (s?.retired && current === s && ownGeneration === generation && (!status.busy || status.sessionId !== s.sessionId)) complete(s, status); return status; },
     get active() { return !!current && !current.retired; },
+    get paused() { return !!current?.paused && !current.retired; },
+    /** Freezes the preview on its last hands while the session keeps acquiring; Resume draws live frames again. */
+    setPaused(value) { const s = current; if (!s || s.retired) return; s.paused = !!value; clearTimeout(s.freshness); if (!s.paused) s.lastFresh = now(); },
     get stopping() { return !!current?.retired && !current.unresolved; },
     get blocked() { return !!current?.unresolved; },
     recordingSource() { const s = current; return s && !s.retired && s.accepted && view.profile ? { kind: 'xrbuild-hand-session', version: 1, source: { owner: s.source.owner, id: s.source.id, ...(s.source.version ? { version: s.source.version } : {}) }, sessionId: s.sessionId, epoch: s.epoch, profile: view.profile, frameSpace: 'panel-metres', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', axes: 'x-right,y-up,z-viewer' } : null; },

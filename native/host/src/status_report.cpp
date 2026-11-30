@@ -52,6 +52,13 @@ bool decodeSetProjection(const uint8_t* d, size_t n, bool* orthographic) {
   return true;
 }
 
+bool decodeSetPause(const uint8_t* d, size_t n, bool* paused) {
+  const size_t p = sizeof(channel::Header);
+  if (!d || n < p + 1 || d[0] != channel::kSetPause || d[p] > 1) return false;
+  *paused = d[p] == 1;
+  return true;
+}
+
 static std::string num(double v, int decimals) {
   if (!std::isfinite(v)) return "null";
   char b[64];

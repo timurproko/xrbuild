@@ -13,6 +13,7 @@ import {
   HEADER_BYTES,
   MSG_DEBUG,
   MSG_DEBUG_OVERLAY,
+  MSG_PAUSE,
   type DebugOverlayMessage,
   MSG_EYES,
   MSG_HANDS,
@@ -120,6 +121,10 @@ export class HostChannel {
   onPlatform(fn: Listener<PlatformMessage>): () => void { this.listeners.platform.add(fn); return () => this.listeners.platform.delete(fn); }
   onStatus(fn: Listener<StatusMessage>): () => void { this.listeners.status.add(fn); return () => this.listeners.status.delete(fn); }
   onView(fn: Listener<ViewMessage>): () => void { this.listeners.view.add(fn); return () => this.listeners.view.delete(fn); }
+  /** The panel's pause: true while the page should hold its frame loop. */
+  paused = false;
+  private readonly pauseListeners = new Set<(paused: boolean) => void>();
+  onPause(fn: (paused: boolean) => void): () => void { this.pauseListeners.add(fn); return () => this.pauseListeners.delete(fn); }
   onProjection(fn: Listener<ProjectionMessage>): () => void { this.listeners.projection.add(fn); return () => this.listeners.projection.delete(fn); }
 
   /** Every debug message from the host: declarations, data of watched topics and the watched state. */
@@ -230,6 +235,9 @@ export class HostChannel {
     if (!msg) return;
     if (msg.type === MSG_DEBUG_OVERLAY) {
       for (const fn of this.overlayListeners) fn(msg as DebugOverlayMessage);
+    } else if (msg.type === MSG_PAUSE) {
+      this.paused = (msg as { paused: boolean }).paused;
+      for (const fn of this.pauseListeners) fn(this.paused);
     } else if (msg.type === MSG_EYES) {
       this.eyes = msg as EyesMessage;
       this.counts.eyes++;

@@ -2660,6 +2660,13 @@ export class Panel {
         // The shared header on every page polls this: the run state alone, without the log.
         sendJson(res, 200, this.runner.state());
         return true;
+      case 'POST run/pause': {
+        const body = await readJson<{ paused?: unknown }>(req);
+        if (typeof body?.paused !== 'boolean') throw new HttpError(400, 'paused must be a boolean');
+        try { await this.runner.setPaused(body.paused); } catch (error) { throw new HttpError(409, (error as Error).message); }
+        sendJson(res, 200, this.runner.state());
+        return true;
+      }
       case 'POST run/clear-log':
         this.runner.clearLog();
         sendJson(res, 200, { cleared: true });
