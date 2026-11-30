@@ -30,7 +30,7 @@ The maintainer integration decision accepts these scenarios:
     "Choosing Accent shows an Accent color picker in Settings that recolours the running Accent controls live.",
     "The app list shows the run dot top-right and Settings labels the Hands preset field Preset."
   ],
-  "archiveDigest": "f2830dba421404507915b412184ceeceb3397b6817e0ce3711c2239619e3736b",
+  "archiveDigest": "d984d2531499132bd310b0f18f7a412ba099209591f1133cc13c6ad98cd68227",
   "specDigest": "b6243fb77eb86959db33d2ccb1153dc6cabc4262463603e6231fc19d3746d034",
   "tasksDigest": "1dd943c4540e9066fbe2e5a76e25bde3c9742def837cf335bacd6f226fa80c12",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
