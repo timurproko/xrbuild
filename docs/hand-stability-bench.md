@@ -29,3 +29,19 @@ const result = baselineMetrics(replayVariant(frames, BUILTIN_VARIANTS[0]), shown
 ```
 
 `provider raw` bypasses HandInput entirely; turning smoothing/prediction off is not equivalent because SDK admission and grace still run. A later refiner can be added before SDK through this seam without changing the metrics or loading plugin/device code. No refiner is included in the initial comparison.
+
+## Deterministic faults and recovery
+
+`stability-faults.ts` exports `faultSchedules`, `injectFault` and `faultRecovery`. Defaults use seed **12345**, a 32-bit integer PRNG, and independent fresh runs for each of 13 scenarios:
+
+- Fingertip translated exactly **80 mm** in a seeded direction for **1/2/3 frames**.
+- Joint score zero for **1/3/10 frames**, leaving its coordinates clean.
+- Joint score zero with a **2 metre** finite garbage offset for **1/3/10 frames**.
+- Four non-wrist joints of one finger offset together **80 mm** for **1/2/3 frames**.
+- Whole hand translated **80 mm** for **one frame**.
+
+Schedules preserve chosen hand/track/joints, frame indices, times and exact vectors. Eligibility requires contiguous supported target evidence, **100 ms pre-roll**, and **500 ms recovery plus display lead** after the first healthy frame. Missing eligible windows are explicit skipped results, not fabricated data. Different files can have different schedules even with the same seed; every variant of a file receives the same schedule. Fixtures are never changed.
+
+Errors during each injected interval and the post-fault window compare all joints and affected joints against the **untouched recording at display time**. Output coordinates are scored even if output support is false, so zero-score garbage is not hidden. Same-variant excess is Euclidean deviation from the corresponding **clean-output run**, not subtraction of two scalar RMS values. It separates the fault response from ordinary smoothing/prediction lag, while clean-reference errors remain visible.
+
+Recovery is the first of **three consecutive** eligible capture-index samples whose affected-joint deviations from that variant's clean output are all at most **2 mm**, within **500 ms**. Time zero is the first healthy capture after the injected interval. Missing output/reference breaks the good streak and never counts as recovery. Unrecovered means a full clean reference horizon was available without recovery; censored means the reference track ended early. Null recovery time is always accompanied by a status. Recovering promptly does not imply a low clean-reference lag error.

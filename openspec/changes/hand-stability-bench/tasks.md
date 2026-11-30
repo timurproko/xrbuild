@@ -9,9 +9,9 @@
 
 ## 2. Seeded faults and clean-reference recovery
 
-- [ ] 2.1 Add independent seeded fingertip, dropped-joint, unsupported-garbage, whole-finger and whole-hand scenarios with schedules; focused tests cover reproducible seeds, different seeds, all durations, exact offsets and unchanged fixture inputs.
-- [ ] 2.2 Add affected/all-joint clean-reference error, same-variant excess and bounded recovery with explicit missing/unrecovered/censored states; focused tests cover identity correction, lingering corruption, missing output and short tracks.
-- [ ] 2.3 Document default fault parameters and recovery thresholds/window in developer documentation; examples expose skip reasons and distinguish ordinary lag from fault-induced deviation.
+- [x] 2.1 Add independent seeded fingertip, dropped-joint, unsupported-garbage, whole-finger and whole-hand scenarios with schedules; focused tests cover reproducible seeds, different seeds, all durations, exact offsets and unchanged fixture inputs.
+- [x] 2.2 Add affected/all-joint clean-reference error, same-variant excess and bounded recovery with explicit missing/unrecovered/censored states; focused tests cover identity correction, lingering corruption, missing output and short tracks.
+- [x] 2.3 Document default fault parameters and recovery thresholds/window in developer documentation; examples expose skip reasons and distinguish ordinary lag from fault-induced deviation.
 
 ## 3. Readable and machine-readable benchmark output
 
