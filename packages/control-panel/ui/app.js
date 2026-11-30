@@ -2833,8 +2833,9 @@ function renderRunLog() {
   el.hidden = entries.length === 0;
   $('#log-empty').hidden = entries.length > 0;
   $('#log-empty').textContent = parsed.length ? 'No log entries match these filters.' : 'No logs yet.';
+  // Clear stays in place and is disabled while there is nothing to clear, so the header never shifts.
   const clear = $('#log-clear');
-  clear.hidden = state.runLog.length === 0;
+  clear.hidden = false; clear.disabled = state.runLog.length === 0;
   clear.setAttribute('aria-disabled', String(state.runLog.length === 0));
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
@@ -2889,7 +2890,7 @@ function renderJobs() {
         <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
         <pre class="log">${esc((j.lines ?? []).slice(-200).join('\n'))}</pre></div></details>`,
   })).join('') : `<div class="empty-note">${allJobs.length ? 'No jobs match these filters.' : 'No jobs yet.'}</div>`;
-  $('#jobs-clear').hidden = !allJobs.some((j) => j.state === 'done' || j.state === 'failed');
+  { const clear = $('#jobs-clear'), none = !allJobs.some((j) => j.state === 'done' || j.state === 'failed'); clear.hidden = false; clear.disabled = none; clear.setAttribute('aria-disabled', String(none)); }
   if (visible) list.scrollTop = atEnd ? list.scrollHeight : scroll;
   state.jobsScroll = visible ? list.scrollTop : scroll;
   state.jobsAtEnd = atEnd;
@@ -3912,6 +3913,7 @@ $('#job-progress-retry').addEventListener('click', () => {
 $('#job-progress').addEventListener('cancel', (event) => { if ($('#job-progress-actions').classList.contains('is-building')) event.preventDefault(); });
 $('#jobs-clear').addEventListener('click', action(async (e) => {
   e.preventDefault();
+  if (e.currentTarget.disabled) return;
   const r = await api('POST', '/api/jobs/clear');
   state.jobs = new Map(r.jobs.map((j) => [j.id, { ...j, lines: state.jobs.get(j.id)?.lines ?? j.lines }]));
   renderJobs();
