@@ -16,7 +16,9 @@ export interface PoseFrame { t: number; hands: PoseHand[] }
 export interface Correction<S> {
   initialState: () => S;
   /** Pure step: never mutate frame or previous state. Return explicit next state. */
-  step: (frame: HandsMessage, state: S) => { frame: HandsMessage; state: S };
+  step: (frame: HandsMessage, state: S) => { frame: HandsMessage; state: S;
+    /** Optional accepted observation support, separate from unchanged acquisition scores. */
+    supported?: Readonly<Record<number,readonly boolean[]>> };
 }
 export interface Variant<S = unknown> {
   name: string;
@@ -45,19 +47,20 @@ export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, le
     if (roster !== previousRoster || original.captureTimeMs - last > 50 || original.captureTimeMs <= last) state = variant.correction?.initialState();
     previousRoster = roster; last = original.captureTimeMs;
     let frame = structuredClone(original);
+    let correctedSupport:Readonly<Record<number,readonly boolean[]>>|undefined;
     if (variant.correction) {
       const next = variant.correction.step(frame, state as S);
-      frame = next.frame; state = next.state;
+      frame = next.frame; state = next.state; correctedSupport=next.supported;
     }
     let hands: PoseHand[];
     if (input) {
       input.push(frame, original.captureTimeMs);
       hands = input.sample(original.captureTimeMs + leadMs).filter((h) => !h.coasting).map((h) => ({
         id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1,
-        keypoints: structuredClone(h.keypoints), supported: h.observations?.supported.map((s) => s === true) ?? Array(21).fill(false),
+        keypoints: structuredClone(h.keypoints), supported: h.observations?.supported.map((s,j) => s === true && (correctedSupport?.[h.id]?.[j] ?? true)) ?? Array(21).fill(false),
       }));
     } else hands = frame.hands.map((h) => ({ id: h.id, handedness: h.handedness,
-      keypoints: structuredClone(h.keypoints), supported: h.scores.map((s) => s > 0) }));
+      keypoints: structuredClone(h.keypoints), supported: h.scores.map((s,j) => s > 0 && (correctedSupport?.[h.id]?.[j] ?? true)) }));
     return { t: original.captureTimeMs, hands };
   });
 }

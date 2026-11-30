@@ -50,7 +50,11 @@ isolated jumps relative to neighbours/palm, predicted-pose distance and age sinc
 Zero-score/nonfinite coordinates cannot affect fitting or calibration. `provenance` is `observed` for accepted
 measurements displaced at most 2 mm, `corrected` for larger accepted displacements and `held` for imputed/rejected
 measurements. It is not sensor ground truth. `residualM` is raw-to-refined Euclidean distance (null for nonfinite raw
-positions), not a replacement confidence score. State retains per-joint accepted support capture times.
+positions), not a replacement confidence score. State retains per-joint accepted support capture times; `observationAgeMs` reports elapsed capture time or null.
+Unsupported angular parameters hold their separately stored last-supported local angles while the palm moves.
+They do not integrate velocity; stored unsupported velocity decays with an 80 ms time constant, independent of
+capture cadence. Positive-score rejected measurements cannot refresh support. Each parameter forgets expired
+articulation at its original grace deadline; later palm loss cannot renew it.
 
 Anatomy uses one robust bounded scale seed from long palm dimensions and finger-chain ratios; shifts below their
 robust dimension disagreement keep unit-scale defaults rather than freezing single-frame noise. It then requires
@@ -64,19 +68,48 @@ one-time geometry change. High native scores cannot reveal inaccessible camera t
 hard feasibility checks only; neither mode adds a typical-pose/mean-angle penalty. Thumb opposition uses its own
 frame rather than generic swing caps. Error/lag comparisons with limits on and off belong in synthetic results.
 
+### Recovery from incorrect accepted state
+
+Tracking keeps the previous predicted initialization. Reliable palm-local disagreement persisting for 20 ms
+also tries a measured-direction finger initialization with 5% of the tracking priors. Both candidates are
+compared on the same current geometric evidence and measurement-only Huber score, not their prior costs.
+A recovery must improve that score by 2% plus a numerical floor; a single inconsistent joint cannot trigger it.
+`recovery` identifies recovered fingers, shared scores and coherent rigid re-anchoring. Only recovered finger
+velocities are cleared; accepted anatomy and unaffected history remain. A large coherent measured palm move
+can re-anchor immediately and clears stale rigid velocity rather than rejecting all joints by old world XYZ.
+All recovery remains capture-time, pure and opt-in; it supplies neither display prediction nor gesture policy.
+
 ### Robust fitting and causal priors
 
-The palm uses weighted closed-form proper-rotation registration with three Huber reweighting passes (8-mm knee).
+The palm uses weighted closed-form proper-rotation registration with three Huber reweighting passes.
+Joint residuals are whitened by scalar `noiseScaleM` before dimensionless Huber (knee 2).
+`noiseModel:'fixed-8mm'` uses 4 mm everywhere, reproducing the original 8 mm knee; default `adaptive` uses
+only previous accepted-support history. Thirty-one bounded samples of palm-local, unequal-dt second-difference
+innovations estimate scalar noise (median radial innovation / 1.538), with eight samples required, startup
+4 mm and conservative bounds 4..12 mm. Model-local acceleration above 3 mm or innovation above 25 mm is not
+learned; unsupported/rejected/gapped samples break history. Current data cannot inflate its own weighting.
+The 4 mm floor avoids false precision during a clean-to-noisy transition; smaller trial floors regressed the
+existing synthetic fast-motion/drop tests. This is a robust empirical scale, not calibrated sensor covariance.
+Measurement costs use a common reference factor (4 mm)² so prior strengths retain their existing units.
+`diagnostics` keeps provider score, noise scale, normalized residual, geometric flags, robust influence (0..1),
+accepted support and age separate. Huber influence is not a confidence score or a guarantee of rejection.
 Each finger uses a four-angle damped least-squares fit with a numerical Jacobian, up to six iterations and three
 bounded damping retries per iteration. It starts from previous predicted angles or measured-direction initialization,
 keeps the best finite cost-reducing candidate, and regenerates all joints from FK. A local numerical failure cannot
-rewrite evidence. This is not neural inference, a delay buffer, a statistical shape model or a contact solver.
+rewrite evidence. `maxIterations` supplies a shared deterministic work allowance (default 60, range 0..120)
+across tracking and recovery, with the existing six-iteration/three-retry limits per finger unchanged.
+`solver.fits` records strictly decreasing accepted costs, rejected-step count, iterations and damping; no
+rejected tentative update replaces accepted angles. `status` distinguishes `converged`, `stalled`,
+`budget-exhausted` and `insufficient-measurements`. Work exhaustion returns best accepted FK, even with zero
+iterative allowance, never raw-coordinate substitution. Warm insufficient palm support holds only within
+original grace; cold/expired support remains unavailable. This work allowance is not a wall-clock plugin
+timeout or a fallback-policy instruction. This is not neural inference, a delay buffer, a statistical shape model or a contact solver.
 
 Motion prediction uses bounded previous parameter velocities for at most 50 ms. The temporal penalty is toward
-that predicted FK pose. A separate shape-consistency penalty compares the previous refined shape rigidly aligned
-to the current palm, using previous local FK rather than world-space coordinates. Rigid motion alone costs no
-shape error. Set `shapeConsistency:false` to disable it or `temporalPrior:false` to disable prediction regularization
-independently; both default to true. Prior weights decay exponentially over unsupported age and reach zero at
+that predicted FK pose. A separate articulation-continuity penalty compares previous local finger configuration after current-palm
+alignment, not bone dimensions. Rigid motion alone costs zero continuity error. Set `articulationContinuity:false`
+to disable it or `temporalPrior:false` to disable prediction regularization independently; both default true.
+`shapeConsistency` remains a deprecated alias; the named articulation option wins when both are supplied. Prior weights decay exponentially over unsupported age and reach zero at
 grace expiry. No typical/mean-pose penalty is added in either mode. Expired unsupported finger parameters forget
 old articulation whether the palm is supported or held; a later palm dropout never restarts their older deadlines.
 Whole-palm fallback does not extrapolate motion or refresh support, and expires on the original palm deadline.
@@ -87,12 +120,25 @@ are not observable/recoverable from this compact skeleton; residuals expose mode
 import { refineHandStep } from '@app/runtime/hand-refiner';
 // raw contains 21 panel-metre joints, untouched scores, capture time and reset context.
 const result = refineHandStep(raw, previousState, {
-  graceMs: 250, limits: true, shapeConsistency: true, temporalPrior: true,
+  graceMs: 250, limits: true, articulationContinuity: true, temporalPrior: true,
 });
 previousState = result.state;
 if (result.available) consumeCorrectedJoints(result.joints, result.provenance, result.residualM);
 // On unavailability do not reuse an older result as a fresh pose.
 ```
+
+Palm conditioning uses weighted spatial spread relative to squared total spread (rank-two ratio > 1e-4)
+on both correspondence sets after each robust pass. A normal planar palm is valid; near-collinear support
+holds within grace or becomes unavailable rather than choosing an arbitrary orientation. Scale remains fixed.
+`refinerTemporalResidual` and result `temporalResidual` describe translation / 20 mm and shortest relative
+quaternion rotation / .25 rad, separately dimensionless. Equivalent quaternion signs and angle wraps are
+continuous. These errors drive rigid re-anchoring diagnostics; the closed-form palm fit deliberately has no
+extra rotation-prior penalty, so no mixed Euler/metre subtraction or coupled optimizer was introduced.
+
+Capture-geometry pinch start/reversal/stop/loss regression (10 ms captures, 1.25 ms lag-search resolution):
+continuity off/on best lag 0/0 ms, RMS 0.0188/0.0360 mm, post-stop overshoot 0.1118/0.1086 mm. These are
+model-generated capture estimates, not display latency or gesture-event results; the continuity term has
+measurable error/lag trade-offs and does not stabilize already fixed dimensions.
 
 ### Focused regressions and cost
 
@@ -110,7 +156,7 @@ every frame must preserve each active bone length within 1e-9 m. Clean leading w
 separate tests cover unstable and noisy cold startup, larger/wider anatomy, 120-Hz calibration, resets, provenance,
 nonfinite input, exact-model recovery and full opposed thumbs. No real camera accuracy is inferred from FK truth.
 
-Measured synthetic results (millimetres; raw noise-only RMS 2.485, raw tip RMS 2.493):
+Historical pre-hardening synthetic baseline (millimetres; raw noise-only RMS 2.485, raw tip RMS 2.493):
 
 | Hard limits | Shape term | Noise RMS | Noise tip RMS | Combined-fault RMS | Worst clean fast RMS | Best lag, world/local |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
@@ -126,7 +172,7 @@ With default options, separate raw → refined whole-hand RMS is teleport 12.728
 zero-score garbage 903.810 → 1.801 and jump 4.299 → 1.784 mm. Extreme invalid coordinates inflate raw error;
 the independent noise-only and unaffected-tip assertions prevent that from being the sole improvement evidence.
 
-Cost sample: Node 24.21.0, win32 x64 development machine, 24 logical CPUs. Inputs are pregenerated and JIT warmed;
+Historical pre-hardening cost sample: Node 24.21.0, win32 x64 development machine, 24 logical CPUs. Inputs are pregenerated and JIT warmed;
 cold means cold hand state, not process startup. Each mode uses 501 cold-state, 360 calibration and 2,400 steady
 frames. This is engine-only cost, excluding transport, devices, mesh, drawing and input generation.
 
@@ -140,6 +186,11 @@ frames. This is engine-only cost, excluding transport, devices, mesh, drawing an
 Default cold-state elapsed mean/P95: 0.181/0.369 ms; calibration: 0.340/0.508 ms. The runner separately reports
 aggregate process CPU mean (including runtime/GC activity) and elapsed per-call percentiles; these are different
 measurements, not a portable real-time deadline. Run-order/runtime scheduling affects small timing differences.
+
+Current hardening's recording/fault comparison and startup/calibration/steady-state timings are in
+[the measured results](../../docs/hand-refiner-results.md). The optional benchmark columns do not activate
+correction, and refiner provider-reference error/still jitter remain worse than today's SDK on both recordings.
+The focused pure hardening regressions run with `node --test packages/runtime/test/hand-refiner-hardening.test.ts`.
 
 ## Retained app compatibility
 
