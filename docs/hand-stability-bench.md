@@ -43,8 +43,8 @@ The recording tests preserve clocks/identities/scores, omit invalid refiner scor
 assert meaningful measured-seed coverage and check clean still group RMS against explicit bounds. They are
 acceptance tests, not proof that arbitrary provider joints are anatomical truth; a failing bound remains visible.
 The unchanged post-seed still-group RMS bounds are wrist 10, MCP 8, thumb/PIP/DIP 12 and tips 15 mm. With kernel
-`d85a829`, touch passes but rig fails: wrist 16.040, MCP 5.131, thumb 15.507, PIP 13.341, DIP 5.229 and tips
-7.837 mm. The maintainer explicitly accepted publication of measured failures instead of loosening this test.
+`04fdead`, touch passes but rig fails: wrist 12.078, MCP 8.862, thumb 15.107, PIP 15.521, DIP 5.834 and tips
+9.390 mm. The maintainer explicitly accepted publication of measured failures instead of loosening this test.
 This remains an unresolved model/calibration quality gap, not a successful recording-accuracy acceptance.
 
 ## Adding a comparison variant
