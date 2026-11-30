@@ -111,3 +111,11 @@ Each Display row SHALL be a shaded band across the card with its state badge at 
 #### Scenario: Session running without hands in view
 - **WHEN** a Hands session runs and no hands are seen while SOMA is ready
 - **THEN** the run control reads Running, the skeleton row shows No hands and the mesh row shows Ready in grey
+
+### Requirement: Compact collapsed Display box
+
+Collapsing the Display box SHALL keep its title row and its checkboxes with their names, without group headings, state badges, row bands or a count, so the person can still toggle what is drawn.
+
+#### Scenario: Collapsed Display
+- **WHEN** the person collapses Display
+- **THEN** it shows the skeleton and mesh checkboxes with their names only, and expanding restores the headings and badges

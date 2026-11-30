@@ -69,11 +69,13 @@ body:not([data-hands-session="live"]) #hands-stats { display: none; }
 /* The title row collapses the card; collapsed it shows how many layers are on, the chevron points the way it opens. */
 button.hands-display-head, button.hands-display-head:hover:not(:disabled) { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: inherit; cursor: pointer; }
 .hands-display-count { font-size: .78rem; font-weight: 600; color: var(--fg); }
-.hands-display-widget:not([data-collapsed]) .hands-display-count { display: none; }
+.hands-display-count { display: none; }
 .hands-display-chevron { margin-left: auto; padding-left: 12px; }
 .hands-display-chevron::after { content: ""; display: block; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 .hands-display-widget[data-collapsed] .hands-display-chevron::after { transform: translateY(1px) rotate(-135deg); }
-.hands-display-widget[data-collapsed] .hands-display-choices { display: none; }
+/* Collapsed: only the checkboxes and their names; no group headings, state badges or row bands. */
+.hands-display-widget[data-collapsed] :is(.hands-display-group, .hands-display-slot) { display: none; }
+.hands-display-widget[data-collapsed] .hands-display-choices > .hands-display-check { margin-inline: 0; padding: 0; background: none; }
 .hands-view-tools > .dropdown { width: auto; }
 .hands-viewport .xrb-media-empty { pointer-events: none; }
 .hands-view-error { position: absolute; bottom: var(--xrb-space-stack); left: var(--xrb-space-stack); right: var(--xrb-space-stack); }
