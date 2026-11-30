@@ -67,6 +67,31 @@ test('solver keeps best accepted costs, rolls back with damping and labels force
   for(const bad of [-1,NaN,121,1.5]) assert.throws(()=>refineHandStep(frame(0),null,{...options,maxIterations:bad}));
 });
 
+test('diagnostics separate provider, geometry, whitening, robust influence and accepted age',()=>{
+  const first=refineHandStep(frame(0),null,options);usable(first);
+  const raw=frame(20), r=refineHandStep({...raw,joints:raw.joints.map((p,j)=>j===8 ? [p[0]+.1,p[1]-.1,p[2]+.1] as Point : p)},first.state,options);usable(r);
+  const d=r.diagnostics[8];assert.equal(d.providerScore,1);assert.equal(d.robustWeight,0);
+  assert.equal(d.supported,false);assert.equal(d.observationAgeMs,20);assert.ok(d.consistencyFlags.includes('isolated-jump'));
+  assert.equal(d.normalizedResidual,r.residualM[8]!/d.noiseScaleM);
+  const missing=refineHandStep({...frame(40),scores:raw.scores.map((v,j)=>j===8 ? 0 : v),joints:raw.joints.map((p,j)=>j===8 ? [NaN,0,0] as Point : p)},r.state,options);usable(missing);
+  assert.equal(missing.diagnostics[8].normalizedResidual,null);assert.ok(missing.diagnostics[8].consistencyFlags.includes('missing'));assert.ok(missing.diagnostics[8].consistencyFlags.includes('nonfinite'));
+});
+
+test('causal scalar scales distinguish noisy anchors, fixed knee stays 8 mm and motion does not learn noise',()=>{
+  let seed=33;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  let state:RefinerState|null=null,last:Extract<RefinerResult,{available:true}>|null=null;
+  for(let i=0;i<240;i++) {
+    const raw=frame(i*20), joints=raw.joints.map((p,j)=>p.map(v=>v+(random()*2-1)*(j===1 ? .012 : .0005)) as unknown as Point);
+    const r=refineHandStep({...raw,joints},state,options);usable(r);state=r.state;last=r;
+  }
+  assert.ok(last!.diagnostics[1].noiseScaleM>last!.diagnostics[17].noiseScaleM,JSON.stringify(last!.diagnostics.map(d=>d.noiseScaleM)));
+  assert.ok(state!.noiseHistory.every(h=>h.length<=31));
+  const fixed=refineHandStep(frame(4800),state,{...options,noiseModel:'fixed-8mm'});usable(fixed);
+  assert.ok(fixed.diagnostics.every(d=>d.noiseScaleM===.004));
+  state=null;
+  for(let i=0;i<50;i++) {const r=refineHandStep(frame(i*20,{...bent,wrist:[i*.005,0,0],rotation:fromRotationVector([0,0,i*.05])}),state,options);usable(r);state=r.state;assert.ok(r.diagnostics.every(d=>d.noiseScaleM===.004));}
+});
+
 test('coherent large rigid motion reacquires immediately, isolated displacement remains unsupported',()=>{
   const initial=refineHandStep(frame(0),null,options);usable(initial);
   const moved={...bent,wrist:[.15,-.1,.2] as Point,rotation:fromRotationVector([.7,.2,1])};

@@ -81,7 +81,18 @@ All recovery remains capture-time, pure and opt-in; it supplies neither display 
 
 ### Robust fitting and causal priors
 
-The palm uses weighted closed-form proper-rotation registration with three Huber reweighting passes (8-mm knee).
+The palm uses weighted closed-form proper-rotation registration with three Huber reweighting passes.
+Joint residuals are whitened by scalar `noiseScaleM` before dimensionless Huber (knee 2).
+`noiseModel:'fixed-8mm'` uses 4 mm everywhere, reproducing the original 8 mm knee; default `adaptive` uses
+only previous accepted-support history. Thirty-one bounded samples of palm-local, unequal-dt second-difference
+innovations estimate scalar noise (median radial innovation / 1.538), with eight samples required, startup
+4 mm and conservative bounds 4..12 mm. Model-local acceleration above 3 mm or innovation above 25 mm is not
+learned; unsupported/rejected/gapped samples break history. Current data cannot inflate its own weighting.
+The 4 mm floor avoids false precision during a clean-to-noisy transition; smaller trial floors regressed the
+existing synthetic fast-motion/drop tests. This is a robust empirical scale, not calibrated sensor covariance.
+Measurement costs use a common reference factor (4 mm)² so prior strengths retain their existing units.
+`diagnostics` keeps provider score, noise scale, normalized residual, geometric flags, robust influence (0..1),
+accepted support and age separate. Huber influence is not a confidence score or a guarantee of rejection.
 Each finger uses a four-angle damped least-squares fit with a numerical Jacobian, up to six iterations and three
 bounded damping retries per iteration. It starts from previous predicted angles or measured-direction initialization,
 keeps the best finite cost-reducing candidate, and regenerates all joints from FK. A local numerical failure cannot

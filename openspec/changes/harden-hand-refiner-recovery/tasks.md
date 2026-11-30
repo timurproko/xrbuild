@@ -25,10 +25,10 @@ Planning only: all boxes remain unchecked until approval. PR 91 is verified merg
 
 ## 4. Interpretable noise-normalized evidence
 
-- [ ] 4.1 Add per-joint provider score, estimated scalar noise, geometric flags, normalized residual, robust weight and support age diagnostics; tests must preserve exact input scores and distinguish geometric rejection from robust downweighting.
-- [ ] 4.2 Estimate bounded causal per-joint scalar noise from accepted supported history with elapsed-time/stability gating; seeded unequal-noise and coherent-motion tests must show finite estimates without contaminating histories with rejected data.
-- [ ] 4.3 Whiten residuals before Huber and retain a fixed 8 mm-knee mode; targeted solver/weight tests must verify the cost/derivative weighting, fixed-mode equivalence and zero/nonfinite-measurement independence.
-- [ ] 4.4 Document defaults/bounds/units/reset behavior and the distinction between influence, support and provider confidence; run focused evidence/noise tests and record reproducible configurations for later benchmark columns.
+- [x] 4.1 Add per-joint provider score, estimated scalar noise, geometric flags, normalized residual, robust weight and support age diagnostics; tests must preserve exact input scores and distinguish geometric rejection from robust downweighting.
+- [x] 4.2 Estimate bounded causal per-joint scalar noise from accepted supported history with elapsed-time/stability gating; seeded unequal-noise and coherent-motion tests must show finite estimates without contaminating histories with rejected data.
+- [x] 4.3 Whiten residuals before Huber and retain a fixed 8 mm-knee mode; targeted solver/weight tests must verify the cost/derivative weighting, fixed-mode equivalence and zero/nonfinite-measurement independence.
+- [x] 4.4 Document defaults/bounds/units/reset behavior and the distinction between influence, support and provider confidence; run focused evidence/noise tests and record reproducible configurations for later benchmark columns.
 
 ## 5. Mathematical contract and conditioning
 
