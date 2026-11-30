@@ -109,7 +109,7 @@ export function rebuildPresentation(job, error = '') {
   const phase = [...(job?.lines ?? [])].reverse().find((line) => line.startsWith('plugin '));
   return {
     state: running ? 'running' : failed ? 'failed' : 'done',
-    title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
+    title: job?.cancelling && running ? 'Cancelling' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? [...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:')) || `Building ${phase ? phase.slice('plugin '.length) : 'xrb-host'}…`
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
@@ -140,6 +140,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-xrb-rebuild-copy aria-label="Copy job log">${iconSvg('copy')}</button>
     <pre class="log" data-xrb-rebuild-output aria-label="Build output">Waiting for build output…</pre></div>
   <div class="row ask-buttons is-building" data-xrb-rebuild-actions><label class="toggle"><input type="checkbox" data-xrb-rebuild-autoclose> Autoclose on finish</label><span class="spacer"></span>
+    <button type="button" class="action-button" data-xrb-rebuild-cancel hidden>Cancel</button>
     <button type="button" class="action-button" data-xrb-rebuild-retry hidden>Retry</button>
     <button type="button" class="action-button primary" data-xrb-rebuild-restart hidden>Restart</button>
     <button type="button" class="action-button primary" data-xrb-rebuild-close>Close</button>
@@ -158,6 +159,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   let recovery = {};
   const retry = dialog.querySelector('[data-xrb-rebuild-retry]');
   const restart = dialog.querySelector('[data-xrb-rebuild-restart]');
+  // Like Install's Cancel: only a running host rebuild can stop, and the job then ends as "Rebuild cancelled".
+  const cancel = dialog.querySelector('[data-xrb-rebuild-cancel]');
+  cancel.addEventListener('click', () => { if (!currentJob?.id || cancel.disabled) return; cancel.disabled = true; cancel.textContent = 'Cancelling…'; void recovery.cancel?.(currentJob.id); });
   retry.addEventListener('click', () => { void recovery.retry?.(); });
   restart.addEventListener('click', () => { dialog.close(); void recovery.restart?.(); });
 
@@ -185,6 +189,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       restart.hidden = presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
+      const cancellable = presentation.running && job?.kind === 'host-rebuild' && !!job?.id && !!recovery.cancel;
+      cancel.hidden = !cancellable; if (!cancellable || !job?.cancelling) { cancel.disabled = !!job?.cancelling; cancel.textContent = job?.cancelling ? 'Cancelling…' : 'Cancel'; }
       if (presentation.succeeded && autoclose.checked && dialog.open) dialog.close();
       return presentation;
     },
@@ -207,6 +213,7 @@ async function followJobInPlace(origin, route, placeholder, options, label, setu
   progress.setLogReader((job, fallback) => readJobLog(safe, job, fallback));
   progress.setRecovery({
     retry: () => followJobInPlace(origin, route, placeholder, options, label, setupAction),
+    cancel: async (id) => { await fetch(new URL(`/api/jobs/${id}/cancel`, safe), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {}); },
     restart: async () => (await import('./navigation.js')).restartPanelInPlace(safe),
   });
   let started;

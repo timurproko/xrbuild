@@ -2208,6 +2208,10 @@ export class Panel {
   /** Other /api routes; true when handled. */
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
+    if (method === 'POST' && api.length === 3 && api[0] === 'jobs' && api[2] === 'cancel' && /^[1-9]\d*$/.test(api[1]!)) {
+      try { sendJson(res, 200, this.jobs.cancel(Number(api[1]))); } catch (error) { throw new HttpError(409, (error as Error).message); }
+      return true;
+    }
     if (method === 'GET' && api.length === 2 && api[0] === 'jobs' && /^[1-9]\d*$/.test(api[1]!)) {
       const job = this.jobs.get(Number(api[1]));
       if (!job) throw new HttpError(404, 'Job is no longer available');

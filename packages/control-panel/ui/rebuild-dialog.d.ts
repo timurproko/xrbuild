@@ -20,7 +20,7 @@ export interface RebuildPresentation {
 export interface RebuildProgressController {
   element:HTMLDialogElement;
   setLogReader(callback:(job:RebuildJob|null,fallback:string)=>string|Promise<string>):void;
-  setRecovery(callbacks:{retry?:()=>unknown;restart?:()=>unknown}):void;
+  setRecovery(callbacks:{retry?:()=>unknown;restart?:()=>unknown;cancel?:(jobId:number)=>unknown}):void;
   render(job:RebuildJob|null,error?:string):RebuildPresentation;
   show(job?:RebuildJob|null,error?:string):void;
   close():void;

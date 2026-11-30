@@ -131,3 +131,11 @@ Every run control SHALL have a Pause button between Start/Stop and the status, p
 #### Scenario: Pausing a running app
 - **WHEN** the person presses Pause while an app runs
 - **THEN** the button shows pressed and the status reads paused at once, the app stops updating with its last frame visible, and Resume continues it
+
+### Requirement: Cancel a running rebuild
+
+While a host rebuild runs, its progress dialog SHALL offer Cancel, as prerequisite installs do. Cancel SHALL stop the build's whole process tree, start no further build step, and end the job as failed with the reason Rebuild cancelled, leaving native output and locks exactly as a failed build does. Other job kinds SHALL refuse Cancel.
+
+#### Scenario: Cancelling a rebuild
+- **WHEN** the person presses Cancel while the host rebuilds
+- **THEN** the dialog shows Cancelling, the build processes end within seconds, the job reads Rebuild cancelled, and a later Rebuild works normally

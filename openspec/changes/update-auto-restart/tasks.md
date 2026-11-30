@@ -76,3 +76,8 @@
 ## 12. Python package progress
 
 - [ ] 12.1 Report byte progress from uv's download cache while plugin Python packages install, below 100% until done.
+
+## 13. Cancel a rebuild
+
+- [ ] 13.1 Let a running host rebuild be cancelled: abort its process tree and end the job as cancelled through the failed-build path.
+- [ ] 13.2 Offer Cancel in the Rebuild dialog while a host rebuild runs.

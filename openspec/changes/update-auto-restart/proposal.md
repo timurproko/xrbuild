@@ -21,6 +21,7 @@ After an Update that changes loaded code, the panel shows "Updated, restart need
 - The Hands preset menu works like Debug's: it lists only presets the person added, with no permanent Default entry; the base settings apply when none is selected.
 - Debug ships new built-in presets (Performance, Cameras with an IR view, System at full width) and outlined widget tiles in its library.
 - Installing a plugin's Python packages reports download progress in bytes, so a multi-gigabyte wheel (CUDA torch) no longer looks stuck at 0%.
+- The Rebuild dialog has Cancel, like prerequisite installs: it stops the build's whole process tree and the job ends as Rebuild cancelled.
 - Workspace sidebar scrollbars sit in the sidebar's side padding instead of over the list items.
 - The Hands Display widget shows a mesh layer whose prerequisites are not installed as disabled and unchecked, and the host never queries a hand-mesh plugin's folder for provider DLLs.
 
