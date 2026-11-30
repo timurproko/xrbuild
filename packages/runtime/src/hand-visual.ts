@@ -94,6 +94,8 @@ export class HandVisual extends THREE.Group {
     if (!this.meshVisual && !surfaces.length) return;
     if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshViewStyle); this.add(this.meshVisual); }
     this.meshVisual.update(surfaces, panel, this.style);
+    // The mesh shows itself when it has surfaces; a viewer's Display choice still hides it.
+    if (!this.displayMesh) this.meshVisual.visible = false;
   }
   disposeMeshes(): void { this.meshVisual?.dispose(); this.meshVisual = null; }
 

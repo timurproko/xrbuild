@@ -244,6 +244,12 @@ const showLayer = layer => {
 renderDisplayChoices();
 const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
   onLayer: showLayer,
+  onActivity: activity => {
+    const label = $('hands-view-activity'); if (!label) return;
+    label.hidden = !activity; if (!activity) return;
+    if (label.textContent !== activity.text) label.textContent = activity.text;
+    label.dataset.tone = activity.tone;
+  },
   serialize: operation => enqueue(async () => {
     beginWrite();
     try { return await operation(); } finally { endWrite(); }

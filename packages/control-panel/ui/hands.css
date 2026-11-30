@@ -155,3 +155,7 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 .hands-mesh-layer.is-off [data-mesh-fields] { opacity: .5; }
 /* Adjustment save failures show as a toast (hands-adjustments.js); this block only carries their state and actions. */
 .hands-adjustments-recovery { display: none !important; }
+/* A post-processing layer preparing, starting or failing, shown in the viewport on every tab. */
+.hands-view-activity { position: absolute; top: calc(var(--xrb-space-stack) + 46px); left: 50%; transform: translateX(-50%); margin: 0; max-width: calc(100% - 2 * var(--xrb-space-stack)); padding: 4px 12px; border-radius: 99px; font-size: .78rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; background: var(--warn-soft); color: var(--warn); }
+.hands-view-activity[hidden] { display: none; }
+.hands-view-activity[data-tone="err"] { background: var(--err-soft); color: var(--err); }

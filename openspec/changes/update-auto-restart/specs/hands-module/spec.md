@@ -83,3 +83,15 @@ While a post-processing plugin's Python packages install from their index, the i
 #### Scenario: GPU runtime install
 - **WHEN** the GPU runtime's multi-gigabyte package downloads
 - **THEN** the packages line shows growing megabytes of the total instead of 0 of 1
+
+### Requirement: Post-processing activity in the viewport
+
+While the selected post-processing layer is preparing, starting or has failed, the Hands viewport SHALL show a small label naming the layer and its state, visible on every tab, and hide it once the layer runs, is off or only needs Install. The viewport's Display choice SHALL hide a running mesh layer even while it keeps producing surfaces.
+
+#### Scenario: Preparing while on another tab
+- **WHEN** SOMA hand mesh is preparing and the person switches to the Display tab
+- **THEN** the viewport shows SOMA hand mesh · Preparing with its percentage
+
+#### Scenario: Mesh unchecked in Display
+- **WHEN** a mesh layer is running and its Display checkbox is cleared
+- **THEN** the mesh disappears from the viewport and stays hidden while frames arrive

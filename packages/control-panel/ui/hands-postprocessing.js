@@ -15,7 +15,7 @@ async function request(method, body, suffix = '') {
   return data;
 }
 /** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, serialize = operation => operation() } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation() } = {}) {
   root.hidden = true;
   root.innerHTML = `<form class="xrb-stack hands-postprocessing" aria-label="Hand post-processing">
     <select data-mesh-selector aria-label="Hand mesh" hidden></select>
@@ -195,6 +195,9 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       : state === 'applying' ? ['Starting', 'busy'] : state === 'applied' ? ['Running', 'ok'] : state === 'failed' ? ['Failed', 'err']
       : state === 'saving' ? ['Saving', 'neutral'] : ['Ready', 'ok'];
     badge.textContent = label; badge.className = `state ${tone}`; badge.hidden = !label || root.querySelector('[data-mesh-layer]').hidden;
+    // Work in progress or a failure stays visible in the viewport whichever tab is open.
+    const active = !root.querySelector('[data-mesh-layer]').hidden && p && label && (tone === 'busy' || tone === 'err') && label !== 'Prerequisite';
+    onActivity(active ? { text: `${p.label} · ${label}`, tone } : null);
     // Details go to the Log tab under the plugin's name; the card only shows the badge.
     const logged = state === 'preparing' ? 'Preparing' : state === 'applied' ? 'Running' : state === 'applying' ? 'Starting' : ['failed', 'unsupported'].includes(state) ? text : '';
     if (p && logged && !root.querySelector('[data-mesh-layer]').hidden) handsLog(logged, { source: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : '' });
