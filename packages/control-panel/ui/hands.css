@@ -44,6 +44,8 @@ body:not([data-hands-session="live"]) #hands-stats { display: none; }
 /* Start/Stop sits at the viewer's top centre while fullscreen (it lives in the header otherwise). */
 .hands-view-run { position: absolute; z-index: 2; top: calc(var(--xrb-space-stack) - 3px); left: 50%; transform: translateX(-50%); display: flex; }
 .hands-view-run:empty { display: none; }
+/* In fullscreen the header's run control sits here as the same pill, laid out in the slot instead of centred in the bar. */
+.hands-view-run > .xrb-run-control { position: static; transform: none; pointer-events: auto; }
 .hands-view-stats { display: flex; pointer-events: auto; }
 .hands-view-stats:empty { display: none; }
 .hands-view-tools, .hands-display-widget, .hands-view-run { transition: opacity .3s; }
@@ -52,13 +54,16 @@ body:not([data-hands-session="live"]) #hands-stats { display: none; }
 .hands-viewport[data-idle], .hands-viewport[data-idle] canvas { cursor: none; }
 /* Display: a small always-open card in the viewer's bottom-right corner, its checkboxes showing what is drawn. */
 .hands-display-widget { position: absolute; right: var(--xrb-space-stack); bottom: var(--xrb-space-stack); z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); border-radius: 8px; }
-.hands-display-choices { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.hands-display-choices { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 /* Small group headings, like the card's own title. */
-.hands-display-group { margin-top: 4px; font-size: .66rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.hands-display-group { margin: 6px 0 2px; font-size: .66rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .hands-display-group:first-child { margin-top: 0; }
 /* Plain checkboxes, left-aligned under the title. */
 .hands-display-toggles { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-block: 4px; }
-.hands-display-check { display: flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+/* The same text and spacing as the sidebar's checkboxes (.toggle). */
+.hands-display-check { display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+/* Every row is a band across the card: name on the left, its state badge on the right edge. */
+.hands-display-choices > .hands-display-check { margin-inline: -12px; padding: 4px 12px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .hands-display-name { flex: none; }
 .hands-display-check:has(input:disabled) { opacity: .5; cursor: default; }
 /* The title row collapses the card; collapsed it shows how many layers are on, the chevron points the way it opens. */
@@ -161,7 +166,9 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 .hands-adjustments-recovery { display: none !important; }
 /* A post-processing layer preparing, starting or failing: a small badge after its name in the Display box, on every tab. */
 /* The slot keeps room for the longest state, "Preparing 100%"; the badge itself is only as wide as its text. */
-.hands-display-slot { display: inline-flex; min-width: 6.6rem; }
-.hands-display-state { padding: 1px 8px; border-radius: 99px; font-size: .7rem; font-weight: 600; background: var(--warn-soft); color: var(--warn); }
+.hands-display-slot { display: inline-flex; justify-content: flex-end; min-width: 6.6rem; margin-left: auto; padding-left: 12px; }
+.hands-display-state { margin-left: 0; padding: 1px 8px; border-radius: 99px; font-size: .7rem; font-weight: 600; background: var(--warn-soft); color: var(--warn); }
 .hands-display-state[data-tone="err"] { background: var(--err-soft); color: var(--err); }
+.hands-display-state[data-tone="ok"] { background: var(--ok-soft); color: var(--ok); }
+.hands-display-state[data-tone="neutral"] { background: var(--surface-2); color: var(--muted); }
 .hands-display-state[data-empty] { visibility: hidden; }

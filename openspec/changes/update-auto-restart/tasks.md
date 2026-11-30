@@ -84,3 +84,8 @@
 - [ ] 4.5 Show a post-processing layer's preparing, starting or failed state in the viewport.
 - [ ] 4.6 Keep a running mesh hidden when Display clears it.
 - [ ] 4.7 Group the Display box into Skeleton (provider name) and Hand mesh (short layer name with its state).
+
+## 14. Status consistency
+
+- [ ] 14.1 Capitalise run captions and the Restart, Rebuild and Update chips.
+- [ ] 14.2 Keep Hands tracking states out of the run control and show them, and every mesh layer state, in zebra Display rows with grey Ready.

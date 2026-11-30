@@ -108,7 +108,7 @@ The Hands Display widget SHALL show the active mesh layer's choice disabled and 
 
 ### Requirement: One run control per header
 
-Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so the status no longer follows the maintenance labels and neither part moves as the state changes. Its captions SHALL be short lifecycle words (ready before any run, starting, running, stopping, stopped, and on Hands waiting, no hands, stalled, dropped, busy, cleanup and failed), with an app or provider name only in the hover text, and the status SHALL be as wide as the longest caption with the caption centred. The status SHALL be coloured yellow while starting, green while running, red while stopping or failed and muted when idle, and the running app's dot in the Apps list SHALL follow the same status at the same moment, steady while running and blinking only while starting or stopping.
+Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so the status no longer follows the maintenance labels and neither part moves as the state changes. Its captions SHALL be capitalised lifecycle words describing the run only (Ready before any run, Starting, Running, Paused, Stopping, Stopped, Failed, Busy and Cleanup); on Hands, tracking detail (Waiting, No hands, Stalled, Dropped) SHALL appear in the viewport's Display box, not in the run control, with an app or provider name only in the hover text, and the status SHALL be as wide as the longest caption with the caption centred. The status SHALL be coloured yellow while starting, green while running, red while stopping or failed and muted when idle, and the running app's dot in the Apps list SHALL follow the same status at the same moment, steady while running and blinking only while starting or stopping.
 
 #### Scenario: Starting an app
 
@@ -139,3 +139,11 @@ While a host rebuild runs, its progress dialog SHALL offer Cancel, as prerequisi
 #### Scenario: Cancelling a rebuild
 - **WHEN** the person presses Cancel while the host rebuilds
 - **THEN** the dialog shows Cancelling, the build processes end within seconds, the job reads Rebuild cancelled, and a later Rebuild works normally
+
+### Requirement: Capitalised status captions
+
+Header maintenance chips SHALL read Restart, Rebuild and Update, and every run status SHALL use the same capitalised style.
+
+#### Scenario: Outdated panel
+- **WHEN** the panel's server code changed after it started
+- **THEN** the header shows Restart, consistent with Running or Ready in the run control

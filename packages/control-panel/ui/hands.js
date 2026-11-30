@@ -215,7 +215,7 @@ const displayValue = () => { try { return JSON.parse($('hands-display-options').
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
 const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); };
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); });
-let displayLayer, displayActivity = null;
+let displayLayer, displayActivity = null, displayTracking = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
@@ -241,8 +241,10 @@ const renderDisplayChoices = () => {
       });
       const name = document.createElement('span'); name.className = 'hands-display-name'; name.textContent = label;
       pill.append(box, name);
-      // The mesh row always holds its badge's space, so the box keeps one width as the state comes and goes.
-      if (choice === 'mesh') { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = displayActivity?.tone ?? ''; state.textContent = displayActivity?.text ?? ''; state.toggleAttribute('data-empty', !displayActivity); slot.append(state); pill.append(slot); }
+      // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
+      // keeps one width as states come and go.
+      const badge = choice === 'mesh' ? displayActivity : displayTracking;
+      { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
       root.append(pill);
     }
   }
@@ -329,7 +331,8 @@ const { handProfile } = await import('/sdk/hand-profile.js');
 const session = createHandsSession({ view, replaying: () => recorder.replaying, decode: decodeMessage });
 const recordingFormat = createProviderFormat({ decode: decodeMessage, normalize: handProfile });
 const { mountHandsLiveControls } = await import('./hands-live-controls.js');
-const liveControls = mountHandsLiveControls({ session, view, load: () => request('GET') });
+const liveControls = mountHandsLiveControls({ session, view, load: () => request('GET'),
+  onTracking: tracking => { if (tracking?.text === displayTracking?.text && tracking?.tone === displayTracking?.tone) return; displayTracking = tracking; renderDisplayChoices(); } });
 export const handsPage = { get view() { return view; }, get snapshot() { return snapshot; }, recorder, session, recordingFormat, request };
 const events = new EventSource('/api/events');
 listenForToasts(events);

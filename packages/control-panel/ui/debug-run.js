@@ -29,7 +29,7 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
     if (badge) {
       const occupied = state?.blocked && state.state.phase !== 'idle' && !state.owned;
       badge.hidden = !state && !pending;
-      setRunStatus(badge, occupied ? 'busy' : lifecycleStatusLabel(pending ?? state?.state.phase, { startedMs: state?.state.startedMs, paused: !pending && state?.state.paused }));
+      setRunStatus(badge, occupied ? 'Busy' : lifecycleStatusLabel(pending ?? state?.state.phase, { startedMs: state?.state.startedMs, paused: !pending && state?.state.paused }));
     }
   };
   const refresh = async () => {

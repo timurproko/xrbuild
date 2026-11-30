@@ -4,7 +4,7 @@ import { toast, closeToast } from './toast.js';
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
-export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider') }) {
+export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider'), onTracking = () => {} }) {
   const root = document.getElementById('hands-session-actions') ?? document.createElement('div');
   root.id = 'hands-session-actions'; root.className = 'hands-session-actions'; root.hidden = false;
   // Adopt the page's Start and status (shown disabled before this loads) so nothing appears or disappears.
@@ -52,7 +52,11 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     button.disabled = stopping || !cleanupPending && (stoppingNow || !active && (!data || !view?.profile || phase === 'occupied' && !status.takeoverAvailable || !!view?.replaying));
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
-    let label = lifecycleStatusLabel(phase);
+    // The header is the run's lifecycle; how tracking is going (waiting, no hands, stalled, dropped) shows in Display.
+    const TRACKING = { waiting: ['Waiting', 'busy'], running: ['Running', 'ok'], 'no-hands': ['No hands', 'neutral'], stalled: ['Stalled', 'busy'], rejected: ['Dropped', 'busy'], paused: ['Paused', 'busy'] };
+    const tracking = active && !stoppingNow ? TRACKING[phase] : null;
+    onTracking(tracking ? { text: tracking[0], tone: tracking[1] } : null);
+    let label = lifecycleStatusLabel(tracking ? (phase === 'paused' ? 'paused' : 'running') : phase);
     const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
     setRunStatus(state, label, running);
     setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending });

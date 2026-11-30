@@ -103,3 +103,11 @@ The viewport's Display box SHALL group its choices under Skeleton, showing the s
 #### Scenario: A tracker with SOMA
 - **WHEN** a tracker is the provider and SOMA hand mesh is the active layer
 - **THEN** Display shows SKELETON with the tracker's name and HAND MESH with SOMA
+
+### Requirement: Display rows carry their states
+
+Each Display row SHALL be a shaded band across the card with its state badge at the right edge: the skeleton row shows tracking (Running in green while hands are tracked, No hands in grey, Waiting, Stalled or Dropped in yellow) while a session runs, and the mesh row always shows its layer state (Running in green, Ready in grey, Preparing or Starting in yellow, Failed in red). The layer card SHALL show Ready in grey as well.
+
+#### Scenario: Session running without hands in view
+- **WHEN** a Hands session runs and no hands are seen while SOMA is ready
+- **THEN** the run control reads Running, the skeleton row shows No hands and the mesh row shows Ready in grey
