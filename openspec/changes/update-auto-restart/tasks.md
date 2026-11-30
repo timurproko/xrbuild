@@ -64,3 +64,6 @@
 
 - [ ] 10.1 List only added Hands presets, keep the base settings first and unlisted, and confirm deletes.
 - [ ] 10.2 Omit the menu's leading separator when no presets exist yet.
+- [ ] 8.4 Author built-in synthetic clips (still, wave, pinch, grab, point and tap, count, circle) in the native provider.
+- [ ] 8.5 Offer an Animation choice for Synthetic hands that travels with Start and restarts a running session.
+- [ ] 9.4 Hold the Debug cards while a run is paused.

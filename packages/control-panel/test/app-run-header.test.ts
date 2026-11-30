@@ -56,9 +56,9 @@ test('Synthetic hands are offered on the Hands page and held still in an open po
   assert.match(hands,/p\.owner\.startsWith\('workspace:'\) \|\| key\(p\) === 'core\/simulated' \|\| key\(p\) === selected/);
   assert.match(providers,/\['simulated', 'Synthetic hands', 'synthetic'\]/);
   assert.match(selection,/export const SYNTHETIC_HANDS = Object\.freeze\(\{ hands: 2, motion: false \}\);/);
-  assert.match(selection,/else if \(row\.id === 'simulated'\) settings = SYNTHETIC_HANDS;/);
-  assert.match(native,/const bool motion = jsonOr\(s->cfg, "motion", true\);/);
-  assert.match(native,/const double t = motion \? \(due - t0\) \/ 1000\.0 : 0\.0;/);
+  assert.match(selection,/else if \(row\.id === 'simulated'\) settings = \{ \.\.\.SYNTHETIC_HANDS, animation: expected\.animation \?\? 'still' \};/);
+  assert.match(native,/std::string animation = jsonOr\(s->cfg, "animation", jsonOr\(s->cfg, "motion", true\) \? "circle" : "still"\);/);
+  assert.match(native,/static const char\* const kClips\[\] = \{"circle", "still", "wave", "pinch", "grab", "point", "count"\};/);
 });
 
 test('Pause holds a native run and every run control shows it',async()=>{
@@ -111,4 +111,16 @@ test('a paused run holds the debug cards still and resume shows the newest value
   const [board,app]=await Promise.all([fs.readFile(path.resolve(import.meta.dirname,'../../../embedded/plugins/debug/browser/board.mjs'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8')]);
   assert.match(board,/client\.setPaused\(!!live\?\.paused\);/);
   assert.match(app,/debugView\.client\?\.setPaused\?\.\(!!r\?\.paused\);/);
+});
+
+test('Synthetic hands offer an animation choice that travels with Start',async()=>{
+  const {SYNTHETIC_ANIMATIONS}=await import('../src/hand-session-selection.ts');
+  assert.deepEqual([...SYNTHETIC_ANIMATIONS],['still','wave','pinch','grab','point','count','circle']);
+  const ui=path.resolve(import.meta.dirname,'../ui');
+  const [html,live,session]=await Promise.all([fs.readFile(path.join(ui,'hands.html'),'utf8'),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../src/hand-session.ts'),'utf8')]);
+  for (const value of SYNTHETIC_ANIMATIONS) assert.match(html,new RegExp(`<option value="${value}">`));
+  assert.match(html,/id="hands-animation-field" hidden>Animation<select id="hands-animation"/);
+  assert.match(live,/key\(data\.selected\) === 'core\/simulated' \? \{ animation: animation\.value \|\| 'still' \} : \{\}/);
+  assert.match(live,/animationField\.hidden = provider\.value !== 'core\/simulated'/);
+  assert.match(session,/throw new HttpError\(400, 'Unknown synthetic animation'\)/);
 });

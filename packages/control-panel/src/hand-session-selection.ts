@@ -12,8 +12,11 @@ import { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 
 /** Synthetic hands on the Hands page: two hands held still, so their look can be adjusted without a device. */
 export const SYNTHETIC_HANDS = Object.freeze({ hands: 2, motion: false });
+/** Built-in synthetic clips (native builtin_inputs.cpp); circle is the original scripted motion. */
+export const SYNTHETIC_ANIMATIONS = Object.freeze(['still', 'wave', 'pinch', 'grab', 'point', 'count', 'circle'] as const);
+export type SyntheticAnimation = typeof SYNTHETIC_ANIMATIONS[number];
 
-export interface SessionSelectionRequest { presetId?: string; provider: HandProviderKey; revision: string; registryRevision: string }
+export interface SessionSelectionRequest { presetId?: string; provider: HandProviderKey; revision: string; registryRevision: string; animation?: SyntheticAnimation }
 export async function prepareHandSession(core: string, workspace: string, expected: SessionSelectionRequest, probe = listProviders) {
   const registry = await discoverHandProviders(core, workspace, probe);
   const preset = expected.presetId === undefined ? await readSelectedHandPreset(core, workspace) : await readHandPreset(core, workspace, expected.presetId);
@@ -50,7 +53,7 @@ export async function prepareHandSession(core: string, workspace: string, expect
     pluginPath = matches[0].path!; nativeBinaryFingerprint(pluginPath);
     pluginDir = path.dirname(pluginPath); version = matches[0].version;
     settings = effectiveSettings(owner.meta.settings ?? [], pluginPreferenceValues(owner, catalog.prefs));
-  } else if (row.id === 'simulated') settings = SYNTHETIC_HANDS;
+  } else if (row.id === 'simulated') settings = { ...SYNTHETIC_HANDS, animation: expected.animation ?? 'still' };
   return {
     presetId: preset.id, source: { owner: row.owner, id: row.id, label: row.label, version },
     runtimeName: row.runtimeName!, pluginPath, workerExe, helperExe, revision: state.revision, profile: state.profile,

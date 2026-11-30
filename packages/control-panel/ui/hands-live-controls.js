@@ -29,6 +29,10 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   provider.title = 'Provider changes are saved for the next Start or app launch; the active session is not switched.';
   let status = { phase: 'not-started' }, data = null, supported = true, starting = false, stopping = false, closed = false, polling = false, generation = 0, lastDiagnostic = '', blockedReason = '';
   const rates = document.getElementById('hands-tracking-fps');
+  // Synthetic hands' clip: shown only for that provider, remembered per browser; a change restarts a running session.
+  const animation = document.getElementById('hands-animation') ?? document.createElement('select'), animationField = document.getElementById('hands-animation-field');
+  try { const saved = localStorage.getItem('xrb.hands.syntheticAnimation'); if (saved && [...animation.options].some(o => o.value === saved)) animation.value = saved; } catch { /* storage unavailable */ }
+  const showAnimation = () => { if (animationField) animationField.hidden = provider.value !== 'core/simulated'; };
   function render() {
     if (closed) return;
     lockWidth();
@@ -102,11 +106,19 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
       // Works with both reviewed source Save and immediate autosave: never starts a stale picker draft.
       if (key(data.selected) !== provider.value) throw new Error('Wait for the provider choice to save before Start.');
       if (!data.selected) throw new Error('Choose a saved provider before Start.');
-      await session.start({ presetId: data.presetId, provider: data.selected, revision: data.revision, registryRevision: data.registryRevision, ...(takeoverSessionId ? { takeoverSessionId } : {}) });
+      const synthetic = key(data.selected) === 'core/simulated' ? { animation: animation.value || 'still' } : {};
+      await session.start({ presetId: data.presetId, provider: data.selected, revision: data.revision, registryRevision: data.registryRevision, ...synthetic, ...(takeoverSessionId ? { takeoverSessionId } : {}) });
     } catch (error) { if (!closed && own === generation) update({ phase: 'failed', reason: error.message }); }
     finally { if (own === generation) { starting = false; render(); } }
   };
   button.addEventListener('click', click);
+  const animationChanged = async () => {
+    try { localStorage.setItem('xrb.hands.syntheticAnimation', animation.value); } catch { /* storage unavailable */ }
+    if (!session.active || status.source && key(status.source) !== 'core/simulated' || stopping || starting) return;
+    await click(); if (!session.active && !closed) await click();
+  };
+  animation.addEventListener('change', animationChanged);
+  provider.addEventListener('change', showAnimation); showAnimation();
   const togglePause = () => { if (!pause.disabled && session.active) { session.setPaused(!session.paused); render(); } };
   pause.addEventListener('click', togglePause);
   const poll = async () => {
@@ -124,5 +136,5 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   };
   const timer = setInterval(() => { if (session.active) render(); else void poll(); }, 1000);
   render(); void poll();
-  return { update, dispose() { closed = true; generation++; clearInterval(timer); closeToast('hands-start-blocked'); unsubscribe(); provider.removeEventListener('change', changed); button.removeEventListener('click', click); pause.removeEventListener('click', togglePause); root.remove(); } };
+  return { update, dispose() { closed = true; generation++; clearInterval(timer); closeToast('hands-start-blocked'); unsubscribe(); provider.removeEventListener('change', changed); button.removeEventListener('click', click); pause.removeEventListener('click', togglePause); animation.removeEventListener('change', animationChanged); provider.removeEventListener('change', showAnimation); root.remove(); } };
 }

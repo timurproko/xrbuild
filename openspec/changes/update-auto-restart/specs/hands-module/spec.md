@@ -67,3 +67,11 @@ The Hands viewport SHALL show the grid and axes by default; the monitor frame an
 #### Scenario: Opening Hands
 - **WHEN** the person opens the Hands page
 - **THEN** the viewport shows the grid and axes only
+
+### Requirement: Synthetic hand animations
+
+Synthetic hands SHALL offer built-in looping clips authored in the core, with no external motion data: Still, Wave, Pinch, Grab, Point and tap, Count and the original Circle. The Hands page SHALL show an Animation choice only while Synthetic hands is the provider, remember it per browser, send it with Start, and restart a running synthetic session when it changes. The server SHALL refuse an unknown clip.
+
+#### Scenario: Choosing a clip
+- **WHEN** the person selects Wave with Synthetic hands running
+- **THEN** the session restarts and both hands wave in front of the panel

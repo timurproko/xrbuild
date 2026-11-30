@@ -3,7 +3,7 @@ import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError, readBody, sendJson } from './http.ts';
-import { prepareHandSession, type SessionSelectionRequest } from './hand-session-selection.ts';
+import { prepareHandSession, SYNTHETIC_ANIMATIONS, type SessionSelectionRequest } from './hand-session-selection.ts';
 import { validHandProviderKey } from './hands-state.ts';
 import { reserveHandAcquisition } from './hand-acquisition.ts';
 import { LiveHands } from './hands-live.ts';
@@ -113,6 +113,7 @@ export class HandSessions {
     if (action === '/status') return sendJson(res, 200, this.status(owner));
     if (!action) {
       if (!validHandProviderKey(body.provider) || typeof body.revision !== 'string' || typeof body.registryRevision !== 'string') throw new HttpError(400, 'Saved provider and revisions required');
+      if (body.animation !== undefined && !(SYNTHETIC_ANIMATIONS as readonly unknown[]).includes(body.animation)) throw new HttpError(400, 'Unknown synthetic animation');
       const result = await this.start(owner, body as unknown as SessionSelectionRequest, typeof body.takeoverSessionId === 'string' ? body.takeoverSessionId : undefined);
       return sendJson(res, 200, result);
     }
