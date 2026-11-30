@@ -156,7 +156,7 @@ every frame must preserve each active bone length within 1e-9 m. Clean leading w
 separate tests cover unstable and noisy cold startup, larger/wider anatomy, 120-Hz calibration, resets, provenance,
 nonfinite input, exact-model recovery and full opposed thumbs. No real camera accuracy is inferred from FK truth.
 
-Measured synthetic results (millimetres; raw noise-only RMS 2.485, raw tip RMS 2.493):
+Historical pre-hardening synthetic baseline (millimetres; raw noise-only RMS 2.485, raw tip RMS 2.493):
 
 | Hard limits | Shape term | Noise RMS | Noise tip RMS | Combined-fault RMS | Worst clean fast RMS | Best lag, world/local |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
@@ -172,7 +172,7 @@ With default options, separate raw → refined whole-hand RMS is teleport 12.728
 zero-score garbage 903.810 → 1.801 and jump 4.299 → 1.784 mm. Extreme invalid coordinates inflate raw error;
 the independent noise-only and unaffected-tip assertions prevent that from being the sole improvement evidence.
 
-Cost sample: Node 24.21.0, win32 x64 development machine, 24 logical CPUs. Inputs are pregenerated and JIT warmed;
+Historical pre-hardening cost sample: Node 24.21.0, win32 x64 development machine, 24 logical CPUs. Inputs are pregenerated and JIT warmed;
 cold means cold hand state, not process startup. Each mode uses 501 cold-state, 360 calibration and 2,400 steady
 frames. This is engine-only cost, excluding transport, devices, mesh, drawing and input generation.
 
@@ -186,6 +186,11 @@ frames. This is engine-only cost, excluding transport, devices, mesh, drawing an
 Default cold-state elapsed mean/P95: 0.181/0.369 ms; calibration: 0.340/0.508 ms. The runner separately reports
 aggregate process CPU mean (including runtime/GC activity) and elapsed per-call percentiles; these are different
 measurements, not a portable real-time deadline. Run-order/runtime scheduling affects small timing differences.
+
+Current hardening's recording/fault comparison and startup/calibration/steady-state timings are in
+[the measured results](../../docs/hand-refiner-results.md). The optional benchmark columns do not activate
+correction, and refiner provider-reference error/still jitter remain worse than today's SDK on both recordings.
+The focused pure hardening regressions run with `node --test packages/runtime/test/hand-refiner-hardening.test.ts`.
 
 ## Retained app compatibility
 

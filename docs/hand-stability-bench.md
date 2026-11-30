@@ -40,7 +40,9 @@ const shown = replayVariant(frames, identity, 30);
 const result = baselineMetrics(replayVariant(frames, BUILTIN_VARIANTS[0]), shown, 30);
 ```
 
-`provider raw` bypasses HandInput entirely; turning smoothing/prediction off is not equivalent because SDK admission and grace still run. A later refiner can be added before SDK through this seam without changing the metrics or loading plugin/device code. No refiner is included in the initial comparison.
+`provider raw` bypasses HandInput entirely; turning smoothing/prediction off is not equivalent because SDK admission and grace still run. A later refiner can be added before SDK through this seam without changing the metrics or loading plugin/device code. The original comparison included no refiner. The opt-in `packages/sdk/test/hand-refiner-variants.ts` now
+adds fixed-8-mm, adaptive scalar-noise and continuity-off capture estimates, plus explicitly labeled SDK
+compositions. It does not activate correction or supply display prediction. See [measured before/after results](hand-refiner-results.md), including the cases where refiner quality remains worse than today's SDK.
 
 ### Multiple configurations as separate columns
 
@@ -63,6 +65,18 @@ export const variants = [false, true].map((jointLimits) => ({
 
 `correct` here denotes your adapter returning `{ frame, state }`, not a promised API of any parallel module. The table has separate columns for both configurations, and JSON records their names, settings and independent results. The CLI regression test exercises a dummy on/off correction with distinct numerical results.
 
+```sh
+node packages/sdk/test/stability-bench.ts --variants packages/sdk/test/hand-refiner-variants.ts --json ../refiner-evidence/quality.json
+node packages/sdk/test/hand-refiner-cost.ts --json ../refiner-evidence/cost.json
+```
+
+Create the external output folder first. The cost companion keeps nondeterministic timing out of the
+quality JSON and reports every clean/injected stream with mean/P50/P95/P99 per input hand/frame and CPU.
+Correction adapters can return an optional accepted `supported` mask, separate from untouched scores;
+metrics intersect it with acquisition support rather than presenting held coordinates as new observations.
+Unavailable refiner output is missing coverage, not raw fallback. Historical scores outside the refiner's
+strict 0..1 domain are explicitly omitted, never clamped; raw/SDK columns remain unchanged.
+
 ## Deterministic faults and recovery
 
 `stability-faults.ts` exports `faultSchedules`, `injectFault` and `faultRecovery`. Defaults use seed **12345**, a 32-bit integer PRNG, and independent fresh runs for each of 13 scenarios:
@@ -77,7 +91,10 @@ Schedules preserve chosen hand/track/joints, frame indices, times and exact vect
 
 Errors during each injected interval and the post-fault window compare all joints and affected joints against the **untouched recording at display time**. Output coordinates are scored even if output support is false, so zero-score garbage is not hidden. Same-variant excess is Euclidean deviation from the corresponding **clean-output run**, not subtraction of two scalar RMS values. It separates the fault response from ordinary smoothing/prediction lag, while clean-reference errors remain visible.
 
-Recovery is the first of **three consecutive** eligible capture-index samples whose affected-joint deviations from that variant's clean output are all at most **2 mm**, within **500 ms**. Time zero is the first healthy capture after the injected interval. Missing output/reference breaks the good streak and never counts as recovery. Unrecovered means a full clean reference horizon was available without recovery; censored means the reference track ended early. Null recovery time is always accompanied by a status. Recovering promptly does not imply a low clean-reference lag error.
+Recovery is the first of **three consecutive** eligible capture-index samples whose affected-joint deviations from that variant's clean output are all at most **2 mm**, within **500 ms**. Time zero is the first healthy capture after the injected interval. Missing output/reference breaks the good streak and never counts as recovery. Unrecovered means a full clean reference horizon was available without recovery; censored means the reference track ended early. Null recovery time is always accompanied by a status. Recovering promptly does not imply a low clean-reference lag error. Each scheduled scenario also carries
+`metrics` for its complete fault-injected stream (still jitter, display-reference lag, per-track bones and
+angle jumps); skipped scenarios have null metrics. Tables label these as whole fault-stream metrics, not
+measurements confined to the corrupt interval.
 
 ## Measured initial baseline
 
