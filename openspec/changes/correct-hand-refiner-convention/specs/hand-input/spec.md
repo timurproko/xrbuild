@@ -39,7 +39,7 @@ Positive finger flexion SHALL curl toward the palm on both labelled hands in pan
 - **THEN** curled finger flexion is positive and inside its limits on both hands, and output bends toward the anatomically correct palm side without swapping labels
 
 ### Requirement: Visible anatomy acceptance
-Every accepted anatomy seed or calibration update SHALL be identifiable in diagnostics with its capture time, revision and changed dimensions. A pose SHALL have exact lengths for its active anatomy; lack of an accepted update SHALL leave those lengths unchanged. Provider confidence and observation support SHALL remain separate from calibration status.
+Every accepted anatomy seed or calibration update SHALL identify its capture time, revision, changed dimensions, old/new values and evidence count in diagnostics. A pose SHALL have exact lengths for its active anatomy; lack of an accepted update SHALL leave those lengths unchanged. Provider confidence and observation support SHALL remain separate from calibration status.
 
 #### Scenario: Accepted partial update
 - **WHEN** a subset of dimensions passes its multi-frame gate
@@ -48,6 +48,21 @@ Every accepted anatomy seed or calibration update SHALL be identifiable in diagn
 #### Scenario: Rejected frame and reset
 - **WHEN** a noisy or unsupported sample fails the gate, or the source/identity context is replaced
 - **THEN** rejection does not silently change active dimensions and replacement does not inherit the previous context's calibration history
+
+### Requirement: Persistent anatomy recovery without foreshortening shrink
+Previously calibrated dimensions SHALL be re-estimable only through sustained mutually consistent admitted observations, with per-dimension cooldown and bounded steps. Brief faults and unsupported or rejected calibration observations SHALL NOT contribute. Better-supported, less-foreshortened evidence SHALL be preferred without template proportions; shorter views SHALL NOT erase a longer good-support dimension. Updates SHALL reset affected priors and velocities.
+
+#### Scenario: Stable startup mis-sizing
+- **WHEN** a calibrated dimension persistently disagrees with supported coherent measurements
+- **THEN** a sustained accepted window can produce a bounded diagnosed update after cooldown, with exact unchanged lengths before acceptance
+
+#### Scenario: Shorter foreshortened view
+- **WHEN** a bone already measured longer under robust good support appears shorter for a sustained view
+- **THEN** the shorter observations cannot shrink the active length below that protected measurement
+
+#### Scenario: Brief and rejected faults
+- **WHEN** isolated jumps, translated digits, brief corruption or unsupported coordinates arrive
+- **THEN** rejected observations do not enter calibration evidence and brief intervals cannot trigger a new anatomy acceptance
 
 ### Requirement: Provider-reference refinement evidence
 Provider-derived regressions SHALL complement model-generated tests with both existing recordings and both synthetic-provider hands. They SHALL bound clean still-frame distance by joint group and assert positive feasible flexion on independently authored bilateral curls. Matched before/after benchmark columns SHALL retain current SDK defaults and report reference distances, jitter, bone variation, angle jumps, fault recovery, cost and coverage without claiming physical ground truth.

@@ -14,6 +14,8 @@ export const METRIC_SETTINGS = { maxGapMs: 50, stillSpeedMps: 0.03, angleBaseDeg
 export interface AnatomyEvidence {
   revision:number; updateCaptureTimeMs:number|null; changedDimensions:readonly number[];
   stages:readonly string[];
+  updates?:readonly {readonly dimension:number;readonly kind:string;readonly oldLengthM:number;readonly newLengthM:number;
+    readonly oldBase:readonly number[]|null;readonly newBase:readonly number[]|null;readonly evidenceCount:number;readonly evidenceSpanMs:number;readonly quality:number}[];
 }
 export interface PoseHand { id: number; handedness: number; keypoints: Vec3[]; supported: boolean[]; anatomy?:AnatomyEvidence }
 export interface PoseFrame { t: number; hands: PoseHand[] }
@@ -224,14 +226,14 @@ export function providerDistances(reference:PoseFrame[],captureShown:PoseFrame[]
 }
 /** Active bone variation with anatomy revisions split, alongside ordinary whole-track CV. */
 export function anatomyMetrics(shown:PoseFrame[]) {
-  const events:{timeMs:number;handId:number;revision:number;changedDimensions:readonly number[]}[]=[];
+  const events:{timeMs:number;handId:number;revision:number;changedDimensions:readonly number[];updates:AnatomyEvidence['updates']|null}[]=[];
   const phases={fallback:0,partial:0,calibrated:0,unknown:0};
   const perRevision=new Map<string,number[][]>();
   for(const [track,samples] of groupTracks(shown)) for(const {hand:h,t} of samples) {
     const a=h.anatomy;
     if(!a) {phases.unknown++;continue;}
     phases[a.stages.every(s=>s==='calibrated') ? 'calibrated' : a.stages.some(s=>s!=='fallback') ? 'partial' : 'fallback']++;
-    if(a.updateCaptureTimeMs===t) events.push({timeMs:t,handId:h.id,revision:a.revision,changedDimensions:a.changedDimensions});
+    if(a.updateCaptureTimeMs===t) events.push({timeMs:t,handId:h.id,revision:a.revision,changedDimensions:a.changedDimensions,updates:a.updates ?? null});
     const key=`${track}:${a.revision}`;
     if(!perRevision.has(key)) perRevision.set(key,BONES.map(()=>[]));
     BONES.forEach(([p,c],i)=>{if(supported(h,[p,c])) perRevision.get(key)![i].push(distance(h.keypoints[p],h.keypoints[c]));});

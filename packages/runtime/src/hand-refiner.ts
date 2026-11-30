@@ -74,6 +74,18 @@ export interface CalibrationSample {
   readonly timeMs: number;
   readonly lengths: readonly (number | null)[];
   readonly bases: readonly (Point | null)[];
+  readonly quality: readonly number[];
+}
+export interface AnatomyUpdate {
+  readonly dimension: number;
+  readonly kind: 'seed' | 'calibration' | 'reestimate';
+  readonly oldLengthM: number;
+  readonly newLengthM: number;
+  readonly oldBase: Point | null;
+  readonly newBase: Point | null;
+  readonly evidenceCount: number;
+  readonly evidenceSpanMs: number;
+  readonly quality: number;
 }
 export type CalibrationStage = 'fallback' | 'seeded' | 'calibrated';
 export interface CalibrationDiagnostics {
@@ -85,6 +97,8 @@ export interface CalibrationDiagnostics {
   readonly changedDimensions: readonly number[];
   readonly stages: readonly CalibrationStage[];
   readonly sampleCounts: readonly number[];
+  readonly admittedDimensions: readonly boolean[];
+  readonly updates: readonly AnatomyUpdate[];
 }
 export interface RefinerState {
   readonly context: Pick<RawRefinerFrame, 'handId' | 'handedness' | 'sourceId' | 'epoch' | 'geometryRevision'>;
@@ -97,6 +111,11 @@ export interface RefinerState {
   readonly calibration: readonly CalibrationSample[];
   readonly anatomyRevision: number;
   readonly calibrationStages: readonly CalibrationStage[];
+  readonly calibrationUpdatedMs: readonly (number | null)[];
+  readonly calibrationQuality: readonly number[];
+  readonly calibrationHighWaterM: readonly number[];
+  /** Independent raw-consistency reference; never calibration measurement evidence. */
+  readonly calibrationRaw: readonly (Point | null)[];
   readonly pose: RefinedPose;
   readonly linearVelocity: Point;
   readonly angularVelocity: Point;
@@ -292,52 +311,117 @@ function observedBases(frame:RawRefinerFrame, side:HandSide): (Point|null)[] {
     return mirror([dot(v,x),dot(v,y),dot(v,z)],side);
   });
 }
+/** Independent raw-to-raw consistency: a wrong active length must not veto relearning. */
+function calibrationAdmission(frame:RawRefinerFrame, previous:RefinerState|null) {
+  const supported=(j:number)=>frame.scores[j]>=.35 && finitePoint(frame.joints[j]);
+  const old=previous?.calibrationRaw;
+  const source=PALM.map(j=>old?.[j] ?? [0,0,0] as Point), target=PALM.map(j=>frame.joints[j]);
+  let weights=PALM.map(j=>old?.[j] && supported(j) ? frame.scores[j] : 0);
+  let fit=old ? rigidFit(source,target,weights) : null;
+  for(let k=0;k<3 && fit;k++) {
+    const current=fit;
+    weights=PALM.map((j,i)=>old?.[j] && supported(j) ? frame.scores[j]*Math.min(1,.008/Math.max(1e-12,distance(target[i],add(current.translation,rotate(current.rotation,source[i]))))) : 0);
+    fit=rigidFit(source,target,weights);
+  }
+  const transport=(p:Point)=>fit ? add(fit.translation,rotate(fit.rotation,p)) : p;
+  const motion=frame.joints.map((p,j)=>fit && old?.[j] && supported(j) ? distance(p,transport(old[j]!)) : null);
+  const limit=.025+.25*Math.max(0,frame.captureTimeMs-(previous?.captureTimeMs ?? frame.captureTimeMs))/1000;
+  const rejected=motion.map((m,j)=>{
+    const neighbors=HAND_PARENTS.flatMap((p,k)=>p===j ? [k] : []).concat(j ? [HAND_PARENTS[j]] : []);
+    const near=neighbors.flatMap(k=>motion[k]===null ? [] : [motion[k]!]);
+    return m!==null && m>limit && near.length>0 && median(near)<m*.5;
+  });
+  const palmMotion=PALM.flatMap(j=>motion[j]===null ? [] : [motion[j]!]);
+  for(let f=0;f<5;f++) if(motion[1+4*f]!==null && motion[1+4*f]!>limit && median(palmMotion)<.015)
+    for(let k=0;k<4;k++) rejected[1+4*f+k]=true;
+  const raw=frame.joints.map((p,j):Point|null=>!supported(j) ? null : rejected[j] ? old?.[j] ? transport(old[j]!) : null : [...p] as Point);
+  return {supported:(j:number)=>supported(j) && !rejected[j],raw};
+}
 function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: RefinerState | null, side: HandSide) {
   const stages:CalibrationStage[]=[...(previous?.calibrationStages ?? Array(20).fill('fallback'))];
+  const updated=[...(previous?.calibrationUpdatedMs ?? Array(20).fill(null))];
+  const quality=[...(previous?.calibrationQuality ?? Array(20).fill(0))];
+  const highWater=[...(previous?.calibrationHighWaterM ?? Array(20).fill(0))];
   const revision=previous?.anatomyRevision ?? 0;
-  const seededDimensions:number[]=[], calibratedDimensions:number[]=[], changedDimensions:number[]=[];
-  const sampleCounts=Array(20).fill(0);
-  const diagnostics=():CalibrationDiagnostics=>({revision:revision+(changedDimensions.length ? 1 : 0),
-    updateCaptureTimeMs:seededDimensions.length || calibratedDimensions.length ? frame.captureTimeMs : null,
-    seededDimensions,calibratedDimensions,changedDimensions,stages,sampleCounts});
-  if(previous?.calibrated) return {anatomy,calibrated:true,calibration:[],anatomyRevision:revision,calibrationStages:stages,calibrationDiagnostics:diagnostics()};
-  const defaults=handBoneLengths(defaultHandAnatomy()), bases=observedBases(frame,side);
-  const supported=(j:number)=>frame.scores[j]>=.35 && finitePoint(frame.joints[j]);
-  const lengths=measuredLengths(frame).map((l,i)=>supported(i+1) && supported(HAND_PARENTS[i+1]) && l>=defaults[i]*.2 && l<=defaults[i]*3 && (i%4!==0 || bases[i/4]!==null) ? l : null);
-  // Never flush unrelated dimensions because one finger disappears or jumps. Expire sparse evidence.
+  const seededDimensions:number[]=[], calibratedDimensions:number[]=[], changedDimensions:number[]=[], updates:AnatomyUpdate[]=[];
+  const sampleCounts=Array(20).fill(0), admission=calibrationAdmission(frame,previous);
+  const bases=observedBases({...frame,scores:frame.scores.map((s,j)=>admission.supported(j) ? s : 0)},side);
+  // Absolute garbage bounds only, not template proportions or preferred hand anatomy.
+  const lengths=measuredLengths(frame).map((l,i)=>admission.supported(i+1) && admission.supported(HAND_PARENTS[i+1]) && l>=.003 && l<=.4 && (i%4!==0 || bases[i/4]!==null) ? l : null);
+  const sampleQuality=lengths.map((l,i)=>l===null ? 0 : Math.min(frame.scores[i+1],frame.scores[HAND_PARENTS[i+1]]));
   const prior=(previous?.calibration ?? []).filter(s=>frame.captureTimeMs-s.timeMs<=600);
-  const window=prior.length && frame.captureTimeMs-prior.at(-1)!.timeMs<8 ? prior : [...prior,{timeMs:frame.captureTimeMs,lengths,bases}].slice(-64);
+  const window=prior.length && frame.captureTimeMs-prior.at(-1)!.timeMs<8 ? prior : [...prior,{timeMs:frame.captureTimeMs,lengths,bases,quality:sampleQuality}].slice(-64);
   const activeLengths=handBoneLengths(anatomy), nextBases=[...anatomy.bases];
   const nextSegments=anatomy.segments.map(s=>[...s] as [number,number,number]);
+  const quantile=(values:number[],p:number)=>[...values].sort((a,b)=>a-b)[Math.min(values.length-1,Math.floor(values.length*p))];
   for(let i=0;i<20;i++) {
-    if(stages[i]==='calibrated') continue;
-    const samples=window.filter(s=>s.lengths[i]!==null);
+    const recovery=stages[i]==='calibrated', last=updated[i];
+    let samples=window.filter(s=>s.lengths[i]!==null && (!recovery || last===null || s.timeMs>last));
+    if(recovery && samples.length) {
+      // Best-support band, then robust upper inlier quartile: no single longest sample.
+      const best=quantile(samples.map(s=>s.quality[i]),.75);
+      samples=samples.filter(s=>s.quality[i]>=Math.max(.35,best-.1));
+    }
     sampleCounts[i]=samples.length;
     if(samples.length<4 || lengths[i]===null) continue;
-    const values=samples.map(s=>s.lengths[i]!), center=median(values), deviation=median(values.map(v=>Math.abs(v-center)));
-    const final=samples.length>=8 && frame.captureTimeMs-samples[0].timeMs>=150;
-    const gate=final ? Math.max(.001,center*.03) : Math.max(.002,center*.08);
-    if(frame.captureTimeMs-samples[0].timeMs<50 || deviation>gate ||
-      values.filter(v=>Math.abs(v-center)<=gate*3).length<values.length*.75 || Math.abs(lengths[i]!-center)>gate*3) continue;
-    if(!final && stages[i]==='seeded') continue;
+    const values=samples.map(s=>s.lengths[i]!), medianLength=median(values), deviation=median(values.map(v=>Math.abs(v-medianLength)));
+    const span=frame.captureTimeMs-samples[0].timeMs;
+    const final=samples.length>=8 && span>=150;
+    const gate=final ? Math.max(.001,medianLength*.03) : Math.max(.002,medianLength*.08);
+    const inliers=samples.filter(s=>Math.abs(s.lengths[i]!-medianLength)<=gate*3);
+    const evidenceSpan=inliers.length ? inliers.at(-1)!.timeMs-inliers[0].timeMs : 0;
+    if(evidenceSpan<(recovery ? 250 : final ? 150 : 50) || deviation>gate || inliers.length<samples.length*.75 || inliers.length<(recovery || final ? 8 : 4) || Math.abs(lengths[i]!-medianLength)>gate*3) continue;
+    if(recovery && (samples.length<8 || span<250 || last!==null && frame.captureTimeMs-last<1000 ||
+      inliers.some((s,k)=>k>0 && s.timeMs-inliers[k-1].timeMs>150) || frame.captureTimeMs-inliers.at(-1)!.timeMs>75)) continue;
+    if(!recovery && (!final && stages[i]==='seeded' || last!==null && frame.captureTimeMs-last<100)) continue;
+    const evidenceQuality=median(inliers.map(s=>s.quality[i]));
+    const target=recovery ? quantile(inliers.map(s=>s.lengths[i]!),.75) : medianLength;
+    const oldLength=activeLengths[i];
     let base:Point|null=null;
     if(i%4===0) {
-      const vectors=samples.map(s=>s.bases[i/4]!);
+      const vectors=inliers.map(s=>s.bases[i/4]!);
       base=[0,1,2].map(k=>median(vectors.map(v=>v[k]))) as unknown as Point;
-      if(norm(base)<.008 || median(vectors.map(v=>distance(v,base!)))>gate*2) continue;
-      base=mul(base,center/norm(base));
+      if(norm(base)<.003 || median(vectors.map(v=>distance(v,base!)))>gate*2) continue;
+      base=mul(base,target/norm(base));
     }
-    const changed=Math.abs(activeLengths[i]-center)>1e-12 || base!==null && distance(base,nextBases[i/4])>1e-12;
+    // Noise's upper tail alone is not a persistent size discrepancy.
+    if(recovery && Math.abs(medianLength-oldLength)<Math.max(.002,oldLength*.08)) continue;
+    const shrink=target<oldLength-1e-12;
+    if(shrink && highWater[i]>target+1e-12) continue;
+    if(recovery && shrink && (inliers.length<12 || evidenceSpan<500 || evidenceQuality<.65 || evidenceQuality<quality[i]+.1)) continue;
+    const step=recovery ? .25 : .5;
+    let nextLength=clamp(target,oldLength*(1-step),oldLength*(1+step));
+    if(base) {
+      const oldBase=nextBases[i/4], direction=mul(base,1/norm(base));
+      let fraction=Math.min(1,oldLength*step/Math.max(1e-12,distance(oldBase,base)));
+      let candidate:Point=oldBase;
+      for(let retry=0;retry<12;retry++) {
+        const v=add(mul(oldBase,1-fraction),mul(direction,oldLength*fraction));
+        const length=oldLength+(nextLength-oldLength)*fraction;
+        candidate=mul(v,length/norm(v));
+        if(distance(candidate,oldBase)<=oldLength*step+1e-12) break;
+        fraction*=.5;
+      }
+      base=candidate;nextLength=norm(base);
+    }
+    const changed=Math.abs(oldLength-nextLength)>1e-12 || base!==null && distance(base,nextBases[i/4])>1e-12;
+    updates.push({dimension:i,kind:recovery ? 'reestimate' : final ? 'calibration' : 'seed',oldLengthM:oldLength,newLengthM:nextLength,
+      oldBase:base ? nextBases[i/4] : null,newBase:base,evidenceCount:inliers.length,evidenceSpanMs:evidenceSpan,quality:evidenceQuality});
     if(changed) {
       changedDimensions.push(i);
-      if(base) nextBases[i/4]=base; else nextSegments[Math.floor(i/4)][i%4-1]=center;
+      if(base) nextBases[i/4]=base; else nextSegments[Math.floor(i/4)][i%4-1]=nextLength;
     }
+    updated[i]=frame.captureTimeMs;quality[i]=evidenceQuality;
+    if(evidenceQuality>=.65 && final) highWater[i]=Math.max(highWater[i],target);
     stages[i]=final ? 'calibrated' : 'seeded';
-    (final ? calibratedDimensions : seededDimensions).push(i);
+    if(!recovery) (final ? calibratedDimensions : seededDimensions).push(i);
   }
-  const calibrated=stages.every(s=>s==='calibrated');
-  return {anatomy:changedDimensions.length ? {bases:nextBases,segments:nextSegments} : anatomy,
-    calibrated,calibration:calibrated ? [] : window,anatomyRevision:revision+(changedDimensions.length ? 1 : 0),calibrationStages:stages,calibrationDiagnostics:diagnostics()};
+  const nextRevision=revision+(changedDimensions.length ? 1 : 0);
+  const calibrationDiagnostics:CalibrationDiagnostics={revision:nextRevision,updateCaptureTimeMs:seededDimensions.length || calibratedDimensions.length || changedDimensions.length ? frame.captureTimeMs : null,
+    seededDimensions,calibratedDimensions,changedDimensions,stages,sampleCounts,admittedDimensions:lengths.map(l=>l!==null),updates};
+  return {anatomy:changedDimensions.length ? {bases:nextBases,segments:nextSegments} : anatomy,calibrated:stages.every(s=>s==='calibrated'),
+    calibration:window,anatomyRevision:nextRevision,calibrationStages:stages,calibrationUpdatedMs:updated,
+    calibrationQuality:quality,calibrationHighWaterM:highWater,calibrationRaw:admission.raw,calibrationDiagnostics};
 }
 
 function boundedVector(v: Point, maximum: number): Point { return mul(v,Math.min(1,maximum/Math.max(1e-12,norm(v)))); }

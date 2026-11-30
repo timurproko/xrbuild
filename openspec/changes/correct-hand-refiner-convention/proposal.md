@@ -7,7 +7,7 @@ The standalone refiner curls fingers away from the palm under positive flexion a
 ## What Changes
 
 - Correct positive flexion to bend palmward for both hands while retaining the provider handedness labels and local-X mirror; document the convention evidence and independently test it.
-- Seed hand size and individual proportions from an early robust supported window, then accept calibration per supported dimension rather than requiring every joint simultaneously. Keep active lengths fixed between explicit accepted updates, reject isolated noise, and expose update diagnostics.
+- Seed hand size and individual proportions from an early robust supported window, then accept calibration per supported dimension rather than requiring every joint simultaneously. Keep active lengths fixed between explicit accepted updates, reject isolated noise, and expose update diagnostics. The approved follow-up permits sustained bounded re-estimation after cooldown, with best-support/upper-envelope evidence and protection against foreshortening-induced shrink.
 - Add provider-coordinate regressions using both existing recordings and both synthetic-provider hands, including independently authored curls and per-joint-group error bounds.
 - Replace the refiner result tables with matched before/after measurements against unchanged current SDK defaults, including capture-reference distances, stillness, fixed-bone behavior, angle jumps, all existing faults and runtime cost.
 

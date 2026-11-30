@@ -20,6 +20,15 @@ function step(raw:RawRefinerFrame,state:RefinerState|null) {
     if(!r.calibrationDiagnostics.changedDimensions.length) assert.deepEqual(r.state.anatomy,state.anatomy);
     assert.equal(r.state.anatomyRevision,state.anatomyRevision+(r.calibrationDiagnostics.changedDimensions.length ? 1 : 0));
   }
+  for(const u of r.calibrationDiagnostics.updates) {
+    assert.ok(u.evidenceCount>=4);
+    assert.ok(Math.abs(u.newLengthM-handBoneLengths(r.state.anatomy)[u.dimension])<1e-12);
+    const old=state && state.context.epoch===raw.epoch ? handBoneLengths(state.anatomy)[u.dimension] : u.oldLengthM;
+    assert.ok(Math.abs(u.oldLengthM-old)<1e-12);
+    const bound=u.kind==='reestimate' ? .25 : .5;
+    assert.ok(Math.abs(u.newLengthM-u.oldLengthM)<=u.oldLengthM*bound+1e-12);
+    if(u.oldBase && u.newBase) assert.ok(d(u.oldBase,u.newBase)<=u.oldLengthM*bound+1e-12);
+  }
   return r;
 }
 test('partial moderate-score hands seed measured proportions early and finalize only observed dimensions',()=>{
@@ -77,5 +86,58 @@ test('unstable and sparse dimensions do not finalize; alternating support can ca
     }
     if(mode==='alternating') assert.ok(state!.calibrated);
     else {assert.notEqual(state!.calibrationStages[7],'calibrated');assert.equal(state!.calibrationStages[11],'calibrated');}
+  }
+});
+function middleLengthFrame(t:number,length:number,score:number):RawRefinerFrame {
+  const raw=providerFrame(t), delta=length-.025;
+  return {...raw,scores:raw.scores.map(()=>score),joints:raw.joints.map((p,j)=>j===11 || j===12 ? [p[0],p[1]+delta,p[2]] : p)};
+}
+test('persistent best-supported length evidence recovers an undersized finalized dimension with cooldown and bounded diagnosed steps',()=>{
+  let state:RefinerState|null=null,last=-Infinity,events=0;
+  for(let i=0;i<230;i++) {
+    const t=i*20;
+    // Mixed views: best-supported evidence describes 25 mm; lower-quality shorter views must not dominate it.
+    const raw=t<600 ? middleLengthFrame(t,.015,.4) : middleLengthFrame(t,i%2 ? .025 : .019,i%2 ? .9 : .4);
+    const r=step(raw,state);state=r.state;
+    for(const u of r.calibrationDiagnostics.updates) if(u.dimension===10 && u.kind==='reestimate') {
+      assert.ok(t-last>=1000);assert.ok(u.evidenceSpanMs>=250);assert.ok(u.evidenceCount>=8);assert.ok(u.quality>=.8);
+      assert.deepEqual(state.fingerVelocity[2],[0,0,0,0]);last=t;events++;
+    }
+  }
+  assert.ok(events>=2);assert.ok(Math.abs(handBoneLengths(state!.anatomy)[10]-.025)<.002);
+});
+test('a longer good-support robust measurement cannot be shrunk by sustained foreshortening, even with high scores',()=>{
+  let state:RefinerState|null=null;
+  for(let i=0;i<190;i++) {
+    const raw=middleLengthFrame(i*20,i<30 ? .025 : .015,i<30 ? .8 : .95),r=step(raw,state);state=r.state;
+    if(i>=30) {assert.ok(Math.abs(handBoneLengths(state.anatomy)[10]-.025)<1e-12);assert.ok(!r.calibrationDiagnostics.changedDimensions.includes(10));}
+  }
+  assert.ok(state!.calibrationHighWaterM[10]>=.025-1e-12);
+});
+test('better sustained support may correct an unprotected overestimate, then protects the measured length',()=>{
+  let state:RefinerState|null=null,shrink=false;
+  for(let i=0;i<190;i++) {
+    const raw=middleLengthFrame(i*20,i<30 ? .035 : .025,i<30 ? .4 : .9),r=step(raw,state);state=r.state;
+    for(const u of r.calibrationDiagnostics.updates) if(u.dimension===10 && u.kind==='reestimate' && u.newLengthM<u.oldLengthM) {
+      assert.ok(u.evidenceSpanMs>=500);assert.ok(u.evidenceCount>=12);assert.ok(u.quality>=.65);shrink=true;
+    }
+  }
+  assert.ok(shrink);assert.ok(Math.abs(handBoneLengths(state!.anatomy)[10]-.025)<.002,'bounded recovery reaches its explicit 2-mm discrepancy deadband');
+});
+test('rejected isolated/translated-digit faults and unsupported coordinates never enter calibration evidence',()=>{
+  let state:RefinerState|null=null;
+  for(let i=0;i<40;i++) state=step(providerFrame(i*20),state).state;
+  for(const kind of ['isolated','digit','unsupported'] as const) {
+    let s=state;
+    for(let i=0;i<3;i++) {
+      const raw=providerFrame(800+i*20),scores=[...raw.scores],joints=raw.joints.map(p=>[...p] as [number,number,number]);
+      if(kind==='digit') for(let j=9;j<=12;j++) joints[j][0]+=.08;
+      else joints[11][0]+=.1;
+      if(kind==='unsupported') scores[11]=0;
+      const r=step({...raw,joints,scores},s);s=r.state;
+      assert.equal(r.calibrationDiagnostics.admittedDimensions[10],false);
+      assert.equal(s.calibration.at(-1)!.lengths[10],null);
+      assert.ok(!r.calibrationDiagnostics.changedDimensions.length);
+    }
   }
 });

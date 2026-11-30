@@ -66,17 +66,37 @@ articulation at its original grace deadline; later palm loss cannot renew it.
 
 Anatomy starts from a bounded robust scale fallback, then learns measured palm offsets and individual segment
 proportions independently from raw observations, not the fitted small template. Each dimension needs finite
-endpoints scoring at least 0.35 and a plausible length (0.2..3 times its template dimension); palm offsets also
-need a non-collinear wrist plus at least three finger bases. Zero-score/held coordinates never contribute.
+endpoints scoring at least 0.35 and a finite length in the broad garbage-safety range 3..400 mm; palm offsets
+also need a non-collinear wrist plus at least three finger bases. There is no template-proportion/anthropometric
+ratio gate. Zero-score/held coordinates never contribute. Independent raw-to-raw robust rigid palm alignment
+rejects isolated jumps and translated digits before calibration admission; a model-length disagreement alone
+cannot veto learning the larger dimension needed to escape an undersized model. `admittedDimensions` is separate
+from fitted observation support. Rejected coordinates are never stored as calibration measurements.
 Evidence is bounded to 64 samples over 600 ms, at most one every 8 ms; missing fingers do not clear other progress.
 An early seed needs four samples spanning 50 ms, MAD at most max(2 mm, 8%); final acceptance needs eight spanning
 150 ms, MAD at most max(1 mm, 3%). At least 75% of samples and the current sample must be within three MAD-gate
 widths of the median. Palm-vector dispersion is checked too. A single outlier neither freezes size nor clears
-unrelated evidence. Finalized dimensions freeze until context reset; unseen dimensions continue learning.
+unrelated evidence. Unseen dimensions continue learning; finalized dimensions can be re-estimated only through
+sustained acceptance. A **median** discrepancy of at least max(2 mm, 8%) needs eight consistent admitted samples
+spanning 250 ms, gaps at most 150 ms, a current inlier within 75 ms and a 1-s per-dimension cooldown. The median
+trigger prevents noise's upper tail alone from causing growth. Samples favor the best endpoint-support band
+(top-quartile quality minus 0.1); the target is its consistent length upper quartile, not a single maximum.
+Re-estimation changes length/base displacement at most 25% of the active length per event. Initial seed/final
+refinement allows at most 50% per event and a separate 100-ms cooldown, so varied hands can seed early without
+an arbitrary one-window jump. Residual differences below the 2-mm/8% trigger can remain after a bounded step.
+
+A robust good-support final window (quality at least 0.65) protects its measured high-water length. Shrink cannot
+cross that high-water value, and re-estimated shrink additionally needs twelve consistent samples spanning
+500 ms, quality at least 0.65 and a 0.1 quality improvement over the last acceptance. This can correct an
+unprotected lower-quality overestimate but cannot shrink a longer good-support measurement merely because a
+later view looks shorter. Best support and robust upper length are only **foreshortening proxies**: panel joints
+supply no optical-view/occlusion truth, and a confidently biased measurement can still protect a wrong length.
 `state.calibrated` means all 20 dimensions finalized, not that a partial hand has learned nothing.
 `calibrationDiagnostics` exposes revision, accepted update capture time (null otherwise), seeded/finalized/changed
-dimension indices, stages and sample counts. Dimensions use bone order (joint index minus one). Every active
-anatomy change increments revision; active lengths stay fixed between accepted seed/finalization events.
+dimension indices, stages, admission and sample counts. Each accepted event's `updates` includes kind, dimension,
+old/new length and base vector, evidence count, inlier span and quality. Dimensions use bone order (joint index
+minus one). Every active anatomy change increments revision; active lengths stay fixed between accepted events.
+Stage-only acceptance can retain the same revision and old/new value; it still has explicit evidence diagnostics.
 Updates refit the current geometry, omit old-anatomy priors, clear affected velocities and restart noise innovations
 without changing provider scores or refreshing unsupported observations. Calibration transitions can cause jumps;
 whole-track CV includes them. High scores cannot reveal inaccessible camera truth or hidden provider prediction.
