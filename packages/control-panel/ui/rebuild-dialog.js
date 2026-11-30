@@ -175,6 +175,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     element: dialog,
     setLogReader(callback) { logReader = callback; },
     setRecovery(callbacks) { recovery = callbacks; },
+    /** Adds or replaces some callbacks, keeping the others (a Retry already set stays). */
+    addRecovery(callbacks) { recovery = { ...recovery, ...callbacks }; },
     render(job, error = '') {
       currentJob = job ?? null;
       const presentation = rebuildPresentation(job, error);
@@ -205,6 +207,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   return controller;
 }
 
+/** Cancel for the progress dialog: the server stops a cancellable job's process tree and ends it as cancelled. */
+const cancelJob = (safe) => async (id) => { await fetch(new URL(`/api/jobs/${id}/cancel`, safe), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {}); };
+
 /** Starts one maintenance job from a menu and follows it in the shared progress dialog. */
 async function followJobInPlace(origin, route, placeholder, options, label, setupAction = 'Rebuild') {
   const safe = safePanelOrigin(origin);
@@ -213,7 +218,7 @@ async function followJobInPlace(origin, route, placeholder, options, label, setu
   progress.setLogReader((job, fallback) => readJobLog(safe, job, fallback));
   progress.setRecovery({
     retry: () => followJobInPlace(origin, route, placeholder, options, label, setupAction),
-    cancel: async (id) => { await fetch(new URL(`/api/jobs/${id}/cancel`, safe), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {}); },
+    cancel: cancelJob(safe),
     restart: async () => (await import('./navigation.js')).restartPanelInPlace(safe),
   });
   let started;
@@ -241,6 +246,8 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
   const progress = rebuildProgressDialog();
   progress.setLogReader((job, fallback) => readJobLog(safe, job, fallback));
   if (options.onRetry) progress.setRecovery({ retry: options.onRetry, restart: async () => (await import('./navigation.js')).restartPanelInPlace(safe) });
+  // Keep Cancel when following a job the panel started itself (the Rebuild chip, a Run's rebuild steps).
+  progress.addRecovery({ cancel: cancelJob(safe) });
   progress.show(started);
   const label = ['run', 'preview-run'].includes(started.kind) ? 'Run' : started.kind === 'update' ? 'Update' : 'Rebuild';
   const deadline = Date.now() + 30 * 60_000;

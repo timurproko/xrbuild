@@ -27,12 +27,48 @@ export interface RawRefinerFrame {
 }
 export interface RefinerOptions {
   readonly graceMs: number;
+  /** Shared deterministic DLS iteration allowance; retries stay bounded at three. Default 60, range 0..120. */
+  readonly maxIterations?: number;
+  /** Scalar whitening before Huber. Fixed mode is the original 8 mm knee. Default adaptive. */
+  readonly noiseModel?: 'adaptive' | 'fixed-8mm';
   /** Wide hard feasibility bounds only; no typical-pose penalty. Default true. */
   readonly limits?: boolean;
-  /** Rigidly palm-aligned previous shape penalty, separate from motion prediction. Default true. */
+  /** Previous palm-local articulation penalty, separate from motion prediction. Default true. */
+  readonly articulationContinuity?: boolean;
+  /** @deprecated Alias used only when articulationContinuity is absent. */
   readonly shapeConsistency?: boolean;
   /** Pull toward the motion-predicted previous pose. Default true. */
   readonly temporalPrior?: boolean;
+}
+export type SolverStatus = 'converged' | 'stalled' | 'budget-exhausted' | 'insufficient-measurements';
+export interface FingerSolveDiagnostics {
+  readonly finger: number;
+  readonly candidate: 'tracking' | 'recovery';
+  readonly status: SolverStatus;
+  readonly iterations: number;
+  readonly rejectedSteps: number;
+  readonly acceptedCosts: readonly number[];
+  readonly finalDamping: number;
+  readonly maxDamping: number;
+}
+interface SolverWork { remaining: number; readonly budget: number; readonly fits: FingerSolveDiagnostics[]; readonly noise: readonly number[] }
+export type ConsistencyFlag = 'missing' | 'nonfinite' | 'length-inconsistent' | 'isolated-jump' | 'prediction-disagreement' | 'palm-insufficient';
+export interface JointRefinementDiagnostics {
+  readonly providerScore: number;
+  readonly noiseScaleM: number;
+  readonly consistencyFlags: readonly ConsistencyFlag[];
+  readonly normalizedResidual: number | null;
+  readonly robustWeight: number;
+  readonly supported: boolean;
+  readonly observationAgeMs: number | null;
+}
+interface NoiseSample { readonly local: Point; readonly model: Point; readonly timeMs: number }
+export interface RecoveryDiagnostics {
+  readonly fingers: readonly boolean[];
+  readonly palm: boolean;
+  readonly motion: 'coherent' | 'local' | 'steady';
+  /** Same current-measurement objective for tracking and recovery, never prior cost. */
+  readonly scores: readonly (readonly [number, number] | null)[];
 }
 export interface CalibrationSample {
   readonly timeMs: number;
@@ -53,6 +89,11 @@ export interface RefinerState {
   readonly angularVelocity: Point;
   readonly fingerVelocity: readonly FingerAngles[];
   readonly acceptedRaw: readonly (Point | null)[];
+  readonly disagreementSinceMs: readonly (number | null)[];
+  readonly supportedFingers: readonly FingerAngles[];
+  readonly fingerSupportTimeMs: readonly (readonly (number | null)[])[];
+  readonly noiseHistory: readonly (readonly number[])[];
+  readonly noiseSamples: readonly (readonly NoiseSample[])[];
 }
 export type RefinerResult = {
   readonly available: true;
@@ -60,6 +101,13 @@ export type RefinerResult = {
   readonly provenance: readonly JointProvenance[];
   /** Euclidean raw-to-refined displacement, metres; null for nonfinite raw coordinates. */
   readonly residualM: readonly (number | null)[];
+  readonly recovery: RecoveryDiagnostics;
+  readonly observationAgeMs: readonly (number | null)[];
+  readonly diagnostics: readonly JointRefinementDiagnostics[];
+  /** Dimensionless rigid temporal error: translation / 20 mm, shortest relative rotation / .25 rad. */
+  readonly temporalResidual: readonly number[];
+  readonly status: SolverStatus;
+  readonly solver: { readonly budget: number; readonly usedIterations: number; readonly fits: readonly FingerSolveDiagnostics[] };
   readonly state: RefinerState;
 } | {
   readonly available: false;
@@ -91,6 +139,12 @@ export function constrainRefinerPose(pose: RefinedPose, limits = true): RefinedP
     if (f.length !== 4 || !f.every(Number.isFinite)) throw new RangeError('Invalid finger angles');
     return f.map((v, j) => limits ? clamp(v, ...HAND_ANGLE_LIMITS[i][j]) : v) as unknown as FingerAngles;
   }) };
+}
+/** Relative rigid temporal residual, with explicit independent metre/radian scales. */
+export function refinerTemporalResidual(pose:RefinedPose,prediction:RefinedPose,translationScaleM=.02,rotationScaleRad=.25): readonly number[] {
+  if(!Number.isFinite(translationScaleM) || translationScaleM<=0 || !Number.isFinite(rotationScaleRad) || rotationScaleRad<=0) throw new RangeError('Invalid prior scales');
+  return [...mul(sub(pose.wrist,prediction.wrist),1/translationScaleM),
+    ...mul(rotationVector(product(normalizeQ(pose.rotation),conjugate(normalizeQ(prediction.rotation)))),1/rotationScaleRad)];
 }
 /** Canonical finger points including its base. Caller supplies already bounded angles. */
 export function fingerKinematics(anatomy: HandAnatomy, finger: number, angles: FingerAngles): Point[] {
@@ -128,7 +182,9 @@ function validateFrame(frame: RawRefinerFrame, options: RefinerOptions): void {
       !Number.isSafeInteger(frame.handId) || !['left','right','unknown'].includes(frame.handedness) || typeof frame.sourceId !== 'string' ||
       ![frame.epoch, frame.geometryRevision].every(v => typeof v === 'string' || typeof v === 'number' && Number.isFinite(v)) ||
       !Number.isFinite(options.graceMs) || options.graceMs < 0 || options.graceMs > 400 ||
-      [options.limits,options.shapeConsistency,options.temporalPrior].some(v => v !== undefined && typeof v !== 'boolean')) throw new RangeError('Invalid refinement frame or options');
+      (options.noiseModel !== undefined && !['adaptive','fixed-8mm'].includes(options.noiseModel)) ||
+      (options.maxIterations !== undefined && (!Number.isSafeInteger(options.maxIterations) || options.maxIterations < 0 || options.maxIterations > 120)) ||
+      [options.limits,options.articulationContinuity,options.shapeConsistency,options.temporalPrior].some(v => v !== undefined && typeof v !== 'boolean')) throw new RangeError('Invalid refinement frame or options');
 }
 function sameContext(a: RefinerState['context'], b: RawRefinerFrame): boolean {
   return a.handId === b.handId && a.handedness === b.handedness && a.sourceId === b.sourceId && a.epoch === b.epoch && a.geometryRevision === b.geometryRevision;
@@ -169,19 +225,19 @@ function lengthWeights(frame: RawRefinerFrame, anatomy: HandAnatomy, calibrated:
     return s / (1 + (error/(calibrated ? .18 : .35))**4);
   });
 }
-function palmFit(frame: RawRefinerFrame, anatomy: HandAnatomy, weights: readonly number[], side: HandSide) {
+function palmFit(frame: RawRefinerFrame, anatomy: HandAnatomy, weights: readonly number[], side: HandSide, noise:readonly number[]) {
   if (weights[0] < .05 || PALM.slice(1).filter(j => weights[j] >= .05).length < 3) return null;
   const source: Point[] = [[0,0,0], ...anatomy.bases.map(p => mirror(p,side))], targets = PALM.map(j => frame.joints[j]);
-  let robust = PALM.map(j => weights[j]), fit = rigidFit(source,targets,robust);
+  let robust = PALM.map(j => weights[j]*(.004/noise[j])**2), fit = rigidFit(source,targets,robust);
   for (let i=0;i<3 && fit;i++) {
     const current=fit;
-    robust=PALM.map((j,k) => weights[j]*Math.min(1,.008/Math.max(1e-12,distance(add(current.translation,rotate(current.rotation,source[k])),targets[k]))));
+    robust=PALM.map((j,k) => weights[j]*robustInfluence(distance(add(current.translation,rotate(current.rotation,source[k])),targets[k]),noise[j]));
     fit=rigidFit(source,targets,robust);
   }
   return fit;
 }
-function trustWeights(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: RefinerState | null, pose: RefinedPose, options: RefinerOptions): number[] {
-  if (!previous) return lengthWeights(frame,anatomy,false);
+function trustWeights(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: RefinerState | null, pose: RefinedPose, options: RefinerOptions): { weights:number[]; isolated:boolean[] } {
+  if (!previous) return {weights:lengthWeights(frame,anatomy,false),isolated:Array(21).fill(false)};
   const dt = Math.max(0,frame.captureTimeMs-previous.captureTimeMs)/1000;
   const motion = frame.joints.map((p,j) => {
     const old = previous.acceptedRaw[j];
@@ -197,12 +253,12 @@ function trustWeights(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Re
   // Once an isolated bad joint is identified, its incident edges are not evidence against good neighbours.
   const weights=lengthWeights(frame,anatomy,previous.calibrated,excluded);
   const predicted = forwardHandKinematics(pose,anatomy,frame.handedness as HandSide,options);
-  return weights.map((w,j) => {
+  return {isolated:excluded,weights:weights.map((w,j) => {
     if (!w) return 0;
     const predictionFactor = Math.max(.25,1/(1+(distance(frame.joints[j],predicted[j])/.06)**2));
     const age = previous.supportTimeMs[j] === null ? 0 : frame.captureTimeMs-previous.supportTimeMs[j]!;
     return w * predictionFactor * Math.max(.3,1/(1+Math.max(0,age-50)/400));
-  });
+  })};
 }
 function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: RefinerState | null, pose: RefinedPose, weights: readonly number[], side: HandSide): { anatomy: HandAnatomy; calibrated: boolean; calibration: readonly CalibrationSample[] } {
   if (previous?.calibrated) return {anatomy,calibrated:true,calibration:[]};
@@ -231,11 +287,15 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
 
 function boundedVector(v: Point, maximum: number): Point { return mul(v,Math.min(1,maximum/Math.max(1e-12,norm(v)))); }
 /** Apply each articulation's own deadline, optionally extrapolating only still-supported parameters. */
+function parameterSupported(weights:readonly number[],f:number,k:number):boolean {
+  const base=1+f*4, segment=Math.max(1,k);
+  return weights[base+segment-1]>=.05 && weights[base+segment]>=.05;
+}
 function retainedFingers(previous: RefinerState, frame: RawRefinerFrame, options: RefinerOptions, predictionSeconds = 0): FingerAngles[] {
   return previous.pose.fingers.map((a,f) => a.map((v,k) => {
-    const j=1+f*4+Math.max(1,k), last=previous.supportTimeMs[j];
+    const last=previous.fingerSupportTimeMs[f][k];
     if (last === null || frame.captureTimeMs-last >= options.graceMs) return 0;
-    return v + (frame.scores[j] > 0 ? previous.fingerVelocity[f][k]*predictionSeconds : 0);
+    return parameterSupported(frame.scores,f,k) ? v+previous.fingerVelocity[f][k]*predictionSeconds : previous.supportedFingers[f][k];
   }) as unknown as FingerAngles);
 }
 function predictPose(previous: RefinerState, frame: RawRefinerFrame, options: RefinerOptions): RefinedPose {
@@ -259,22 +319,59 @@ function measuredSeed(f: number, target: readonly Point[], weights: readonly num
   for(let k=1;k<3;k++) if(weights[k]>=.05 && weights[k+1]>=.05) angles[k+1]=wrap(elevations[k]-elevations[k-1]);
   return angles.map((v,k)=>limits ? clamp(v,...HAND_ANGLE_LIMITS[f][k]) : v) as unknown as FingerAngles;
 }
-const huber = (r:number):number => r <= .008 ? .5*r*r : .008*(r-.004);
+// Reference m² scale keeps the existing prior strengths comparable after whitening.
+const huber = (r:number,sigma=.004):number => {
+  const u=r/sigma;
+  return .004**2*(u<=2 ? .5*u*u : 2*(u-1));
+};
+const robustInfluence=(r:number,sigma:number):number=>(.004/sigma)**2*Math.min(1,2/Math.max(1e-12,r/sigma));
+function noiseScales(previous:RefinerState|null,options:RefinerOptions):number[] {
+  return Array.from({length:21},(_,j)=>options.noiseModel==='fixed-8mm' || !previous || previous.noiseHistory[j].length<8 ? .004 : clamp(median(previous.noiseHistory[j])/1.538,.004,.012));
+}
+function updateNoise(frame:RawRefinerFrame,previous:RefinerState|null,pose:RefinedPose,joints:readonly Point[],accepted:readonly boolean[]) {
+  const noiseHistory=Array.from({length:21},(_,j)=>[...(previous?.noiseHistory[j] ?? [])]);
+  const noiseSamples=Array.from({length:21},(_,j)=>{
+    if(!accepted[j]) return []; // Rejected points and gaps cannot enter innovations.
+    const toLocal=(p:Point)=>rotate(conjugate(pose.rotation),sub(p,pose.wrist));
+    const current:NoiseSample={local:toLocal(frame.joints[j]),model:toLocal(joints[j]),timeMs:frame.captureTimeMs};
+    const old=previous?.noiseSamples[j] ?? [];
+    if(old.length===2) {
+      const [a,b]=old,dt=frame.captureTimeMs-b.timeMs, priorDt=b.timeMs-a.timeMs;
+      if(dt>0 && dt<=50 && priorDt>0 && priorDt<=50) {
+        const ratio=dt/priorDt;
+        const innovation=sub(sub(current.local,b.local),mul(sub(b.local,a.local),ratio));
+        const modelAcceleration=sub(sub(current.model,b.model),mul(sub(b.model,a.model),ratio));
+        if(norm(modelAcceleration)<.003 && norm(innovation)<.025) {
+          noiseHistory[j].push(norm(innovation)/Math.sqrt(1+ratio*ratio+(1+ratio)**2));
+          noiseHistory[j]=noiseHistory[j].slice(-31);
+        }
+      }
+    }
+    return [...old,current].slice(-2);
+  });
+  return {noiseHistory,noiseSamples};
+}
 function fitFinger(anatomy: HandAnatomy, f: number, target: readonly Point[], weights: readonly number[], start: FingerAngles,
-  prediction: readonly Point[], shape: readonly Point[], priorWeights: readonly number[], shapeWeights: readonly number[], limits: boolean): FingerAngles {
-  const bound=(a:readonly number[]):FingerAngles=>a.map((v,k)=>limits ? clamp(v,...HAND_ANGLE_LIMITS[f][k]) : v) as unknown as FingerAngles;
+  prediction: readonly Point[], shape: readonly Point[], priorWeights: readonly number[], shapeWeights: readonly number[], limits: boolean,
+  work:SolverWork, candidateKind:'tracking'|'recovery', active:readonly boolean[]=[true,true,true,true]): FingerAngles {
+  const bound=(a:readonly number[]):FingerAngles=>a.map((v,k)=>!active[k] ? start[k] : limits ? clamp(v,...HAND_ANGLE_LIMITS[f][k]) : v) as unknown as FingerAngles;
   const cost=(angles:FingerAngles):number=>fingerKinematics(anatomy,f,angles).slice(1).reduce((sum,p,k)=>sum +
-    weights[k+1]*huber(distance(p,target[k+1])) + .5*priorWeights[k]*distance(p,prediction[k+1])**2 + .5*shapeWeights[k]*distance(p,shape[k+1])**2,0);
+    weights[k+1]*huber(distance(p,target[k+1]),work.noise[1+f*4+k+1]) + .5*priorWeights[k]*distance(p,prediction[k+1])**2 + .5*shapeWeights[k]*distance(p,shape[k+1])**2,0);
   let angles=bound(start), value=cost(angles), damping=1e-6;
+  const acceptedCosts=[value];let iterations=0,rejectedSteps=0,maxDamping=damping;
+  let status:SolverStatus='budget-exhausted';
   const seed=measuredSeed(f,target,weights,angles,limits), seedCost=cost(seed);
-  if(seedCost<value) {angles=seed;value=seedCost;}
-  for(let iteration=0;iteration<6;iteration++) {
+  if(Number.isFinite(seedCost) && seedCost<value) {angles=seed;value=seedCost;acceptedCosts.push(value);}
+  if(!weights.slice(1).some(w=>w>=.05) || !active.some(Boolean)) status='insufficient-measurements';
+  for(let iteration=0;iteration<6 && status!=='insufficient-measurements';iteration++) {
+    if(work.remaining<=0) break;
+    work.remaining--;iterations++;
     const points=fingerKinematics(anatomy,f,angles);
-    const jacobian=angles.map((_,k)=>fingerKinematics(anatomy,f,angles.map((a,i)=>a+(i===k ? 1e-5 : 0)) as unknown as FingerAngles)
+    const jacobian=angles.map((_,k)=>fingerKinematics(anatomy,f,angles.map((a,i)=>a+(active[k] && i===k ? 1e-5 : 0)) as unknown as FingerAngles)
       .map((p,j)=>mul(sub(p,points[j]),1e5)));
     const h=Array.from({length:4},()=>[0,0,0,0]), g=[0,0,0,0];
     for(let j=1;j<4;j++) {
-      const residual=sub(points[j],target[j]), w=weights[j]*Math.min(1,.008/Math.max(1e-12,norm(residual)));
+      const residual=sub(points[j],target[j]), w=weights[j]*robustInfluence(norm(residual),work.noise[1+f*4+j]);
       for(let axis=0;axis<3;axis++) for(let a=0;a<4;a++) {
         const ja=jacobian[a][j][axis], wp=priorWeights[j-1], ws=shapeWeights[j-1];
         g[a]+=ja*(w*residual[axis]+wp*(points[j][axis]-prediction[j][axis])+ws*(points[j][axis]-shape[j][axis]));
@@ -284,20 +381,33 @@ function fitFinger(anatomy: HandAnatomy, f: number, target: readonly Point[], we
     let improved=false;
     for(let retry=0;retry<3;retry++) {
       const matrix=h.map((row,i)=>row.map((v,j)=>v+(i===j ? damping : 0))), delta=solveSmall(matrix,g.map(v=>-v));
-      if(!delta) {damping*=10;continue;}
+      if(!delta) {damping*=10;maxDamping=Math.max(maxDamping,damping);rejectedSteps++;continue;}
       const candidate=bound(angles.map((v,k)=>v+clamp(delta[k],-.5,.5))), next=cost(candidate);
-      if(Number.isFinite(next) && next<value) {angles=candidate;value=next;damping=Math.max(1e-9,damping/2);improved=true;break;}
-      damping*=10;
+      if(candidate.every(Number.isFinite) && Number.isFinite(next) && next<value) {angles=candidate;value=next;acceptedCosts.push(value);damping=Math.max(1e-9,damping/2);improved=true;break;}
+      damping*=10;maxDamping=Math.max(maxDamping,damping);rejectedSteps++;
     }
-    if(!improved || value<1e-16) break;
+    if(!improved || value<1e-16) {status=value<1e-16 ? 'converged' : 'stalled';break;}
+    if(acceptedCosts.length>1 && acceptedCosts[acceptedCosts.length-2]-value<1e-12) {status='converged';break;}
   }
+  work.fits.push({finger:f,candidate:candidateKind,status,iterations,rejectedSteps,acceptedCosts,finalDamping:damping,maxDamping});
   return angles;
 }
 function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, pose: RefinedPose, anatomy: HandAnatomy,
-  weights: readonly number[], options: RefinerOptions): readonly FingerAngles[] {
+  weights: number[], options: RefinerOptions, work:SolverWork): { fingers: FingerAngles[]; recovered: boolean[]; since: (number | null)[]; scores: (readonly [number, number] | null)[] } {
   const side=frame.handedness as HandSide;
-  const local=frame.joints.map((p,j)=>weights[j]>=.05 ? mirror(rotate(conjugate(pose.rotation),sub(p,pose.wrist)),side) : [0,0,0] as Point);
-  return pose.fingers.map((start,f)=>{
+  // Recovery evidence deliberately excludes prediction and previous-raw jump gates.
+  const measured=lengthWeights(frame,anatomy,previous?.calibrated ?? false);
+  const toLocal=(p:Point):Point=>mirror(rotate(conjugate(pose.rotation),sub(p,pose.wrist)),side);
+  const local=frame.joints.map((p,j)=>weights[j]>=.05 ? toLocal(p) : [0,0,0] as Point);
+  const measurementLocal=frame.joints.map((p,j)=>measured[j]>=.05 ? toLocal(p) : [0,0,0] as Point);
+  const recovered:boolean[]=[], since:(number|null)[]=[], scores:(readonly [number,number]|null)[]=[];
+  const fingers=pose.fingers.map((predictedStart,f)=>{
+    const active=[0,1,2,3].map(k=>parameterSupported(weights,f,k));
+    const start=predictedStart.map((v,k)=>{
+      if(active[k] || !previous) return v;
+      const last=previous.fingerSupportTimeMs[f][k];
+      return last!==null && frame.captureTimeMs-last<options.graceMs ? previous.supportedFingers[f][k] : 0;
+    }) as unknown as FingerAngles;
     const base=1+f*4, w=weights.slice(base,base+4).map(v=>v>=.05 ? v : 0), target=local.slice(base,base+4);
     const prediction=fingerKinematics(anatomy,f,start);
     // Previous anatomy is preserved in the aligned-shape term; no world-space motion penalty.
@@ -308,17 +418,39 @@ function fittedFingers(frame: RawRefinerFrame, previous: RefinerState | null, po
       return age >= options.graceMs ? 0 : Math.exp(-age/100);
     });
     const prior=ageWeights.map(a=>previous && options.temporalPrior !== false ? .02*a : 0);
-    const shapeWeights=ageWeights.map(a=>previous && anatomy===previous.anatomy && options.shapeConsistency !== false ? .012*a : 0);
-    return fitFinger(anatomy,f,target,w,start,prediction,shape,prior,shapeWeights,options.limits !== false);
+    const shapeWeights=ageWeights.map(a=>previous && anatomy===previous.anatomy && (options.articulationContinuity ?? options.shapeConsistency) !== false ? .012*a : 0);
+    const tracked=fitFinger(anatomy,f,target,w,start,prediction,shape,prior,shapeWeights,options.limits !== false,work,'tracking',active);
+    const mw=measured.slice(base,base+4), current=measurementLocal.slice(base,base+4);
+    // A translated/corrupt digit is not a plausible articulation of the current palm.
+    const reliable=mw.every(v=>v>=.5) && distance(current[0],anatomy.bases[f])<.015 &&
+      [1,2,3].every(k=>Math.abs(distance(current[k],current[k-1])/anatomy.segments[f][k-1]-1)<.35);
+    const disagrees=!!previous && reliable && Math.max(...current.slice(1).map((p,k)=>distance(p,prediction[k+1])))>.006;
+    since[f]=disagrees ? previous?.disagreementSinceMs[f] ?? frame.captureTimeMs : null;
+    recovered[f]=false;scores[f]=null;
+    if(since[f]!==null && frame.captureTimeMs-since[f]!>=20) {
+      const seed=measuredSeed(f,current,mw,[0,0,0,0],options.limits !== false);
+      const recovery=fitFinger(anatomy,f,current,mw,seed,prediction,shape,prior.map(v=>v*.05),shapeWeights.map(v=>v*.05),options.limits !== false,work,'recovery');
+      const score=(a:FingerAngles):number=>fingerKinematics(anatomy,f,a).slice(1).reduce((s,p,k)=>s+mw[k+1]*huber(distance(p,current[k+1]),work.noise[base+k+1]),0);
+      const normalScore=score(tracked), recoveryScore=score(recovery);
+      scores[f]=[normalScore,recoveryScore];
+      if(Number.isFinite(recoveryScore) && recovery.every(Number.isFinite) && recoveryScore<normalScore*.98-1e-10) {
+        recovered[f]=true;since[f]=null;
+        mw.forEach((v,k)=>{weights[base+k]=v;});
+        return recovery;
+      }
+    }
+    return tracked;
   });
+  return {fingers,recovered,since,scores};
 }
 
 function poseVelocity(previous: RefinerState | null, pose: RefinedPose, frame: RawRefinerFrame, accepted: readonly boolean[], palm: boolean): Pick<RefinerState,'linearVelocity'|'angularVelocity'|'fingerVelocity'> {
   const dt=previous ? (frame.captureTimeMs-previous.captureTimeMs)/1000 : 0;
-  if(!previous || !palm || dt<=0 || dt>.1) return {linearVelocity:[0,0,0],angularVelocity:[0,0,0],fingerVelocity:zeroFingers()};
-  return {linearVelocity:boundedVector(mul(sub(pose.wrist,previous.pose.wrist),1/dt),3),
-    angularVelocity:boundedVector(mul(rotationVector(product(pose.rotation,conjugate(previous.pose.rotation))),1/dt),20),
-    fingerVelocity:pose.fingers.map((a,f)=>a.map((v,k)=>accepted[1+f*4+Math.max(1,k)] ? clamp((v-previous.pose.fingers[f][k])/dt,-20,20) : 0) as unknown as FingerAngles)};
+  if(!previous || dt<=0) return {linearVelocity:[0,0,0],angularVelocity:[0,0,0],fingerVelocity:zeroFingers()};
+  const support=accepted.map(v=>v ? 1 : 0);
+  return {linearVelocity:palm && dt<=.1 ? boundedVector(mul(sub(pose.wrist,previous.pose.wrist),1/dt),3) : [0,0,0],
+    angularVelocity:palm && dt<=.1 ? boundedVector(mul(rotationVector(product(pose.rotation,conjugate(previous.pose.rotation))),1/dt),20) : [0,0,0],
+    fingerVelocity:pose.fingers.map((a,f)=>a.map((v,k)=>palm && parameterSupported(support,f,k) ? clamp((v-previous.pose.fingers[f][k])/dt,-20,20) : previous.fingerVelocity[f][k]*Math.exp(-dt/.08)) as unknown as FingerAngles)};
 }
 
 /** Pure causal transition. An unavailable result never contains a reusable pose. */
@@ -330,13 +462,27 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
   if (previous && frame.captureTimeMs <= previous.captureTimeMs) return {available:false,reason:'stale-capture',state:previous};
   let expiredGap=false;
   if (previous && frame.captureTimeMs-previous.captureTimeMs > Math.max(options.graceMs,50)) {previous=null;expiredGap=true;}
+  const noise=noiseScales(previous,options);
+  const work:SolverWork={remaining:options.maxIterations ?? 60,budget:options.maxIterations ?? 60,fits:[],noise};
   const side = frame.handedness;
   let anatomy = previous?.anatomy ?? seededAnatomy(frame);
   let weights = lengthWeights(frame,anatomy,previous?.calibrated ?? false);
-  let palm = palmFit(frame,anatomy,weights,side);
-  let pose: RefinedPose = {...(previous ? predictPose(previous,frame,options) : neutralRefinerPose()), ...(palm ? {wrist:palm.translation,rotation:palm.rotation} : {})};
-  weights = trustWeights(frame,anatomy,previous,pose,options);
-  palm = palmFit(frame,anatomy,weights,side);
+  const measurementPalm = palmFit(frame,anatomy,weights,side,noise);
+  const predicted=previous ? predictPose(previous,frame,options) : neutralRefinerPose();
+  let palm=measurementPalm;
+  let pose: RefinedPose = {...predicted, ...(palm ? {wrist:palm.translation,rotation:palm.rotation} : {})};
+  const trust=trustWeights(frame,anatomy,previous,pose,options);
+  weights = trust.weights;
+  palm = palmFit(frame,anatomy,weights,side,noise);
+  // Rigid motion is measured from the whole anchor set, never vetoed by old XYZ.
+  if(!palm && measurementPalm) {
+    const current=lengthWeights(frame,anatomy,previous?.calibrated ?? false);
+    const good=PALM.filter(j=>{
+      const source=mirror(j ? anatomy.bases[(j-1)/4] : [0,0,0],side);
+      return current[j]>=.5 && distance(frame.joints[j],add(measurementPalm.translation,rotate(measurementPalm.rotation,source)))<.008;
+    });
+    if(good.length>=4) {palm=measurementPalm;for(const j of PALM) weights[j]=current[j];}
+  }
   if (!palm && (!previous || frame.captureTimeMs-previous.lastPalmSupportMs >= options.graceMs)) {
     return {available:false,reason:previous || expiredGap ? 'expired' : 'unsupported-palm',state:null};
   }
@@ -348,22 +494,52 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
   }
   const calibrated = palm ? calibrate(frame,anatomy,previous,pose,weights,side) : {anatomy,calibrated:previous!.calibrated,calibration:[]};
   if (anatomy !== calibrated.anatomy && palm) {
-    const updated=palmFit(frame,calibrated.anatomy,weights,side);
+    const updated=palmFit(frame,calibrated.anatomy,weights,side,noise);
     if(updated) {palm=updated;pose={...pose,wrist:updated.translation,rotation:updated.rotation};}
   }
   anatomy = calibrated.anatomy;
-  if(palm) pose={...pose,fingers:fittedFingers(frame,previous,pose,anatomy,weights,options)};
+  const fitted=palm ? fittedFingers(frame,previous,pose,anatomy,weights,options,work) :
+    {fingers:[...pose.fingers],recovered:Array(5).fill(false),since:Array(5).fill(null),scores:Array(5).fill(null)};
+  pose={...pose,fingers:fitted.fingers};
+  const temporalResidual=refinerTemporalResidual(pose,predicted);
+  const coherent=!!previous && !!palm && (Math.hypot(...temporalResidual.slice(0,3))>3 || Math.hypot(...temporalResidual.slice(3))>3.2);
+  const recovery:RecoveryDiagnostics={fingers:fitted.recovered,palm:coherent,motion:coherent ? 'coherent' : fitted.recovered.some(Boolean) ? 'local' : 'steady',scores:fitted.scores};
   const joints = forwardHandKinematics(pose,anatomy,side,options);
   const residualM = frame.joints.map((p,j) => finitePoint(p) ? distance(p,joints[j]) : null);
   const accepted = weights.map(w => w >= .05);
+  const velocity=poseVelocity(previous,pose,frame,accepted,!!palm);
   const state: RefinerState = {
     context:{handId:frame.handId,handedness:side,sourceId:frame.sourceId,epoch:frame.epoch,geometryRevision:frame.geometryRevision},
     captureTimeMs:frame.captureTimeMs,lastPalmSupportMs:palm ? frame.captureTimeMs : previous!.lastPalmSupportMs,
     supportTimeMs:accepted.map((ok,j) => ok ? frame.captureTimeMs : previous?.supportTimeMs[j] ?? null),
-    ...calibrated,limits,pose,...poseVelocity(previous,pose,frame,accepted,!!palm),
+    ...calibrated,limits,pose,...velocity,
+    linearVelocity:coherent ? [0,0,0] : velocity.linearVelocity,
+    angularVelocity:coherent ? [0,0,0] : velocity.angularVelocity,
+    fingerVelocity:velocity.fingerVelocity.map((v,f)=>fitted.recovered[f] ? [0,0,0,0] : v),
+    ...updateNoise(frame,previous,pose,joints,accepted),
+    disagreementSinceMs:fitted.since,
+    supportedFingers:pose.fingers.map((a,f)=>a.map((v,k)=>parameterSupported(weights,f,k) ? v : previous?.supportedFingers[f][k] ?? 0) as unknown as FingerAngles),
+    fingerSupportTimeMs:pose.fingers.map((a,f)=>a.map((_,k)=>parameterSupported(weights,f,k) ? frame.captureTimeMs : previous?.fingerSupportTimeMs[f][k] ?? null)),
     acceptedRaw:frame.joints.map((p,j) => accepted[j] ? [...p] as Point : previous?.acceptedRaw[j] ? [...previous.acceptedRaw[j]!] as Point : null),
   };
-  return {available:true,joints,residualM,provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
+  const observationAgeMs=state.supportTimeMs.map(t=>t===null ? null : frame.captureTimeMs-t);
+  const status:SolverStatus=!palm || work.fits.every(f=>f.status==='insufficient-measurements') ? 'insufficient-measurements' :
+    work.fits.some(f=>f.status==='budget-exhausted') ? 'budget-exhausted' : work.fits.some(f=>f.status==='stalled') ? 'stalled' : 'converged';
+  const predictedJoints=forwardHandKinematics(predicted,anatomy,side,options);
+  const geometry=lengthWeights(frame,anatomy,state.calibrated,trust.isolated);
+  const diagnostics:JointRefinementDiagnostics[]=frame.joints.map((p,j)=>{
+    const flags:ConsistencyFlag[]=[];
+    if(frame.scores[j]<=0) flags.push('missing');
+    if(!finitePoint(p)) flags.push('nonfinite');
+    if(frame.scores[j]>0 && finitePoint(p) && geometry[j]<.05 && !trust.isolated[j]) flags.push('length-inconsistent');
+    if(trust.isolated[j]) flags.push('isolated-jump');
+    if(previous && finitePoint(p) && distance(p,predictedJoints[j])>.06) flags.push('prediction-disagreement');
+    if(!palm) flags.push('palm-insufficient');
+    const residual=residualM[j];
+    return {providerScore:frame.scores[j],noiseScaleM:noise[j],consistencyFlags:flags,normalizedResidual:residual===null ? null : residual/noise[j],
+      robustWeight:accepted[j] && residual!==null ? Math.min(1,2/Math.max(1e-12,residual/noise[j])) : 0,supported:accepted[j],observationAgeMs:observationAgeMs[j]};
+  });
+  return {available:true,joints,residualM,recovery,observationAgeMs,status,diagnostics,temporalResidual,solver:{budget:work.budget,usedIterations:work.budget-work.remaining,fits:work.fits},provenance:accepted.map((ok,j) => !ok ? 'held' : residualM[j]! > .002 ? 'corrected' : 'observed'),state};
 }
 
 function validateAnatomy(a: HandAnatomy): void {

@@ -129,7 +129,7 @@ test('scene teardown cancels navigation after the release delay has accepted it'
 for(const mode of ['perspective','orthographic','stereo'])for(const input of ['mouse','hand'])test(`theme switch keeps held paging release: ${mode} ${input}`,async()=>{
  const state=await componentApp(root,{href,fetch:fetchCatalog,input:{mouse:input==='mouse'}});state.canvas.clientWidth=800;
  try{
-  const {LauncherScene,uiKitTheme}=await state.importEntry();assert.equal(uiKitTheme.defaultTheme,'default');
+  const {LauncherScene,uiKitTheme}=await state.importEntry();assert.equal(uiKitTheme.defaultTheme,'accent');
   state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.runtime.setStereo(true);for(let n=0;n<60;n++)state.tick(n*16);
   const next=controls(state).find(c=>c.title.text==='Next page'),target=next.targets[0];let position;
   const sampled=z=>{const p=target.object.position.clone().set(0,0,target.top+z);position=target.object.localToWorld(p);};
@@ -138,8 +138,8 @@ for(const mode of ['perspective','orthographic','stereo'])for(const input of ['m
    sampled(.06);state.tick(1100);sampled(-target.travel*.8);state.tick(1116);
   }
   const held=state.app.runtime.interaction.captured(input==='mouse'?-1:7);assert.ok(held);
-  state.handle.update(React.createElement(LauncherScene,{theme:'accent'}));await new Promise(r=>setTimeout(r,35));
-  assert.equal(controls(state).find(c=>c.title.text==='Next page'),next);assert.equal(next.themeId,'accent');assert.equal(state.app.runtime.interaction.captured(input==='mouse'?-1:7),held);
+  state.handle.update(React.createElement(LauncherScene,{theme:'default'}));await new Promise(r=>setTimeout(r,35));
+  assert.equal(controls(state).find(c=>c.title.text==='Next page'),next);assert.equal(next.themeId,'default');assert.equal(state.app.runtime.interaction.captured(input==='mouse'?-1:7),held);
   if(input==='mouse'){const[x,y]=point(state,next);native(state,'pointerup',x,y);}else{sampled(.06);state.tick(1132);}
   await state.fire(60);assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 4','Scene 5']);
  }finally{await state.dispose();}

@@ -35,9 +35,11 @@ export function benchmarkRecording(frames: HandsMessage[], options: Partial<Benc
     const shown = replayVariant(frames, variant, settings.leadMs);
     return { name: variant.name, sdk: variant.sdk, configuration: variant.configuration ?? null, options: effectiveOptions(variant),
       metrics: baselineMetrics(reference, shown, settings.leadMs),
-      faults: schedules.map((schedule, scenario) => ({ scenario, result: schedule.status === 'scheduled'
-        ? faultRecovery(reference, shown, replayVariant(injectFault(frames, schedule), variant, settings.leadMs), schedule, settings.leadMs)
-        : null })),
+      faults: schedules.map((schedule, scenario) => {
+        if(schedule.status!=='scheduled') return {scenario,result:null,metrics:null};
+        const faulted=replayVariant(injectFault(frames,schedule),variant,settings.leadMs);
+        return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:baselineMetrics(reference,faulted,settings.leadMs)};
+      }),
     };
   }) };
 }
@@ -94,6 +96,9 @@ export function renderTable(report: BenchReport): string {
         row('during all-joint RMS / peak mm', (v) => { const x = v.faults[i].result!; return `${fmt(x.during.all.rms, 1000)} / ${fmt(x.during.all.peak, 1000)}`; }),
         row('fault-induced peak during / after mm', (v) => { const x = v.faults[i].result!; return `${fmt(x.during.excess.peak, 1000)} / ${fmt(x.after.excess.peak, 1000)}`; }),
         row('recovery ms / status', (v) => { const x = v.faults[i].result!.recovery; return `${fmt(x.ms)} / ${x.status}`; }),
+        row('fault-stream jitter / lag RMS mm', (v) => { const m=v.faults[i].metrics!;return `${fmt(m.still.rms,1000)} / ${fmt(m.lag.rms,1000)}`; }),
+        row('fault-stream bone CV median / worst %', (v) => { const m=v.faults[i].metrics!;return `${fmt(m.boneCv.median,100)} / ${fmt(m.boneCv.worst,100)}`; }),
+        row('fault-stream angle jumps / eligible', (v) => { const m=v.faults[i].metrics!;return `${m.angleJumps.count} / ${m.angleJumps.eligible}`; }),
       ]));
     });
   }

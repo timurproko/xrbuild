@@ -10,5 +10,5 @@ test('Launcher imports public UI Kit app components, never its bootstrap or priv
  const names=source.match(/import\s*\{([^}]+)\}\s*from '@app\/ui-components'/)[1].split(',').map(s=>s.trim()).sort();assert.deepEqual(names,['Board','Button','Dialog','Label','UiKitThemeProvider','type UiKitThemeSelection']);
  assert.doesNotMatch(source,/new (Button|Dialog|Label)|ui-kit\/src|ui-kit-app\/|main\.tsx/);
  let fetches=0;const imported=await componentApp(root,{entry:'index.ts',fetch:()=>{fetches++;throw Error('import must not fetch');}});
- assert.equal(typeof imported.exports.LauncherScene,'function');assert.equal(typeof imported.exports.LauncherCard,'function');assert.equal(imported.exports.uiKitTheme.defaultTheme,'default');assert.equal(imported.app,undefined);assert.equal(imported.pending.size,0);assert.equal(fetches,0);assert.deepEqual(imported.calls,[]);
+ assert.equal(typeof imported.exports.LauncherScene,'function');assert.equal(typeof imported.exports.LauncherCard,'function');assert.equal(imported.exports.uiKitTheme.defaultTheme,'accent');assert.equal(imported.app,undefined);assert.equal(imported.pending.size,0);assert.equal(fetches,0);assert.deepEqual(imported.calls,[]);
 });

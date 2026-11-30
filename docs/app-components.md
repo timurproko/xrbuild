@@ -67,7 +67,7 @@ Theme-owned geometry can change, so construction-time mesh mutations are not a p
 
 ## Exposed component parameters
 
-Libraries declare optional `componentLibrary.parameters` in `app.json`. Each choice has `type: 'choice'`, `label`, `options: [{ value, label }]` and `default`. The graphics-free `ComponentLibrary` / `ComponentMetadata` SDK types let authors check the same plain declaration in public code. UI Kit exports its typed `componentLibrary`; its manifest declaration is checked against registered theme metadata. That graphics-free metadata is available through the `@app/runtime/ui/theme-choices` package entry, so relocated embedded app sources never traverse back into an assumed checkout layout.
+Libraries declare optional `componentLibrary.parameters` in `app.json`. A choice has `type: 'choice'`, `label`, `options: [{ value, label }]` and `default`; a colour has `type: 'color'`, `label` and a lowercase `#rrggbb` `default`, and Settings edits it with the shared colour picker. Either may add `when: { <sibling>: <value> }` to show it only while sibling parameters have those values (UI Kit's Accent colour shows only for the Accent theme). The graphics-free `ComponentLibrary` / `ComponentMetadata` SDK types let authors check the same plain declaration in public code. UI Kit exports its typed `componentLibrary`; its manifest declaration is checked against registered theme metadata. That graphics-free metadata is available through the `@app/runtime/ui/theme-choices` package entry, so relocated embedded app sources never traverse back into an assumed checkout layout.
 
 Consumers explicitly declare origin-qualified library identities and parameter-to-scene-prop bindings:
 

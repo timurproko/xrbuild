@@ -45,6 +45,6 @@ test('production app keeps relative assets/icon entry and import-only consumer b
   assert.deepEqual(Object.keys(library).sort(), ['Board', 'Button', 'Slider', 'UiKitScene', 'UiKitThemeProvider', 'uiKitTheme']);
   assert.equal(typeof library.UiKitScene, 'function');
   assert.equal(typeof library.Button, 'function');
-  assert.equal(library.uiKitTheme.defaultTheme, 'default');
+  assert.equal(library.uiKitTheme.defaultTheme, 'accent');
   assert.equal(typeof library.UiKitThemeProvider, 'function');
 });

@@ -44,7 +44,7 @@ export abstract class Control extends THREE.Group {
     registerVisualStyle(this, { prepare: theme => ({ commit: () => { this.theme = theme; }, discard() {}, refresh: () => this.refreshTheme() }) });
     this.title = new Label(title, { size: 0.0085, weight: 700 });
     this.title.position.set(0, labelY, 0.001);
-    this.status = new Label('', { size: 0.0068, weight: 500, color: COLORS.muted });
+    this.status = new Label('', { size: 0.0068, weight: 500, tone: 'muted' });
     this.status.position.set(0, labelY - 0.0115, 0.001);
     this.add(this.title, this.status);
   }
@@ -150,13 +150,20 @@ export abstract class Control extends THREE.Group {
     if (this.dim === 1 && target === 1) return;
     this.dim += (target - this.dim) * (1 - Math.exp(-10 * dt));
     if (Math.abs(this.dim - target) < 0.002) this.dim = target;
+    const lit = (this.dim - DISABLED_STRENGTH) / (1 - DISABLED_STRENGTH);
     this.traverse((o) => {
-      const m = (o as THREE.Mesh).material as (THREE.Material & { color?: THREE.Color }) | undefined;
+      const m = (o as THREE.Mesh).material as (THREE.Material & { color?: THREE.Color; emissiveIntensity?: number }) | undefined;
       if (!m?.color || o.userData.keepLook) return;
-      const u = m.userData as { ownColor?: THREE.Color; fadedColor?: THREE.Color };
+      const u = m.userData as { ownColor?: THREE.Color; fadedColor?: THREE.Color; ownIntensity?: number; fadedIntensity?: number };
       if (!u.ownColor || !u.fadedColor || !m.color.equals(u.fadedColor)) u.ownColor = (u.ownColor ?? new THREE.Color()).copy(m.color);
       m.color.copy(u.ownColor).lerp(DISABLED_TINT, 1 - this.dim);
       u.fadedColor = (u.fadedColor ?? new THREE.Color()).copy(m.color);
+      // Lights go out: emission fades to nothing as the control fades to its disabled look.
+      if (typeof m.emissiveIntensity === 'number') {
+        if (u.ownIntensity === undefined || m.emissiveIntensity !== u.fadedIntensity) u.ownIntensity = m.emissiveIntensity;
+        m.emissiveIntensity = u.ownIntensity * lit;
+        u.fadedIntensity = m.emissiveIntensity;
+      }
     });
   }
 }

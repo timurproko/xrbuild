@@ -37,7 +37,7 @@ test('production app keeps relative assets/icon entry and import-only consumer b
   assert.deepEqual(Object.keys(library).sort(), ['LauncherCard', 'LauncherScene', 'uiKitTheme']);
   assert.equal(typeof library.LauncherScene, 'function');
   assert.equal(typeof library.LauncherCard, 'function');
-  assert.equal(library.uiKitTheme.defaultTheme, 'default');
+  assert.equal(library.uiKitTheme.defaultTheme, 'accent');
 });
 
 test('source-aliased UI Kit builds without an installed producer app', async (t) => {
