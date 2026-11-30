@@ -140,8 +140,16 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   const ui = path.resolve(import.meta.dirname, '../ui');
   const [html, js, post, visual] = await Promise.all([fs.readFile(path.join(ui, 'hands.html'), 'utf8'), fs.readFile(path.join(ui, 'hands.js'), 'utf8'), fs.readFile(path.join(ui, 'hands-postprocessing.js'), 'utf8'), fs.readFile(path.resolve(import.meta.dirname, '../../runtime/src/hand-visual.ts'), 'utf8')]);
   assert.doesNotMatch(html, /hands-view-activity/, 'no separate viewport label');
-  assert.match(js, /if \(key === 'mesh' && displayActivity\) \{ const state = document\.createElement\('span'\); state\.className = 'hands-display-state';/);
+  assert.match(js, /if \(choice === 'mesh' && displayActivity\) \{ const state = document\.createElement\('span'\); state\.className = 'hands-display-state';/);
   assert.match(post, /onActivity\(active \? \{ text: label, tone \} : null\);/);
   assert.match(js, /onActivity: activity =>/);
   assert.match(visual, /this\.meshVisual\.update\(surfaces, panel, this\.style\);[\s\S]{0,120}?if \(!this\.displayMesh\) this\.meshVisual\.visible = false;/);
+});
+
+test('the Display box groups the skeleton provider and the short mesh layer name', async () => {
+  const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands.js'), 'utf8');
+  assert.match(js, /\[\['Skeleton', \[\['skeleton', skeletonName\(\), true\]\]\], \.\.\.\(displayLayer \? \[\['Hand mesh',/);
+  const short = (label: string) => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
+  assert.ok(js.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
+  assert.deepEqual(['SOMA hand mesh', 'MANO hand mesh', 'Surface'].map(short), ['SOMA', 'MANO', 'Surface']);
 });

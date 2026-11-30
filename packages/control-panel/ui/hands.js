@@ -40,6 +40,7 @@ async function request(method, body, endpoint = '/api/hands') {
 }
 function renderSource() {
   if (!snapshot) return;
+  renderDisplayChoices();
   const select = $('hands-provider'), selected = sourceEdit?.value ?? key(snapshot.selected);
   const missing = selected && !snapshot.providers.some(p => key(p) === selected);
   // Real trackers installed in the workspace and the built-in synthetic hands are offered; replay and WebXR sources
@@ -216,23 +217,35 @@ const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ 
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); });
 let displayLayer, displayActivity = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
+/** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
+export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
+/** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
+const skeletonName = () => snapshot?.providers?.find(p => key(p) === key(snapshot.selected))?.label ?? 'Skeleton';
 const renderDisplayChoices = () => {
+  // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
-  const value = displayValue(), choices = [['skeleton', 'Skeleton', true], ...(displayLayer ? [['mesh', displayLayer.label, displayLayer.ready]] : [])];
+  const value = displayValue();
+  const groups = [['Skeleton', [['skeleton', skeletonName(), true]]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
   const root = $('hands-display-choices'); root.replaceChildren();
-  for (const [key, label, ready] of choices) {
-    const pill = document.createElement('label'); pill.className = 'hands-display-check';
-    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(key); box.disabled = !ready;
-    if (!ready) pill.dataset.tooltip = `Install ${label}'s prerequisites in the Mesh tab first`;
-    box.addEventListener('change', () => {
-      const next = displayValue().filter(item => item !== key); if (box.checked) next.push(key);
-      $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
-    });
-    pill.append(box, label);
-    if (key === 'mesh' && displayActivity) { const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = displayActivity.tone; state.textContent = displayActivity.text; pill.append(state); }
-    root.append(pill);
+  let shown = 0, on = 0;
+  for (const [heading, choices] of groups) {
+    const title = document.createElement('span'); title.className = 'hands-display-group'; title.textContent = heading; root.append(title);
+    for (const [choice, label, ready, fullName = label] of choices) {
+      shown++; if (ready && value.includes(choice)) on++;
+      const pill = document.createElement('label'); pill.className = 'hands-display-check';
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(choice); box.disabled = !ready;
+      pill.dataset.tooltip = ready ? fullName : `Install ${fullName}'s prerequisites in the Mesh tab first`;
+      box.addEventListener('change', () => {
+        const next = displayValue().filter(item => item !== choice); if (box.checked) next.push(choice);
+        $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
+      });
+      const name = document.createElement('span'); name.className = 'hands-display-name'; name.textContent = label;
+      pill.append(box, name);
+      if (choice === 'mesh' && displayActivity) { const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = displayActivity.tone; state.textContent = displayActivity.text; pill.append(state); }
+      root.append(pill);
+    }
   }
-  $('hands-display-count').textContent = `${choices.filter(([key, , ready]) => ready && value.includes(key)).length} of ${choices.length}`;
+  $('hands-display-count').textContent = `${on} of ${shown}`;
 };
 // Collapsing the Display card is remembered per browser.
 { const widget = $('hands-display'), head = widget.querySelector('.hands-display-head');

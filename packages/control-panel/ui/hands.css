@@ -52,10 +52,14 @@ body:not([data-hands-session="live"]) #hands-stats { display: none; }
 .hands-viewport[data-idle], .hands-viewport[data-idle] canvas { cursor: none; }
 /* Display: a small always-open card in the viewer's bottom-right corner, its checkboxes showing what is drawn. */
 .hands-display-widget { position: absolute; right: var(--xrb-space-stack); bottom: var(--xrb-space-stack); z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); border-radius: 8px; }
-.hands-display-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.hands-display-choices { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+/* Small group headings, like the card's own title. */
+.hands-display-group { margin-top: 4px; font-size: .66rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.hands-display-group:first-child { margin-top: 0; }
 /* Plain checkboxes, left-aligned under the title. */
 .hands-display-toggles { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-block: 4px; }
 .hands-display-check { display: flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.hands-display-name { flex: none; }
 .hands-display-check:has(input:disabled) { opacity: .5; cursor: default; }
 /* The title row collapses the card; collapsed it shows how many layers are on, the chevron points the way it opens. */
 button.hands-display-head, button.hands-display-head:hover:not(:disabled) { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: inherit; cursor: pointer; }

@@ -83,3 +83,4 @@
 - [ ] 13.2 Offer Cancel in the Rebuild dialog while a host rebuild runs.
 - [ ] 4.5 Show a post-processing layer's preparing, starting or failed state in the viewport.
 - [ ] 4.6 Keep a running mesh hidden when Display clears it.
+- [ ] 4.7 Group the Display box into Skeleton (provider name) and Hand mesh (short layer name with its state).
