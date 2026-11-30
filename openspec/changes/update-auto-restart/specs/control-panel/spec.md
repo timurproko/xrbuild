@@ -71,7 +71,7 @@ While an app run started from Apps is starting, running or stopping, the header 
 
 ### Requirement: Workspace plugin builds are shared between core checkouts
 
-A workspace plugin's native build receipt SHALL record a fingerprint of what the plugin compiles against in the core: the plugin SDK headers and the pinned core dependencies, independent of line endings. A complete receipt written by another checkout of the core SHALL be valid when its fingerprint matches the current core; a receipt without a fingerprint SHALL still require the same core. Hand-mesh plugins, which build their own program through setup, SHALL NOT be judged by a native build receipt.
+A workspace plugin's native build receipt SHALL record a fingerprint of what the plugin compiles against in the core: the plugin SDK headers and the pinned core dependencies, independent of line endings. A complete receipt written by another checkout of the core SHALL be valid when its fingerprint matches the current core; a receipt without a fingerprint SHALL still require the same core. Hand-mesh plugins, which build their own program through setup, SHALL NOT be judged by a native build receipt, and the host SHALL NOT query their folders for provider DLLs.
 
 #### Scenario: Development worktree and main checkout
 
@@ -96,3 +96,12 @@ Sidebar stacks SHALL be one column as wide as the sidebar, so dropdowns, help te
 
 - **WHEN** the Hands Mesh tab shows a layer with Install and a Prerequisite badge in a sidebar narrower than its single-row header
 - **THEN** no control extends past the sidebar and the Add layer and setting dropdowns span the sidebar width like the other tabs
+
+### Requirement: Display offers only ready mesh layers
+
+The Hands Display widget SHALL show the active mesh layer's choice disabled and unchecked, with a hint to install its prerequisites, while that layer still needs Install; the saved choice SHALL be kept for when the layer is ready. Workspace sidebar scrollbars SHALL sit in the sidebar's side padding, not over list items.
+
+#### Scenario: Mesh layer needs Install
+
+- **WHEN** the selected mesh layer shows Install and a Prerequisite badge
+- **THEN** its Display checkbox is disabled and unchecked, the count includes only drawable choices, and Skeleton stays selectable

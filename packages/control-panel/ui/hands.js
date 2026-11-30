@@ -217,26 +217,28 @@ $('hands-display-options').addEventListener('change', () => { store('xrb.hands.d
 let displayLayer;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 const renderDisplayChoices = () => {
-  const value = displayValue(), choices = [['skeleton', 'Skeleton'], ...(displayLayer ? [['mesh', displayLayer]] : [])];
+  // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
+  const value = displayValue(), choices = [['skeleton', 'Skeleton', true], ...(displayLayer ? [['mesh', displayLayer.label, displayLayer.ready]] : [])];
   const root = $('hands-display-choices'); root.replaceChildren();
-  for (const [key, label] of choices) {
+  for (const [key, label, ready] of choices) {
     const pill = document.createElement('label'); pill.className = 'hands-display-check';
-    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = value.includes(key);
+    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(key); box.disabled = !ready;
+    if (!ready) pill.dataset.tooltip = `Install ${label}'s prerequisites in the Mesh tab first`;
     box.addEventListener('change', () => {
       const next = displayValue().filter(item => item !== key); if (box.checked) next.push(key);
       $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
     });
     pill.append(box, label); root.append(pill);
   }
-  $('hands-display-count').textContent = `${choices.filter(([key]) => value.includes(key)).length} of ${choices.length}`;
+  $('hands-display-count').textContent = `${choices.filter(([key, , ready]) => ready && value.includes(key)).length} of ${choices.length}`;
 };
 // Collapsing the Display card is remembered per browser.
 { const widget = $('hands-display'), head = widget.querySelector('.hands-display-head');
   const setCollapsed = collapsed => { widget.toggleAttribute('data-collapsed', collapsed); head.setAttribute('aria-expanded', String(!collapsed)); };
   setCollapsed(stored('xrb.hands.displayCollapsed') === '1');
   head.addEventListener('click', () => { const collapsed = !widget.hasAttribute('data-collapsed'); setCollapsed(collapsed); store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); }); }
-const showLayer = label => {
-  if (label === displayLayer) return; displayLayer = label;
+const showLayer = layer => {
+  if (layer?.label === displayLayer?.label && layer?.ready === displayLayer?.ready) return; displayLayer = layer;
   renderDisplayChoices();
 };
 renderDisplayChoices();

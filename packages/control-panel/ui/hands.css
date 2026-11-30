@@ -56,6 +56,7 @@ body:not([data-hands-session="live"]) #hands-stats { display: none; }
 .hands-display-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 /* Plain checkboxes, left-aligned under the title. */
 .hands-display-check { display: flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.hands-display-check:has(input:disabled) { opacity: .5; cursor: default; }
 /* The title row collapses the card; collapsed it shows how many layers are on, the chevron points the way it opens. */
 button.hands-display-head, button.hands-display-head:hover:not(:disabled) { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: inherit; cursor: pointer; }
 .hands-display-count { font-size: .78rem; font-weight: 600; color: var(--fg); }

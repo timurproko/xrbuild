@@ -101,7 +101,8 @@ button.xrb-run-button:disabled { color: var(--muted); opacity: .6; }
 button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }
-.xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+/* The scroll box reaches the sidebar's edges so its scrollbar sits in the side padding, not over the list items. */
+.xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--card-inline)); padding-inline: var(--card-inline); }
 /* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
 .xrb-workspace-sidebar { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 var(--card-inline) 16px; }
 .xrb-workspace-sidebar > .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs, .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact { box-sizing: border-box; height: 43px; margin: 0 calc(-1 * var(--card-inline)) var(--xrb-space-stack); padding: 0 var(--card-inline); align-items: center; border-bottom: 1px solid var(--line); background: transparent; }

@@ -10,3 +10,12 @@ test('sidebar stacks fit their container and hand layer headers wrap badges belo
   assert.match(hands,/\.hands-mesh-layer \{ container-type: inline-size; \}/);
   assert.match(hands,/@container \(max-width: 360px\) \{[\s\S]*?\.hands-mesh-layer-header::after \{ content: ""; order: 3; flex: 0 0 100%; height: 0; \}[\s\S]*?\[data-mesh-install\], \[data-mesh-ready\], \[data-mesh-delivery-retry\]\) \{ order: 4;/);
 });
+
+test('workspace sidebar scrollbars sit in the side padding and unready mesh layers are disabled in Display',async()=>{
+  const ui=path.resolve(import.meta.dirname,'../ui');
+  const [system,hands,handsCss,post]=await Promise.all(['design-system.css','hands.js','hands.css','hands-postprocessing.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  assert.match(system,/\.xrb-workspace-sidebar-content \{[^}]*margin-inline: calc\(-1 \* var\(--card-inline\)\); padding-inline: var\(--card-inline\); \}/);
+  assert.match(post,/onLayer\(p && \([^)]*\) \? \{ label: p\.label, ready: !prerequisite \} : null\)/);
+  assert.match(hands,/box\.checked = ready && value\.includes\(key\); box\.disabled = !ready;/);
+  assert.match(handsCss,/\.hands-display-check:has\(input:disabled\) \{ opacity: \.5; cursor: default; \}/);
+});

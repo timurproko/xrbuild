@@ -120,7 +120,8 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     const prerequisite = !!(p?.setup && (p.needsSetup || p.setupNeeded));
     install.hidden = !prerequisite;
     layer.classList.toggle('is-prerequisite', prerequisite);
-    onLayer(p && (layerSwitch.pending ?? snapshot.choice?.enabled !== false) ? p.label : null);
+    // The Display widget offers the layer only once its prerequisites are installed.
+    onLayer(p && (layerSwitch.pending ?? snapshot.choice?.enabled !== false) ? { label: p.label, ready: !prerequisite } : null);
     // The switch shows the saved state; off keeps the layer and its settings but runs nothing.
     const shownOn = layerSwitch.sync(snapshot.choice?.enabled !== false,
       { disabled: busy || prerequisite || !selected || key(snapshot.choice?.selected) !== selected || !!snapshot.problem });

@@ -490,6 +490,8 @@ test('a stale native receipt never marks a hand-mesh plugin invalid', async t =>
   await fs.writeFile(path.join(before.nativeStateRoot, NATIVE_RECEIPT), JSON.stringify({ version: 1, status: 'failed', core: 'an older core', source: before.sourceRoot }));
   const plugin = (await resolvePluginCatalog(f.workspace, f.core)).selected.find(p => p.id === 'mesh')!;
   assert.equal(plugin.nativeProblem, null);
+  await fs.mkdir(path.join(mesh, 'bin'), { recursive: true });
+  assert.deepEqual(await resolvedPluginBinDirs(f.core, f.workspace), [], 'the host never queries a hand-mesh bin for provider DLLs');
 });
 
 test('workspace plugins built by another core checkout stay valid only while both compile against the same SDK and dependencies', async t => {

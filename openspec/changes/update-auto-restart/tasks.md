@@ -18,8 +18,11 @@
 - [ ] 3.1 Record the plugin SDK and pinned-dependency fingerprint in native build receipts and accept a matching receipt from another core checkout.
 - [ ] 3.2 Skip native receipts for hand-mesh plugins in the plugin catalog.
 - [ ] 3.3 Cover shared, changed and older receipts and a stale hand-mesh receipt in tests.
+- [ ] 3.4 Skip hand-mesh plugin folders when listing host provider DLL folders.
 
 ## 4. The Hands Mesh tab fits the sidebar
 
 - [ ] 4.1 Make shared stacks one column as wide as their container.
 - [ ] 4.2 Wrap a hand layer's Install and state badge below its title in a narrow sidebar, keeping the switch and remove on the title row.
+- [ ] 4.3 Place workspace sidebar scrollbars in the sidebar's side padding.
+- [ ] 4.4 Disable an unready mesh layer's choice in the Hands Display widget.
