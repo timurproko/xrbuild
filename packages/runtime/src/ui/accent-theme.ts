@@ -3,6 +3,7 @@
 // Shapes only change inside each role's authored bounds; targets, layout and interaction stay untouched.
 import * as THREE from 'three';
 import { sampleHead, SAMPLE_HEAD_HALF } from './sample-head.ts';
+import { iconStrokeFor } from './theme.ts';
 import { referenceGeometry, type GeometryInput, type UiKitTheme, type VisualRole, type VisualRecipe } from './visual-theme.ts';
 
 const ACCENT = '#4a7dff';
@@ -19,8 +20,8 @@ const PANEL = '#232a35';
 const FILL = new THREE.Color(ACCENT).lerp(new THREE.Color('#ffffff'), 0.5).getStyle();
 
 /** A rounded rectangle extruded along +z (0..depth) with a smooth fillet on its front and back edges. */
-function slab(w: number, h: number, depth: number, radius: number): THREE.BufferGeometry {
-  const f = Math.max(0.00005, Math.min(depth * 0.32, 0.0014, w * 0.2, h * 0.2));
+export function slab(w: number, h: number, depth: number, radius: number, maxFillet = 0.0014): THREE.BufferGeometry {
+  const f = Math.max(0.00005, Math.min(depth * 0.32, maxFillet, w * 0.2, h * 0.2));
   // Corners stop just short of meeting, so a capsule never has zero-length edges (those spike the extrusion).
   const hw = w / 2 - f, hh = h / 2 - f, r = Math.max(0, Math.min(radius - f, hw * 0.999, hh * 0.999));
   const shape = new THREE.Shape();
@@ -36,8 +37,8 @@ function slab(w: number, h: number, depth: number, radius: number): THREE.Buffer
     .translate(0, 0, f);
 }
 /** A puck: flat face, straight side and a quarter-round fillet into the face, turned about z (0..depth). */
-function puck(radius: number, depth: number): THREE.BufferGeometry {
-  const f = Math.max(0.00005, Math.min(depth * 0.4, radius * 0.18, 0.0016)), points = [new THREE.Vector2(0, 0), new THREE.Vector2(radius, 0)];
+export function puck(radius: number, depth: number, maxFillet = 0.0016): THREE.BufferGeometry {
+  const f = Math.max(0.00005, Math.min(depth * 0.4, radius * 0.18, maxFillet)), points = [new THREE.Vector2(0, 0), new THREE.Vector2(radius, 0)];
   for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI / 2; points.push(new THREE.Vector2(radius - f + Math.cos(a) * f, depth - f + Math.sin(a) * f)); }
   points.push(new THREE.Vector2(0, depth));
   // Lathe turns about y; the controls' depth axis is z.
@@ -99,7 +100,7 @@ function geometry(role: VisualRole, input: GeometryInput): THREE.BufferGeometry 
 
 const solidRoles = new Set<VisualRole>(['buttonPill', 'buttonRound', 'switchKnob', 'segmentCap', 'sliderHandle', 'dialKnob']);
 function material(role: VisualRole, authored: THREE.Material): THREE.Material {
-  if (authored instanceof THREE.MeshStandardMaterial && !(authored instanceof THREE.MeshPhysicalMaterial) && !role.startsWith('robot')) {
+  if (authored instanceof THREE.MeshStandardMaterial && role !== 'dialogPane' && !role.startsWith('robot')) {
     // Satin: a soft highlight that reads as a finished surface without an environment map.
     authored.roughness = solidRoles.has(role) ? 0.3 : 0.55;
     authored.metalness = solidRoles.has(role) ? 0.22 : 0.08;
@@ -123,7 +124,7 @@ export function createAccentTheme(reference: UiKitTheme, roles: readonly VisualR
     id: 'accent', colors: Object.freeze({ ...COLORS }),
     // Identical line metrics keep captions and consumer layouts stable.
     typography: Object.freeze({ ...reference.typography }),
-    icon: Object.freeze({ stroke: 2.2, lineCap: 'round', lineJoin: 'round' }),
+    icon: Object.freeze({ stroke: iconStrokeFor(MARK_W), lineCap: 'round', lineJoin: 'round' }),
     visuals: Object.freeze(Object.fromEntries(roles.map(role => [role, Object.freeze({
       geometry: (input: GeometryInput) => geometry(role, input), material: (authored: THREE.Material) => material(role, authored),
     })])) as Record<VisualRole, VisualRecipe>),
