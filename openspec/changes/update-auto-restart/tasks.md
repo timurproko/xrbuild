@@ -50,3 +50,6 @@
 
 - [ ] 8.1 Let the built-in simulated input hold its hands still in an open pose.
 - [ ] 8.2 Offer it as Synthetic hands in the Hands provider list, starting two still hands.
+- [ ] 7.4 Give the skeleton material a built-in reflection scaled by shininess so gloss is visible in any scene.
+- [ ] 7.5 Show the Display joint, bone and pinch/grab choices as checkboxes.
+- [ ] 8.3 Start the Hands viewport with the monitor frame and test object hidden.

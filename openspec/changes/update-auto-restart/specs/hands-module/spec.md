@@ -2,7 +2,7 @@
 
 ### Requirement: Paired numeric adjustment rows
 
-Each numeric adjustment SHALL have its label above one row with a number input on the left and synchronized slider on the right, all sliders in a tab sharing one width. Both controls SHALL retain existing bounds, steps and validation. Color swatches SHALL sit at the row end, aligned with the panel's content edge. Joints, bones and the pinch/grab indicator SHALL be one Display multi-select. The panel SHALL fit narrow widths without horizontal scrolling in light and dark themes.
+Each numeric adjustment SHALL have its label above one row with a number input on the left and synchronized slider on the right, all sliders in a tab sharing one width. Both controls SHALL retain existing bounds, steps and validation. Color swatches SHALL sit at the row end, aligned with the panel's content edge. Joints, bones and the pinch/grab indicator SHALL be Display checkboxes shown directly, each saved on change. The panel SHALL fit narrow widths without horizontal scrolling in light and dark themes.
 
 #### Scenario: Every numeric setting has paired controls
 - **WHEN** the person opens Transform or Display
@@ -26,7 +26,7 @@ Each numeric adjustment SHALL have its label above one row with a number input o
 
 ### Requirement: Skeleton shininess
 
-The hand appearance SHALL include a portable Skeleton shininess from 0 (matte) to 1 (glossy), default 0.9, saved with the other Display adjustments and applied live to running apps. It SHALL change only the skeleton material's roughness: bones use 1 minus shininess and joints stay softer than bones, so the default keeps the original look. The native host SHALL accept it within the same 0..1 bounds.
+The hand appearance SHALL include a portable Skeleton shininess from 0 (matte) to 1 (glossy), default 0.9, saved with the other Display adjustments and applied live to running apps. It SHALL change only the skeleton material: bones use roughness 1 minus shininess, joints stay softer than bones, and a built-in studio reflection owned by the hand material is scaled by shininess, so a matte skeleton reflects nothing and a glossy one shows a clear reflection in any app scene. The native host SHALL accept it within the same 0..1 bounds.
 
 #### Scenario: Adjusting shininess
 - **WHEN** the person moves Skeleton shininess on the Display tab
@@ -34,7 +34,7 @@ The hand appearance SHALL include a portable Skeleton shininess from 0 (matte) t
 
 #### Scenario: Default look
 - **WHEN** a profile has no shininess override
-- **THEN** joints keep roughness 0.5 and bones 0.1 as before
+- **THEN** joints keep roughness 0.5 and bones 0.1 as before, with the studio reflection at 0.9
 
 ### Requirement: Synthetic hands
 
@@ -43,3 +43,11 @@ The Hands provider list SHALL offer the built-in Synthetic hands beside installe
 #### Scenario: Adjusting the look with synthetic hands
 - **WHEN** the person chooses Synthetic hands and presses Start on the Hands page
 - **THEN** two still hands appear in the viewport and Display changes apply to them immediately
+
+### Requirement: Viewport starts uncluttered
+
+The Hands viewport SHALL show the grid and axes by default; the monitor frame and the test object SHALL start hidden until turned on from View.
+
+#### Scenario: Opening Hands
+- **WHEN** the person opens the Hands page
+- **THEN** the viewport shows the grid and axes only
