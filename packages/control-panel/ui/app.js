@@ -1133,7 +1133,7 @@ function field(label, name, value, opts = {}) {
  */
 function colorField(label, name, value) {
   const err = state.fieldErrors[name];
-  const input = `<span class="xrb-inline-icons"><input type="hidden" name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''}><button type="button" class="xrb-swatch component-color" data-component-color="${esc(name)}" style="background-color:${esc(value ?? '')}" aria-label="Choose ${esc(String(label).toLowerCase())}" aria-haspopup="dialog"></button><span class="component-color-hex">${esc(value ?? '')}</span></span>`;
+  const input = `<span class="component-color-row"><input type="hidden" name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''}><button type="button" class="xrb-swatch component-color" data-component-color="${esc(name)}" style="background-color:${esc(value ?? '')}" aria-label="Choose ${esc(String(label).toLowerCase())}" aria-haspopup="dialog"></button><span class="component-color-hex">${esc(value ?? '')}</span></span>`;
   return renderField(label, input, { error: err });
 }
 document.addEventListener('click', (event) => {
