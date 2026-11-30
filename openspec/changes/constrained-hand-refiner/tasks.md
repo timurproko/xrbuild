@@ -2,9 +2,9 @@
 
 ## 1. Importable fixed-length hand model and pure API
 
-- [ ] 1.1 Add package-local readonly frame, state, anatomy, pose and discriminated result types plus the dedicated runtime subpath export; verify direct import works without renderer/device/model dependencies using a focused entry test.
-- [ ] 1.2 Implement 26-parameter bilateral FK, authored scaled defaults, fixed palm/base offsets and thumb-specific joint limits; verify all 20 bone lengths within 1e-9 m and independently specified open, fist, pointing and opposition fixtures.
-- [ ] 1.3 Document API units, capture-clock contract, explicit unavailable results and exact-output-only scope in the runtime README; verify the documented import in the entry test and deep-freeze/repeatability tests.
+- [x] 1.1 Add package-local readonly frame, state, anatomy, pose and discriminated result types plus the dedicated runtime subpath export; verify direct import works without renderer/device/model dependencies using a focused entry test.
+- [x] 1.2 Implement 26-parameter bilateral FK, authored scaled defaults, fixed palm/base offsets and thumb-specific joint limits; verify all 20 bone lengths within 1e-9 m and independently specified open, fist, pointing and opposition fixtures.
+- [x] 1.3 Document API units, capture-clock contract, explicit unavailable results and exact-output-only scope in the runtime README; verify the documented import in the entry test and deep-freeze/repeatability tests.
 
 ## 2. Stable anatomy, evidence and bounded immutable state
 
