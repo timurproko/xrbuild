@@ -10,13 +10,15 @@ After an Update that changes loaded code, the panel shows "Updated, restart need
 - The automatic restart never forces active work: if an app is running or other panel work is active, the restart is refused and the dialog keeps offering Restart and Close as today.
 - An Update that fails or partially fails keeps the result dialog open with its Restart control, so the failure stays readable.
 - A running app shows its status and a Stop button in the header of every page (Hands, Debug, Cameras, Plugins, Settings and tool pages), so it can be stopped without returning to Apps. Debug and Hands sessions keep stopping when their page is left.
+- A workspace plugin built by one checkout of the core stays valid in another checkout that compiles plugins against the same plugin SDK and pinned dependencies, so a development worktree and the main checkout no longer invalidate each other's plugin builds.
+- A hand-mesh plugin, which builds its own program through setup, is never marked invalid by a leftover native build receipt.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `control-panel`: Update activation restarts automatically after a successful Update when the panel is idle; a running app's status and Stop appear in every page header.
+- `control-panel`: Update activation restarts automatically after a successful Update when the panel is idle; a running app's status and Stop appear in every page header; workspace plugin builds are shared between core checkouts with the same plugin ABI.
 
 ## Impact
 
-`packages/control-panel/ui/rebuild-dialog.js` (Update follow-up), `ui/navigation.js` (a non-forcing in-place restart and the shared header), a new `ui/app-run-header.js`, `GET /api/run/state`, their tests.
+`packages/control-panel/ui/rebuild-dialog.js` (Update follow-up), `ui/navigation.js` (a non-forcing in-place restart and the shared header), a new `ui/app-run-header.js`, `GET /api/run/state`, native build receipts in `src/plugin-artifacts.ts` and the plugin catalog, their tests.

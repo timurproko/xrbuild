@@ -68,3 +68,22 @@ While an app run started from Apps is starting, running or stopping, the header 
 
 - **WHEN** Debug's background scene runs and the person leaves the Debug page
 - **THEN** the run stops as before and no app control appears in other headers
+
+### Requirement: Workspace plugin builds are shared between core checkouts
+
+A workspace plugin's native build receipt SHALL record a fingerprint of what the plugin compiles against in the core: the plugin SDK headers and the pinned core dependencies, independent of line endings. A complete receipt written by another checkout of the core SHALL be valid when its fingerprint matches the current core; a receipt without a fingerprint SHALL still require the same core. Hand-mesh plugins, which build their own program through setup, SHALL NOT be judged by a native build receipt.
+
+#### Scenario: Development worktree and main checkout
+
+- **WHEN** a workspace plugin was rebuilt by a development worktree whose plugin SDK and pinned dependencies match the main checkout
+- **THEN** both panels report the plugin valid and load the same build
+
+#### Scenario: Plugin ABI differs
+
+- **WHEN** the plugin SDK headers or pinned core dependencies differ between the checkouts
+- **THEN** the other checkout reports the plugin build as belonging to another source until it rebuilds
+
+#### Scenario: Leftover hand-mesh receipt
+
+- **WHEN** a hand-mesh plugin has a native build receipt left by an older core
+- **THEN** the plugin is not reported invalid because of it

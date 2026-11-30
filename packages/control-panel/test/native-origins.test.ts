@@ -481,3 +481,32 @@ test('host-local plugins are blocked before any query and malformed native recor
     assert.throws(() => parseProviderList(`@plugins ${JSON.stringify({ plugins, rejected: [] })}`), /invalid native provider/);
   assert.throws(() => parseProviderList('@plugins {"plugins":{}}'), /arrays/);
 });
+
+test('a stale native receipt never marks a hand-mesh plugin invalid', async t => {
+  const f = await fixture(t), mesh = await f.plugin(f.workspace, 'mesh');
+  await f.write(mesh, 'xrb-plugin.json', { title: 'mesh', type: 'plugin', version: '0.1.0', handMesh: { version: 1, id: 'surface', label: 'Mesh', program: 'bin/mesh-engine.exe', settingsVersion: 1 } });
+  const before = (await resolvePluginCatalog(f.workspace, f.core)).plugins.find(p => p.id === 'mesh')!;
+  await fs.mkdir(before.nativeStateRoot, { recursive: true });
+  await fs.writeFile(path.join(before.nativeStateRoot, NATIVE_RECEIPT), JSON.stringify({ version: 1, status: 'failed', core: 'an older core', source: before.sourceRoot }));
+  const plugin = (await resolvePluginCatalog(f.workspace, f.core)).selected.find(p => p.id === 'mesh')!;
+  assert.equal(plugin.nativeProblem, null);
+});
+
+test('workspace plugins built by another core checkout stay valid only while both compile against the same SDK and dependencies', async t => {
+  const f = await fixture(t), other = path.join(f.root, 'other-core');
+  for (const core of [f.core, other]) {
+    await f.write(core, 'native/plugin-sdk/include/xrb_plugin.h', '// abi 1\r\n');
+    await f.write(core, 'tools/fetch-deps/deps.lock.json', '{"pins":1}\n');
+  }
+  await f.write(other, 'native/host/CMakeLists.txt', 'project(fixture_host)');
+  await f.plugin(f.workspace, 'tracker');
+  await rebuildNativePlugins(other, f.workspace, f.ctx, 'cmake', 'fixture');
+  const shared = (await resolvePluginCatalog(f.workspace, f.core)).selected[0];
+  assert.equal(shared.nativeProblem, null, 'line endings alone do not separate checkouts');
+  await f.write(f.core, 'native/plugin-sdk/include/xrb_plugin.h', '// abi 2\n');
+  assert.match((await resolvePluginCatalog(f.workspace, f.core)).selected[0].nativeProblem!, /belongs to another source/);
+  const receipt = JSON.parse(await fs.readFile(path.join(shared.nativeStateRoot, NATIVE_RECEIPT), 'utf8'));
+  delete receipt.compatibility; await fs.writeFile(path.join(shared.nativeStateRoot, NATIVE_RECEIPT), JSON.stringify(receipt));
+  await f.write(f.core, 'native/plugin-sdk/include/xrb_plugin.h', '// abi 1\n');
+  assert.match((await resolvePluginCatalog(f.workspace, f.core)).selected[0].nativeProblem!, /belongs to another source/, 'older receipts without a fingerprint still need the same core');
+});

@@ -12,3 +12,9 @@
 - [ ] 2.2 Add a shared header control that polls it and stops the running app, excluding Debug's background run.
 - [ ] 2.3 Mount it on every tool page and on Plugins and Settings, replacing the page's idle Start and status while an app runs.
 - [ ] 2.4 Cover the presentation and mounting in tests.
+
+## 3. Workspace plugin builds stay valid across core checkouts
+
+- [ ] 3.1 Record the plugin SDK and pinned-dependency fingerprint in native build receipts and accept a matching receipt from another core checkout.
+- [ ] 3.2 Skip native receipts for hand-mesh plugins in the plugin catalog.
+- [ ] 3.3 Cover shared, changed and older receipts and a stale hand-mesh receipt in tests.
