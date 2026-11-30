@@ -48,8 +48,8 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
     let label = lifecycleStatusLabel(phase);
-    if (active && status.source && key(status.source) !== provider.value) label += ` · ${status.source.label}`;
-    setRunStatus(state, label);
+    const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
+    setRunStatus(state, label, running);
     const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? status.trackingFps.toFixed(1) : '—';
     if (rates.textContent !== fps) rates.textContent = fps;
     globalThis.xrbRateTone?.(rates, fps, 45, 25);

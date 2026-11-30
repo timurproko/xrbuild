@@ -26,10 +26,10 @@ test('every page other than Apps mounts the running app header',async()=>{
 
 test('run controls pair Start/Stop with a fixed-width status whose tone follows the lifecycle',async()=>{
   const {runStatusTone}=await import('../ui/design-system.js');
-  assert.deepEqual(['running','no hands','waiting','starting','stopping','failed','busy','stalled','not started','stopped','running · Launcher'].map(runStatusTone),
-    ['live','live','live','busy','stopping','err','warn','warn','idle','idle','live']);
+  assert.deepEqual(['running','no hands','waiting','starting','stopping','failed','busy','stalled','dropped','idle','stopped'].map(runStatusTone),
+    ['live','live','live','busy','stopping','err','warn','warn','warn','idle','idle']);
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');
-  assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(17ch \+ 24px\); padding: 0 12px; text-align: center;/);
+  assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 12px; text-align: center;/);
   assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/style.css'),'utf8');
   assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--err\);/);

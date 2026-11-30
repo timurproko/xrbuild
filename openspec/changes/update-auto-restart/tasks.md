@@ -37,3 +37,4 @@
 
 - [ ] 6.1 Keep the last loaded plugins when a refresh is refused and treat missing plugins as none in platform choices.
 - [ ] 6.2 Do not report unreachable-panel errors while the page's restart dialog is open.
+- [ ] 5.4 Rename the not started caption to idle and observation dropped to dropped, moving names into the hover text.

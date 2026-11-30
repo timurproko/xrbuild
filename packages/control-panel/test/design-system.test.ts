@@ -41,10 +41,10 @@ test('dropdown lists open inside a fullscreen element that holds their dropdown'
 });
 
 test('lifecycle status captions are lowercase and retain initial, stopped and ready distinctions',()=>{
-  assert.equal(lifecycleStatusLabel('idle'), 'not started');
+  assert.equal(lifecycleStatusLabel('idle'), 'idle');
   assert.equal(lifecycleStatusLabel('idle',{startedMs:123}), 'stopped');
   assert.equal(lifecycleStatusLabel('starting',{pageFps:60}), 'running');
-  for(const [phase,label] of Object.entries({'not-started':'not started',starting:'starting',waiting:'waiting',running:'running','no-hands':'no hands',rejected:'observation dropped',stalled:'stalled',stopping:'stopping',stopped:'stopped',failed:'failed',cleanup:'cleanup',occupied:'busy'}))assert.equal(lifecycleStatusLabel(phase),label);
+  for(const [phase,label] of Object.entries({'not-started':'idle',starting:'starting',waiting:'waiting',running:'running','no-hands':'no hands',rejected:'dropped',stalled:'stalled',stopping:'stopping',stopped:'stopped',failed:'failed',cleanup:'cleanup',occupied:'busy'}))assert.equal(lifecycleStatusLabel(phase),label);
 });
 
 test('sidebars fit content with a viewport cap and add actions have solid idle and hover borders',()=>{

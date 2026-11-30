@@ -34,7 +34,7 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
     doc.body.dataset.appRun = view ? 'active' : '';
     slot.hidden = !view;
     if (!view) return;
-    setRunStatus(chip, `${view.status} · ${view.name}`);
+    setRunStatus(chip, view.status, view.name);
     button.dataset.tooltip = view.tooltip; button.setAttribute('aria-label', view.tooltip);
     button.disabled = stopping || view.disabled;
   };
