@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
-import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,rebuildPresentation} from '../ui/rebuild-dialog.js';
+import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation} from '../ui/rebuild-dialog.js';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
@@ -96,4 +96,17 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.doesNotMatch(index,/id="host-rebuilding"|data-xrb-rebuild-dialog/);
   assert.match(system,/\.xrb-progress-status-icon/);assert.match(system,/\.xrb-progress-dialog \.ask-buttons\.is-building button/);
   assert.doesNotMatch(product,/panel-rebuilding|rebuild-status-icon|rebuild-check|rebuild-error/);
+});
+
+test('only a successful Update that needs a restart restarts the panel by itself, never forcing active work',async()=>{
+  assert.equal(autoRestartsAfter({kind:'update',state:'done',result:{restartRequired:true}}),true);
+  assert.equal(autoRestartsAfter({kind:'update',state:'failed',result:{restartRequired:true}}),false,'a failed Update keeps its result readable');
+  assert.equal(autoRestartsAfter({kind:'update',state:'done',result:{restartRequired:false}}),false);
+  assert.equal(autoRestartsAfter({kind:'rebuild',state:'done',result:{restartRequired:true}}),false);
+  assert.equal(autoRestartsAfter(null),false);
+  const ui=path.resolve(import.meta.dirname,'../ui');
+  const [component,navigation]=await Promise.all(['rebuild-dialog.js','navigation.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
+  assert.match(component,/restartPanelInPlace\(safe, \{force: false\}\);\s*if \(outcome === 'busy'\) progress\.show\(job\)/);
+  assert.match(navigation,/JSON\.stringify\(\{confirm:force\}\)/);
+  assert.match(navigation,/if\(!force&&response\.status===409\)\{dialog\.close\(\);return 'busy';\}/);
 });

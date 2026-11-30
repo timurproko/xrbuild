@@ -83,6 +83,11 @@ function updatePresentation(job, error, running, failed, phase) {
   };
 }
 
+/** A successful Update that changed loaded code restarts the panel by itself; failures keep the dialog readable. */
+export function autoRestartsAfter(job) {
+  return job?.kind === 'update' && job.state === 'done' && job.result?.restartRequired === true;
+}
+
 export function rebuildPresentation(job, error = '') {
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!error || job?.state === 'failed';
@@ -244,6 +249,12 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
       options.onJob?.(job);
       if (job.state === 'done' || job.state === 'failed') {
         options.onComplete?.(job);
+        if (autoRestartsAfter(job)) {
+          progress.close();
+          // Never force: a running app or active panel work keeps the Restart and Close actions.
+          const outcome = await (await import('./navigation.js')).restartPanelInPlace(safe, {force: false});
+          if (outcome === 'busy') progress.show(job);
+        }
         return job;
       }
     } catch (error) {
