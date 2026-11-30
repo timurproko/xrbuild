@@ -1,18 +1,22 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useRuntime } from '@app/runtime/react';
-import { UiKitThemeProvider, type UiKitThemeSelection, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial } from '@app/runtime/ui/react';
-import { COLORS, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
+import { useThree } from '@react-three/fiber';
+import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial } from '@app/runtime/ui/react';
+import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { ArrowRight } from 'lucide';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { uiKitTheme } from './theme.ts';
 
 /** The middle row (round button, trackball, dial) shares one title line under its centres. */
 const MIDDLE_TITLE = 0.05;
 
 /** Scene content only: importing this module never starts an app or changes the page. */
-export interface UiKitSceneProps { theme?: UiKitThemeSelection }
-export function UiKitScene({ theme }: UiKitSceneProps = {}) {
-  return <UiKitThemeProvider theme={theme} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent /></UiKitThemeProvider>;
+export interface UiKitSceneProps { theme?: UiKitThemeSelection; accentColor?: string }
+export function UiKitScene({ theme, accentColor }: UiKitSceneProps = {}) {
+  // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
+  const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent /></UiKitThemeProvider>;
 }
 function UiKitContent() {
   const app = useRuntime();
@@ -27,7 +31,12 @@ function UiKitContent() {
     app.scene.background = new THREE.Color(COLORS.background);
     return () => { app.scene.background = previous; };
   }, [app]);
+  const themeId = useUiKitTheme().id;
   return <>
+    {themeId === 'glass' || themeId === 'hardware' ? <RoomLight intensity={themeId === 'glass' ? 0.3 : 0.4} /> : null}
+    {themeId === 'glass' ? <GlassBackdrop /> : null}
+    {/* Glass and Hardware controls sit on their panel: a frosted window, or a machined plate. */}
+    {themeId === 'glass' || themeId === 'hardware' ? <Board width={0.62} height={0.36} position={[0, 0.008, -0.014]} /> : null}
     <hemisphereLight args={['#dfe8ff', '#1a1e26', 1.6]} />
     <directionalLight color="#ffffff" intensity={2.2} position={[-0.3, 0.5, 0.8]} />
     <Button ref={remember('pill')} title="Button (pill)" shape="pill" text="Press" position={[-0.215, 0.125, 0]} enabled={enabled} />
@@ -53,4 +62,44 @@ function UiKitContent() {
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
     <Dialog ref={dialog} title="Dialog Title" text={'A sheet 7 cm in front of the board.\nThe board shows through, blurred.'} />
   </>;
+}
+
+/**
+ * Glass needs something behind it to refract: a soft, warm room of colour far behind the controls, and a room
+ * environment for the reflections along the glass edges. Showcase scenery only, shown with the Glass style.
+ */
+const backdropFragment = /* glsl */ `
+varying vec2 vUv;
+float blob(vec2 p, vec2 c, float r) { return exp(-dot(p - c, p - c) / (r * r)); }
+float box(vec2 p, vec2 lo, vec2 hi, float soft) { vec2 d = max(lo - p, p - hi); return 1.0 - smoothstep(0.0, soft, max(d.x, d.y)); }
+void main() {
+  // A neutral room: pale walls, a dark shelf and a window's light, already out of focus.
+  vec2 p = vUv * vec2(1.6, 1.0);
+  vec3 col = mix(vec3(0.20, 0.20, 0.21), vec3(0.44, 0.44, 0.43), smoothstep(0.0, 0.9, vUv.y));
+  col = mix(col, vec3(0.16, 0.14, 0.13), 0.85 * box(p, vec2(0.95, 0.18), vec2(1.32, 0.78), 0.06));
+  col = mix(col, vec3(0.42, 0.33, 0.24), 0.5 * box(p, vec2(1.0, 0.42), vec2(1.27, 0.46), 0.03));
+  col = mix(col, vec3(0.80, 0.81, 0.82), 0.7 * box(p, vec2(1.38, 0.1), vec2(1.62, 1.0), 0.08));
+  col = mix(col, vec3(0.22, 0.22, 0.23), 0.6 * box(p, vec2(-0.1, -0.1), vec2(1.7, 0.16), 0.08));
+  col += vec3(0.95, 0.82, 0.62) * 0.18 * blob(p, vec2(0.2, 0.75), 0.3);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+/** A room environment for the reflections of glass edges and machined metal. */
+function RoomLight({ intensity }: { intensity: number }) {
+  const app = useRuntime(), gl = useThree(state => state.gl);
+  useLayoutEffect(() => {
+    // Scenery only: a renderer that cannot build the map (headless, a test double) shows the scene without it.
+    let pmrem: THREE.PMREMGenerator;
+    try { pmrem = new THREE.PMREMGenerator(gl); } catch { return; }
+    const room = new RoomEnvironment();
+    const environment = pmrem.fromScene(room, 0.04).texture, previous = app.scene.environment, before = app.scene.environmentIntensity;
+    app.scene.environment = environment; app.scene.environmentIntensity = intensity;
+    return () => { app.scene.environment = previous; app.scene.environmentIntensity = before; environment.dispose(); room.dispose(); pmrem.dispose(); };
+  }, [app, gl, intensity]);
+  return null;
+}
+function GlassBackdrop() {
+  return <mesh position={[0, 0, -0.35]} raycast={() => null}>
+    <planeGeometry args={[1.6, 1.0]} />
+    <shaderMaterial vertexShader={'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'} fragmentShader={backdropFragment} />
+  </mesh>;
 }

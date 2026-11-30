@@ -59,6 +59,8 @@ Visuals must fit the original footprint, text allocation and contact plane. Targ
 
 ### Built-in styles
 
+Settings lists the styles as **Default** (id `accent`), **Classic** (id `default`), **Glass** and **Hardware**. Ids are stable, so a saved choice keeps its look; the UI Kit and Launcher apps default to `accent`. In code, omitting a theme still gives the `default` (Classic) look.
+
 `default` retains the original rounded controls. `accent` builds every control around one accent colour: solid accent
 bodies with soft filleted edges and a satin finish, white text and icons on them (the theme's optional `onCap` ink),
 and a slider that fills inside its dark channel with a half-accent, half-white fill:
@@ -73,9 +75,35 @@ and a slider that fills inside its dark channel with a half-accent, half-white f
 | Dialog and GlassEdge | A solid dark satin panel with a faint accent tint instead of frosted glass; no glass highlight edge |
 | Label, Icon, touch cues | Fixed text metrics; text and icons on control bodies take the `onCap` ink |
 
-A saved `chamfer` choice, the style Accent replaced, resolves to `accent`.
+A saved `chamfer` choice, the style Accent replaced, resolves to `accent`. `accentThemeFor('#ff6a3d')` builds the same Accent style around another accent colour (one cached definition per colour; its id stays `accent`): bodies and the selected key take the colour, hover and press a lighter tint of it, and the slider fill a half-white blend.
 
-Both styles cover every variant and state, including Dialog's Close button. They have identical targets, contact depths, animation timing, sounds and event semantics. Typography keeps the same allocation so apps never reflow; explicit text/icon/material options override theme defaults.
+`glass` is visionOS-like frosted glass: control bodies transmit and blur what is behind them, reduce its colour, and
+carry a bright silhouette edge and a soft contact shadow; it reads best over a scene or window with something behind it.
+
+| Elements | Glass treatment |
+| --- | --- |
+| Buttons, Dial | Clear glass a little lighter than the space behind, bright edge, soft shadow under it |
+| Switch, Sliders, Segmented | One recessed dark channel style (a thin plate): white knobs concentric with the channel ends, a light slider fill that hides behind the knob at zero; tabs show only the selected key as a soft highlight |
+| Board, Dialog | Frosted window and sheet with a lit edge |
+| Disabled | Dims, loses its edge light and most of its colour |
+
+The Glass slider channel is as tall as the switch (27 mm); its rounded ends run up to 7.5 mm past the slider's original
+track at each end, the one place a built-in style leaves the reference footprint.
+
+`hardware` is real panel hardware: dark machined housings with cyan lights built in (`led()` in `src/theme-shaders.ts`).
+Lights follow the colours the controls already animate, so state shows as light:
+
+| Elements | Hardware treatment |
+| --- | --- |
+| Pill and round Button | Dark square keys with small rounded corners in a bezel with a lit outline |
+| Switch | A housing with a block thumb and a light strip along its lower edge, lit when on |
+| Segmented | Keys with a light strip along their lower edge, lit when selected |
+| Dial | A knob with a light pointer and radial ticks lit up to the value |
+| Sliders | A bare rail on standoffs, a lit fill and a block thumb with a light slot the dial pointer's size |
+
+Every style covers every variant and state, including Dialog's Close button. They have identical targets, contact depths, animation timing, sounds and event semantics. Typography keeps the same allocation so apps never reflow; explicit text/icon/material options override theme defaults. In every style a disabled control's lights go out with its disabled look, and round Button icons are stroked as wide as that style's dial pointer.
+
+Themes may attach a shader hook to a recipe material (`rim`, `led`, `softShadow`, `highlight` in `src/theme-shaders.ts`); the hook travels with the recipe when the theme switches. Control materials are physical materials, so a recipe can turn on transmission or clearcoat without changing the material class.
 
 ### Selecting and switching a theme
 

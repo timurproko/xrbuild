@@ -632,6 +632,12 @@ implemented; actual promoted adapters and full product/license/distribution acce
 Local acceptance creates/extracts a real public-core desktop ZIP and probes the extracted host's built-in providers without
 activating a device. This does not claim production app display/hardware or redistribution/license acceptance.
 
+## Hand skeleton correction declarations
+
+Plugins may declare a separate `handCorrection` built runtime module. The [correction contract](hand-correction-plugins.md)
+covers passive owner-qualified discovery, bounded settings, checked static dependency closure and immutable capture
+validation. This declaration-only foundation does not activate correction, add settings UI or change provider/mesh behavior.
+
 ## Hand skeleton provider declarations
 
 An input plugin can declare up to eight `handProviders` in `xrb-plugin.json`:

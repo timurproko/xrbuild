@@ -1,11 +1,22 @@
 /** Data-only component-library contract. Safe to import during project discovery. */
+/** Shown only while each named sibling parameter has the given value (e.g. an Accent colour only for the Accent theme). */
+export type ComponentWhen = Readonly<Record<string, string>>;
 export interface ComponentChoice {
   type: 'choice';
   label: string;
   options: readonly { value: string; label: string }[];
   default: string;
+  when?: ComponentWhen;
 }
-export interface ComponentLibrary { parameters: Record<string, ComponentChoice> }
+/** A colour, stored as lowercase `#rrggbb`. */
+export interface ComponentColor {
+  type: 'color';
+  label: string;
+  default: string;
+  when?: ComponentWhen;
+}
+export type ComponentParameter = ComponentChoice | ComponentColor;
+export interface ComponentLibrary { parameters: Record<string, ComponentParameter> }
 export interface ComponentConsumer {
   /** Exposed parameter key to existing scene prop name. */
   props: Record<string, string>;
@@ -20,8 +31,18 @@ export interface ComponentMetadata {
 export interface ComponentGroup {
   id: string;
   label: string;
-  parameters: Record<string, ComponentChoice>;
+  parameters: Record<string, ComponentParameter>;
   values: Record<string, string>;
+}
+const HEX = /^#[0-9a-f]{6}$/;
+/** Whether `value` is a valid value of `parameter`: a declared option, or a lowercase `#rrggbb` colour. */
+export function componentValueValid(parameter: ComponentParameter | undefined, value: unknown): value is string {
+  if (!parameter || typeof value !== 'string') return false;
+  return parameter.type === 'color' ? HEX.test(value) : parameter.options.some(o => o.value === value);
+}
+/** Whether a parameter is shown for the group's current values (its `when` siblings all match). */
+export function componentParameterShown(parameter: ComponentParameter, values: Readonly<Record<string, string>>): boolean {
+  return Object.entries(parameter.when ?? {}).every(([name, value]) => values[name] === value);
 }
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const key = (value: string) => /^[a-zA-Z][a-zA-Z0-9-]{0,79}$/.test(value) && !['constructor', 'prototype', '__proto__'].includes(value);
@@ -36,9 +57,15 @@ export function componentMetadataErrors(value: ComponentMetadata): { field: stri
     const library = value.componentLibrary;
     if (!object(library) || !object(library.parameters)) fail('componentLibrary');
     else for (const [name, p] of Object.entries(library.parameters)) {
-      if (!key(name) || !object(p) || p.type !== 'choice' || !text(p.label) || !Array.isArray(p.options) || !p.options.length
-        || p.options.some(o => !object(o) || !text(o.value) || o.value.includes('|') || !text(o.label))
-        || new Set(p.options.map(o => o.value)).size !== p.options.length || !p.options.some(o => o.value === p.default)) fail(`componentLibrary.parameters.${name}`);
+      const declared = key(name) && object(p) && text(p.label) && (p.type === 'color'
+        ? HEX.test(p.default)
+        : p.type === 'choice' && Array.isArray(p.options) && !!p.options.length
+          && !p.options.some(o => !object(o) || !text(o.value) || o.value.includes('|') || !text(o.label))
+          && new Set(p.options.map(o => o.value)).size === p.options.length && p.options.some(o => o.value === p.default));
+      // `when` names other parameters of this library with one of their valid values.
+      const when = p?.when === undefined || object(p.when) && Object.entries(p.when).every(([sibling, value]) =>
+        sibling !== name && componentValueValid(library.parameters[sibling], value));
+      if (!declared || !when) fail(`componentLibrary.parameters.${name}`);
     }
   }
   if (value.componentLibraries !== undefined) {
@@ -65,7 +92,7 @@ export function resolveComponentGroups(consumer: ComponentMetadata, libraries: R
     if (!Object.keys(parameters).length) return [];
     const values = Object.fromEntries(Object.entries(parameters).map(([name, p]) => {
       const selected = consumer.componentSettings?.[id]?.[name] ?? reference.defaults?.[name] ?? p.default;
-      return [name, p.options.some(o => o.value === selected) ? selected : p.default];
+      return [name, componentValueValid(p, selected) ? selected : p.default];
     }));
     return [{ id, label: library.name, parameters, values }];
   });

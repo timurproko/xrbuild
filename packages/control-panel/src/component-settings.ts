@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { discoverProjectCatalog } from './extension-catalog.ts';
 import type { Manifest } from './projects.ts';
-import { componentMetadataErrors, resolveComponentGroups, type ComponentGroup } from '../../runtime/src/component-settings.ts';
+import { componentMetadataErrors, componentValueValid, resolveComponentGroups, type ComponentGroup } from '../../runtime/src/component-settings.ts';
 
 async function projectLibraries(core: string, workspace: string, projects: string) {
   const catalog = await discoverProjectCatalog(core, workspace, projects);
@@ -30,7 +30,7 @@ export async function projectComponentErrors(core: string, workspace: string, pr
     if (unchangedUnavailable(id)) continue;
     const group = groups.find(g => g.id === id);
     for (const [name, value] of Object.entries(values)) {
-      if (!group?.parameters[name]?.options.some(o => o.value === value)) errors.push({ field: `componentSettings.${id}.${name}`, message: 'Choose a declared component value' });
+      if (!componentValueValid(group?.parameters[name], value)) errors.push({ field: `componentSettings.${id}.${name}`, message: 'Choose a declared component value' });
     }
   }
   for (const [id, reference] of Object.entries(manifest.componentLibraries ?? {})) {
@@ -41,7 +41,7 @@ export async function projectComponentErrors(core: string, workspace: string, pr
     }
     const group = groups.find(g => g.id === id);
     for (const [name, value] of Object.entries(reference.defaults ?? {})) {
-      if (!group?.parameters[name]?.options.some(o => o.value === value)) errors.push({ field: `componentLibraries.${id}.defaults.${name}`, message: 'Choose a declared component default' });
+      if (!componentValueValid(group?.parameters[name], value)) errors.push({ field: `componentLibraries.${id}.defaults.${name}`, message: 'Choose a declared component default' });
     }
   }
   return errors;

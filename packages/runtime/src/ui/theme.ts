@@ -15,14 +15,23 @@ export const COLORS = {
   done: '#5bd18b',
 } as const;
 
+/** The round Button's icon box (metres): 90 % of the cap's original 22 mm icon. */
+export const ROUND_ICON_SIZE = 0.0198;
+/** An icon stroke (24-unit Lucide box) as wide as a mark `width` metres wide, e.g. a theme's dial pointer. */
+export const iconStrokeFor = (width: number) => (width * 24) / ROUND_ICON_SIZE;
+
 /** Animation only: every interaction threshold lives in the SDK's DEFAULT_TUNING (metres). */
 export const TUNING = {
   /** hover and press visuals ease with this rate (1/s) */
   ease: 18,
 } as const;
 
+/**
+ * Control bodies are physical materials: with their extensions at zero they render as the standard model, and a
+ * theme can turn on transmission, clearcoat or sheen without changing the material class (and so its animation handle).
+ */
 export function material(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05, ...options });
+  return new THREE.MeshPhysicalMaterial({ color, roughness: 0.45, metalness: 0.05, ...options });
 }
 
 /** Rounded rectangle slab, centred in x/y, spanning z 0..depth (its front face at z = depth). */

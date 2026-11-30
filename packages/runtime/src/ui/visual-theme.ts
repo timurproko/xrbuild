@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { COLORS, roundedBox, roundedDisc, disc } from './theme.ts';
-import { createAccentTheme } from './accent-theme.ts';
+import { COLORS, roundedBox, roundedDisc, disc, iconStrokeFor } from './theme.ts';
+import { ACCENT, createAccentTheme } from './accent-theme.ts';
+import { createGlassTheme } from './glass-theme.ts';
+import { createHardwareTheme } from './hardware-theme.ts';
 
 /** Visual roles are deliberately independent of target bounds and interaction tuning. */
 export const visualRoles = [
@@ -60,13 +62,28 @@ const referenceRecipe: VisualRecipe = Object.freeze({ geometry: referenceGeometr
 export const defaultTheme: UiKitTheme = Object.freeze({
   id: 'default', colors: Object.freeze({ ...COLORS }),
   typography: Object.freeze({ family: '"Segoe UI", system-ui, sans-serif', weight: 600, color: COLORS.text }),
-  icon: Object.freeze({ stroke: 2.1, lineCap: 'round', lineJoin: 'round' }),
+  // Icon strokes as wide as the dial pointer (2.05 mm), so marks on controls share one line weight.
+  icon: Object.freeze({ stroke: iconStrokeFor(0.00205), lineCap: 'round', lineJoin: 'round' }),
   visuals: Object.freeze(Object.fromEntries(visualRoles.map(role => [role, referenceRecipe])) as Record<VisualRole, VisualRecipe>),
 });
 
 export const accentTheme: UiKitTheme = createAccentTheme(defaultTheme, visualRoles);
+const accentThemes = new Map<string, UiKitTheme>();
+/**
+ * The Accent style around another accent colour (`#rrggbb`), one cached definition per colour so a provider sees
+ * the same theme object and does not restyle on every render. Anything other than a `#rrggbb` colour gives Accent.
+ */
+export function accentThemeFor(color: string | undefined): UiKitTheme {
+  const key = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : null;
+  if (!key || key === ACCENT) return accentTheme;
+  let theme = accentThemes.get(key);
+  if (!theme) { theme = createAccentTheme(defaultTheme, visualRoles, key); accentThemes.set(key, theme); }
+  return theme;
+}
+export const glassTheme: UiKitTheme = createGlassTheme(defaultTheme, visualRoles);
+export const hardwareTheme: UiKitTheme = createHardwareTheme(defaultTheme, visualRoles);
 // Immutable definitions, not a global mutable style installation registry.
-const builtins: Readonly<Record<UiKitThemeId, UiKitTheme>> = Object.freeze({ default: defaultTheme, accent: accentTheme });
+const builtins: Readonly<Record<UiKitThemeId, UiKitTheme>> = Object.freeze({ default: defaultTheme, accent: accentTheme, glass: glassTheme, hardware: hardwareTheme });
 /** Accent replaced the earlier Chamfer style; a saved 'chamfer' choice resolves to it. */
 const retired: Readonly<Record<string, UiKitThemeId>> = Object.freeze({ chamfer: 'accent' });
 /** Ink on control bodies when a theme names none. */
@@ -155,7 +172,10 @@ export function styleMesh<T extends THREE.Mesh>(mesh: T, role: VisualRole, input
           if (used) return; used = true;
           retire(mesh.geometry); mesh.geometry = geometry;
           consumerEdits = edits; writtenTransparent = material.transparent; writtenOpacity = material.opacity;
-          current.copy(material); material.dispose(); current.needsUpdate = true;
+          current.copy(material);
+          // Material.copy leaves shader hooks behind; a theme's hook (or the reference no-op) travels with its recipe.
+          current.onBeforeCompile = material.onBeforeCompile; current.customProgramCacheKey = material.customProgramCacheKey;
+          material.dispose(); current.needsUpdate = true;
         },
         discard() { if (!used) { used = true; geometry.dispose(); material.dispose(); } },
       };
