@@ -39,3 +39,9 @@
 - [ ] 6.2 Do not report unreachable-panel errors while the page's restart dialog is open.
 - [ ] 5.4 Rename the not started caption to ready and observation dropped to dropped, moving names into the hover text.
 - [ ] 5.5 Drive the Apps list run dot from the header status, updating it in place.
+
+## 7. Skeleton shininess
+
+- [ ] 7.1 Add a bounded shininess to the hand appearance profile and the native host's validation.
+- [ ] 7.2 Drive skeleton joint and bone roughness from it, keeping the default look.
+- [ ] 7.3 Add Skeleton shininess to the Display tab and cover it in tests.

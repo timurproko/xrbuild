@@ -475,6 +475,8 @@ static void testHandProfiles() {
   const json p = {{"version", 1}, {"offsetMm", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"sizeFactor", 1}, {"appearance", json::object()}};
   json e = {{"version", 1}, {"runId", "fixture-run-123456789"}, {"revision", std::string(64, 'a')}, {"sequence", 0}, {"profile", p}};
   EXPECT(handprofile::validProfile(p)); EXPECT(handprofile::validEnvelope(e));
+  auto glossy = p; glossy["appearance"]["shininess"] = .4; EXPECT(handprofile::validProfile(glossy));
+  glossy["appearance"]["shininess"] = 1.5; EXPECT(!handprofile::validProfile(glossy));
   handprofile::State state{e};
   auto newer = e; newer["sequence"] = 2; newer["profile"]["sizeFactor"] = .8;
   EXPECT(state.accept(newer)); EXPECT(!state.accept(e)); EXPECT(state.accept(newer));

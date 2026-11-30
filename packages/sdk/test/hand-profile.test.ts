@@ -22,3 +22,10 @@ test('all profile fields reject wrong types/nonfinite/out of bounds with field r
   for (const field of ['showJoints', 'showBones', 'showPinchGrabIndicator'])
     for (const value of [0, 1, 'true', null]) assert.throws(() => handProfile({ appearance: { [field]: value } }), new RegExp(field));
 });
+
+test('shininess is a bounded portable appearance value', () => {
+  assert.equal(HAND_APPEARANCE_DEFAULTS.shininess, .9);
+  assert.deepEqual(HAND_APPEARANCE_RANGES.shininess, [0, 1]);
+  assert.equal(handProfile({ appearance: { shininess: .4 } }).appearance.shininess, .4);
+  assert.throws(() => handProfile({ appearance: { shininess: 1.5 } }), /appearance\.shininess/);
+});

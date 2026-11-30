@@ -55,6 +55,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       ${number('appearance.jointDiameterMm', 'Joint diameter (mm)', 1, 40, 1, '', color('jointColorLinear', 'Joint color'))}
       ${number('appearance.boneDiameterMm', 'Bone diameter (mm)', 1, 30, 1, '', color('boneColorLinear', 'Bone color'))}
       ${number('appearance.opacity', 'Skeleton opacity', 0, 1, .001)}
+      ${number('appearance.shininess', 'Skeleton shininess', 0, 1, .01)}
       ${number('appearance.indicatorDiameterMm', 'Indicator diameter (mm)', 1, 60, 1, '', color('indicatorColorLinear', 'Indicator color'))}
       ${number('appearance.indicatorOpacity', 'Indicator opacity', 0, 1, .01)}
     </section>

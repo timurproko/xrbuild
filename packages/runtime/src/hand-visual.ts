@@ -21,6 +21,8 @@ export interface HandVisualStyle {
   jointColor: THREE.ColorRepresentation;
   boneColor: THREE.ColorRepresentation;
   opacity: number;
+  /** 0 matte .. 1 glossy; bones use roughness 1 - shininess, joints stay softer */
+  shininess: number;
   /** pinch-centre sphere diameter, metres (0 = off) */
   pinchDiameterM: number;
 }
@@ -32,8 +34,15 @@ export const DEFAULT_HAND_STYLE: HandVisualStyle = {
   jointColor: new THREE.Color(0, 0.541, 1),
   boneColor: new THREE.Color(0, 0.482, 1),
   opacity: 0.333,
+  shininess: 0.9,
   pinchDiameterM: 0.03,
 };
+
+/** Joint and bone roughness for a shininess: .9 gives the original .5 and .1; joints stay softer than bones. */
+export function skeletonRoughness(shininess: number): [number, number] {
+  const s = Math.min(1, Math.max(0, shininess));
+  return [1 - s * 5 / 9, 1 - s];
+}
 
 export class HandVisual extends THREE.Group {
   readonly style: HandVisualStyle;
@@ -76,8 +85,9 @@ export class HandVisual extends THREE.Group {
     this.baseStyle = { ...this.style, jointColor: new THREE.Color(this.style.jointColor), boneColor: new THREE.Color(this.style.boneColor) };
     const mat = (color: THREE.ColorRepresentation, roughness: number) =>
       new THREE.MeshStandardMaterial({ color, transparent: true, opacity: this.style.opacity, roughness, metalness: 0, depthWrite: false });
-    this.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 16, 12), mat(this.style.jointColor, 0.5), MAX_HANDS * 21);
-    this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), mat(this.style.boneColor, 0.1), MAX_HANDS * BONES.length);
+    const [jointRoughness, boneRoughness] = skeletonRoughness(this.style.shininess);
+    this.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 16, 12), mat(this.style.jointColor, jointRoughness), MAX_HANDS * 21);
+    this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), mat(this.style.boneColor, boneRoughness), MAX_HANDS * BONES.length);
     for (const mesh of [this.joints, this.bones]) {
       mesh.frustumCulled = false;
       mesh.renderOrder = 20;
@@ -99,11 +109,13 @@ export class HandVisual extends THREE.Group {
     if (overrides.boneDiameterMm !== undefined) this.style.boneDiameterM = a.boneDiameterMm / 1000;
     if (overrides.indicatorDiameterMm !== undefined) this.style.pinchDiameterM = a.indicatorDiameterMm / 1000;
     this.style.opacity = overrides.opacity ?? this.baseStyle.opacity;
+    this.style.shininess = overrides.shininess ?? this.baseStyle.shininess;
+    const [jointRoughness, boneRoughness] = skeletonRoughness(this.style.shininess);
     this.style.jointColor = overrides.jointColorLinear ? new THREE.Color(...a.jointColorLinear) : this.baseStyle.jointColor;
     this.style.boneColor = overrides.boneColorLinear ? new THREE.Color(...a.boneColorLinear) : this.baseStyle.boneColor;
-    for (const [mesh, color] of [[this.joints, this.style.jointColor], [this.bones, this.style.boneColor]] as const) {
+    for (const [mesh, color, roughness] of [[this.joints, this.style.jointColor, jointRoughness], [this.bones, this.style.boneColor, boneRoughness]] as const) {
       const material = mesh.material as THREE.MeshStandardMaterial;
-      material.color.set(color); material.opacity = this.style.opacity;
+      material.color.set(color); material.opacity = this.style.opacity; material.roughness = roughness;
     }
     this.showJoints = a.showJoints; this.showBones = a.showBones; this.showIndicator = a.showPinchGrabIndicator;
     this.joints.visible = this.showJoints && this.displaySkeleton; this.bones.visible = this.showBones && this.displaySkeleton;

@@ -1,0 +1,37 @@
+## MODIFIED Requirements
+
+### Requirement: Paired numeric adjustment rows
+
+Each numeric adjustment SHALL have its label above one row with a number input on the left and synchronized slider on the right, all sliders in a tab sharing one width. Both controls SHALL retain existing bounds, steps and validation. Color swatches SHALL sit at the row end, aligned with the panel's content edge. Joints, bones and the pinch/grab indicator SHALL be one Display multi-select. The panel SHALL fit narrow widths without horizontal scrolling in light and dark themes.
+
+#### Scenario: Every numeric setting has paired controls
+- **WHEN** the person opens Transform or Display
+- **THEN** X (mm), Y (mm), Z (mm), Size, Joint diameter (mm), Bone diameter (mm), Skeleton opacity, Skeleton shininess, Indicator diameter (mm) and Indicator opacity each show one labelled number-and-slider row
+
+#### Scenario: Number and slider stay synchronized
+- **WHEN** the person edits either control of a numeric setting
+- **THEN** its paired control reflects that setting's finite valid value without changing other settings
+- **AND** the number input still accepts every value valid under the existing bounds and steps
+
+#### Scenario: Existing commit timing and validation remain
+- **WHEN** the person types a number or drags a slider
+- **THEN** typing does not save until committed by change or Enter, while slider drags apply live without duplicate saves
+- **AND** invalid number values retain field errors without changing saved or running state
+
+#### Scenario: Compact sidebar in both themes
+- **WHEN** adjustments are displayed in light or dark at the normal panel width or in a 320-pixel-wide panel
+- **THEN** each number and slider remain beside one another, color swatches stay at their row end, and the content requires no horizontal scrolling
+
+## ADDED Requirements
+
+### Requirement: Skeleton shininess
+
+The hand appearance SHALL include a portable Skeleton shininess from 0 (matte) to 1 (glossy), default 0.9, saved with the other Display adjustments and applied live to running apps. It SHALL change only the skeleton material's roughness: bones use 1 minus shininess and joints stay softer than bones, so the default keeps the original look. The native host SHALL accept it within the same 0..1 bounds.
+
+#### Scenario: Adjusting shininess
+- **WHEN** the person moves Skeleton shininess on the Display tab
+- **THEN** the skeleton in the preview and in running apps becomes glossier or more matte while its colours, opacity and sizes stay unchanged
+
+#### Scenario: Default look
+- **WHEN** a profile has no shininess override
+- **THEN** joints keep roughness 0.5 and bones 0.1 as before

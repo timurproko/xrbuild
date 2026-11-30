@@ -13,7 +13,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 const numeric = [
   ['offsetMm.x', -150, 150, 1], ['offsetMm.y', -150, 150, 1], ['offsetMm.z', -150, 150, 1],
   ['sizeFactor', .5, 1.5, .01], ['appearance.jointDiameterMm', 1, 40, 1],
-  ['appearance.boneDiameterMm', 1, 30, 1], ['appearance.opacity', 0, 1, .001],
+  ['appearance.boneDiameterMm', 1, 30, 1], ['appearance.opacity', 0, 1, .001], ['appearance.shininess', 0, 1, .01],
   ['appearance.indicatorDiameterMm', 1, 60, 1], ['appearance.indicatorOpacity', 0, 1, .01],
 ] as const;
 
