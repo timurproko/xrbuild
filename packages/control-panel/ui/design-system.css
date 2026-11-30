@@ -107,8 +107,7 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-run-control button.xrb-run-button:hover:not(:disabled) { border-color: var(--line); }
 .xrb-run-control button.xrb-run-button:focus-visible { outline-offset: -2px; }
 /* Pause sits between Start/Stop and the status; while paused it stays pressed in. */
-.xrb-run-control button.xrb-run-pause[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 2px 5px rgb(0 0 0 / .35); }
-.xrb-run-control button.xrb-run-pause[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); }
+.xrb-run-control button.xrb-run-pause[aria-pressed="true"], .xrb-run-control button.xrb-run-pause[aria-pressed="true"]:hover:not(:disabled) { color: #fff; background: color-mix(in srgb, #000 55%, var(--surface-2)); box-shadow: inset 0 2px 6px rgb(0 0 0 / .5); }
 /* As wide as the longest caption, "stopping" or "no hands" (about 7ch), so no state resizes the control; captions are centred. */
 .xrb-run-status { display: block; width: calc(7.5ch + 24px); padding: 0 12px; text-align: center; font-size: .78rem; font-weight: 600; line-height: calc(var(--xrb-header-control-h) - 2px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Before the first state arrives the status keeps its width, so the control never resizes. */
