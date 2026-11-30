@@ -98,7 +98,7 @@ While the selected post-processing layer is preparing, starting or has failed, t
 
 ### Requirement: Grouped Display box
 
-The viewport's Display box SHALL group its choices under Skeleton, showing the selected skeleton provider's name, and Hand mesh, showing the active mesh layer by its short name (its label without a trailing Hand mesh, such as SOMA or MANO) followed by the layer's state badge; the full layer name SHALL remain in the hover text.
+The viewport's Display box SHALL group its choices under Skeleton, showing the selected skeleton provider's name, and Hand mesh, showing the active mesh layer by its short name (its label without a trailing Hand mesh, such as SOMA or MANO) followed by the layer's state badge, whose space is always reserved so the box keeps one width as states come and go; the full layer name SHALL remain in the hover text.
 
 #### Scenario: A tracker with SOMA
 - **WHEN** a tracker is the provider and SOMA hand mesh is the active layer
