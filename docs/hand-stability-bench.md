@@ -42,6 +42,10 @@ node --test packages/runtime/test/hand-refiner-convention.test.ts packages/runti
 The recording tests preserve clocks/identities/scores, omit invalid refiner score-domain frames without clamping,
 assert meaningful measured-seed coverage and check clean still group RMS against explicit bounds. They are
 acceptance tests, not proof that arbitrary provider joints are anatomical truth; a failing bound remains visible.
+The unchanged post-seed still-group RMS bounds are wrist 10, MCP 8, thumb/PIP/DIP 12 and tips 15 mm. With kernel
+`aeaf18f`, touch passes but rig fails: wrist 17.015, MCP 4.525, thumb 15.939, PIP 12.582, DIP 5.111 and tips
+7.763 mm. The maintainer explicitly accepted publication of measured failures instead of loosening this test.
+This remains an unresolved model/calibration quality gap, not a successful recording-accuracy acceptance.
 
 ## Adding a comparison variant
 
