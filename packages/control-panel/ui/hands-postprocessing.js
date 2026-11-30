@@ -197,7 +197,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     badge.textContent = label; badge.className = `state ${tone}`; badge.hidden = !label || root.querySelector('[data-mesh-layer]').hidden;
     // Work in progress or a failure stays visible in the viewport whichever tab is open.
     const active = !root.querySelector('[data-mesh-layer]').hidden && p && label && (tone === 'busy' || tone === 'err') && label !== 'Prerequisite';
-    onActivity(active ? { text: `${p.label} · ${label}`, tone } : null);
+    onActivity(active ? { text: label, tone } : null);
     // Details go to the Log tab under the plugin's name; the card only shows the badge.
     const logged = state === 'preparing' ? 'Preparing' : state === 'applied' ? 'Running' : state === 'applying' ? 'Starting' : ['failed', 'unsupported'].includes(state) ? text : '';
     if (p && logged && !root.querySelector('[data-mesh-layer]').hidden) handsLog(logged, { source: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : '' });
