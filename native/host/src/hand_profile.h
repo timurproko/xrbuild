@@ -28,7 +28,7 @@ inline bool validProfile(const nlohmann::json& p) {
     else if (k == "jointColorLinear" || k == "boneColorLinear" || k == "indicatorColorLinear") {
       if (!v.is_array() || v.size() != 3) return false;
       for (const auto& c : v) if (!bounded(c, 0, 1)) return false;
-    } else if (k == "opacity" || k == "indicatorOpacity") { if (!bounded(v, 0, 1)) return false; }
+    } else if (k == "opacity" || k == "shininess" || k == "indicatorOpacity") { if (!bounded(v, 0, 1)) return false; }
     else if (k == "jointDiameterMm") { if (!bounded(v, 1, 40)) return false; }
     else if (k == "boneDiameterMm") { if (!bounded(v, 1, 30)) return false; }
     else if (k == "indicatorDiameterMm") { if (!bounded(v, 1, 60)) return false; }

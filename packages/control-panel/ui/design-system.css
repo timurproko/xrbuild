@@ -99,9 +99,27 @@ button.xrb-run-button:hover:not(:disabled) { background: var(--accent-soft); bor
 button.xrb-run-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: none; }
 button.xrb-run-button:disabled { color: var(--muted); opacity: .6; }
 button.xrb-run-button svg { width: 24px; height: 24px; }
+/* Run control: Start/Stop and its live status as one fixed-width pill centred in the header, so neither moves as the state changes. */
+.xrb-run-control { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: stretch; height: var(--xrb-header-control-h); border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.xrb-run-control[hidden] { display: none; }
+.xrb-run-control > .hands-session-actions { display: contents; }
+.xrb-run-control button.xrb-run-button { height: 100%; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; }
+.xrb-run-control button.xrb-run-button:hover:not(:disabled) { border-color: var(--line); }
+.xrb-run-control button.xrb-run-button:focus-visible { outline-offset: -2px; }
+/* Pause sits between Start/Stop and the status; while paused it stays pressed in. */
+.xrb-run-control button.xrb-run-pause[aria-pressed="true"], .xrb-run-control button.xrb-run-pause[aria-pressed="true"]:hover:not(:disabled) { color: #fff; background: color-mix(in srgb, #000 55%, var(--surface-2)); box-shadow: inset 0 2px 6px rgb(0 0 0 / .5); }
+/* As wide as the longest caption, "stopping" or "no hands" (about 7ch), so no state resizes the control; captions are centred. */
+.xrb-run-status { display: block; width: calc(7.5ch + 24px); padding: 0 12px; text-align: center; font-size: .78rem; font-weight: 600; line-height: calc(var(--xrb-header-control-h) - 2px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Before the first state arrives the status keeps its width, so the control never resizes. */
+.xrb-run-status[hidden] { display: block; visibility: hidden; }
+/* The same colours as the running app's dot in the Apps list: starting yellow, running green, stopping red. */
+.xrb-run-status[data-tone="live"] { color: var(--ok); }
+.xrb-run-status:is([data-tone="busy"], [data-tone="warn"], [data-tone="paused"]) { color: var(--warn); }
+.xrb-run-status:is([data-tone="stopping"], [data-tone="err"]) { color: var(--err); }
 .xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }
-.xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+/* The scroll box reaches the sidebar's edges so its scrollbar sits in the side padding, not over the list items. */
+.xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--card-inline)); padding-inline: var(--card-inline); }
 /* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
 .xrb-workspace-sidebar { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 var(--card-inline) 16px; }
 .xrb-workspace-sidebar > .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs, .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact { box-sizing: border-box; height: 43px; margin: 0 calc(-1 * var(--card-inline)) var(--xrb-space-stack); padding: 0 var(--card-inline); align-items: center; border-bottom: 1px solid var(--line); background: transparent; }
@@ -125,6 +143,10 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-app-bar, .top { min-width: var(--xrb-workspace-min); display: flex; align-items: center; gap: 14px; height: var(--top-h); padding: 0 var(--xrb-workspace-inline); border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 4; }
 .xrb-app-bar::after, .top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--bg); pointer-events: none; }
 .xrb-app-bar h1, .top h1 { flex: none; }
+/* The running app's status and Stop, shown in the header of every page other than Apps (app-run-header.js). */
+body:not(.plugins-page):not(.settings-page) .top [data-app-run-header] { display: none; }
+/* While an app runs, it replaces the page's own idle Start and status; a live Hands session keeps its own Stop. */
+body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-run, .debug-header-run) { display: none !important; }
 .xrb-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: 8px; }
 .xrb-product-menu, .panel-menu-button { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 3px; border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 500; }
 .xrb-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
@@ -458,7 +480,8 @@ button.xrb-search-close { margin-left: auto; }
 
 /* Reusable sidebar and content primitives */
 .xrb-sidebar-content { min-height: 0; overflow: auto; margin-inline: calc(-1 * var(--card-inline)); padding: 16px var(--card-inline) 0; }
-.xrb-stack, .xrb-sidebar-section { display: grid; gap: var(--xrb-space-stack); }
+/* One column as wide as the container, never its widest child: long rows and dropdowns shrink or wrap instead of overflowing. */
+.xrb-stack, .xrb-sidebar-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--xrb-space-stack); }
 .xrb-stack > label, .xrb-stack > .toggle, .xrb-stack > p, .xrb-sidebar-section > h2, .xrb-sidebar-section > label, .xrb-sidebar-section > .toggle, .xrb-sidebar-section > p { margin: 0; }
 .xrb-section-divider { margin-top: 0; padding-top: var(--xrb-space-stack); border-top: 1px solid var(--line); }
 .xrb-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--xrb-space-stack); }

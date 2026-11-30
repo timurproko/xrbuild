@@ -482,6 +482,13 @@ int main() {
         projectionRequest = want ? 1 : 0;
         return;
       }
+      if (bool want = false; decodeSetPause(d, n, &want)) {
+        // Forwarded at once (this runs on the client's reader thread, which holds no channel lock), so the page
+        // holds its frame loop on its next frame instead of after the host's next main-loop pass.
+        const uint8_t value = want ? 1 : 0;
+        chan.publish(channel::kPause, &value, 1);
+        return;
+      }
       PageReport r;
       if (!decodePageFrame(d, n, &r)) return;
       std::lock_guard<std::mutex> g(pageMutex);
@@ -534,6 +541,7 @@ int main() {
     };
     publishView();
     publishProjection();
+    { const uint8_t running = 0; chan.publish(channel::kPause, &running, 1); }
     if (debugShortcut.key) { const uint8_t hidden = 0; chan.publish(channel::kDebugOverlay, &hidden, 1); }
     platformName = sel.platform == "none" ? "" : sel.platform;
     publishPlatform("{}");

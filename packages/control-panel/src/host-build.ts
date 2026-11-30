@@ -75,6 +75,8 @@ export async function resolvedPluginBinDirs(repo: string, workspace: string, inc
 async function nativeBinaries(plugins: ResolvedPlugin[], workspace: string): Promise<{ bins: string[]; problems: string[] }> {
   const bins: string[] = [], problems: string[] = [];
   for (const plugin of plugins) {
+    // A hand-mesh plugin's bin holds its own program, never host provider DLLs: the host must not query it.
+    if (plugin.meta.handMesh) continue;
     if (plugin.nativeProblem) { problems.push(`${plugin.key}: ${plugin.nativeProblem}`); continue; }
     try {
       const bin = plugin.nativeRebuilt ? plugin.binaryRoot : await containedPath(plugin.sourceRoot, 'bin');

@@ -20,7 +20,7 @@ export interface RebuildPresentation {
 export interface RebuildProgressController {
   element:HTMLDialogElement;
   setLogReader(callback:(job:RebuildJob|null,fallback:string)=>string|Promise<string>):void;
-  setRecovery(callbacks:{retry?:()=>unknown;restart?:()=>unknown}):void;
+  setRecovery(callbacks:{retry?:()=>unknown;restart?:()=>unknown;cancel?:(jobId:number)=>unknown}):void;
   render(job:RebuildJob|null,error?:string):RebuildPresentation;
   show(job?:RebuildJob|null,error?:string):void;
   close():void;
@@ -36,3 +36,4 @@ export function updateInPlace(origin?:string,options?:JobInPlaceOptions):Promise
 export function followStartedJobInPlace(origin:string,job:RebuildJob,options?:JobInPlaceOptions):Promise<RebuildJob|null>;
 export interface UpdateRepoStatus {role:'core'|'workspace';available:boolean;reason:string|null;branch:string|null;upstream:string|null;ahead:number;behind:number;dirty:number;checkedMs:number|null;unfinished:boolean;sameAsCore?:boolean}
 export function updateTooltip(status:{core?:UpdateRepoStatus|null;workspace?:UpdateRepoStatus|null}|null,now?:number):string;
+export function autoRestartsAfter(job:RebuildJob|null|undefined):boolean;

@@ -16,6 +16,8 @@ export const MSG_PROJECTION = 6;
 export const MSG_DEBUG_IMAGE = 10;
 export const DEBUG_STREAMS = 8;
 export const MSG_DEBUG_OVERLAY = 18;
+/** u8 paused: the panel holds the page's frame loop while 1. */
+export const MSG_PAUSE = 19;
 export const MSG_PAGE_FRAME = 100;
 export const MSG_SET_VIEW = 101;
 export const MSG_SET_PROJECTION = 103;
@@ -141,8 +143,9 @@ export interface DebugImageMessage extends Header {
 }
 
 export interface DebugOverlayMessage extends Header { visible: boolean }
+export interface PauseMessage extends Header { paused: boolean }
 
-export type HostMessage = DebugOverlayMessage | EyesMessage | HandsMessage | StatusMessage | ViewMessage | ProjectionMessage | DebugImageMessage | PlatformMessage;
+export type HostMessage = PauseMessage | DebugOverlayMessage | EyesMessage | HandsMessage | StatusMessage | ViewMessage | ProjectionMessage | DebugImageMessage | PlatformMessage;
 
 function header(v: DataView): Header {
   return { type: v.getUint8(0), version: v.getUint8(1), seq: v.getUint32(4, true), hostTimeMs: v.getFloat64(8, true) };
@@ -161,6 +164,10 @@ export function decodeMessage(buffer: ArrayBuffer): HostMessage | null {
   if (h.type === MSG_DEBUG_OVERLAY) {
     if (buffer.byteLength !== p + 1 || v.getUint8(p) > 1) return null;
     return { ...h, visible: v.getUint8(p) === 1 };
+  }
+  if (h.type === MSG_PAUSE) {
+    if (buffer.byteLength !== p + 1 || v.getUint8(p) > 1) return null;
+    return { ...h, paused: v.getUint8(p) === 1 };
   }
   if (h.type === MSG_EYES) {
     if (buffer.byteLength < p + 28) return null;

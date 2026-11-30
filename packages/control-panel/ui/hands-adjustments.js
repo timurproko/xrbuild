@@ -1,6 +1,7 @@
 import { commitHandsFields } from './hands-commits.js';
-import { renderField, setFieldError, installNumberSteppers, enhanceHelpText, iconSvg, openFloating, positionFloating, refreshDropdown, openColorPopover, closeColorPopover } from './design-system.js';
+import { renderField, setFieldError, installNumberSteppers, enhanceHelpText, iconSvg, openFloating, positionFloating, openColorPopover, closeColorPopover } from './design-system.js';
 import { menuKeyboard } from './navigation.js';
+import { toast, closeToast } from './toast.js';
 
 export const linearToHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
 export const hexToLinear = hex => [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
@@ -27,9 +28,9 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       <button type="button" class="xrb-icon-button" data-preset-confirm="${section}" aria-label="Save preset" data-app-icon="check" data-no-tooltip></button>
       <button type="button" class="xrb-icon-button" data-preset-cancel="${section}" aria-label="Cancel" data-app-icon="close" data-no-tooltip></button>
     </span>`, { tag: 'div' });
-  // What the skeleton shows is one multi-select; hidden checkboxes stay the saved fields behind it.
   const DISPLAY = { showJoints: 'Joints', showBones: 'Bones', showPinchGrabIndicator: 'Pinch/grab' };
-  const displayField = () => renderField('Display', `<div class="dropdown" data-multi="true" data-display-toggles data-options="${Object.keys(DISPLAY).join('|')}" data-labels='${JSON.stringify(DISPLAY)}'><input type="hidden" data-display-value value="[]"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false">None</button></div>${Object.keys(DISPLAY).map(key => `<input type="checkbox" data-field="appearance.${key}" aria-label="${DISPLAY[key]}" hidden>`).join('')}`);
+  // Shown straight away as checkboxes; each one is an ordinary field and commits on change.
+  const displayField = () => renderField('Display', `<div class="hands-display-toggles" data-display-toggles role="group" aria-label="Display">${Object.keys(DISPLAY).map(key => `<label class="toggle"><input type="checkbox" data-field="appearance.${key}"> ${DISPLAY[key]}</label>`).join('')}</div>`);
   const color = (key, label) => `<span class="xrb-inline-icons"><input type="color" data-field="appearance.${key}" aria-label="${label}" hidden><button type="button" class="xrb-swatch" data-color="appearance.${key}" aria-label="Choose ${label.toLowerCase()}" aria-haspopup="dialog" aria-pressed="true"></button></span>`;
   const resetMenu = (section, label) => `<button type="button" class="xrb-icon-button" id="${prefix}-${section}-settings" data-reset-menu="${section}" aria-label="${label} settings" data-no-tooltip aria-haspopup="menu" aria-controls="${prefix}-${section}-menu" aria-expanded="false">${iconSvg('settings')}</button><div class="menu" id="${prefix}-${section}-menu" role="menu" aria-labelledby="${prefix}-${section}-settings" hidden><button type="button" role="menuitem" data-reset="${section}">Reset to defaults</button></div>`;
   // Transform and Display are tabs in the card's tab bar; each tab's reset menu sits at the bar's end.
@@ -55,10 +56,11 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       ${number('appearance.jointDiameterMm', 'Joint diameter (mm)', 1, 40, 1, '', color('jointColorLinear', 'Joint color'))}
       ${number('appearance.boneDiameterMm', 'Bone diameter (mm)', 1, 30, 1, '', color('boneColorLinear', 'Bone color'))}
       ${number('appearance.opacity', 'Skeleton opacity', 0, 1, .001)}
+      ${number('appearance.shininess', 'Skeleton shininess', 0, 1, .01)}
       ${number('appearance.indicatorDiameterMm', 'Indicator diameter (mm)', 1, 60, 1, '', color('indicatorColorLinear', 'Indicator color'))}
       ${number('appearance.indicatorOpacity', 'Indicator opacity', 0, 1, .01)}
     </section>
-    <div class="xrb-stack" data-recovery hidden><p class="field-error" data-status role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-action="retry">Retry</button><button type="button" class="small" data-action="discard" hidden>Use saved</button></div></div>
+    <div class="xrb-stack hands-adjustments-recovery" data-recovery hidden><p class="field-error" data-status role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-action="retry">Retry</button><button type="button" class="small" data-action="discard" hidden>Use saved</button></div></div>
   </form>`;
   const form = root.querySelector('form'), status = root.querySelector('[data-status]'), recovery = root.querySelector('[data-recovery]');
   const retry = root.querySelector('[data-action="retry"]'), discard = root.querySelector('[data-action="discard"]');
@@ -124,12 +126,21 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     }
     render(); if (saveNow && !conflict) { failure = null; return flush(); }
   }
+  const TOAST_ID = 'hands-adjustments-save';
+  let shownToast = '';
   function buttons() {
     root.dataset.dirty = String(edits.size > 0);
     root.dataset.saving = String(busy);
     const text = failure ?? (retryDelivery ? "Couldn't apply to the running app. Retry or rebuild/relaunch." : '');
+    // Failures show as a toast with the same Retry / Use saved actions; the inline block stays as their hidden state.
     status.textContent = text; recovery.hidden = !text;
     retry.disabled = busy; discard.disabled = busy; discard.hidden = !conflict;
+    const shown = text ? `${text}|${!!conflict}|${busy}` : '';
+    if (shown === shownToast) return;
+    shownToast = shown;
+    if (!text) { closeToast(TOAST_ID); return; }
+    toast({ id: TOAST_ID, title: 'Hand adjustments', message: text, tone: 'err', timeoutMs: 0,
+      actions: [{ label: 'Retry', onClick: () => { if (!retry.disabled) retry.click(); } }, ...(conflict ? [{ label: 'Use saved', onClick: () => { if (!discard.disabled) discard.click(); } }] : [])] });
   }
   function render() {
     for (const field of fields) {
@@ -149,9 +160,6 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       if (state) range.value = edits.get(range.dataset.range)?.value ?? read(state, range.dataset.range);
     }
     for (const reset of tabs.querySelectorAll('[data-reset],[data-reset-menu]')) reset.disabled = !state;
-    const display = root.querySelector('[data-display-toggles]');
-    display.querySelector('[data-display-value]').value = JSON.stringify(Object.keys(DISPLAY).filter(key => root.querySelector(`[data-field="appearance.${key}"]`).checked));
-    display.querySelector('.dropdown-btn').disabled = !state; refreshDropdown(display);
     renderPresets();
     buttons();
   }
@@ -242,16 +250,6 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       const section = preset.dataset.preset;
       if (preset.value === 'default') applySection(section, defaultValue);
       else if (preset.value.startsWith('saved:')) { const found = loadPresets()[section].find(item => `saved:${item.name}` === preset.value); if (found) applySection(section, key => found.values[key]); }
-      return;
-    }
-    if (event.target.matches?.('[data-display-value]')) {
-      // Each changed choice commits through its own field, exactly like the former switches.
-      const on = new Set(JSON.parse(event.target.value || '[]'));
-      for (const key of Object.keys(DISPLAY)) {
-        const box = root.querySelector(`[data-field="appearance.${key}"]`);
-        if (box.checked === on.has(key)) continue;
-        box.checked = on.has(key); edit(box); commit(box);
-      }
       return;
     }
     const field = event.target.closest('[data-field],[data-range]'); if (field && root.contains(field)) commit(field);
@@ -388,5 +386,5 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     updateDelivery(_text, deliveryState, revision, epoch) {
       if (epoch === deliveryEpoch && revision === state?.revision && !edits.size && !busy) { retryDelivery = deliveryState === 'failed'; buttons(); }
     },
-    dispose() { disposed = true; removeEventListener('beforeunload', beforeunload); form.removeEventListener('input', input); form.removeEventListener('change', change); form.removeEventListener('keydown', keydown); form.removeEventListener('submit', submit); root.removeEventListener('click', click); root.removeEventListener('contextmenu', contextmenu); closeColorPopover(); colorMenu.remove(); tabs.removeEventListener('click', click); tabs.removeEventListener('keydown', tabKeydown); if (adopted) tabs.querySelectorAll('[data-tab-action]').forEach(node => node.remove()); else tabs.remove(); if (setup) { setup.hidden = false; setup.removeAttribute('role'); setup.removeAttribute('aria-labelledby'); root.hidden = false; } disposers.reverse().forEach(fn => fn()); root.replaceChildren(); } };
+    dispose() { disposed = true; closeToast(TOAST_ID); removeEventListener('beforeunload', beforeunload); form.removeEventListener('input', input); form.removeEventListener('change', change); form.removeEventListener('keydown', keydown); form.removeEventListener('submit', submit); root.removeEventListener('click', click); root.removeEventListener('contextmenu', contextmenu); closeColorPopover(); colorMenu.remove(); tabs.removeEventListener('click', click); tabs.removeEventListener('keydown', tabKeydown); if (adopted) tabs.querySelectorAll('[data-tab-action]').forEach(node => node.remove()); else tabs.remove(); if (setup) { setup.hidden = false; setup.removeAttribute('role'); setup.removeAttribute('aria-labelledby'); root.hidden = false; } disposers.reverse().forEach(fn => fn()); root.replaceChildren(); } };
 }

@@ -37,3 +37,12 @@ test('appearance mutates drawing only and retains constructor styles when overri
   assert.ok(v.children.slice(0, 3).every(c => c.visible));
   assert.equal(v.children[3].visible, false, 'unused second-hand marker stays hidden');
 });
+
+test('shininess changes only skeleton roughness, and its default keeps the original look', () => {
+  const v = new HandVisual(), roughness = () => [0, 1].map(i => ((v.children[i] as THREE.Mesh).material as THREE.MeshStandardMaterial).roughness);
+  const original = roughness();
+  assert.ok(Math.abs(original[0] - .5) < 1e-9 && Math.abs(original[1] - .1) < 1e-9, 'joints .5 and bones .1 by default');
+  v.applyAppearance({ shininess: 1 }); assert.deepEqual(roughness().map(r => +r.toFixed(3)), [.444, 0]);
+  v.applyAppearance({ shininess: 0 }); assert.deepEqual(roughness(), [1, 1]);
+  v.applyAppearance(); assert.deepEqual(roughness(), original);
+});

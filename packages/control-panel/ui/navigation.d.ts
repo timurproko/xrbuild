@@ -17,7 +17,7 @@ export function renderNavigationMenu(menu:HTMLElement,options:{origin:string;too
 export function renderRemoteUpdate(menu:HTMLElement,status:import('../src/remote-updates.ts').RemoteUpdateStatus|null|undefined,activate:()=>void):void;
 export function isReplacementPanel(previous:{pid?:number;instanceId?:string}|null|undefined,ping:{app?:string;pid?:number;instanceId?:string}|null|undefined):boolean;
 export function replaceActiveDocument(target?:{href:string;replace(url:string):void}):void;
-export function restartPanelInPlace(origin?:string):Promise<void>;
+export function restartPanelInPlace(origin?:string,options?:{force?:boolean}):Promise<'restarted'|'busy'|undefined>;
 export function rebuildHostInPlace(origin?:string):Promise<void>;
 export function updateInPlace(origin?:string):Promise<void>;
 export function menuKeyboard(event:KeyboardEvent,menu:HTMLElement,close:()=>void):void;

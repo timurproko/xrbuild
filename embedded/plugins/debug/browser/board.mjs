@@ -296,6 +296,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     const changed = (live?.channelUrl ?? null) !== (run?.channelUrl ?? null);
     run = live ? { channelUrl: live.channelUrl, name: live.projectName ?? live.projectId } : null;
     client.connect(run?.channelUrl ?? null);
+    client.setPaused(!!live?.paused);
     if (changed && store) renderLibrary();
   };
   const source = events ?? new EventSource('/api/events');

@@ -1,5 +1,5 @@
 /* Product-specific control-panel layout. Shared typography, chrome and components live in design-system.css. */
-body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .run-dock, body.settings-page .stats-dock, body.plugins-page #run-state, body.settings-page #run-state { display: none; }
+body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .run-dock, body.settings-page .stats-dock { display: none; }
 #settings-nav { align-self: start; }
 .settings-module-heading, .settings-owner-heading { position: sticky; top: var(--xrb-workspace-sticky-top); z-index: 3; background: var(--bg); box-shadow: 0 calc(-1 * var(--xrb-workspace-block-start)) 0 var(--bg), 0 var(--xrb-sticky-mask-gap) 0 var(--bg); }
 .settings-owner-heading { justify-content: space-between; width: 100%; }
@@ -50,10 +50,13 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* The publication tag sits centred on the right and keeps the shared job-state colors and animation. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
 .proj .published .state { font-size: .66rem; padding: 2px 8px; }
-.run-dot { display: block; width: 9px; height: 9px; border-radius: 50%; animation: blink 1.4s ease-in-out infinite; }
-.run-dot.launching { background: var(--muted); }  /* grey like the Launching… button */
-.run-dot.running { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
-.run-dot.stopping { background: var(--muted); }  /* grey like the Stopping… button */
+/* Steady while running like the header status; only starting and stopping blink. */
+.run-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
+.run-dot:is(.launching, .stopping) { animation: blink 1.4s ease-in-out infinite; }
+.run-dot.launching { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* the header run status colours: starting yellow, */
+.run-dot.running { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }  /* running green, */
+.run-dot.stopping { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }  /* stopping red, */
+.run-dot.paused { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* paused steady yellow */
 /* A plugin with a badge (not compiled, invalid) carries the same corner bulb in its badge colour, steady. */
 .run-dot.plugin-issue { animation: none; }
 .run-dot.plugin-issue.rebuild { background: var(--rebuild); box-shadow: 0 0 0 3px var(--rebuild-soft); }
@@ -331,7 +334,6 @@ dialog.ask .log { max-height: 200px; }
 /* fps / Hz uses the shared design-system stats dock. */
 .run-dock { display: contents; }
 .run-dock[hidden] { display: none; }
-.run-project { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; }
 
 .publication-fields { display: flex; flex-direction: column; gap: 12px; }
 .publication-block { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }

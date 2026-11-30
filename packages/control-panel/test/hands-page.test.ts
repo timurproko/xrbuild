@@ -15,7 +15,12 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.ok(html.indexOf('id="hands-session-actions"') < html.indexOf('id="hands-provider"'));
   assert.doesNotMatch(html, /hands-save|hands-reload|hands-availability|hands-session-status|hands-previous-session|hands-record/);
   assert.match(html, /id="hands-postprocessing-root" hidden/);
-  assert.doesNotMatch(html, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Pause|Restart|Capture|Calibration/);
+  // The header's maintenance chips (Restart, Rebuild, Update) are shared navigation, not Hands controls.
+  assert.match(html, /<span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>Restart<\/span>/);
+  const handsOwn = html.replace(/<span [^>]*data-maintenance="[a-z]+"[^>]*>[^<]*<\/span>/g, '');
+  assert.doesNotMatch(handsOwn, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Restart|Capture|Calibration/);
+  assert.equal((html.match(/Pause/g) ?? []).length, 1, 'the only Pause is the run control\'s');
+  assert.match(html, /<button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled><\/button>/);
   assert.equal((html.match(/role="tab"/g) ?? []).length, 5, 'only the Setup, Transform, Display, Mesh and Log tabs');
   assert.match(html, /data-tab="appearance"[^>]*>Display<\/button>\s*<button[^>]*data-tab="post"[^>]*>Mesh<\/button>/, 'Mesh follows Display');
   assert.match(html, /<div id="hands-post-panel"[^>]*data-tab-panel="post" hidden>\s*<div id="hands-post-empty" class="empty-note">No plugins installed\.<\/div>/, 'the Mesh tab has the concise shared empty-state wording');
@@ -28,8 +33,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(markup, /aria-label="View options" data-no-tooltip/);
   assert.match(markup, /<section id="hands-viewport"[\s\S]*<section class="xrb-card hands-panel" aria-label="Hand setup and adjustments">[\s\S]*?role="tablist"[\s\S]*?<\/div>\s*<div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source">/, 'setup moved into the single right card after the viewer');
   assert.equal((markup.match(/class="xrb-card hands-panel"/g) ?? []).length, 1);
-  assert.match(markup, /<div class="hands-header-run"><div id="hands-session-actions" class="hands-session-actions"><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
-  assert.match(markup, /<div id="hands-header-status" class="hands-header-status" data-header-status><span id="hands-live-state" class="chip" role="status">not started<\/span><\/div>/);
+  assert.match(markup, /<div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions"><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled><\/button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
   assert.match(live, /document\.getElementById\('hands-start-stop'\) \?\? document\.createElement\('button'\)/);
   assert.match(markup, /<div id="hands-adjustments-root" class="xrb-sidebar-content xrb-stack" hidden><\/div>/, 'adjustments stay hidden until their editor mounts');
   assert.doesNotMatch(markup, /unavailable in this version/);
@@ -37,7 +41,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.doesNotMatch(markup, /hands-view-empty/, 'the viewer carries no centre text');
   assert.match(markup, /data-tab="log"[^>]*>Log<\/button>/);
   assert.match(markup, /<div id="hands-log-panel"[^>]*data-tab-panel="log" hidden>\s*<div id="hands-log-empty" class="empty-note">No log entries yet\.<\/div>\s*<div id="hands-log" class="console" role="log"/, 'diagnostics live in a Log tab, not in Setup');
-  assert.match(markup, /id="hands-view-options" type="hidden" value='\["grid","axes","monitor","object"\]'/, 'axes, the monitor frame and the object show by default');
+  assert.match(markup, /id="hands-view-options" type="hidden" value='\["grid","axes"\]'/, 'grid and axes show by default; the monitor frame and the object start hidden');
   const viewSource = await fs.readFile(path.join(ui, 'hands-view.js'), 'utf8'), gizmo = await fs.readFile(path.join(ui, 'hands-axis-gizmo.js'), 'utf8');
   assert.match(viewSource, /renderer\.render\(scene, camera\); axes\.render\(renderer, camera\);/, 'axes render as a corner widget after the scene');
   assert.doesNotMatch(viewSource, /AxesHelper/);
@@ -124,4 +128,38 @@ test('stale diagnostic tool declarations cannot register or return to navigation
     assert.equal(navigationItems('http://127.0.0.1:5180', [tool]).some(item => item.id === 'old-tool'), false);
     assert.deepEqual(validateToolLinks({ tools: [{ id: 'old-tool', label: 'Retired', url: `http://127.0.0.1:5220${route}` }] }), []);
   }
+});
+
+test('adjustment save failures show as a toast with Retry instead of an inline block', async () => {
+  const ui = path.resolve(import.meta.dirname, '../ui');
+  const [js, css] = await Promise.all(['hands-adjustments.js', 'hands.css'].map(file => fs.readFile(path.join(ui, file), 'utf8')));
+  assert.match(js, /toast\(\{ id: TOAST_ID, title: 'Hand adjustments', message: text, tone: 'err', timeoutMs: 0,/);
+  assert.match(js, /label: 'Retry', onClick: \(\) => \{ if \(!retry\.disabled\) retry\.click\(\); \}/);
+  assert.match(js, /if \(!text\) \{ closeToast\(TOAST_ID\); return; \}/);
+  assert.match(css, /\.hands-adjustments-recovery \{ display: none !important; \}/);
+});
+
+test('a post-processing layer at work shows after its name in Display, and Display hides a running mesh', async () => {
+  const ui = path.resolve(import.meta.dirname, '../ui');
+  const [html, js, post, visual] = await Promise.all([fs.readFile(path.join(ui, 'hands.html'), 'utf8'), fs.readFile(path.join(ui, 'hands.js'), 'utf8'), fs.readFile(path.join(ui, 'hands-postprocessing.js'), 'utf8'), fs.readFile(path.resolve(import.meta.dirname, '../../runtime/src/hand-visual.ts'), 'utf8')]);
+  assert.doesNotMatch(html, /hands-view-activity/, 'no separate viewport label');
+  // Every Display row keeps a badge slot: the mesh row shows the layer's state, the skeleton row the tracking state.
+  assert.match(js, /const badge = choice === 'mesh' \? displayActivity : displayTracking;/);
+  assert.match(js, /\{ const slot = document\.createElement\('span'\); slot\.className = 'hands-display-slot';[^\n]*state\.toggleAttribute\('data-empty', !badge\); slot\.append\(state\)/);
+  assert.match(post, /const shown = !root\.querySelector\('\[data-mesh-layer\]'\)\.hidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
+  assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
+  assert.match(js, /onActivity: activity =>/);
+  const css = await fs.readFile(path.join(ui, 'hands.css'), 'utf8');
+  assert.match(css, /\.hands-display-choices > \.hands-display-check \{[^}]*background: color-mix\(in srgb, var\(--fg\) 5%, transparent\); \}/, 'Display rows are banded across the card');
+  assert.match(css, /\.hands-display-state\[data-tone="neutral"\] \{ background: var\(--surface-2\); color: var\(--muted\); \}/);
+  assert.match(js, /onTracking: tracking =>[^\n]*displayTracking = tracking; renderDisplayChoices\(\);/, 'tracking state from the live controls reaches Display');
+  assert.match(visual, /this\.meshVisual\.update\(surfaces, panel, this\.style\);[\s\S]{0,120}?if \(!this\.displayMesh\) this\.meshVisual\.visible = false;/);
+});
+
+test('the Display box groups the skeleton provider and the short mesh layer name', async () => {
+  const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands.js'), 'utf8');
+  assert.match(js, /\[\['Skeleton', \[\['skeleton', skeletonName\(\), true\]\]\], \.\.\.\(displayLayer \? \[\['Hand mesh',/);
+  const short = (label: string) => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
+  assert.ok(js.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
+  assert.deepEqual(['SOMA hand mesh', 'MANO hand mesh', 'Surface'].map(short), ['SOMA', 'MANO', 'Surface']);
 });

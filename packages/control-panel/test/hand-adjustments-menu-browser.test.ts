@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('workspace presets import once, reload all editors, retain their check and protect Default', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('workspace presets import once, reload all editors, retain their check and list only added presets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const scratch = await fs.mkdtemp(path.join(parent, 'preset-menu-'));
   const port = await freePort(), app = createServer({ repo: path.resolve(import.meta.dirname, '../../..'), workspace: path.join(scratch, 'workspace'), port });
@@ -17,7 +17,7 @@ test('workspace presets import once, reload all editors, retain their check and 
     await withBrowser(async ({ navigate, evaluate, send }) => {
       const url = `http://127.0.0.1:${port}/hands/`;
       const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
-      const open = async () => { await wait(`!document.querySelector('[data-presets-button]').disabled`); await evaluate(`document.querySelector('[data-presets-button]').click()`); await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('[data-preset-id="default"]')`); };
+      const open = async () => { await wait(`!document.querySelector('[data-presets-button]').disabled`); await evaluate(`document.querySelector('[data-presets-button]').click()`); await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('[data-preset-add]')`); };
       const context = async (id: string) => evaluate(`document.querySelector('[data-preset-id="${id}"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:200}))`);
       await navigate(url, `!!document.querySelector('[data-field="sizeFactor"]')?.value`);
       await evaluate(`localStorage.setItem('xrb.hands.presets.v2',JSON.stringify([{name:'Imported',values:{adjust:{sizeFactor:1.2,'offsetMm.x':15}}}]))`);
@@ -26,14 +26,13 @@ test('workspace presets import once, reload all editors, retain their check and 
       await open();
       assert.equal(await evaluate(`import('/design-system.js').then(({iconSvg})=>{const expected=document.createElement('div');expected.innerHTML=iconSvg('presets');return document.querySelector('[data-presets-button]').innerHTML===expected.innerHTML})`), true, 'the Presets button uses the shared stacked-presets icon');
       assert.ok(await evaluate(`Array.from(document.querySelectorAll('[data-preset-name]')).every(row=>{const label=row.children[0].getBoundingClientRect(),check=row.querySelector('.hands-preset-check').getBoundingClientRect(),r=row.getBoundingClientRect();return check.left>=label.right&&r.right-check.right<20})`), 'preset checks reserve the right edge, with no leading check column');
-      assert.equal(await evaluate(`document.querySelector('[data-preset-id="default"] .hands-preset-check svg')!==null`), true);
+      assert.equal(await evaluate(`document.querySelector('[data-preset-id="default"]')`), null, 'the base settings are not a listed preset');
+      assert.equal(await evaluate(`document.querySelector('.hands-presets-menu [aria-checked="true"]')`), null, 'nothing is checked while the base settings apply');
       assert.ok(await evaluate(`(()=>{const b=document.querySelector('[data-presets-button]').getBoundingClientRect(),p=document.querySelector('.hands-panel').getBoundingClientRect(),inset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--card-inline'))-6+1;return Math.abs(p.right-b.right-inset)<1})()`), 'preset icon uses the same trailing inset as Folder/JSON header actions');
       assert.equal(await evaluate(`document.querySelector('#hands-post-empty').textContent`), 'No plugins installed.');
       assert.deepEqual(await evaluate(`(()=>{const r=document.querySelector('.hands-presets-menu').getBoundingClientRect();return [r.left>=0,r.right<=innerWidth,r.top>=0,r.bottom<=innerHeight]})()`), [true, true, true, true]);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-name]')].map(e=>e.dataset.presetName)`), ['Default', 'Imported']);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-name]')].map(e=>e.dataset.presetName)`), ['Imported']);
       assert.equal(await evaluate(`document.querySelector('[data-preset-add]').disabled`), false);
-      await context('default');
-      assert.equal(await evaluate(`document.querySelector('[data-preset-action="rename"]').hidden && document.querySelector('[data-preset-action="delete"]').hidden`), true);
       await evaluate(`window.presetDocumentMarker=true;document.querySelector('.hands-presets-context').hidden=true;document.querySelector('[data-preset-name="Imported"]').click()`);
       await wait(`document.querySelector('[data-field="sizeFactor"]')?.value==='1.2'`);
       assert.equal(await evaluate(`document.querySelector('[data-field="offsetMm.x"]').value`), '15');
@@ -51,6 +50,8 @@ test('workspace presets import once, reload all editors, retain their check and 
       await open(); await wait(`!!document.querySelector('[data-preset-name="Renamed copy"]')`);
       const copy = await evaluate(`document.querySelector('[data-preset-name="Renamed copy"]').dataset.presetId`);
       await context(copy); await evaluate(`document.querySelector('[data-preset-action="delete"]').click()`);
+      assert.equal(await evaluate(`document.querySelector('[data-preset-action="delete"]').textContent`), 'Confirm delete', 'like Debug, deleting asks once more');
+      await evaluate(`document.querySelector('[data-preset-action="delete"]').click()`);
       await wait(`document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
       await open();
       assert.equal(await evaluate(`!!document.querySelector('[data-preset-name="Renamed copy"]')`), false);
@@ -98,7 +99,7 @@ test('workspace presets import once, reload all editors, retain their check and 
       await evaluate(`extra.holder.remove()`);
       await navigate(url, `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
       await open();
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-name]')].map(e=>e.dataset.presetName)`), ['Default', 'Renamed'], 'reload does not import again');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-name]')].map(e=>e.dataset.presetName)`), ['Renamed'], 'reload does not import again');
       await evaluate(`document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);
       assert.equal(await evaluate(`document.querySelector('.hands-presets-menu').hidden`), true);
       await evaluate(`document.querySelector('[data-tab="geometry"]').click();{const field=document.querySelector('[data-field="sizeFactor"]');field.value='1.4';field.dispatchEvent(new Event('input',{bubbles:true}))}`);

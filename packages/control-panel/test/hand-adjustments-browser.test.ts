@@ -30,7 +30,7 @@ test('finished edits autosave, retain exact colors, reset together from the pres
       const input = (field: string, value: unknown, commit = false) => evaluate(`(()=>{const e=document.querySelector('[data-field="${field}"]');${typeof value === 'boolean' ? `e.checked=${value}` : `e.value=${JSON.stringify(String(value))}`};e.dispatchEvent(new Event('${commit ? 'change' : 'input'}',{bubbles:true}));})()`);
       const settled = () => until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.saving==='false' && document.querySelector('#hands-adjustments-root').dataset.dirty==='false'`);
       const set = async (field: string, value: unknown) => { await input(field, value, true); await settled(); };
-      assert.equal(await evaluate(`document.querySelectorAll('#hands-adjustments-root [data-field]').length`), 15);
+      assert.equal(await evaluate(`document.querySelectorAll('#hands-adjustments-root [data-field]').length`), 16, 'Skeleton shininess is the sixteenth field');
       assert.equal(await evaluate(`!!document.querySelector('#hands-adjustments-root .card,[data-action="apply"],[data-action="reload"]')`), false);
       await input('offsetMm.x', 40); await sleep(1100);
       assert.equal(await fs.readFile(file, 'utf8'), bytes, 'unfinished fields never persist, even across a poll');
@@ -61,7 +61,9 @@ test('finished edits autosave, retain exact colors, reset together from the pres
       await set('appearance.jointColorLinear', '#ff0000');
       for (const key of ['boneColorLinear', 'indicatorColorLinear']) await set('appearance.' + key, '#ff0000');
       assert.deepEqual((await readHandsState(core, workspace)).profile.appearance.indicatorColorLinear, [1, 0, 0]);
-      await evaluate(`document.querySelector('[data-presets-button]').click();document.querySelector('[data-preset-reset]').click()`); await settled();
+      await evaluate(`document.querySelector('[data-presets-button]').click()`);
+      await until(evaluate, `!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('.hands-presets-menu [data-preset-reset]')`);
+      await evaluate(`document.querySelector('.hands-presets-menu [data-preset-reset]').click()`); await settled();
       await until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
       state = await readHandsState(core, workspace); assert.deepEqual(state.profile.appearance, HAND_APPEARANCE_DEFAULTS);
       assert.equal(state.profile.sizeFactor, 1, 'one reset restores Transform and Display together'); assert.equal(state.profile.offsetMm.x, 0);

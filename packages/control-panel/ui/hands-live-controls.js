@@ -1,20 +1,19 @@
 import { handsLog, clearHandsLog } from './hands-log.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
-import { setRunButtonLabel, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
-export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider') }) {
+export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider'), onTracking = () => {} }) {
   const root = document.getElementById('hands-session-actions') ?? document.createElement('div');
   root.id = 'hands-session-actions'; root.className = 'hands-session-actions'; root.hidden = false;
   // Adopt the page's Start and status (shown disabled before this loads) so nothing appears or disappears.
   const button = document.getElementById('hands-start-stop') ?? document.createElement('button'), state = document.getElementById('hands-live-state') ?? document.createElement('span'), diagnostic = document.getElementById('hands-log') ?? document.createElement('small');
   diagnostic.id ||= 'hands-live-diagnostic'; diagnostic.hidden = true;
-  button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'xrb-run-button'; state.id = 'hands-live-state'; state.className = 'chip'; state.setAttribute('role', 'status');
-  // Start/Stop is centred in the header and the status chip follows the maintenance chips; diagnostics stay beside the provider.
-  const header = document.getElementById('hands-header-status');
-  root.replaceChildren(button); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
-  if (header) header.replaceChildren(state); else root.append(state);
+  button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'xrb-run-button'; state.id = 'hands-live-state'; state.className = 'xrb-run-status'; state.setAttribute('role', 'status');
+  // Start/Stop and its status form the header's run control; diagnostics stay beside the provider.
+  const pause = document.getElementById('hands-pause') ?? document.createElement('button'); pause.type = 'button'; pause.id = 'hands-pause'; pause.dataset.runPause = '';
+  root.replaceChildren(button, pause, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
   if (!diagnostic.isConnected) (provider.closest('label') ?? provider).before(diagnostic);
   // Diagnostics and reasons become timestamped lines in the Log tab (newest last, bounded), never repeated back to back.
   // Diagnostics and reasons become rows in the Log tab through the shared Hands log.
@@ -30,6 +29,10 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   provider.title = 'Provider changes are saved for the next Start or app launch; the active session is not switched.';
   let status = { phase: 'not-started' }, data = null, supported = true, starting = false, stopping = false, closed = false, polling = false, generation = 0, lastDiagnostic = '', blockedReason = '';
   const rates = document.getElementById('hands-tracking-fps');
+  // Synthetic hands' clip: shown only for that provider, remembered per browser; a change restarts a running session.
+  const animation = document.getElementById('hands-animation') ?? document.createElement('select'), animationField = document.getElementById('hands-animation-field');
+  try { const saved = localStorage.getItem('xrb.hands.syntheticAnimation'); if (saved && [...animation.options].some(o => o.value === saved)) animation.value = saved; } catch { /* storage unavailable */ }
+  const showAnimation = () => { if (animationField) animationField.hidden = provider.value !== 'core/simulated'; };
   function render() {
     if (closed) return;
     lockWidth();
@@ -49,10 +52,14 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     button.disabled = stopping || !cleanupPending && (stoppingNow || !active && (!data || !view?.profile || phase === 'occupied' && !status.takeoverAvailable || !!view?.replaying));
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
-    let label = lifecycleStatusLabel(phase);
-    if (active && status.source && key(status.source) !== provider.value) label += ` · ${status.source.label}`;
-    if (state.textContent !== label) state.textContent = label;
-    state.classList.toggle('warn', ['failed', 'occupied', 'stalled'].includes(phase));
+    // The header is the run's lifecycle; how tracking is going (waiting, no hands, stalled, dropped) shows in Display.
+    const TRACKING = { waiting: ['Waiting', 'busy'], running: ['Running', 'ok'], 'no-hands': ['No hands', 'neutral'], stalled: ['Stalled', 'busy'], rejected: ['Dropped', 'busy'], paused: ['Paused', 'busy'] };
+    const tracking = active && !stoppingNow ? TRACKING[phase] : null;
+    onTracking(tracking ? { text: tracking[0], tone: tracking[1] } : null);
+    let label = lifecycleStatusLabel(tracking ? (phase === 'paused' ? 'paused' : 'running') : phase);
+    const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
+    setRunStatus(state, label, running);
+    setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending });
     const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? status.trackingFps.toFixed(1) : '—';
     if (rates.textContent !== fps) rates.textContent = fps;
     globalThis.xrbRateTone?.(rates, fps, 45, 25);
@@ -67,7 +74,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
       actions: setup ? [{ label: 'Open Setup', onClick: () => setup.click() }] : [] });
   }
   // Provider lifecycle in the Log: one line per start, start confirmation and stop, not per running/no-hands flip.
-  const LIVE = ['waiting', 'running', 'no-hands', 'rejected', 'stalled'];
+  const LIVE = ['waiting', 'running', 'no-hands', 'rejected', 'stalled', 'paused'];
   let lastPhase = 'not-started';
   function logLifecycle(phase) {
     if (phase === lastPhase) return;
@@ -103,11 +110,21 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
       // Works with both reviewed source Save and immediate autosave: never starts a stale picker draft.
       if (key(data.selected) !== provider.value) throw new Error('Wait for the provider choice to save before Start.');
       if (!data.selected) throw new Error('Choose a saved provider before Start.');
-      await session.start({ presetId: data.presetId, provider: data.selected, revision: data.revision, registryRevision: data.registryRevision, ...(takeoverSessionId ? { takeoverSessionId } : {}) });
+      const synthetic = key(data.selected) === 'core/simulated' ? { animation: animation.value || 'still' } : {};
+      await session.start({ presetId: data.presetId, provider: data.selected, revision: data.revision, registryRevision: data.registryRevision, ...synthetic, ...(takeoverSessionId ? { takeoverSessionId } : {}) });
     } catch (error) { if (!closed && own === generation) update({ phase: 'failed', reason: error.message }); }
     finally { if (own === generation) { starting = false; render(); } }
   };
   button.addEventListener('click', click);
+  const animationChanged = async () => {
+    try { localStorage.setItem('xrb.hands.syntheticAnimation', animation.value); } catch { /* storage unavailable */ }
+    if (!session.active || status.source && key(status.source) !== 'core/simulated' || stopping || starting) return;
+    await click(); if (!session.active && !closed) await click();
+  };
+  animation.addEventListener('change', animationChanged);
+  provider.addEventListener('change', showAnimation); showAnimation();
+  const togglePause = () => { if (!pause.disabled && session.active) { session.setPaused(!session.paused); render(); } };
+  pause.addEventListener('click', togglePause);
   const poll = async () => {
     if (closed || polling || starting || stopping || session.active) return; polling = true; const own = generation;
     try {
@@ -123,5 +140,5 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   };
   const timer = setInterval(() => { if (session.active) render(); else void poll(); }, 1000);
   render(); void poll();
-  return { update, dispose() { closed = true; generation++; clearInterval(timer); closeToast('hands-start-blocked'); unsubscribe(); provider.removeEventListener('change', changed); button.removeEventListener('click', click); root.remove(); } };
+  return { update, dispose() { closed = true; generation++; clearInterval(timer); closeToast('hands-start-blocked'); unsubscribe(); provider.removeEventListener('change', changed); button.removeEventListener('click', click); pause.removeEventListener('click', togglePause); animation.removeEventListener('change', animationChanged); provider.removeEventListener('change', showAnimation); root.remove(); } };
 }
