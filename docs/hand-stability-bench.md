@@ -1,0 +1,113 @@
+# Offline hand skeleton stability benchmark
+
+This developer tool compares recorded provider coordinates with **today's SDK defaults**, without changing runtime behavior. The SDK compatibility import resolves to the standalone runtime. There is no device, model, mesh fitter, host or server involved. Recorded provider poses are a reference, **not independent physical/anatomical ground truth**.
+
+## Run
+
+From the repository root, with Node 22+ (no app/native build):
+
+```sh
+node packages/sdk/test/stability-bench.ts --json results.json
+node packages/sdk/test/stability-bench.ts packages/sdk/test/data/touch-2026-10-09.hands --seed 9 --lead 0 --drops 2,5 --json -
+node --test packages/sdk/test/stability.test.ts packages/sdk/test/stability-faults.test.ts packages/sdk/test/stability-bench.test.ts packages/sdk/test/hand-signal.test.ts
+```
+
+The first command prints tables and writes JSON to the requested disposable path. Use an external scratch folder for results; do not commit generated output. `--json -` emits only JSON on stdout, while errors go to stderr and exit nonzero. Without `--json`, the CLI only prints tables. It defaults to exactly the two named existing fixtures. `--help` lists options; invalid/duplicate flags fail. JSON carries a schema version, fixture basename/SHA-256/frame count, seed, effective SDK options, thresholds, units, sample coverage, per-track/per-bone values and every fault schedule/result. Distances in JSON are metres; readable tables convert them to millimetres and CV to percent. Missing/unsupported and degenerate counts remain in JSON.
+
+## Metrics
+
+- Still jitter follows `packages/sdk/test/replay.ts`: index-tip second-difference RMS, `|c - 2b + a|`, over triples spanning at most 50 ms whose newest recorded tip speed is below 0.03 m/s. It is not a standard deviation or frame-rate-independent acceleration metric.
+- Display-time lag error follows that replay definition too: shown index tip versus the interpolated recorded tip at capture time plus a 30 ms default lead. There is no interpolation outside the track or across gaps over 50 ms. Raw holds the capture coordinates; SDK filters and predicts. RMS/P95 are distances, not latency estimates in milliseconds.
+- Bone variation is population standard deviation divided by mean length, computed separately for every continuous hand track and each of the canonical 20 edges (wrist to base plus three finger segments). Only finite, supported, nonzero bones enter CV; unsupported/degenerate counts are explicit. A new ID, handedness change, disappearance, clock reversal or gap over 50 ms splits tracks, so different anatomies cannot inflate one CV. Median/worst summaries do not replace the per-bone results.
+- Joint-angle discontinuities cover the 15 internal finger bends. A jump exceeds `20 degrees + speed * dt / min adjacent bone length` (radians), capped at pi. Speed is the median displacement speed of supported wrist/finger bases, with at least three anchors. This deliberately cannot explain a fingertip spike by that fingertip's own speed. Counts, eligible transitions, magnitude P95/max, excess, unsupported/degenerate counts and speed statistics are reported. This is a heuristic, not an anatomical angle limit: fast articulation can still be flagged.
+
+All sample counts/coverage are explicit. Empty measured sets are null, never convincing zeroes. Bone/angle histories do not cross identity/gap boundaries. Legacy fingertip metrics retain the existing replay's exact track-by-ID semantics for comparability.
+
+## Adding a comparison variant
+
+Test-side `packages/sdk/test/stability.ts` exports `Variant<S>`, `replayVariant`, `baselineMetrics` and `BUILTIN_VARIANTS`. A correction is an explicit-state pure function; it must not mutate its input frame or prior state. It must return a `HandsMessage` retaining identity, scores and capture clock, plus next state. The runner clones inputs and creates fresh SDK/correction state for each run. Correction state resets on roster/chirality changes or discontinuities; a corrector must not transfer learned state between identities. SDK's actual loss/grace behavior is not rewritten by this test adapter; coasting outputs are excluded from metrics.
+
+```ts
+const identity: Variant<number> = {
+  name: 'identity + SDK',
+  sdk: true, // false measures corrected provider frames without SDK processing
+  correction: {
+    initialState: () => 0,
+    step: (frame, state) => ({ frame, state: state + 1 }),
+  },
+};
+const shown = replayVariant(frames, identity, 30);
+const result = baselineMetrics(replayVariant(frames, BUILTIN_VARIANTS[0]), shown, 30);
+```
+
+`provider raw` bypasses HandInput entirely; turning smoothing/prediction off is not equivalent because SDK admission and grace still run. A later refiner can be added before SDK through this seam without changing the metrics or loading plugin/device code. No refiner is included in the initial comparison.
+
+### Multiple configurations as separate columns
+
+Give each configuration a unique `name` and serializable `configuration` metadata. Reuse the same pure function, closing over the selected settings; initial state is independent for every configuration and scenario. Pass the descriptors to `benchmarkRecording(frames, options, variants)` or `benchmarkFiles(files, options, variants)`. For the CLI, `--variants path/to/local-variants.ts` explicitly imports a **trusted local module** exporting a `variants` array and appends it to the two built-ins. Module code runs with normal Node permissions, not in a sandbox; it is not plugin discovery, installation or activation.
+
+For example, a module using your own corrector API can export:
+
+```ts
+import { initialState, correct } from './my-corrector.ts';
+export const variants = [false, true].map((jointLimits) => ({
+  name: `corrector limits ${jointLimits ? 'on' : 'off'}`,
+  sdk: true,
+  configuration: { jointLimits },
+  correction: {
+    initialState,
+    step: (frame, state) => correct(frame, state, { jointLimits }),
+  },
+}));
+```
+
+`correct` here denotes your adapter returning `{ frame, state }`, not a promised API of any parallel module. The table has separate columns for both configurations, and JSON records their names, settings and independent results. The CLI regression test exercises a dummy on/off correction with distinct numerical results.
+
+## Deterministic faults and recovery
+
+`stability-faults.ts` exports `faultSchedules`, `injectFault` and `faultRecovery`. Defaults use seed **12345**, a 32-bit integer PRNG, and independent fresh runs for each of 13 scenarios:
+
+- Fingertip translated exactly **80 mm** in a seeded direction for **1/2/3 frames**.
+- Joint score zero for **1/3/10 frames**, leaving its coordinates clean.
+- Joint score zero with a **2 metre** finite garbage offset for **1/3/10 frames**.
+- Four non-wrist joints of one finger offset together **80 mm** for **1/2/3 frames**.
+- Whole hand translated **80 mm** for **one frame**.
+
+Schedules preserve chosen hand/track/joints, frame indices, times and exact vectors. Eligibility requires contiguous supported target evidence, **100 ms pre-roll**, and **500 ms recovery plus display lead** after the first healthy frame. Missing eligible windows are explicit skipped results, not fabricated data. Different files can have different schedules even with the same seed; every variant of a file receives the same schedule. Fixtures are never changed.
+
+Errors during each injected interval and the post-fault window compare all joints and affected joints against the **untouched recording at display time**. Output coordinates are scored even if output support is false, so zero-score garbage is not hidden. Same-variant excess is Euclidean deviation from the corresponding **clean-output run**, not subtraction of two scalar RMS values. It separates the fault response from ordinary smoothing/prediction lag, while clean-reference errors remain visible.
+
+Recovery is the first of **three consecutive** eligible capture-index samples whose affected-joint deviations from that variant's clean output are all at most **2 mm**, within **500 ms**. Time zero is the first healthy capture after the injected interval. Missing output/reference breaks the good streak and never counts as recovery. Unrecovered means a full clean reference horizon was available without recovery; censored means the reference track ended early. Null recovery time is always accompanied by a status. Recovering promptly does not imply a low clean-reference lag error.
+
+## Measured initial baseline
+
+Measured offline on Node 24.21.0, Windows x64, seed **12345**, lead **30 ms**, drops **1/3/10 frames**, default SDK options. Both fixture hashes and every exact schedule/per-bone result are included in emitted JSON; no runtime tuning was performed. Rig contains **5615 frames**, touch **203 frames** (including no-hand frames).
+
+| Recording / variant | Still RMS mm | Display RMS / P95 mm | Bone CV median / worst % | Angle jumps / eligible | Jump P95 / max deg |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| rig / raw | 0.478 | 6.183 / 14.691 | 7.431 / 19.763 | 4 / 50940 | 48.266 / 48.266 |
+| rig / SDK | 0.291 | 4.502 / 8.968 | 7.728 / 19.677 | 18 / 50927 | 59.661 / 59.661 |
+| touch / raw | 1.332 | 1.730 / 3.362 | 4.396 / 9.718 | 0 / 1200 | n/a |
+| touch / SDK | 0.561 | 2.068 / 4.158 | 4.079 / 9.499 | 0 / 1200 | n/a |
+
+Rig has **1029** still triples and **3389** display comparisons for each variant; touch has **19** and **79**, respectively. The SDK rig angle set excludes 13 unsupported transitions. CV summaries cover all 20 bones per continuous track (7 tracks in rig, 1 in touch), without pooling different tracks' lengths.
+
+All **13 scenarios per recording** were eligible; none was skipped/censored/unrecovered. Raw recovers at **0 ms** for all scenarios because coordinates immediately return to the untouched stream, not because raw resists faults. SDK recovery times below are variant-relative, as defined above:
+
+| Injected fault | Frames | Rig SDK recovery ms | Touch SDK recovery ms |
+| --- | ---: | ---: | ---: |
+| Fingertip 80 mm | 1 | 66.673 | 58.270 |
+| Fingertip 80 mm | 2 | 33.246 | 49.830 |
+| Fingertip 80 mm | 3 | 50.396 | 50.164 |
+| Joint drop, clean coordinates | 1 | 0 | 0 |
+| Joint drop, clean coordinates | 3 | 0 | 0 |
+| Joint drop, clean coordinates | 10 | 0 | 0 |
+| Zero-score 2 m garbage | 1 | 45.851 | 50.203 |
+| Zero-score 2 m garbage | 3 | 116.684 | 142.408 |
+| Zero-score 2 m garbage | 10 | 17.976 | 58.119 |
+| Whole finger 80 mm | 1 | 83.511 | 108.860 |
+| Whole finger 80 mm | 2 | 66.716 | 100.070 |
+| Whole finger 80 mm | 3 | 150.359 | 92.226 |
+| Whole hand 80 mm | 1 | 138.042 | 125.759 |
+
+Important: SDK smoothing improves stillness but does not enforce bone lengths. It slightly worsens touch display error and increases rig angle-jump count under this heuristic. Zero-score clean-coordinate drops have zero fault-induced coordinate deviation; that is not evidence of robust joint imputation. Zero-score garbage is still processed: the maximum SDK affected-joint clean-reference error during these scenarios is **3621.902 mm** in rig and **3618.056 mm** in touch, versus roughly 2000 mm raw. SDK prediction can amplify brief corrupt coordinates. These are synthetic fault responses, not real-device error or mesh failure rates.
