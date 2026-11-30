@@ -126,3 +126,12 @@ test('stale diagnostic tool declarations cannot register or return to navigation
     assert.deepEqual(validateToolLinks({ tools: [{ id: 'old-tool', label: 'Retired', url: `http://127.0.0.1:5220${route}` }] }), []);
   }
 });
+
+test('adjustment save failures show as a toast with Retry instead of an inline block', async () => {
+  const ui = path.resolve(import.meta.dirname, '../ui');
+  const [js, css] = await Promise.all(['hands-adjustments.js', 'hands.css'].map(file => fs.readFile(path.join(ui, file), 'utf8')));
+  assert.match(js, /toast\(\{ id: TOAST_ID, title: 'Hand adjustments', message: text, tone: 'err', timeoutMs: 0,/);
+  assert.match(js, /label: 'Retry', onClick: \(\) => \{ if \(!retry\.disabled\) retry\.click\(\); \}/);
+  assert.match(js, /if \(!text\) \{ closeToast\(TOAST_ID\); return; \}/);
+  assert.match(css, /\.hands-adjustments-recovery \{ display: none !important; \}/);
+});

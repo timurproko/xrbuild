@@ -153,3 +153,5 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 /* The header reaches 6px into the card padding so the x icon lines up with the content edge without overflowing. */
 .hands-mesh-layer > .hands-mesh-layer-header { margin-right: -6px; }
 .hands-mesh-layer.is-off [data-mesh-fields] { opacity: .5; }
+/* Adjustment save failures show as a toast (hands-adjustments.js); this block only carries their state and actions. */
+.hands-adjustments-recovery { display: none !important; }

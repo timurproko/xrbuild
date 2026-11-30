@@ -1,6 +1,7 @@
 import { commitHandsFields } from './hands-commits.js';
 import { renderField, setFieldError, installNumberSteppers, enhanceHelpText, iconSvg, openFloating, positionFloating, openColorPopover, closeColorPopover } from './design-system.js';
 import { menuKeyboard } from './navigation.js';
+import { toast, closeToast } from './toast.js';
 
 export const linearToHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
 export const hexToLinear = hex => [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
@@ -59,7 +60,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       ${number('appearance.indicatorDiameterMm', 'Indicator diameter (mm)', 1, 60, 1, '', color('indicatorColorLinear', 'Indicator color'))}
       ${number('appearance.indicatorOpacity', 'Indicator opacity', 0, 1, .01)}
     </section>
-    <div class="xrb-stack" data-recovery hidden><p class="field-error" data-status role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-action="retry">Retry</button><button type="button" class="small" data-action="discard" hidden>Use saved</button></div></div>
+    <div class="xrb-stack hands-adjustments-recovery" data-recovery hidden><p class="field-error" data-status role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-action="retry">Retry</button><button type="button" class="small" data-action="discard" hidden>Use saved</button></div></div>
   </form>`;
   const form = root.querySelector('form'), status = root.querySelector('[data-status]'), recovery = root.querySelector('[data-recovery]');
   const retry = root.querySelector('[data-action="retry"]'), discard = root.querySelector('[data-action="discard"]');
@@ -125,12 +126,21 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     }
     render(); if (saveNow && !conflict) { failure = null; return flush(); }
   }
+  const TOAST_ID = 'hands-adjustments-save';
+  let shownToast = '';
   function buttons() {
     root.dataset.dirty = String(edits.size > 0);
     root.dataset.saving = String(busy);
     const text = failure ?? (retryDelivery ? "Couldn't apply to the running app. Retry or rebuild/relaunch." : '');
+    // Failures show as a toast with the same Retry / Use saved actions; the inline block stays as their hidden state.
     status.textContent = text; recovery.hidden = !text;
     retry.disabled = busy; discard.disabled = busy; discard.hidden = !conflict;
+    const shown = text ? `${text}|${!!conflict}|${busy}` : '';
+    if (shown === shownToast) return;
+    shownToast = shown;
+    if (!text) { closeToast(TOAST_ID); return; }
+    toast({ id: TOAST_ID, title: 'Hand adjustments', message: text, tone: 'err', timeoutMs: 0,
+      actions: [{ label: 'Retry', onClick: () => { if (!retry.disabled) retry.click(); } }, ...(conflict ? [{ label: 'Use saved', onClick: () => { if (!discard.disabled) discard.click(); } }] : [])] });
   }
   function render() {
     for (const field of fields) {
@@ -376,5 +386,5 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     updateDelivery(_text, deliveryState, revision, epoch) {
       if (epoch === deliveryEpoch && revision === state?.revision && !edits.size && !busy) { retryDelivery = deliveryState === 'failed'; buttons(); }
     },
-    dispose() { disposed = true; removeEventListener('beforeunload', beforeunload); form.removeEventListener('input', input); form.removeEventListener('change', change); form.removeEventListener('keydown', keydown); form.removeEventListener('submit', submit); root.removeEventListener('click', click); root.removeEventListener('contextmenu', contextmenu); closeColorPopover(); colorMenu.remove(); tabs.removeEventListener('click', click); tabs.removeEventListener('keydown', tabKeydown); if (adopted) tabs.querySelectorAll('[data-tab-action]').forEach(node => node.remove()); else tabs.remove(); if (setup) { setup.hidden = false; setup.removeAttribute('role'); setup.removeAttribute('aria-labelledby'); root.hidden = false; } disposers.reverse().forEach(fn => fn()); root.replaceChildren(); } };
+    dispose() { disposed = true; closeToast(TOAST_ID); removeEventListener('beforeunload', beforeunload); form.removeEventListener('input', input); form.removeEventListener('change', change); form.removeEventListener('keydown', keydown); form.removeEventListener('submit', submit); root.removeEventListener('click', click); root.removeEventListener('contextmenu', contextmenu); closeColorPopover(); colorMenu.remove(); tabs.removeEventListener('click', click); tabs.removeEventListener('keydown', tabKeydown); if (adopted) tabs.querySelectorAll('[data-tab-action]').forEach(node => node.remove()); else tabs.remove(); if (setup) { setup.hidden = false; setup.removeAttribute('role'); setup.removeAttribute('aria-labelledby'); root.hidden = false; } disposers.reverse().forEach(fn => fn()); root.replaceChildren(); } };
 }
