@@ -15,6 +15,6 @@
 
 ## 3. Readable and machine-readable benchmark output
 
-- [ ] 3.1 Add the explicit offline CLI with both fixture defaults, seed/lead/dropout options, a readable comparison table and versioned JSON; focused CLI tests check valid options, nonzero invalid-option errors and deterministic parseable output consistent with the table.
-- [ ] 3.2 Document runnable commands, per-bone/fault result interpretation and measured raw-versus-SDK baseline numbers for both fixtures; execute the benchmark after approval and preserve reproducible JSON outside tracked source.
-- [ ] 3.3 Run only the new focused benchmark tests and packages/sdk/test/hand-signal.test.ts; record exact commands/results and baseline values in the implementation handoff without changing runtime files or waiting for CI.
+- [x] 3.1 Add the explicit offline CLI with both fixture defaults, seed/lead/dropout options, a readable comparison table and versioned JSON; focused CLI tests check valid options, nonzero invalid-option errors and deterministic parseable output consistent with the table.
+- [x] 3.2 Document runnable commands, per-bone/fault result interpretation and measured raw-versus-SDK baseline numbers for both fixtures; execute the benchmark after approval and preserve reproducible JSON outside tracked source.
+- [x] 3.3 Run only the new focused benchmark tests and packages/sdk/test/hand-signal.test.ts; record exact commands/results and baseline values in the implementation handoff without changing runtime files or waiting for CI.

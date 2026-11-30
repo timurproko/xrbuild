@@ -124,6 +124,10 @@ or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/na
 and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
 generated OpenSpec changes with the shared workflow's pinned OpenSpec, read from `XRB_WORKFLOW_HOME` or `~/.workflow`.
 
+The [offline hand stability benchmark](hand-stability-bench.md) compares recorded raw and SDK poses, all 20 bone
+length variations, angle jumps and seeded fault recovery. It emits tables/JSON and accepts extra pure correction
+variants, including independently configured columns, without changing runtime behavior or starting devices.
+
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.
 Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--input=`, `--platform=`,

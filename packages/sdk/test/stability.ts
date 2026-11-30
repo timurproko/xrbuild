@@ -22,6 +22,8 @@ export interface Variant<S = unknown> {
   name: string;
   sdk: boolean;
   options?: HandInputOptions;
+  /** Serializable settings distinguish configurations of the same correction function. */
+  configuration?: Record<string, unknown>;
   correction?: Correction<S>;
 }
 export const BUILTIN_VARIANTS: Variant[] = [{ name: 'provider raw', sdk: false }, { name: 'SDK defaults', sdk: true }];
