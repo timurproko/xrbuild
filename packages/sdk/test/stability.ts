@@ -15,7 +15,8 @@ export interface AnatomyEvidence {
   revision:number; updateCaptureTimeMs:number|null; changedDimensions:readonly number[];
   stages:readonly string[];
   updates?:readonly {readonly dimension:number;readonly kind:string;readonly oldLengthM:number;readonly newLengthM:number;
-    readonly oldBase:readonly number[]|null;readonly newBase:readonly number[]|null;readonly evidenceCount:number;readonly evidenceSpanMs:number;readonly quality:number}[];
+    readonly oldBase:readonly number[]|null;readonly newBase:readonly number[]|null;readonly targetLengthM?:number;
+    readonly shrinkBaselineQuality?:number|null;readonly evidenceCount:number;readonly evidenceSpanMs:number;readonly quality:number}[];
 }
 export interface PoseHand { id: number; handedness: number; keypoints: Vec3[]; supported: boolean[]; anatomy?:AnatomyEvidence }
 export interface PoseFrame { t: number; hands: PoseHand[] }

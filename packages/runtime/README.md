@@ -77,24 +77,32 @@ An early seed needs four samples spanning 50 ms, MAD at most max(2 mm, 8%); fina
 150 ms, MAD at most max(1 mm, 3%). At least 75% of samples and the current sample must be within three MAD-gate
 widths of the median. Palm-vector dispersion is checked too. A single outlier neither freezes size nor clears
 unrelated evidence. Unseen dimensions continue learning; finalized dimensions can be re-estimated only through
-sustained acceptance. A **median** discrepancy of at least max(2 mm, 8%) needs eight consistent admitted samples
+sustained acceptance. A scalar **median** or sustained palm-base **direction** discrepancy of at least max(2 mm, 8%) needs eight consistent admitted samples
 spanning 250 ms, gaps at most 150 ms, a current inlier within 75 ms and a 1-s per-dimension cooldown. The median
-trigger prevents noise's upper tail alone from causing growth. Samples favor the best endpoint-support band
+trigger prevents noise's upper tail alone from causing growth. Palm direction compares vectors at the active
+radius, independent of length; at least 75% of inliers must project beyond the discrepancy threshold toward the
+median direction. Thus equal-length wrong-direction bases can recover without turning radial noise into a
+vector trigger. Samples favor the best endpoint-support band
 (top-quartile quality minus 0.1); the target is its consistent length upper quartile, not a single maximum.
 Re-estimation changes length/base displacement at most 25% of the active length per event. Initial seed/final
 refinement allows at most 50% per event and a separate 100-ms cooldown, so varied hands can seed early without
-an arbitrary one-window jump. Residual differences below the 2-mm/8% trigger can remain after a bounded step.
+an arbitrary one-window jump. Residual differences below the 2-mm/8% initial trigger can remain, except that
+an already-authorized multi-step shrink may finish its target inside this trigger deadband.
 
 A robust good-support final window (quality at least 0.65) protects its measured high-water length. Shrink cannot
 cross that high-water value, and re-estimated shrink additionally needs twelve consistent samples spanning
-500 ms, quality at least 0.65 and a 0.1 quality improvement over the last acceptance. This can correct an
+500 ms, quality at least 0.65 and an initial 0.1 quality improvement over the pre-correction acceptance.
+An accepted shrink target retains that baseline across bounded steps; every continuation still needs fresh
+sustained evidence consistent with the same target, quality within 0.05 of its accepted evidence, cooldown and
+high-water protection. Updating the current quality cannot demand an impossible further confidence increase
+at each step. The pending authorization retires on completion or a superseding accepted correction. This can correct an
 unprotected lower-quality overestimate but cannot shrink a longer good-support measurement merely because a
 later view looks shorter. Best support and robust upper length are only **foreshortening proxies**: panel joints
 supply no optical-view/occlusion truth, and a confidently biased measurement can still protect a wrong length.
 `state.calibrated` means all 20 dimensions finalized, not that a partial hand has learned nothing.
 `calibrationDiagnostics` exposes revision, accepted update capture time (null otherwise), seeded/finalized/changed
 dimension indices, stages, admission and sample counts. Each accepted event's `updates` includes kind, dimension,
-old/new length and base vector, evidence count, inlier span and quality. Dimensions use bone order (joint index
+old/new length and base vector, accepted target length, shrink authorization baseline, evidence count, inlier span and quality. Dimensions use bone order (joint index
 minus one). Every active anatomy change increments revision; active lengths stay fixed between accepted events.
 Stage-only acceptance can retain the same revision and old/new value; it still has explicit evidence diagnostics.
 Updates refit the current geometry, omit old-anatomy priors, clear affected velocities and restart noise innovations
