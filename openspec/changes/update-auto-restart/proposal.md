@@ -18,6 +18,7 @@ After an Update that changes loaded code, the panel shows "Updated, restart need
 - The Hands Display tab gains Skeleton shininess, which makes the skeleton glossier or more matte in the preview and in running apps.
 - The Hands provider list offers Synthetic hands: two still hands in an open pose, with no device, for adjusting how hands look.
 - Every run control gains Pause: a native app or Debug run holds its frame loop with the last frame on screen, and Hands freezes its preview while acquisition continues; the button stays pressed while paused and responds on the click.
+- The Hands preset menu works like Debug's: it lists only presets the person added, with no permanent Default entry; the base settings apply when none is selected.
 - Workspace sidebar scrollbars sit in the sidebar's side padding instead of over the list items.
 - The Hands Display widget shows a mesh layer whose prerequisites are not installed as disabled and unchecked, and the host never queries a hand-mesh plugin's folder for provider DLLs.
 

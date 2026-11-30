@@ -59,3 +59,8 @@
 - [ ] 9.1 Add host pause messages (panel to host, retained host to page) and a runtime frame gate that holds animation frames while paused.
 - [ ] 9.2 Add a run pause route and paused run state, reset by every new or ended run.
 - [ ] 9.3 Add a pressed Pause button to every run control, freeze the Hands preview while paused and show the paused status.
+
+## 10. Hands presets like Debug
+
+- [ ] 10.1 List only added Hands presets, keep the base settings first and unlisted, and confirm deletes.
+- [ ] 10.2 Omit the menu's leading separator when no presets exist yet.

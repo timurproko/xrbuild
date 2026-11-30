@@ -29,6 +29,12 @@ export async function importBrowserPresets(api = request, storage = globalThis.l
   // Failed imports keep their browser copy so retry never loses authored values.
   storage.removeItem(PRESETS_KEY); storage.removeItem(LEGACY_KEY);
 }
+/**
+ * The base Hands settings (stored as preset "default") are what applies with no preset selected; like Debug, the menu
+ * lists only presets the person added, so none are listed until one is added and every listed one can be deleted.
+ */
+export const BASE_PRESET = 'default';
+export const listedPresets = data => ({ ...data, presets: data.presets.filter(p => p.id !== BASE_PRESET) });
 /** Workspace persistence adapter; the shared menu owns presentation, never editor write queues. */
 export function mountHandsPresets(tabs, providers, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {} } = {}) {
   const slot = tabs.ownerDocument.createElement('span'); slot.className = 'hands-tab-action xrb-tab-action hands-presets'; tabs.append(slot);
@@ -36,16 +42,17 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
   let importing=null,imported=false;
   const ensureImported=()=>{if(imported)return Promise.resolve();return importing??=importBrowserPresets(api,storage).then(()=>{imported=true;}).finally(()=>{importing=null;});};
   const menu = mountPresetMenu(slot, {
-    classPrefix: 'hands', protectedId: 'default', onSelected, onError: fail,
-    load: async () => { await ensureImported(); return api(); },
+    classPrefix: 'hands', confirmDelete: true, onSelected, onError: fail,
+    load: async () => { await ensureImported(); return listedPresets(await api()); },
     mutate: async (operation, args, state) => {
       await beforeChange();
       const revision = state.revision;
-      if (operation === 'select') return api('PUT', '/selected', { id: args.id, revision });
-      if (operation === 'reorder') { const order = state.presets.map(p => p.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); return api('PUT', '/order', { order, revision }); }
-      if (operation === 'rename') return api('PATCH', `/${args.id}`, { name: args.name, revision });
-      if (operation === 'delete') return api('DELETE', `/${args.id}`, { revision });
-      return api('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : state.selected, revision });
+      if (operation === 'select') return listedPresets(await api('PUT', '/selected', { id: args.id, revision }));
+      // The base settings stay first, so deleting the selected preset returns to them.
+      if (operation === 'reorder') { const order = state.presets.map(p => p.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); return listedPresets(await api('PUT', '/order', { order: [BASE_PRESET, ...order], revision })); }
+      if (operation === 'rename') return listedPresets(await api('PATCH', `/${args.id}`, { name: args.name, revision }));
+      if (operation === 'delete') return listedPresets(await api('DELETE', `/${args.id}`, { revision }));
+      return listedPresets(await api('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : state.selected, revision }));
     },
     reset: async () => {
       // Stage all sections before yielding; their shared writer drains revisions in order.

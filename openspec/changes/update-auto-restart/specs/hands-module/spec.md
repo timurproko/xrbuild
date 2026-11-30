@@ -22,6 +22,22 @@ Each numeric adjustment SHALL have its label above one row with a number input o
 - **WHEN** adjustments are displayed in light or dark at the normal panel width or in a 320-pixel-wide panel
 - **THEN** each number and slider remain beside one another, color swatches stay at their row end, and the content requires no horizontal scrolling
 
+### Requirement: Permanent Default preset
+
+Hands SHALL always keep its base settings: the workspace's existing global skeleton provider, Transform, Display and Mesh values, which apply whenever no added preset is selected. Like Debug, the preset menu SHALL list only presets the person added, so it lists none until one is added; every listed preset SHALL be renamable, reorderable and deletable with a confirmation, and deleting the selected preset SHALL return to the base settings. The base settings SHALL NOT be renamed, deleted or listed. Introducing presets SHALL NOT rewrite or move those existing values.
+
+#### Scenario: Existing workspace
+- **WHEN** a workspace with saved Hands values is opened after this change
+- **THEN** the base settings apply with nothing checked in the preset menu, showing exactly those values, and no file is rewritten by opening the page
+
+#### Scenario: Base settings cannot be removed
+- **WHEN** a rename or delete is requested for the base settings
+- **THEN** it is refused and the base settings are unchanged
+
+#### Scenario: No presets yet
+- **WHEN** the person opens the preset menu before adding any preset
+- **THEN** it offers only Add preset and Reset to defaults
+
 ## ADDED Requirements
 
 ### Requirement: Skeleton shininess
