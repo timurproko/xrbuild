@@ -250,6 +250,10 @@ export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null }
   if (phase === 'starting' && pageFps != null) return 'running';
   return ({ 'not-started': 'not started', starting: 'starting', waiting: 'waiting', running: 'running', 'no-hands': 'no hands', rejected: 'observation dropped', stalled: 'stalled', stopping: 'stopping', stopped: 'stopped', failed: 'failed', cleanup: 'cleanup', occupied: 'busy' })[phase] ?? 'not started';
 }
+/** The run status tone from its lowercase lifecycle caption: live, busy, stopping, warn, err or idle. */
+export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/.test(text)?'live':/^(starting|cleanup)\b/.test(text)?'busy':/^stopping\b/.test(text)?'stopping':/^failed\b/.test(text)?'err':/^(busy|stalled|observation dropped)\b/.test(text)?'warn':'idle';}
+/** Writes a run control's status caption and tone; the full caption is the hover text when it is truncated. */
+export function setRunStatus(element,label){const text=String(label??'');if(element.textContent!==text)element.textContent=text;element.dataset.tone=runStatusTone(text);if(element.title!==text)element.title=text;}
 /** Start/Stop style buttons: a play or stop icon before the label; textContent stays the label. */
 export function setRunButtonLabel(button,label){const icon=/^stop/i.test(label)?'stop':/^(start|take over)/i.test(label)?'play':'reset';const text=String(label).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));button.innerHTML=`${iconSvg(icon)}<span class="xrb-visually-hidden">${text}</span>`;button.classList.add('xrb-run-button');button.setAttribute('aria-label',String(label));button.dataset.tooltip=String(label);}
 export function mountSidebarSplitter(grid,{key='xrb.sidebar.width',min=null}={}){

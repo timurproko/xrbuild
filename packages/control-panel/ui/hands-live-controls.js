@@ -1,7 +1,7 @@
 import { handsLog, clearHandsLog } from './hands-log.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
-import { setRunButtonLabel, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
 export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider') }) {
@@ -10,11 +10,9 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   // Adopt the page's Start and status (shown disabled before this loads) so nothing appears or disappears.
   const button = document.getElementById('hands-start-stop') ?? document.createElement('button'), state = document.getElementById('hands-live-state') ?? document.createElement('span'), diagnostic = document.getElementById('hands-log') ?? document.createElement('small');
   diagnostic.id ||= 'hands-live-diagnostic'; diagnostic.hidden = true;
-  button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'xrb-run-button'; state.id = 'hands-live-state'; state.className = 'chip'; state.setAttribute('role', 'status');
-  // Start/Stop is centred in the header and the status chip follows the maintenance chips; diagnostics stay beside the provider.
-  const header = document.getElementById('hands-header-status');
-  root.replaceChildren(button); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
-  if (header) header.replaceChildren(state); else root.append(state);
+  button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'xrb-run-button'; state.id = 'hands-live-state'; state.className = 'xrb-run-status'; state.setAttribute('role', 'status');
+  // Start/Stop and its status form the header's run control; diagnostics stay beside the provider.
+  root.replaceChildren(button, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
   if (!diagnostic.isConnected) (provider.closest('label') ?? provider).before(diagnostic);
   // Diagnostics and reasons become timestamped lines in the Log tab (newest last, bounded), never repeated back to back.
   // Diagnostics and reasons become rows in the Log tab through the shared Hands log.
@@ -51,8 +49,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     if (!blockedReason) closeToast('hands-start-blocked');
     let label = lifecycleStatusLabel(phase);
     if (active && status.source && key(status.source) !== provider.value) label += ` · ${status.source.label}`;
-    if (state.textContent !== label) state.textContent = label;
-    state.classList.toggle('warn', ['failed', 'occupied', 'stalled'].includes(phase));
+    setRunStatus(state, label);
     const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? status.trackingFps.toFixed(1) : '—';
     if (rates.textContent !== fps) rates.textContent = fps;
     globalThis.xrbRateTone?.(rates, fps, 45, 25);

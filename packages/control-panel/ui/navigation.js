@@ -98,7 +98,7 @@ export function renderRemoteUpdate(menu, status, activate) {
   let chip = header.querySelector('[data-maintenance="update"]');
   if (!chip) {
     chip = menu.ownerDocument.createElement('span');chip.className = 'chip update';chip.dataset.maintenance = 'update';
-    (header.querySelector('[data-header-status]') ?? header.querySelector('.spacer'))?.before(chip);
+    (header.querySelector('[data-header-status]') ?? header.querySelector('.spacer') ?? header.querySelector('.xrb-run-control'))?.before(chip);
     if (!chip.isConnected) header.append(chip);
     orderMaintenanceLabels(header);
   }

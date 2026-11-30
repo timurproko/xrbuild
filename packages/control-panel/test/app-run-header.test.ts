@@ -23,3 +23,15 @@ test('every page other than Apps mounts the running app header',async()=>{
   assert.match(css,/body\[data-app-run="active"\]:not\(\[data-hands-session="live"\]\)/);
   assert.match(panel,/case 'GET run\/state':\s*\/\/[^\n]*\n\s*sendJson\(res, 200, this\.runner\.state\(\)\);/);
 });
+
+test('run controls pair Start/Stop with a fixed-width status whose tone follows the lifecycle',async()=>{
+  const {runStatusTone}=await import('../ui/design-system.js');
+  assert.deepEqual(['running','no hands','waiting','starting','stopping','failed','busy','stalled','not started','stopped','running · Launcher'].map(runStatusTone),
+    ['live','live','live','busy','stopping','err','warn','warn','idle','idle','live']);
+  const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');
+  assert.match(css,/\.xrb-run-status \{ display: block; width: 8\.75rem;/);
+  assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
+  const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/style.css'),'utf8');
+  assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--err\);/);
+  assert.match(css,/\.xrb-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
+});

@@ -17,8 +17,7 @@
     <span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>restart</span>
     <span id="host-chip" class="chip" data-maintenance="rebuild" hidden>rebuild</span>
     <span id="update-chip" class="chip update" data-maintenance="update" hidden>update</span>
-    <span id="debug-live-state" class="chip" role="status" data-header-status hidden></span>
-    <div class="debug-header-run"><button type="button" id="debug-start-stop" class="xrb-run-button" aria-label="Start" disabled><span class="xrb-visually-hidden">Start</span></button></div>
+    <div class="debug-header-run xrb-run-control"><button type="button" id="debug-start-stop" class="xrb-run-button" aria-label="Start" disabled><span class="xrb-visually-hidden">Start</span></button><span id="debug-live-state" class="xrb-run-status" role="status" hidden></span></div>
   </header>
   <main class="xrb-workspace-layout">
     <div id="debug-loading" data-page-loading hidden class="xrb-loading-card" role="status" aria-labelledby="debug-loading-title"><div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3 id="debug-loading-title">Loading</h3><p class="muted">The page will show when it is ready.</p></div></div></div>

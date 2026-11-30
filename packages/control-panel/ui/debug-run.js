@@ -1,4 +1,4 @@
-import { setRunButtonLabel, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 import { followStartedJobInPlace } from './rebuild-dialog.js';
 
 /** Explicit background diagnostics only. Never reads or launches the Apps selection. */
@@ -28,8 +28,7 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
     if (badge) {
       const occupied = state?.blocked && state.state.phase !== 'idle' && !state.owned;
       badge.hidden = !state && !pending;
-      badge.textContent = occupied ? 'busy' : lifecycleStatusLabel(pending ?? state?.state.phase, { startedMs: state?.state.startedMs });
-      badge.classList.toggle('warn', !!occupied);
+      setRunStatus(badge, occupied ? 'busy' : lifecycleStatusLabel(pending ?? state?.state.phase, { startedMs: state?.state.startedMs }));
     }
   };
   const refresh = async () => {

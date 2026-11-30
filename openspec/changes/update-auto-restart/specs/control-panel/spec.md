@@ -105,3 +105,12 @@ The Hands Display widget SHALL show the active mesh layer's choice disabled and 
 
 - **WHEN** the selected mesh layer shows Install and a Prerequisite badge
 - **THEN** its Display checkbox is disabled and unchecked, the count includes only drawable choices, and Skeleton stays selectable
+
+### Requirement: One run control per header
+
+Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so the status no longer follows the maintenance labels and neither part moves as the state changes. The status SHALL be coloured yellow while starting, green while running, red while stopping or failed and muted when idle, and the running app's dot in the Apps list SHALL use the same colours.
+
+#### Scenario: Starting an app
+
+- **WHEN** the person presses Start
+- **THEN** the control's status reads starting in yellow, then running in green, without the control changing size or position, and the app's list dot follows the same colours

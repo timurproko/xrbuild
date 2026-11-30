@@ -1,5 +1,5 @@
 // The running app's status and Stop in the header of every page other than Apps, so an app can be stopped from anywhere.
-import { setRunButtonLabel, lifecycleStatusLabel } from './design-system.js';
+import { setRunButtonLabel, setRunStatus, lifecycleStatusLabel } from './design-system.js';
 
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */
 export const DEBUG_RUN_ID = 'debug:background';
@@ -18,24 +18,23 @@ export function appRunPresentation(run) {
 
 export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, intervalMs = 1000, document: doc = globalThis.document } = {}) {
   if (!header || header.querySelector('[data-app-run-header]')) return () => {};
-  const chip = doc.createElement('span');
-  chip.className = 'chip'; chip.setAttribute('role', 'status'); chip.dataset.appRunHeader = 'status'; chip.hidden = true;
+  // The same run control as each page's own: Stop and the app's status in one centred pill.
   const slot = doc.createElement('div');
-  slot.className = 'xrb-header-app-run'; slot.dataset.appRunHeader = 'control'; slot.hidden = true;
+  slot.className = 'xrb-run-control'; slot.dataset.appRunHeader = 'control'; slot.hidden = true;
   const button = doc.createElement('button');
-  button.type = 'button'; setRunButtonLabel(button, 'Stop'); slot.append(button);
-  (header.querySelector('[data-header-status]') ?? header.querySelector('.spacer'))?.before(chip);
-  if (!chip.isConnected) header.append(chip);
+  button.type = 'button'; setRunButtonLabel(button, 'Stop');
+  const chip = doc.createElement('span');
+  chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status');
+  slot.append(button, chip);
   header.append(slot);
 
   let run = null, stopping = false, disposed = false, polling = false;
   const render = () => {
     const view = appRunPresentation(run);
     doc.body.dataset.appRun = view ? 'active' : '';
-    chip.hidden = slot.hidden = !view;
+    slot.hidden = !view;
     if (!view) return;
-    const text = `${view.status} · ${view.name}`;
-    if (chip.textContent !== text) chip.textContent = text;
+    setRunStatus(chip, `${view.status} · ${view.name}`);
     button.dataset.tooltip = view.tooltip; button.setAttribute('aria-label', view.tooltip);
     button.disabled = stopping || view.disabled;
   };
@@ -61,5 +60,5 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   const onVisible = () => { if (doc.visibilityState === 'visible') void refresh(); };
   doc.addEventListener('visibilitychange', onVisible);
   void refresh();
-  return () => { disposed = true; clearInterval(timer); doc.removeEventListener('visibilitychange', onVisible); chip.remove(); slot.remove(); delete doc.body.dataset.appRun; };
+  return () => { disposed = true; clearInterval(timer); doc.removeEventListener('visibilitychange', onVisible); slot.remove(); delete doc.body.dataset.appRun; };
 }

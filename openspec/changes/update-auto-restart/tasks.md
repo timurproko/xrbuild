@@ -26,3 +26,8 @@
 - [ ] 4.2 Wrap a hand layer's Install and state badge below its title in a narrow sidebar, keeping the switch and remove on the title row.
 - [ ] 4.3 Place workspace sidebar scrollbars in the sidebar's side padding.
 - [ ] 4.4 Disable an unready mesh layer's choice in the Hands Display widget.
+
+## 5. Start/Stop and its status are one run control
+
+- [ ] 5.1 Add a shared fixed-width run control pairing the run button with a coloured lifecycle status.
+- [ ] 5.2 Use it on Apps, Hands, Debug and the running-app header, and colour the Apps list run dot the same way.

@@ -40,7 +40,6 @@ body:not([data-hands-session="live"]) #hands-stats { display: none; }
 .hands-session-actions[hidden] + .hands-tool-separator { display: none; }
 /* The session status sits in the middle of the header. */
 /* The session status follows the maintenance chips; Start/Stop is centred in the header, as on Apps. */
-.hands-header-status { display: flex; }
 /* Fullscreen idle: toolbar, Display card and cursor fade away; any mouse or key input brings them back. */
 /* Start/Stop sits at the viewer's top centre while fullscreen (it lives in the header otherwise). */
 .hands-view-run { position: absolute; z-index: 2; top: calc(var(--xrb-space-stack) - 3px); left: 50%; transform: translateX(-50%); display: flex; }
@@ -65,7 +64,6 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 .hands-display-chevron::after { content: ""; display: block; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 .hands-display-widget[data-collapsed] .hands-display-chevron::after { transform: translateY(1px) rotate(-135deg); }
 .hands-display-widget[data-collapsed] .hands-display-choices { display: none; }
-.hands-header-run { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; }
 .hands-view-tools > .dropdown { width: auto; }
 .hands-viewport .xrb-media-empty { pointer-events: none; }
 .hands-view-error { position: absolute; bottom: var(--xrb-space-stack); left: var(--xrb-space-stack); right: var(--xrb-space-stack); }
