@@ -12,6 +12,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { LineSplitter, stripAnsi } from './jobs.ts';
+import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { CursorStyle } from '../../runtime/src/cursor-style.ts';
 
@@ -78,6 +79,8 @@ export interface PreviewRequest {
   devEnv?: Record<string, string>;
   devEnvIsolated?: boolean;
   flat?: boolean;
+  /** dev mode: mirror the core runtime package (source) into the project's vendored runtime copy (target) while the dev server runs */
+  liveRuntime?: { source: string; target: string };
 }
 
 export interface RunRequest {
@@ -107,6 +110,8 @@ export interface RunRequest {
   /** Treat devEnv as the complete environment instead of inheriting ambient configuration. */
   devEnvIsolated?: boolean;
   flat?: boolean;
+  /** dev mode: mirror the core runtime package (source) into the project's vendored runtime copy (target) while the dev server runs */
+  liveRuntime?: { source: string; target: string };
   /** true when 2D also controls the display session; false for the desktop mono display */
   switchView?: boolean;
   cameraView?: boolean;
@@ -313,6 +318,7 @@ export class HostRunner extends EventEmitter {
   private preview: ChildProcess | null = null;
   private previewStopping = false;
   private dev: ChildProcess | null = null;
+  private runtimeMirror: RuntimeMirror | null = null;
   private log: string[] = [];
   private s: RunState = { projectId: null, mode: null, flat: false, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'idle', pid: null, startedMs: null, channelUrl: null, devUrl: null, status: null, last: null, warning: null, foreign: [] };
 
@@ -385,6 +391,12 @@ export class HostRunner extends EventEmitter {
       await sleep(300);
     }
     this.set({ devUrl });
+    if (req.liveRuntime) {
+      // Core runtime edits (UI kit, SDK) reach this dev server live; the mirror ends with the dev server.
+      this.addLog(`[panel] live core runtime: ${req.liveRuntime.source} -> ${req.liveRuntime.target}`);
+      const mirror = this.runtimeMirror = mirrorRuntime({ ...req.liveRuntime, log: (line) => this.addLog(line) });
+      this.dev!.once('close', () => { mirror.stop(); if (this.runtimeMirror === mirror) this.runtimeMirror = null; });
+    }
     return devUrl;
   }
 
@@ -550,6 +562,7 @@ export class HostRunner extends EventEmitter {
   }
 
   private stopDev(): void {
+    this.runtimeMirror?.stop(); this.runtimeMirror = null;
     if (this.dev?.pid && this.dev.exitCode === null) void this.kill(this.dev.pid, true);
     this.dev = null;
   }

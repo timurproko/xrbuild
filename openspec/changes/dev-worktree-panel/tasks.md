@@ -2,15 +2,15 @@
 
 ## 1. Embedded dev runs follow core runtime edits live
 
-- [ ] 1.1 Add a runtime mirror that watches the core's `packages/runtime` with the vendoring file filter and writes changed, added and removed files into a target `.app-runtime`.
-- [ ] 1.2 Start the mirror when an embedded app's dev run starts with a vendored runtime, stop it when the run stops, and log the link and each mirrored file.
-- [ ] 1.3 Cover mirroring, the file filter, removal and stop in control-panel tests.
+- [x] 1.1 Add a runtime mirror that watches the core's `packages/runtime` with the vendoring file filter and writes changed, added and removed files into a target `.app-runtime`.
+- [x] 1.2 Start the mirror when an embedded app's dev run starts with a vendored runtime, stop it when the run stops, and log the link and each mirrored file.
+- [x] 1.3 Cover mirroring, the file filter, removal and stop in control-panel tests.
 
 ## 2. A mirrored generation stays valid for the next Run and Build
 
-- [ ] 2.1 Verify the next Run, Build and working-copy refresh accept a generation whose runtime was mirrored, without a rebuild or integrity error.
-- [ ] 2.2 Cover that a custom project's own `runtime/` copy and app sources are never written by the mirror.
-- [ ] 2.3 Document the behaviour in `docs/development.md`.
+- [x] 2.1 Verify the next Run, Build and working-copy refresh accept a generation whose runtime was mirrored, without a rebuild or integrity error.
+- [x] 2.2 Cover that a custom project's own `runtime/` copy and app sources are never written by the mirror.
+- [x] 2.3 Document the behaviour in `docs/development.md`.
 
 ## 3. A development worktree panel uses the main checkout's private workspace
 
