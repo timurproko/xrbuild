@@ -45,3 +45,8 @@
 - [ ] 7.1 Add a bounded shininess to the hand appearance profile and the native host's validation.
 - [ ] 7.2 Drive skeleton joint and bone roughness from it, keeping the default look.
 - [ ] 7.3 Add Skeleton shininess to the Display tab and cover it in tests.
+
+## 8. Synthetic hands for adjusting visuals
+
+- [ ] 8.1 Let the built-in simulated input hold its hands still in an open pose.
+- [ ] 8.2 Offer it as Synthetic hands in the Hands provider list, starting two still hands.

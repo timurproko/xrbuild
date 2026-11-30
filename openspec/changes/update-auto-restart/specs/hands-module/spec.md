@@ -35,3 +35,11 @@ The hand appearance SHALL include a portable Skeleton shininess from 0 (matte) t
 #### Scenario: Default look
 - **WHEN** a profile has no shininess override
 - **THEN** joints keep roughness 0.5 and bones 0.1 as before
+
+### Requirement: Synthetic hands
+
+The Hands provider list SHALL offer the built-in Synthetic hands beside installed trackers. Started from the Hands page, it SHALL show two hands held still in an open pose without opening any device, so the person can adjust Display settings against them. The built-in simulated input SHALL keep its scripted motion by default and hold still only when asked.
+
+#### Scenario: Adjusting the look with synthetic hands
+- **WHEN** the person chooses Synthetic hands and presses Start on the Hands page
+- **THEN** two still hands appear in the viewport and Display changes apply to them immediately

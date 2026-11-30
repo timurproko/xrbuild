@@ -10,6 +10,9 @@ import { pluginOwnsPath, pluginPreferenceValues, resolvePluginCatalog } from './
 import { effectiveSettings } from './plugin-manager.ts';
 import { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 
+/** Synthetic hands on the Hands page: two hands held still, so their look can be adjusted without a device. */
+export const SYNTHETIC_HANDS = Object.freeze({ hands: 2, motion: false });
+
 export interface SessionSelectionRequest { presetId?: string; provider: HandProviderKey; revision: string; registryRevision: string }
 export async function prepareHandSession(core: string, workspace: string, expected: SessionSelectionRequest, probe = listProviders) {
   const registry = await discoverHandProviders(core, workspace, probe);
@@ -47,7 +50,7 @@ export async function prepareHandSession(core: string, workspace: string, expect
     pluginPath = matches[0].path!; nativeBinaryFingerprint(pluginPath);
     pluginDir = path.dirname(pluginPath); version = matches[0].version;
     settings = effectiveSettings(owner.meta.settings ?? [], pluginPreferenceValues(owner, catalog.prefs));
-  }
+  } else if (row.id === 'simulated') settings = SYNTHETIC_HANDS;
   return {
     presetId: preset.id, source: { owner: row.owner, id: row.id, label: row.label, version },
     runtimeName: row.runtimeName!, pluginPath, workerExe, helperExe, revision: state.revision, profile: state.profile,

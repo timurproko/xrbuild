@@ -173,15 +173,17 @@ int32_t XRB_CALL simulatedStart(void* self) {
   auto* s = (Simulated*)self;
   const int count = jsonOr(s->cfg, "hands", 1) >= 2 ? 2 : 1;
   const double rate = (std::max)(1.0, (std::min)(240.0, jsonOr(s->cfg, "rateHz", 60.0)));
+  // "motion": false holds the hands still in an open pose, for adjusting how hands look.
+  const bool motion = jsonOr(s->cfg, "motion", true);
   s->running = true;
-  s->thread = std::thread([s, count, rate] {
-    const std::string text = "simulated: " + std::to_string(count) + " hand(s) at " + std::to_string((int)rate) + " Hz";
+  s->thread = std::thread([s, count, rate, motion] {
+    const std::string text = "simulated: " + std::to_string(count) + " hand(s) at " + std::to_string((int)rate) + " Hz" + (motion ? "" : ", still");
     s->host->set_input_status(s->host->ctx, XRB_INPUT_RUNNING, (float)rate, text.c_str());
     const double t0 = channel::hostTimeMs();
     for (long long i = 0;; i++) {
       const double due = t0 + i * 1000.0 / rate;
       if (!waitUntil(due, s->running)) return;
-      const double t = (due - t0) / 1000.0;
+      const double t = motion ? (due - t0) / 1000.0 : 0.0;
       XrbHand hands[2] = {simulatedHand(1, true, t), simulatedHand(2, false, t + 1.5)};
       XrbHandFrame f{};
       f.size = sizeof(f);
