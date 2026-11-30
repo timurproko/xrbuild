@@ -242,7 +242,7 @@ const renderDisplayChoices = () => {
       const name = document.createElement('span'); name.className = 'hands-display-name'; name.textContent = label;
       pill.append(box, name);
       // The mesh row always holds its badge's space, so the box keeps one width as the state comes and goes.
-      if (choice === 'mesh') { const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = displayActivity?.tone ?? ''; state.textContent = displayActivity?.text ?? ''; state.toggleAttribute('data-empty', !displayActivity); pill.append(state); }
+      if (choice === 'mesh') { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = displayActivity?.tone ?? ''; state.textContent = displayActivity?.text ?? ''; state.toggleAttribute('data-empty', !displayActivity); slot.append(state); pill.append(slot); }
       root.append(pill);
     }
   }

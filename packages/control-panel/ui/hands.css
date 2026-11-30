@@ -160,6 +160,8 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 /* Adjustment save failures show as a toast (hands-adjustments.js); this block only carries their state and actions. */
 .hands-adjustments-recovery { display: none !important; }
 /* A post-processing layer preparing, starting or failing: a small badge after its name in the Display box, on every tab. */
-.hands-display-state { box-sizing: border-box; min-width: 9.2em; text-align: center; margin-left: auto; padding: 1px 8px; border-radius: 99px; font-size: .7rem; font-weight: 600; background: var(--warn-soft); color: var(--warn); }
+/* The slot keeps room for the longest state, "Preparing 100%"; the badge itself is only as wide as its text. */
+.hands-display-slot { display: inline-flex; min-width: 6.6rem; }
+.hands-display-state { padding: 1px 8px; border-radius: 99px; font-size: .7rem; font-weight: 600; background: var(--warn-soft); color: var(--warn); }
 .hands-display-state[data-tone="err"] { background: var(--err-soft); color: var(--err); }
 .hands-display-state[data-empty] { visibility: hidden; }

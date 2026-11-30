@@ -140,7 +140,7 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   const ui = path.resolve(import.meta.dirname, '../ui');
   const [html, js, post, visual] = await Promise.all([fs.readFile(path.join(ui, 'hands.html'), 'utf8'), fs.readFile(path.join(ui, 'hands.js'), 'utf8'), fs.readFile(path.join(ui, 'hands-postprocessing.js'), 'utf8'), fs.readFile(path.resolve(import.meta.dirname, '../../runtime/src/hand-visual.ts'), 'utf8')]);
   assert.doesNotMatch(html, /hands-view-activity/, 'no separate viewport label');
-  assert.match(js, /if \(choice === 'mesh'\) \{ const state = document\.createElement\('span'\); state\.className = 'hands-display-state';[^\n]*state\.toggleAttribute\('data-empty', !displayActivity\)/);
+  assert.match(js, /if \(choice === 'mesh'\) \{ const slot = document\.createElement\('span'\); slot\.className = 'hands-display-slot';[^\n]*state\.toggleAttribute\('data-empty', !displayActivity\); slot\.append\(state\)/);
   assert.match(post, /onActivity\(active \? \{ text: label, tone \} : null\);/);
   assert.match(js, /onActivity: activity =>/);
   assert.match(visual, /this\.meshVisual\.update\(surfaces, panel, this\.style\);[\s\S]{0,120}?if \(!this\.displayMesh\) this\.meshVisual\.visible = false;/);
