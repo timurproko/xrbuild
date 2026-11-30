@@ -230,13 +230,17 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
 }
 
 function boundedVector(v: Point, maximum: number): Point { return mul(v,Math.min(1,maximum/Math.max(1e-12,norm(v)))); }
-function predictPose(previous: RefinerState, frame: RawRefinerFrame, options: RefinerOptions): RefinedPose {
-  const dt=Math.min(.05,(frame.captureTimeMs-previous.captureTimeMs)/1000);
-  const fingers=previous.pose.fingers.map((a,f) => a.map((v,k) => {
+/** Apply each articulation's own deadline, optionally extrapolating only still-supported parameters. */
+function retainedFingers(previous: RefinerState, frame: RawRefinerFrame, options: RefinerOptions, predictionSeconds = 0): FingerAngles[] {
+  return previous.pose.fingers.map((a,f) => a.map((v,k) => {
     const j=1+f*4+Math.max(1,k), last=previous.supportTimeMs[j];
     if (last === null || frame.captureTimeMs-last >= options.graceMs) return 0;
-    return v + (frame.scores[j] > 0 ? previous.fingerVelocity[f][k]*dt : 0);
+    return v + (frame.scores[j] > 0 ? previous.fingerVelocity[f][k]*predictionSeconds : 0);
   }) as unknown as FingerAngles);
+}
+function predictPose(previous: RefinerState, frame: RawRefinerFrame, options: RefinerOptions): RefinedPose {
+  const dt=Math.min(.05,(frame.captureTimeMs-previous.captureTimeMs)/1000);
+  const fingers=retainedFingers(previous,frame,options,dt);
   return constrainRefinerPose({wrist:add(previous.pose.wrist,mul(previous.linearVelocity,dt)),
     rotation:product(fromRotationVector(mul(previous.angularVelocity,dt)),previous.pose.rotation),fingers},options.limits !== false);
 }
@@ -337,7 +341,11 @@ export function refineHandStep(frame: RawRefinerFrame, previousState: RefinerSta
     return {available:false,reason:previous || expiredGap ? 'expired' : 'unsupported-palm',state:null};
   }
   if (palm) pose = {...pose,wrist:palm.translation,rotation:palm.rotation};
-  else { pose = previous!.pose; weights = Array(21).fill(0); }
+  else {
+    // Holding the palm cannot restart a finger's older deadline or extrapolate unsupported motion.
+    pose = {...previous!.pose,fingers:retainedFingers(previous!,frame,options)};
+    weights = Array(21).fill(0);
+  }
   const calibrated = palm ? calibrate(frame,anatomy,previous,pose,weights,side) : {anatomy,calibrated:previous!.calibrated,calibration:[]};
   if (anatomy !== calibrated.anatomy && palm) {
     const updated=palmFit(frame,calibrated.anatomy,weights,side);

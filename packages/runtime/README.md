@@ -78,7 +78,8 @@ to the current palm, using previous local FK rather than world-space coordinates
 shape error. Set `shapeConsistency:false` to disable it or `temporalPrior:false` to disable prediction regularization
 independently; both default to true. Prior weights decay exponentially over unsupported age and reach zero at
 grace expiry. No typical/mean-pose penalty is added in either mode. Expired unsupported finger parameters forget
-old articulation even while the palm remains supported; an unsupported whole palm is held only within grace.
+old articulation whether the palm is supported or held; a later palm dropout never restarts their older deadlines.
+Whole-palm fallback does not extrapolate motion or refresh support, and expires on the original palm deadline.
 Calibration skips the shape penalty for its one-time anatomy transition. Palm cupping, axial skin twist and contact
 are not observable/recoverable from this compact skeleton; residuals expose model mismatch instead of inventing support.
 

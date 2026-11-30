@@ -171,6 +171,39 @@ test('isolated tip faults do not move a coherent palm, corrupt anchors are robus
   assert.ok(state.pose.fingers[1].every(v=>Math.abs(v)<1e-8),'expired unsupported articulation is not held indefinitely');
 });
 
+test('staggered finger loss then palm loss expires each articulation without extending the palm deadline', () => {
+  const bent={...neutralRefinerPose(),fingers:[[0,0,0,0],[0,1.2,1.4,1],[0,.8,1,.6],[0,0,0,0],[0,0,0,0]] as RefinedPose['fingers']};
+  for(const graceMs of [250,400]) for(const limits of [true,false]) for(const shapeConsistency of [true,false])
+    for(const side of ['left','right'] as const) for(const strayDistal of [false,true]) {
+    const options={graceMs,limits,shapeConsistency};
+    const frame=(time:number,scores:readonly number[]):RawRefinerFrame=>({...frameAt(time,defaultHandAnatomy(),bent),
+      handedness:side,joints:forwardHandKinematics(bent,defaultHandAnatomy(),side),scores});
+    const first=refineHandStep(frame(0,Array(21).fill(1)),null,options);available(first);
+    let state=first.state;
+    for(let time=20;time<=200;time+=20) {
+      const partial=refineHandStep(frame(time,Array.from({length:21},(_,j)=>j>=6&&j<=8 ? 0 : 1)),state,options);
+      available(partial);state=partial.state;
+    }
+    state=freeze({...state,linearVelocity:[1,0,0] as const,angularVelocity:[0,0,10] as const,
+      fingerVelocity:state.fingerVelocity.map(()=>[20,20,20,20] as const)});
+    const supportedPalm=state.pose, deadline=200+graceMs;
+    const times=Array.from({length:Math.floor((graceMs-1)/20)},(_,i)=>220+i*20).filter(t=>t<deadline-10).concat(deadline-10);
+    for(const time of times) {
+      const held=refineHandStep(frame(time,Array.from({length:21},(_,j)=>strayDistal&&(j===11||j===12) ? 1 : 0)),state,options);
+      available(held);state=held.state;exactBones(held.joints,state.anatomy);
+      assert.equal(state.lastPalmSupportMs,200);assert.equal(state.supportTimeMs[8],0);
+      assert.equal(state.supportTimeMs[12],200,'stray distal scores cannot refresh support without a usable palm');
+      assert.deepEqual(state.pose.wrist,supportedPalm.wrist);assert.deepEqual(state.pose.rotation,supportedPalm.rotation);
+      assert.deepEqual(state.pose.fingers[2],supportedPalm.fingers[2],'fallback cannot extrapolate even with stray distal scores');
+      assert.ok(held.provenance.every(p=>p==='held'));
+      if(time>=graceMs) assert.ok(state.pose.fingers[1].every(v=>Math.abs(v)<1e-8),`expired index retained at ${time}: ${state.pose.fingers[1]}`);
+      else assert.deepEqual(state.pose.fingers[1],supportedPalm.fingers[1],'unexpired articulation is held');
+    }
+    const expired=refineHandStep(frame(deadline,Array(21).fill(0)),state,options);
+    assert.equal(expired.available,false);assert.equal(expired.state,null,'original palm deadline still expires the whole hand');
+  }
+});
+
 test('shape consistency is separately switchable, rigid-aligned and never a typical-pose penalty', () => {
   const p={...neutralRefinerPose(),fingers:[[1.6,.3,.5,.6],[.1,.6,.9,.4],[0,.7,.8,.5],[0,.7,.8,.5],[0,.7,.8,.5]] as RefinedPose['fingers']};
   const first=refineHandStep(frameAt(0,defaultHandAnatomy(),p),null,{graceMs:250}); available(first);
