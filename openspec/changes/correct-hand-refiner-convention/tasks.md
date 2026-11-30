@@ -4,10 +4,10 @@ Implementation is blocked until explicit plan approval and the merge of PR #95 i
 
 ## 1. Bilateral provider-convention flexion
 
-- [ ] 1.1 After approval, establish the implementation base from default-branch code containing merged PR #95; record its merge SHA and preserve its recovery/solver tests without copying dependency commits.
-- [ ] 1.2 Correct palmward flexion and inverse elevation consistently without changing provider labels, X mirroring or hard limits; independent bilateral open/curl tests must fit positive feasible MCP/PIP/DIP angles and palmward output, including rotated poses.
-- [ ] 1.3 Reproduce the synthetic provider's authored bilateral points independently of refiner FK and document source provenance, planar-pose limitations and convention evidence in the runtime README; focused convention tests must demonstrate the old sign failure.
-- [ ] 1.4 Update only obsolete dorsal-direction expectations in existing tests and run the focused refiner/recovery regressions; preserve original correctness and motion-quality bounds.
+- [x] 1.1 After approval, establish the implementation base from default-branch code containing merged PR #95; record its merge SHA and preserve its recovery/solver tests without copying dependency commits.
+- [x] 1.2 Correct palmward flexion and inverse elevation consistently without changing provider labels, X mirroring or hard limits; independent bilateral open/curl tests must fit positive feasible MCP/PIP/DIP angles and palmward output, including rotated poses.
+- [x] 1.3 Reproduce the synthetic provider's authored bilateral points independently of refiner FK and document source provenance, planar-pose limitations and convention evidence in the runtime README; focused convention tests must demonstrate the old sign failure.
+- [x] 1.4 Update only obsolete dorsal-direction expectations in existing tests and run the focused refiner/recovery regressions; preserve original correctness and motion-quality bounds.
 
 ## 2. Robust partial anatomy with visible accepted updates
 

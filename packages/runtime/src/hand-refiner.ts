@@ -154,7 +154,7 @@ export function fingerKinematics(anatomy: HandAnatomy, finger: number, angles: F
   const out: Point[] = [[...p]];
   for (let k = 0; k < 3; k++) {
     if (k > 0) flex += angles[k + 1];
-    const c = Math.cos(flex), direction: Point = [-Math.sin(yaw) * c, Math.cos(yaw) * c, Math.sin(flex)];
+    const c = Math.cos(flex), direction: Point = [-Math.sin(yaw) * c, Math.cos(yaw) * c, -Math.sin(flex)];
     p = add(p, mul(direction, anatomy.segments[finger][k]));
     out.push(p);
   }
@@ -313,7 +313,7 @@ function measuredSeed(f: number, target: readonly Point[], weights: readonly num
     while(yaw-reference>Math.PI/2) yaw-=Math.PI;
     while(yaw-reference < -Math.PI/2) yaw+=Math.PI;
   }
-  const elevation=(v:Point):number=>Math.atan2(v[2],-Math.sin(yaw)*v[0]+Math.cos(yaw)*v[1]);
+  const elevation=(v:Point):number=>Math.atan2(-v[2],-Math.sin(yaw)*v[0]+Math.cos(yaw)*v[1]);
   const elevations=dirs.map(elevation), wrap=(v:number):number=>Math.atan2(Math.sin(v),Math.cos(v));
   const angles=[f===0 ? Math.atan2(.8,.6)-yaw : yaw,elevations[0],fallback[2],fallback[3]];
   for(let k=1;k<3;k++) if(weights[k]>=.05 && weights[k+1]>=.05) angles[k+1]=wrap(elevations[k]-elevations[k-1]);

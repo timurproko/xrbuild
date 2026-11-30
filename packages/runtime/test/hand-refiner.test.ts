@@ -44,7 +44,7 @@ test('independent geometric checks exercise open, fist, pointing and full thumb 
   assert.ok(pointing[8][1] - pointing[12][1] > .06);
   const opposed = forwardHandKinematics({...neutralRefinerPose(), fingers: [[1.7,.2,0,0],...[0,1,2,3].map(() => [0,0,0,0] as const)]});
   assert.ok(opposed[4][0] > .025, 'thumb crosses palm to little-finger side, not generic 45-degree clipping');
-  assert.ok(opposed[4][2] > .01);
+  assert.ok(opposed[4][2] < -.01, 'positive thumb elevation is palmward');
   const limited = constrainRefinerPose({...neutralRefinerPose(), fingers: Array.from({length:5}, () => [100,-100,100,-100])});
   limited.fingers.forEach((a,f) => a.forEach((v,k) => assert.ok(v >= HAND_ANGLE_LIMITS[f][k][0] && v <= HAND_ANGLE_LIMITS[f][k][1])));
   assert.throws(() => defaultHandAnatomy(Infinity));

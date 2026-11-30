@@ -25,6 +25,14 @@ const joints = forwardHandKinematics(neutralRefinerPose(), defaultHandAnatomy(),
 
 Coordinates and lengths are panel metres; angles are radians. Palm quaternions are `[x,y,z,w]`.
 The canonical right hand has fingers along +Y and thumb toward -X; left hands reflect local X before palm rotation.
+Positive flexion bends toward local **-Z (palmward)** on both sides, not +Z (dorsal). This intentionally corrects
+older opt-in FK output; discard in-memory refiner state when switching implementations. The native ABI labels
+0 left / 1 right in panel +X right, +Y up, +Z toward the viewer. The synthetic provider authors left thumb/index
+at +X and reflects only X for right; the WebXR adapter preserves labels through proper rotation/translation,
+not reflection. These agree with the existing mirror, not a label swap. The synthetic provider's poses are
+planar, so they establish chirality/mirroring, not measured curl direction. Independent bilateral tests copy
+its authored points and add anatomical palmward curls without using refiner FK; both recordings contain only
+right-labelled hands and are not evidence of measured left-hand tracking accuracy.
 The wrist plus palm rotation plus four angles per finger give 26 degrees of freedom. Thumb CMC opposition has
 its own broad range; non-thumb angles are spread/MCP/PIP/DIP. Fixed base offsets and three finger segments
 make all 20 output bones exact to floating-point precision. Limits are operational, not clinical anatomy.
