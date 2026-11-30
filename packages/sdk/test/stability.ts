@@ -11,14 +11,19 @@ export const ANGLES: [number, number, number][] = Array.from({ length: 5 }, (_, 
   return [[0, b, b + 1], [b, b + 1, b + 2], [b + 1, b + 2, b + 3]] as [number, number, number][];
 }).flat();
 export const METRIC_SETTINGS = { maxGapMs: 50, stillSpeedMps: 0.03, angleBaseDeg: 20 };
-export interface PoseHand { id: number; handedness: number; keypoints: Vec3[]; supported: boolean[] }
+export interface AnatomyEvidence {
+  revision:number; updateCaptureTimeMs:number|null; changedDimensions:readonly number[];
+  stages:readonly string[];
+}
+export interface PoseHand { id: number; handedness: number; keypoints: Vec3[]; supported: boolean[]; anatomy?:AnatomyEvidence }
 export interface PoseFrame { t: number; hands: PoseHand[] }
 export interface Correction<S> {
   initialState: () => S;
   /** Pure step: never mutate frame or previous state. Return explicit next state. */
   step: (frame: HandsMessage, state: S) => { frame: HandsMessage; state: S;
     /** Optional accepted observation support, separate from unchanged acquisition scores. */
-    supported?: Readonly<Record<number,readonly boolean[]>> };
+    supported?: Readonly<Record<number,readonly boolean[]>>;
+    anatomy?: Readonly<Record<number,AnatomyEvidence>> };
 }
 export interface Variant<S = unknown> {
   name: string;
@@ -48,19 +53,20 @@ export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, le
     previousRoster = roster; last = original.captureTimeMs;
     let frame = structuredClone(original);
     let correctedSupport:Readonly<Record<number,readonly boolean[]>>|undefined;
+    let anatomy:Readonly<Record<number,AnatomyEvidence>>|undefined;
     if (variant.correction) {
       const next = variant.correction.step(frame, state as S);
-      frame = next.frame; state = next.state; correctedSupport=next.supported;
+      frame = next.frame; state = next.state; correctedSupport=next.supported;anatomy=next.anatomy;
     }
     let hands: PoseHand[];
     if (input) {
       input.push(frame, original.captureTimeMs);
       hands = input.sample(original.captureTimeMs + leadMs).filter((h) => !h.coasting).map((h) => ({
         id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1,
-        keypoints: structuredClone(h.keypoints), supported: h.observations?.supported.map((s,j) => s === true && (correctedSupport?.[h.id]?.[j] ?? true)) ?? Array(21).fill(false),
+        anatomy:anatomy?.[h.id], keypoints: structuredClone(h.keypoints), supported: h.observations?.supported.map((s,j) => s === true && (correctedSupport?.[h.id]?.[j] ?? true)) ?? Array(21).fill(false),
       }));
     } else hands = frame.hands.map((h) => ({ id: h.id, handedness: h.handedness,
-      keypoints: structuredClone(h.keypoints), supported: h.scores.map((s,j) => s > 0 && (correctedSupport?.[h.id]?.[j] ?? true)) }));
+      anatomy:anatomy?.[h.id], keypoints: structuredClone(h.keypoints), supported: h.scores.map((s,j) => s > 0 && (correctedSupport?.[h.id]?.[j] ?? true)) }));
     return { t: original.captureTimeMs, hands };
   });
 }
@@ -191,6 +197,52 @@ export function skeletonMetrics(shown: PoseFrame[]) {
       sizeDeg: errors(jumps), excessDeg: errors(excess), handSpeedMps: errors(speeds) } };
 }
 
-export function baselineMetrics(reference: PoseFrame[], shown: PoseFrame[], leadMs = 30) {
-  return { ...accuracy(reference, shown, leadMs), ...skeletonMetrics(shown) };
+export const JOINT_GROUPS = {wrist:[0],MCP:[5,9,13,17],thumb:[1,2,3,4],PIP:[6,10,14,18],DIP:[7,11,15,19],tips:[8,12,16,20]} as const;
+/** Same capture time, provider eligibility only. Fitted support cannot hide a displaced joint. */
+export function providerDistances(reference:PoseFrame[],captureShown:PoseFrame[]) {
+  const all:number[]=[],still:number[]=[], group=Object.fromEntries(Object.keys(JOINT_GROUPS).map(k=>[k,{all:[] as number[],still:[] as number[]}]));
+  const output=captureShown.map(f=>new Map(f.hands.map(h=>[`${h.id}:${h.handedness}`,h])));
+  let eligible=0,stillEligible=0,missing=0,stillMissing=0;
+  for(const samples of groupTracks(reference).values()) for(let i=0;i<samples.length;i++) {
+    const o=samples[i], h=o.hand, prior=samples[i-1], older=samples[i-2];
+    const isStill=!!older && o.t-older.t<=50 && supported(h,[8]) && supported(prior.hand,[8]) &&
+      distance(h.keypoints[8],prior.hand.keypoints[8])/((o.t-prior.t)/1000)<.03;
+    const shown=output[o.frame]?.get(`${h.id}:${h.handedness}`);
+    for(let j=0;j<21;j++) {
+      if(!supported(h,[j])) continue;
+      eligible++;if(isStill) stillEligible++;
+      const p=shown?.keypoints[j];
+      if(!finitePoint(p)) {missing++;if(isStill) stillMissing++;continue;}
+      const e=distance(h.keypoints[j],p);all.push(e);if(isStill) still.push(e);
+      for(const [name,ids] of Object.entries(JOINT_GROUPS)) if((ids as readonly number[]).includes(j)) {
+        group[name].all.push(e);if(isStill) group[name].still.push(e);
+      }
+    }
+  }
+  return {all:{...errors(all),eligible,missing},still:{...errors(still),eligible:stillEligible,missing:stillMissing},
+    groups:Object.fromEntries(Object.entries(group).map(([k,v])=>[k,{all:errors(v.all),still:errors(v.still)}]))};
+}
+/** Active bone variation with anatomy revisions split, alongside ordinary whole-track CV. */
+export function anatomyMetrics(shown:PoseFrame[]) {
+  const events:{timeMs:number;handId:number;revision:number;changedDimensions:readonly number[]}[]=[];
+  const phases={fallback:0,partial:0,calibrated:0,unknown:0};
+  const perRevision=new Map<string,number[][]>();
+  for(const [track,samples] of groupTracks(shown)) for(const {hand:h,t} of samples) {
+    const a=h.anatomy;
+    if(!a) {phases.unknown++;continue;}
+    phases[a.stages.every(s=>s==='calibrated') ? 'calibrated' : a.stages.some(s=>s!=='fallback') ? 'partial' : 'fallback']++;
+    if(a.updateCaptureTimeMs===t) events.push({timeMs:t,handId:h.id,revision:a.revision,changedDimensions:a.changedDimensions});
+    const key=`${track}:${a.revision}`;
+    if(!perRevision.has(key)) perRevision.set(key,BONES.map(()=>[]));
+    BONES.forEach(([p,c],i)=>{if(supported(h,[p,c])) perRevision.get(key)![i].push(distance(h.keypoints[p],h.keypoints[c]));});
+  }
+  const cvs=[...perRevision.values()].flatMap(bones=>bones.flatMap(xs=>{
+    if(xs.length<2) return [];
+    const mean=xs.reduce((s,v)=>s+v,0)/xs.length;
+    return mean>0 ? [Math.sqrt(xs.reduce((s,v)=>s+(v-mean)**2,0)/xs.length)/mean] : [];
+  }));
+  return {phases,events,betweenUpdatesBoneCv:{samples:cvs.length,median:percentile(cvs,.5),worst:cvs.length ? Math.max(...cvs) : null}};
+}
+export function baselineMetrics(reference: PoseFrame[], shown: PoseFrame[], leadMs = 30, captureShown=shown) {
+  return { ...accuracy(reference, shown, leadMs), ...skeletonMetrics(shown), capture:providerDistances(reference,captureShown),anatomy:anatomyMetrics(captureShown) };
 }

@@ -19,8 +19,8 @@ Implementation is blocked until explicit plan approval and the merge of PR #95 i
 ## 3. Recorded-provider regression bounds and reference metrics
 
 - [ ] 3.1 Add causal replay regressions reading both existing .hands recordings with original scores/clocks/identities and no future-fitted anatomy; clean still wrist/MCP/thumb/PIP/DIP/tip group RMS must meet the design bounds with nonempty explicit coverage and visible startup/seed treatment.
-- [ ] 3.2 Add same-capture-time provider-reference all/still RMS/P95 and group metrics to the offline variant comparison as needed, retaining SDK defaults and existing jitter/CV/jump/fault definitions; arithmetic, provider-mask eligibility and unavailable-output tests must pass.
-- [ ] 3.3 Publish the metric definitions, fixture hashes, admission rules and focused test commands in maintained docs; focused convention/recording/metric tests must preserve original evidence and disclose missing outputs rather than substituting raw poses.
+- [x] 3.2 Add same-capture-time provider-reference all/still RMS/P95 and group metrics to the offline variant comparison as needed, retaining SDK defaults and existing jitter/CV/jump/fault definitions; arithmetic, provider-mask eligibility and unavailable-output tests must pass.
+- [x] 3.3 Publish the metric definitions, fixture hashes, admission rules and focused test commands in maintained docs; focused convention/recording/metric tests must preserve original evidence and disclose missing outputs rather than substituting raw poses.
 
 ## 4. Matched benchmark tables and limitations
 
