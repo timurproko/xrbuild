@@ -28,6 +28,25 @@ test('measurement recovery escapes a wrong accepted finger without resetting oth
   assert.ok(recovered);assert.ok(distance(forwardHandKinematics(neutralRefinerPose())[8],forwardHandKinematics(state.pose,state.anatomy)[8])<.002);
 });
 
+test('missing articulation is local to moving palm, ages and decays by elapsed time',()=>{
+  const first=refineHandStep(frame(0,bent),null,options);usable(first);
+  const initial=frozen({...first.state,fingerVelocity:first.state.fingerVelocity.map(()=>[4,4,4,4] as const)});
+  const run=(times:number[])=>{
+    let state=initial;
+    for(const t of times) {
+      const raw=frame(t,{...bent,wrist:[t/1000,.1,.2],rotation:fromRotationVector([.2,t/200,.5])});
+      const r=refineHandStep({...raw,scores:raw.scores.map((v,j)=>j>=6&&j<=8 ? 0 : v)},state,options);usable(r);bones(r);
+      assert.deepEqual(r.state.pose.fingers[1],first.state.pose.fingers[1]);
+      assert.equal(r.observationAgeMs[8],t);assert.equal(r.provenance[8],'held');
+      assert.ok(distance(r.joints[8],first.joints[8])>.01);
+      state=frozen(r.state);
+    }
+    return state;
+  };
+  const a=run([20,40,60,80,100,120]), b=run([30,75,120]);
+  a.fingerVelocity[1].forEach((v,k)=>{assert.ok(Math.abs(v-b.fingerVelocity[1][k])<1e-12);assert.ok(Math.abs(v-4*Math.exp(-.12/.08))<1e-12);});
+});
+
 test('coherent large rigid motion reacquires immediately, isolated displacement remains unsupported',()=>{
   const initial=refineHandStep(frame(0),null,options);usable(initial);
   const moved={...bent,wrist:[.15,-.1,.2] as Point,rotation:fromRotationVector([.7,.2,1])};

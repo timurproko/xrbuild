@@ -11,10 +11,10 @@ Planning only: all boxes remain unchecked until approval. PR 91 is verified merg
 
 ## 2. Palm-local unsupported articulation
 
-- [ ] 2.1 Retain last-supported local articulation independently of transient predicted fits and fit only observable DOFs; a missing-finger translating/rotating-palm test must hold local angles while world joints move through FK.
-- [ ] 2.2 Add elapsed-time unsupported angular-velocity decay and nullable per-joint capture support age; variable-dt/drop tests must agree at matched elapsed times, and positive-score rejected points must not extend support.
-- [ ] 2.3 Preserve per-articulation and palm grace deadlines, context resets and expiry forgetting; staggered-loss tests must reject deadline renewal and no-palm indefinite extrapolation.
-- [ ] 2.4 Document holding, decay, age and expiry in the runtime README and run the targeted local-hold/lifetime regressions, preserving the existing zero-score garbage invariance checks.
+- [x] 2.1 Retain last-supported local articulation independently of transient predicted fits and fit only observable DOFs; a missing-finger translating/rotating-palm test must hold local angles while world joints move through FK.
+- [x] 2.2 Add elapsed-time unsupported angular-velocity decay and nullable per-joint capture support age; variable-dt/drop tests must agree at matched elapsed times, and positive-score rejected points must not extend support.
+- [x] 2.3 Preserve per-articulation and palm grace deadlines, context resets and expiry forgetting; staggered-loss tests must reject deadline renewal and no-palm indefinite extrapolation.
+- [x] 2.4 Document holding, decay, age and expiry in the runtime README and run the targeted local-hold/lifetime regressions, preserving the existing zero-score garbage invariance checks.
 
 ## 3. Accepted solver state and explicit bounded outcomes
 

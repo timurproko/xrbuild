@@ -50,7 +50,11 @@ isolated jumps relative to neighbours/palm, predicted-pose distance and age sinc
 Zero-score/nonfinite coordinates cannot affect fitting or calibration. `provenance` is `observed` for accepted
 measurements displaced at most 2 mm, `corrected` for larger accepted displacements and `held` for imputed/rejected
 measurements. It is not sensor ground truth. `residualM` is raw-to-refined Euclidean distance (null for nonfinite raw
-positions), not a replacement confidence score. State retains per-joint accepted support capture times.
+positions), not a replacement confidence score. State retains per-joint accepted support capture times; `observationAgeMs` reports elapsed capture time or null.
+Unsupported angular parameters hold their separately stored last-supported local angles while the palm moves.
+They do not integrate velocity; stored unsupported velocity decays with an 80 ms time constant, independent of
+capture cadence. Positive-score rejected measurements cannot refresh support. Each parameter forgets expired
+articulation at its original grace deadline; later palm loss cannot renew it.
 
 Anatomy uses one robust bounded scale seed from long palm dimensions and finger-chain ratios; shifts below their
 robust dimension disagreement keep unit-scale defaults rather than freezing single-frame noise. It then requires
