@@ -9,6 +9,7 @@ import os from 'node:os';
 import { HandSessions } from './hand-session.ts';
 import { prepareHandSession } from './hand-session-selection.ts';
 import path from 'node:path';
+import { liveRuntimeFor } from './runtime-mirror.ts';
 import { fileURLToPath } from 'node:url';
 import { defaultIcon } from '../../app-icon/src/icon.ts';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
@@ -1034,6 +1035,15 @@ export class Panel {
     return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => this.rebuildBrowserOutput(p, m, ctx));
   }
 
+  /**
+   * An embedded project's dev server follows the core runtime live: its working generation vendors the runtime as
+   * RUNTIME_PACKAGE, and that copy is mirrored from the core while the dev server runs. Custom projects (their own
+   * runtime/ copy) and projects without a vendored runtime get nothing.
+   */
+  liveRuntime(p: Project): Promise<{ source: string; target: string } | undefined> {
+    return liveRuntimeFor(this.repo, p.workingRoot);
+  }
+
   /** Environment of an app script: the core source tree supplying its SDK. */
   appEnv(): Record<string, string> {
     return { XRB_CORE: this.repo };
@@ -1841,7 +1851,7 @@ export class Panel {
     this.setLiveHands(new LiveHands(selection.handProfile!, selection.handRevision, session));
     let href = '';
     try {
-      await this.runner.startPreview({ projectId: p.id, projectName: m.name, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, flat }, mode, async (devUrl) => {
+      await this.runner.startPreview({ projectId: p.id, projectName: m.name, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -1955,7 +1965,7 @@ export class Panel {
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, flat, switchView: selection.display !== 'desktop', cameraView,
+        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handProfileRunId: nativeHands.envelope.runId, cursor, flat, switchView: selection.display !== 'desktop', cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${flat ? 'orthographic' : 'perspective'}`, ...(await this.hostArgs(p, m, desktop, nativeSelection)), ...(flat && selection.display !== 'desktop' ? ['--view=2d'] : [])],
       });

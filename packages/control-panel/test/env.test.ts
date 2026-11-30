@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { DEFAULT_PORT, EXPLICIT_WORKSPACE_PORT, panelPort, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, workspaceDir, workspaceFromArgs } from '../src/env.ts';
+import { DEFAULT_PORT, EXPLICIT_WORKSPACE_PORT, panelPort, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, workspaceDir, workspaceFromArgs, workspaceSelection, mainCheckoutOf } from '../src/env.ts';
 
 test('XRB_HOME names the workspace', () => {
   assert.equal(workspaceDir({ XRB_HOME: 'D:/work/my-xr', USERPROFILE: 'C:/Users/u' }), path.resolve('D:/work/my-xr'));
@@ -109,4 +109,43 @@ test('repository selection follows the current checkout, not a primary checkout 
   assert.equal(await fs.readFile(path.join(selected, 'marker'), 'utf8'), 'task');
   assert.notEqual(selected, workspaceFromArgs(['--workspace=.xrbuild'], primary));
   await fs.rm(root, { recursive: true, force: true });
+});
+
+/** A main checkout with a private workspace, and a linked worktree of it laid out as Git does. */
+async function checkouts() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-worktree-'));
+  const main = path.join(root, 'main'), worktree = path.join(root, 'slot', 'core');
+  await fs.mkdir(path.join(main, '.git', 'worktrees', 'core'), { recursive: true });
+  await fs.writeFile(path.join(main, '.git', 'worktrees', 'core', 'commondir'), '../..\n');
+  await fs.mkdir(path.join(main, '.xrbuild', '.git'), { recursive: true });
+  await fs.mkdir(worktree, { recursive: true });
+  await fs.writeFile(path.join(worktree, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'core')}\n`);
+  return { root, main, worktree };
+}
+
+test('a development worktree without its own private workspace uses the main checkout\'s', async () => {
+  const c = await checkouts();
+  try {
+    assert.equal(mainCheckoutOf(c.worktree), c.main);
+    assert.equal(mainCheckoutOf(c.main), undefined);
+    const chosen = workspaceSelection(['--workspace=.xrbuild'], c.worktree);
+    assert.equal(chosen?.path, path.join(c.main, '.xrbuild'));
+    assert.match(chosen?.reason ?? '', /main checkout/);
+    assert.equal(workspaceFromArgs(['--workspace=.xrbuild'], c.worktree), path.join(c.main, '.xrbuild'));
+    // A leftover build folder does not make a private workspace.
+    await fs.mkdir(path.join(c.worktree, '.xrbuild', 'build'), { recursive: true });
+    assert.equal(workspaceFromArgs(['--workspace=.xrbuild'], c.worktree), path.join(c.main, '.xrbuild'));
+  } finally { await fs.rm(c.root, { recursive: true, force: true }); }
+});
+
+test('the main checkout, a worktree with its own workspace and explicit paths keep their selection', async () => {
+  const c = await checkouts();
+  try {
+    assert.deepEqual(workspaceSelection(['--workspace=.xrbuild'], c.main), { path: path.join(c.main, '.xrbuild') });
+    const elsewhere = path.join(c.root, 'other');
+    assert.deepEqual(workspaceSelection([`--workspace=${elsewhere}`], c.worktree), { path: elsewhere });
+    assert.equal(workspaceFromArgs(['--workspace=custom'], c.worktree), path.join(c.worktree, 'custom'));
+    await fs.mkdir(path.join(c.worktree, '.xrbuild', '.git'), { recursive: true });
+    assert.deepEqual(workspaceSelection(['--workspace=.xrbuild'], c.worktree), { path: path.join(c.worktree, '.xrbuild') });
+  } finally { await fs.rm(c.root, { recursive: true, force: true }); }
 });

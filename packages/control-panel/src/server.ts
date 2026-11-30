@@ -10,7 +10,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaultIcon } from '../../app-icon/src/icon.ts';
-import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceFromArgs } from './env.ts';
+import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic } from './http.ts';
 import {
   ARCHIVE,
@@ -1034,7 +1034,8 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const explicitWorkspace = workspaceFromArgs(args);
+  const workspaceSelected = workspaceSelection(args);
+  const explicitWorkspace = workspaceSelected?.path;
   const explicitProjects = projectsFromArgs(args);
   const autoRoute = args.includes('--auto-workspace');
   const shortcutLaunch = shortcutLaunchFromArgs(args);
@@ -1045,6 +1046,7 @@ async function main(): Promise<void> {
   const port = selection?.port ?? panelPort(explicitWorkspace, process.env, explicitProjects ?? process.env.XRB_PROJECTS_HOME);
   const workspaceKind: WorkspaceKind = selection?.kind ?? (explicitWorkspace ? 'repository' : 'user');
   openLog((await probe(port)) === 'free');
+  if (workspaceSelected?.reason) log(`[panel] workspace ${workspaceSelected.path}: ${workspaceSelected.reason}`);
   const r = await launch({
     port,
     open: process.argv.includes('--open'),

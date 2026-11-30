@@ -27,6 +27,10 @@ never leave it.
 - `pnpm panel:repo`, `start-repo.vbs` and `pnpm fetch-deps:repo` explicitly select the current checkout's
   `.xrbuild/`. Explicit panel workspaces default to port 5181; user-mode panels default to 5180, and
   `XRB_PANEL_PORT` overrides either for that invocation. A port occupied by another workspace is refused, not reused.
+  In a linked development worktree (a `delivery start` or pool slot) whose own `.xrbuild/` is not a private workspace
+  clone, these commands use the main checkout's `.xrbuild/` instead, so every private plugin is available; the panel
+  log says so. A worktree with its own clone, and absolute `--workspace=` paths, keep their selection. One panel
+  serves a workspace at a time: quit the main checkout's panel, or give the worktree panel its own `XRB_PANEL_PORT`.
   `pnpm panel`, `start.vbs` and plain `pnpm fetch-deps --workspace` retain `XRB_HOME`, else
   `%USERPROFILE%\.xrbuild`. The old `%USERPROFILE%\.xr-build` is not migrated; set `XRB_HOME` to keep using it.
   Never set a permanent `XRB_HOME` to the primary checkout: every other checkout would then use its workspace.

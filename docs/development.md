@@ -128,6 +128,12 @@ The [offline hand stability benchmark](hand-stability-bench.md) compares recorde
 length variations, angle jumps and seeded fault recovery. It emits tables/JSON and accepts extra pure correction
 variants, including independently configured columns, without changing runtime behavior or starting devices.
 
+Live core runtime: while an embedded app (UI Kit, Launcher) runs with **Dev server** checked, the panel mirrors
+edits to `packages/runtime` (its `package.json`, `README.md` and `src/`) into that run's working-generation runtime
+copy, so the dev server hot-reloads UI kit, theme and SDK changes without a rebuild. The run log names the link and
+each mirrored file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
+packaging and custom projects' own `runtime/` copies are never mirrored.
+
 Use the CMake bundled with VS Build Tools
 (`Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`) if none is on PATH.
 Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--input=`, `--platform=`,
