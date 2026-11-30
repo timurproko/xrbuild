@@ -2677,7 +2677,8 @@ function debugSelect(p) {
   const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
   const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
   const options = doc.presets.map((x) => [x.id, `${x.name}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
-  return `<span class="run-debug-controls" data-no-tooltip><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact data-xrb-align="end" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
+  // The profile comes first and its on/off switch sits at the card's right edge.
+  return `<span class="run-debug-controls" data-no-tooltip><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact data-xrb-align="end" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label></span>`;
 }
 let liveDebugWrites = Promise.resolve();
 function syncRunningDebugOverlay(p) {
