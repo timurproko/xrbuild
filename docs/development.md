@@ -124,6 +124,10 @@ or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/na
 and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
 generated OpenSpec changes with the shared workflow's pinned OpenSpec, read from `XRB_WORKFLOW_HOME` or `~/.workflow`.
 
+The [offline hand stability benchmark](hand-stability-bench.md) compares recorded raw and SDK poses, all 20 bone
+length variations, angle jumps and seeded fault recovery. It emits tables/JSON and accepts extra pure correction
+variants, including independently configured columns, without changing runtime behavior or starting devices.
+
 Live core runtime: while an embedded app (UI Kit, Launcher) runs with **Dev server** checked, the panel mirrors
 edits to `packages/runtime` (its `package.json`, `README.md` and `src/`) into that run's working-generation runtime
 copy, so the dev server hot-reloads UI kit, theme and SDK changes without a rebuild. The run log names the link and

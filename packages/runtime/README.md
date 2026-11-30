@@ -12,6 +12,135 @@ React controls live at `@app/runtime/ui/react`. The runtime owns the renderer, c
 
 For an offline source distribution, copy this complete directory into the app as `runtime/` and declare `"@app/runtime": "file:./runtime"`. Install dependencies and run the app's ordinary Vite dev/build scripts. No imports leave this package. The panel supplies the same package in its managed dependency snapshot.
 
+## Standalone constrained hand mathematics
+
+`@app/runtime/hand-refiner` is an opt-in dependency-free entry, separate from rendering and live input.
+It exports readonly pose/anatomy/frame/state/result types, `defaultHandAnatomy`, `neutralRefinerPose`,
+`forwardHandKinematics`, `constrainRefinerPose`, `HAND_PARENTS`, `HAND_ANGLE_LIMITS` and `handBoneLengths`.
+
+```ts
+import { defaultHandAnatomy, neutralRefinerPose, forwardHandKinematics } from '@app/runtime/hand-refiner';
+const joints = forwardHandKinematics(neutralRefinerPose(), defaultHandAnatomy(), 'right');
+```
+
+Coordinates and lengths are panel metres; angles are radians. Palm quaternions are `[x,y,z,w]`.
+The canonical right hand has fingers along +Y and thumb toward -X; left hands reflect local X before palm rotation.
+The wrist plus palm rotation plus four angles per finger give 26 degrees of freedom. Thumb CMC opposition has
+its own broad range; non-thumb angles are spread/MCP/PIP/DIP. Fixed base offsets and three finger segments
+make all 20 output bones exact to floating-point precision. Limits are operational, not clinical anatomy.
+Inputs and previous state are readonly and never mutated. Capture timestamps must be on one mapped monotonic
+clock, not render time. Unavailable results intentionally contain no pose; callers must not reuse an expired hand.
+Exact lengths apply only to this module's FK/refinement output: later independent coordinate filtering can undo them.
+This entry does not enable correction in SDK input, gestures, recording or mesh; integration is separate.
+
+### Refinement transition and evidence
+
+`refineHandStep(frame, previousState, {graceMs, limits?})` accepts exactly 21 `joints` and aligned `scores`,
+`captureTimeMs`, `handId`, `handedness`, `sourceId`, `epoch` and `geometryRevision`.
+Pass `null` initially and after source retirement. Require `graceMs` from the caller's actual existing policy
+(0..400 ms, including any stricter source-age cutoff). A fresh frame cannot refresh unsupported-joint ages;
+repeated/backwards captures return `available:false, reason:'stale-capture'` without advancing state.
+Unknown side or a cold unsupported/degenerate palm returns no pose. Context changes and long capture gaps reset
+anatomy/history. No support through grace returns `available:false` with null state; never reuse an earlier pose then.
+The owner must also discard state on explicit empty frames/stop and apply its wall-clock source timeout when no
+new capture arrives: this pure function has no ambient clock and does not poll or retain absent hands.
+
+Provider scores remain untouched. Separate internal trust considers score, adjacent length consistency,
+isolated jumps relative to neighbours/palm, predicted-pose distance and age since accepted support.
+Zero-score/nonfinite coordinates cannot affect fitting or calibration. `provenance` is `observed` for accepted
+measurements displaced at most 2 mm, `corrected` for larger accepted displacements and `held` for imputed/rejected
+measurements. It is not sensor ground truth. `residualM` is raw-to-refined Euclidean distance (null for nonfinite raw
+positions), not a replacement confidence score. State retains per-joint accepted support capture times.
+
+Anatomy uses one robust bounded scale seed from long palm dimensions and finger-chain ratios; shifts below their
+robust dimension disagreement keep unit-scale defaults rather than freezing single-frame noise. It then requires
+at least 12 fully supported stable samples
+spanning 500 ms, at most 1.5% relative median absolute dimension deviation, to personalize all 20 lengths.
+Accepted anatomy is frozen until reset; unsupported/noisy samples never relearn it. Calibration may introduce a
+one-time geometry change. High native scores cannot reveal inaccessible camera truth or hidden provider prediction.
+
+`limits:false` disables angle clipping in the transition, `constrainRefinerPose(pose, false)`, and
+`forwardHandKinematics(pose, anatomy, side, {limits:false})`. Mode changes reset state. Default wide bounds are
+hard feasibility checks only; neither mode adds a typical-pose/mean-angle penalty. Thumb opposition uses its own
+frame rather than generic swing caps. Error/lag comparisons with limits on and off belong in synthetic results.
+
+### Robust fitting and causal priors
+
+The palm uses weighted closed-form proper-rotation registration with three Huber reweighting passes (8-mm knee).
+Each finger uses a four-angle damped least-squares fit with a numerical Jacobian, up to six iterations and three
+bounded damping retries per iteration. It starts from previous predicted angles or measured-direction initialization,
+keeps the best finite cost-reducing candidate, and regenerates all joints from FK. A local numerical failure cannot
+rewrite evidence. This is not neural inference, a delay buffer, a statistical shape model or a contact solver.
+
+Motion prediction uses bounded previous parameter velocities for at most 50 ms. The temporal penalty is toward
+that predicted FK pose. A separate shape-consistency penalty compares the previous refined shape rigidly aligned
+to the current palm, using previous local FK rather than world-space coordinates. Rigid motion alone costs no
+shape error. Set `shapeConsistency:false` to disable it or `temporalPrior:false` to disable prediction regularization
+independently; both default to true. Prior weights decay exponentially over unsupported age and reach zero at
+grace expiry. No typical/mean-pose penalty is added in either mode. Expired unsupported finger parameters forget
+old articulation whether the palm is supported or held; a later palm dropout never restarts their older deadlines.
+Whole-palm fallback does not extrapolate motion or refresh support, and expires on the original palm deadline.
+Calibration skips the shape penalty for its one-time anatomy transition. Palm cupping, axial skin twist and contact
+are not observable/recoverable from this compact skeleton; residuals expose model mismatch instead of inventing support.
+
+```ts
+import { refineHandStep } from '@app/runtime/hand-refiner';
+// raw contains 21 panel-metre joints, untouched scores, capture time and reset context.
+const result = refineHandStep(raw, previousState, {
+  graceMs: 250, limits: true, shapeConsistency: true, temporalPrior: true,
+});
+previousState = result.state;
+if (result.available) consumeCorrectedJoints(result.joints, result.provenance, result.residualM);
+// On unavailability do not reuse an older result as a fresh pose.
+```
+
+### Focused regressions and cost
+
+From the repository root:
+
+```bash
+pnpm --dir packages/runtime exec tsx --test test/hand-refiner.test.ts test/entries.test.ts
+pnpm --dir packages/runtime exec tsx test/hand-refiner-bench.ts
+```
+
+Seeded tests generate open, fist, actual thumb/index pinch, pointing and fast-turn/articulation motion for both sides
+at 30/60 Hz, with noise and each teleport/drop/zero-score-garbage/jump fault independently and combined. Each mode
+covers 120 motion/fault/side/rate sequences; every sequence must improve whole-hand and fingertip truth RMS, and
+every frame must preserve each active bone length within 1e-9 m. Clean leading windows calibrate held anatomy;
+separate tests cover unstable and noisy cold startup, larger/wider anatomy, 120-Hz calibration, resets, provenance,
+nonfinite input, exact-model recovery and full opposed thumbs. No real camera accuracy is inferred from FK truth.
+
+Measured synthetic results (millimetres; raw noise-only RMS 2.485, raw tip RMS 2.493):
+
+| Hard limits | Shape term | Noise RMS | Noise tip RMS | Combined-fault RMS | Worst clean fast RMS | Best lag, world/local |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| on | on | 1.769 | 1.985 | 1.791 | 0.123 | 0 / 0 frames |
+| on | off | 1.778 | 1.999 | 1.802 | 0.060 | 0 / 0 frames |
+| off | on | 1.769 | 1.985 | 1.792 | 0.123 | 0 / 0 frames |
+| off | off | 1.778 | 2.000 | 1.802 | 0.060 | 0 / 0 frames |
+
+Lag search spans ±2 captures at 1/8-frame resolution and checks both world joints and palm-local articulation.
+The shape term slightly improves noisy error here but increases clean dynamic error; neither is a general tracking
+accuracy claim. Wide limits have little effect on these feasible poses; this is not proof that tighter bounds help.
+With default options, separate raw → refined whole-hand RMS is teleport 12.728 → 1.803, drop 25.452 → 1.782,
+zero-score garbage 903.810 → 1.801 and jump 4.299 → 1.784 mm. Extreme invalid coordinates inflate raw error;
+the independent noise-only and unaffected-tip assertions prevent that from being the sole improvement evidence.
+
+Cost sample: Node 24.21.0, win32 x64 development machine, 24 logical CPUs. Inputs are pregenerated and JIT warmed;
+cold means cold hand state, not process startup. Each mode uses 501 cold-state, 360 calibration and 2,400 steady
+frames. This is engine-only cost, excluding transport, devices, mesh, drawing and input generation.
+
+| Hard limits | Shape term | Steady elapsed mean | P50 | P95 | P99 | Process CPU mean |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| on | on | 0.291 ms | 0.266 | 0.478 | 0.680 | 0.365 ms |
+| on | off | 0.292 ms | 0.267 | 0.416 | 0.829 | 0.358 ms |
+| off | on | 0.292 ms | 0.268 | 0.423 | 0.863 | 0.300 ms |
+| off | off | 0.340 ms | 0.299 | 0.618 | 0.970 | 0.352 ms |
+
+Default cold-state elapsed mean/P95: 0.181/0.369 ms; calibration: 0.340/0.508 ms. The runner separately reports
+aggregate process CPU mean (including runtime/GC activity) and elapsed per-call percentiles; these are different
+measurements, not a portable real-time deadline. Run-order/runtime scheduling affects small timing differences.
+
 ## Retained app compatibility
 
 Launch helpers emit the canonical app query namespace and the historical namespace for already-built apps. Readers accept either; input-off restrictions win if aliases disagree. Historical return targets use only their own namespace so an older destination can update projection or remove launch state without leaving stale canonical fields. Both preview projection channels remain supported. Headset launches use `app-xr=enter`, while previously installed start URLs are still accepted.
