@@ -47,8 +47,8 @@ test('the list bulb follows the header status in place and blinks only while sta
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [app,style]=await Promise.all(['app.js','style.css'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
   assert.match(app,/runStatusTone\(lifecycleStatusLabel\(r\.phase, \{ startedMs: r\.startedMs, pageFps: state\.status\?\.pageFps, paused: r\.paused \}\)\)/);
-  assert.match(app,/renderStatsDock\(running \? s : null\);\n\s*syncRunDot\(\);/);
-  assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: 50%; \}\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
+  assert.match(app,/renderStatsDock\(running \? s : null\);\r?\n\s*syncRunDot\(\);/);
+  assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: 50%; \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
 });
 
 test('Synthetic hands are offered on the Hands page and held still in an open pose',async()=>{
