@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./hand-correction": "./src/hand-correction.ts",
     "./react": "./src/react/index.ts",
+    "./hand-refiner": "./src/hand-refiner.ts",
     "./ui": "./src/ui/index.ts",
     "./ui/react": "./src/ui/react/index.ts",
     "./ui/theme-choices": "./src/ui/theme-choices.ts"

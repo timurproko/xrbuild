@@ -33,10 +33,15 @@ test('core Hands opens the real SDK scene without optional tools, generated data
     // Headless Windows may deny the native permission even for trusted input. It must be visible, not swallowed.
     if (fullscreenState.active) { assert.equal(fullscreenState.active, 'hands-viewport'); await evaluate('document.exitFullscreen()'); }
     else { assert.equal(fullscreenState.error, 'not granted'); assert.equal(fullscreenState.errorHidden, false); }
-    assert.equal(await evaluate(`captureCalls`), 0); assert.deepEqual(mutations, []);
+    // The page's live controls read session status over POST (bootstrap + status); that handshake owns nothing and writes nothing.
+    const handshake = new Set(['POST /api/hands/session/bootstrap', 'POST /api/hands/session/status']);
+    assert.equal(await evaluate(`captureCalls`), 0); assert.deepEqual(mutations.filter(m => !handshake.has(m)), []);
+    assert.equal(panel.panel.handSessions.busy, false, 'opening the page never starts a Hands session');
     assert.equal(panel.panel.jobs.list().length, 0); assert.equal(panel.panel.runner.busy, false);
     await send('Emulation.setDeviceMetricsOverride', { width: 380, height: 800, deviceScaleFactor: 1, mobile: false });
-    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+    // Tab actions and overlay scrollbars re-place on the next resize observation; allow that frame, then the page must fit.
+    let fits = false; for (let i = 0; i < 40 && !fits; i++) { await sleep(25); fits = await evaluate('document.documentElement.scrollWidth <= innerWidth'); }
+    assert.equal(fits, true);
   });
   await assert.rejects(fs.stat(path.join(workspace, 'config/hands/profile.json')), /ENOENT/);
 });

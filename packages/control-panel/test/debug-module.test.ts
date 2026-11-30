@@ -46,10 +46,12 @@ test('built-in presets, validation and reset keep user presets', () => {
   assert.equal(reset.defaultPreset, 'mine-2');
 });
 
-test('built-in Performance and Everything include the machine, renderer and system cards; edited presets keep theirs', async () => {
+test('built-in Performance and System presets are the shipped defaults; edited presets keep theirs', async () => {
   const builtins = Object.fromEntries(presets.defaultPresets().presets.map((p: any) => [p.id, p.cards]));
-  assert.deepEqual(builtins.performance, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']);
-  assert.deepEqual(builtins.everything, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system', 'core.cameras']);
+  assert.deepEqual(builtins.performance, ['core.frame', 'core.renderer', 'core.session', 'core.machine']);
+  assert.deepEqual(builtins.everything, [{ id: 'core.system', topic: 'core.system', width: 'fill' }]);
+  assert.deepEqual(builtins.cameras, ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }]);
+  assert.deepEqual(presets.defaultPresets().overlay, { position: 'bottom', opacity: 0.35, size: 'medium' });
   for (const topic of ['core.machine', 'core.renderer', 'core.system']) assert.ok(CORE_TOPICS[topic], `${topic} is in the library before an app runs`);
   // A presets file saved before this change (Performance edited to frame and session) reads back unchanged.
   const dir = await scratch('debug-presets-edited');
@@ -71,7 +73,7 @@ test('built-in Performance and Everything include the machine, renderer and syst
 test('presets menu edits: add, rename, duplicate, delete', () => {
   let doc = presets.defaultPresets();
   const dup = presets.duplicatePreset(doc, 'cameras');
-  assert.deepEqual(dup.document.presets.at(-1), { id: 'cameras-copy', name: 'Cameras copy', cards: ['core.frame', 'core.cameras'], overlay: presets.DEFAULT_OVERLAY });
+  assert.deepEqual(dup.document.presets.at(-1), { id: 'cameras-copy', name: 'Cameras copy', cards: ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }], overlay: presets.DEFAULT_OVERLAY });
   doc = presets.renamePreset(dup.document, 'cameras-copy', '  Lab  ');
   assert.equal(doc.presets.at(-1).name, 'Lab');
   assert.throws(() => presets.renamePreset(doc, 'cameras-copy', ''), /name/);
@@ -171,7 +173,7 @@ test('preset store: defaults, atomic writes, conflicts, corrupt files and interr
     const added = presets.addPreset(repaired.document, 'Lab', ['core.cameras']);
     const withUser = await store.write(presets.setCards(added.document, 'everything', []), repaired.revision);
     const reset = await store.reset(withUser.revision);
-    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system', 'core.cameras']);
+    assert.deepEqual(reset.document.presets.find((p: any) => p.id === 'everything').cards, [{ id: 'core.system', topic: 'core.system', width: 'fill' }]);
     assert.ok(reset.document.presets.some((p: any) => p.id === 'lab'));
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
@@ -344,18 +346,18 @@ test('camera preview keeps camera and image-mode choices separate, never falling
 
 test('widget widths are binary, survive edits and legacy migration, and reach read-only cards', () => {
   let document = presets.defaultPresets();
-  document = presets.setWidth(document, 'performance', 'core.system', 'fill');
+  document = presets.setWidth(document, 'performance', 'core.machine', 'fill');
   let widget = document.presets[0].cards.at(-1);
-  assert.deepEqual(widget, { id: 'core.system', topic: 'core.system', width: 'fill' });
+  assert.deepEqual(widget, { id: 'core.machine', topic: 'core.machine', width: 'fill' });
   const duplicate = presets.duplicatePreset(document, 'performance');
   assert.equal(duplicate.document.presets.at(-1).cards.at(-1).width, 'fill');
-  assert.throws(() => presets.setWidth(document, 'performance', 'core.system', '540px'), /valid topics/);
+  assert.throws(() => presets.setWidth(document, 'performance', 'core.machine', '540px'), /valid topics/);
   document = presets.setWidth(document, 'cameras', 'core.cameras', 'fill');
   document = presets.setCamera(document, 'cameras', 'core.cameras', { device: 'Camera 2', mode: 'ir' });
-  widget = document.presets[1].cards.at(-1);
+  widget = document.presets[1].cards[0];
   assert.equal(widget.width, 'fill', 'camera edits must not erase sizing');
   document = presets.setWidth(document, 'cameras', 'core.cameras', 'block');
-  assert.deepEqual(document.presets[1].cards.at(-1).camera, { device: 'Camera 2', mode: 'ir' });
+  assert.deepEqual(document.presets[1].cards[0].camera, { device: 'Camera 2', mode: 'ir' });
   const root = doc(), client = fakeClient(), view = createCards(charts).mountCards(root, document.presets[0].cards, { client });
   assert.equal(root.children.at(-1).dataset.width, 'fill');
   assert.equal(root.children[0].dataset.width, 'block');
@@ -562,7 +564,7 @@ test('Debug page, menu entry, modules and workspace presets with the plugin enab
     const stale = await fetch(base + '/api/debug/presets', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: first.revision, document }) });
     assert.equal(stale.status, 409);
     const reset = await fetch(base + '/api/debug/presets/reset', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: again.revision }) }).then(r => r.json());
-    assert.deepEqual(reset.document.presets[0].cards, ['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']);
+    assert.deepEqual(reset.document.presets[0].cards, ['core.frame', 'core.renderer', 'core.session', 'core.machine']);
   });
 });
 

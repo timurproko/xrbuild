@@ -1,6 +1,6 @@
 // Native output ownership. No discovery call creates directories or changes a build receipt.
 import { createHash, randomUUID } from 'node:crypto';
-import { realpathSync, lstatSync, readdirSync } from 'node:fs';
+import { realpathSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -17,6 +17,20 @@ export function nativeBinaryFingerprint(root: string): string {
   };
   visit(root, '');
   return hash.digest('hex');
+}
+
+/**
+ * What a workspace plugin compiles against in its core: the plugin SDK headers and the pinned core dependencies.
+ * Two checkouts with the same value build interchangeable plugins, so one checkout's build is valid for the other.
+ */
+export function coreNativeCompatibility(core: string): string | null {
+  try {
+    const hash = createHash('sha256'), include = path.join(core, 'native', 'plugin-sdk', 'include');
+    const files = [...readdirSync(include).sort().map(name => path.join(include, name)), path.join(core, 'tools', 'fetch-deps', 'deps.lock.json')];
+    // Line endings depend on the checkout's Git settings, not on what the compiler sees.
+    for (const file of files) hash.update(path.relative(core, file).split(path.sep).join('/')).update('\0').update(readFileSync(file, 'utf8').replaceAll('\r\n', '\n')).update('\0');
+    return hash.digest('hex');
+  } catch { return null; }
 }
 
 export function canonicalFuturePath(file: string): string {
@@ -53,7 +67,7 @@ export async function nativeDirectory(workspace: string, destination: string, cr
   }
 }
 
-export async function nativeArtifacts(core: string, workspace: string, sourceRoot: string, origin: 'bundled' | 'workspace'): Promise<NativeArtifacts> {
+export async function nativeArtifacts(core: string, workspace: string, sourceRoot: string, origin: 'bundled' | 'workspace', { handMesh = false } = {}): Promise<NativeArtifacts> {
   const coreRoot = canonicalFuturePath(core), userRoot = canonicalFuturePath(workspace);
   // Keep MSBuild's nested compiler-check paths below Windows path limits even for long plugin IDs.
   const identity = origin === 'bundled' ? `${coreRoot}\0${sourceRoot}` : sourceRoot;
@@ -62,6 +76,8 @@ export async function nativeArtifacts(core: string, workspace: string, sourceRoo
   const buildRoot = origin === 'bundled' ? stateRoot : path.join(sourceRoot, 'build');
   const output = origin === 'bundled' ? path.join(stateRoot, 'bin') : path.join(sourceRoot, 'bin');
   const base = { nativeBuildRoot: buildRoot, nativeStateRoot: stateRoot, nativeRebuilt: false };
+  // A hand-mesh plugin builds its own program through its runtime setup, never a host DLL: no receipt describes it.
+  if (handMesh) return { ...base, binaryRoot: path.join(sourceRoot, 'bin'), nativeProblem: null };
   try {
     await nativeDirectory(workspace, stateRoot);
     const state = await fs.lstat(stateRoot).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
@@ -70,7 +86,9 @@ export async function nativeArtifacts(core: string, workspace: string, sourceRoo
     const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
     if (!stat?.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 4096) throw new Error('missing or unsafe native build receipt');
     const receipt = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (receipt.version !== 1 || receipt.core !== coreRoot || receipt.source !== sourceRoot || receipt.status !== 'complete') throw new Error('native build is incomplete, failed or belongs to another source');
+    // A workspace plugin built by another checkout of the core is valid when both compile against the same SDK and dependencies.
+    const sameCore = receipt.core === coreRoot || origin === 'workspace' && typeof receipt.compatibility === 'string' && receipt.compatibility === coreNativeCompatibility(coreRoot);
+    if (receipt.version !== 1 || !sameCore || receipt.source !== sourceRoot || receipt.status !== 'complete') throw new Error('native build is incomplete, failed or belongs to another source');
     await nativeDirectory(workspace, output);
     if (!(await fs.stat(output)).isDirectory()) throw new Error('native binary output is missing');
     return { ...base, binaryRoot: output, nativeRebuilt: true, nativeProblem: null };
@@ -86,7 +104,8 @@ export async function writeNativeReceipt(core: string, workspace: string, source
   const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (stat && (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)) throw new Error('Unsafe native build receipt');
   try {
-    await fs.writeFile(temporary, JSON.stringify({ version: 1, core: canonicalFuturePath(core), source, status }), { flag: 'wx' });
+    const coreRoot = canonicalFuturePath(core), compatibility = coreNativeCompatibility(coreRoot);
+    await fs.writeFile(temporary, JSON.stringify({ version: 1, core: coreRoot, source, status, ...(compatibility ? { compatibility } : {}) }), { flag: 'wx' });
     await fs.rename(temporary, file);
   } finally { await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
 }

@@ -99,3 +99,7 @@ test('each platform tab keeps its own Display and Input', () => {
   assert.equal(again.display, 'stereo-panel');
   assert.deepEqual(again.inputs, ['tracker']);
 });
+
+test('platform choices treat unavailable plugins as none while the panel restarts', () => {
+  assert.deepEqual(platformChoices({ kind: 'app' }, null).options, platformChoices({ kind: 'app' }, {}).options);
+});

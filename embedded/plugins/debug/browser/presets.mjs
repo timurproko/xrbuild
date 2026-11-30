@@ -14,10 +14,12 @@ export const validPresetId = (value) => typeof value === 'string' && ID.test(val
 const validName = (value) => typeof value === 'string' && value.trim().length > 0 && value.length <= 60 && !/[\x00-\x1f\x7f]/.test(value);
 
 /** The built-in presets; Reset to defaults restores these and keeps user presets. */
+const PERFORMANCE_OVERLAY = Object.freeze({ position: 'bottom', opacity: 0.35, size: 'medium' });
 export const BUILTIN_PRESETS = Object.freeze([
-  Object.freeze({ id: 'performance', name: 'Performance', cards: Object.freeze(['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system']) }),
-  Object.freeze({ id: 'cameras', name: 'Cameras', cards: Object.freeze(['core.frame', 'core.cameras']) }),
-  Object.freeze({ id: 'everything', name: 'Everything', cards: Object.freeze(['core.frame', 'core.session', 'core.machine', 'core.renderer', 'core.system', 'core.cameras']) }),
+  Object.freeze({ id: 'performance', name: 'Performance', cards: Object.freeze(['core.frame', 'core.renderer', 'core.session', 'core.machine']), overlay: PERFORMANCE_OVERLAY }),
+  Object.freeze({ id: 'cameras', name: 'Cameras', cards: Object.freeze(['core.cameras', Object.freeze({ id: 'cameras.ir', topic: 'core.cameras', camera: Object.freeze({ device: null, mode: 'ir' }) })]) }),
+  // The id stays 'everything' so saved workspaces keep their selection; it now shows the system details at full width.
+  Object.freeze({ id: 'everything', name: 'System', cards: Object.freeze([Object.freeze({ id: 'core.system', topic: 'core.system', width: 'fill' })]) }),
 ]);
 export const BUILTIN_IDS = new Set(BUILTIN_PRESETS.map(p => p.id));
 export const DEFAULT_OVERLAY = Object.freeze({ position: 'top', opacity: 0.7, size: 'medium' });
@@ -29,7 +31,7 @@ const validCard = card => typeof card === 'string' ? validTopic(card) : !!card &
 const copy = (preset) => ({ id: preset.id, name: preset.name, cards: copyCards(preset.cards), overlay: { ...(preset.overlay ?? DEFAULT_OVERLAY), position: preset.overlay?.position === 'fill' ? 'center' : preset.overlay?.position ?? DEFAULT_OVERLAY.position }, ...(preset.camera ? { camera: { ...preset.camera } } : {}) });
 
 export function defaultPresets() {
-  return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy), overlay: { ...DEFAULT_OVERLAY } };
+  return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy), overlay: { ...PERFORMANCE_OVERLAY } };
 }
 
 /** Throws with a reason when `value` is not a valid presets document; returns a normalised copy. */

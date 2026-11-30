@@ -54,6 +54,7 @@ test('panel and embedded hand default markup follow the same menu order before s
     const expected = MAINTENANCE_ACTIONS.map(item => item.id).filter(id => file.startsWith('../ui/') || id !== 'update');
     assert.deepEqual(ids, expected, file);
     assert.ok(header.indexOf('id="panel-chip"') < header.indexOf('id="host-chip"'), file);
-    assert.ok(header.indexOf('data-maintenance="update"') < header.indexOf('data-header-status'), 'lifecycle status follows every maintenance label: ' + file);
+    assert.ok(header.indexOf('data-maintenance="update"') < header.indexOf('xrb-run-control'), 'the run control follows every maintenance label: ' + file);
+    assert.match(header, /class="[^"]*xrb-run-control"[\s\S]*?class="xrb-run-button"[\s\S]*?class="xrb-run-status"/, 'Start/Stop and its status share one run control: ' + file);
   }
 });

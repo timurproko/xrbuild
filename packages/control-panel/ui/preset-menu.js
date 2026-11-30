@@ -21,7 +21,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     editor?.dispose(); editor = null;
     menu.style.width = editing?.width ? `${editing.width}px` : '';
     menu.innerHTML = state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="true" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
-      + `<hr role="separator">${editing?.mode === 'add' ? '' : '<button type="button" role="menuitem" data-preset-add>Add preset</button>'}<hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>`;
+      + `${state.presets.length || editing?.mode === 'add' ? '<hr role="separator">' : ''}${editing?.mode === 'add' ? '' : '<button type="button" role="menuitem" data-preset-add>Add preset</button>'}<hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>`;
     if (editing) {
       const row = doc.createElement('div'); row.className = `xrb-preset-edit ${classPrefix}-preset-edit`;
       row.style.height = `${editing.height || 36}px`;

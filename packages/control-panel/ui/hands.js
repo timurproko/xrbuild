@@ -40,11 +40,12 @@ async function request(method, body, endpoint = '/api/hands') {
 }
 function renderSource() {
   if (!snapshot) return;
+  renderDisplayChoices();
   const select = $('hands-provider'), selected = sourceEdit?.value ?? key(snapshot.selected);
   const missing = selected && !snapshot.providers.some(p => key(p) === selected);
-  // Only real trackers installed in the workspace are offered; built-in synthetic, replay and WebXR sources stay
-  // hidden unless one is already the saved choice.
-  const listed = snapshot.providers.filter(p => p.owner.startsWith('workspace:') || key(p) === selected);
+  // Real trackers installed in the workspace and the built-in synthetic hands are offered; replay and WebXR sources
+  // stay hidden unless one is already the saved choice.
+  const listed = snapshot.providers.filter(p => p.owner.startsWith('workspace:') || key(p) === 'core/simulated' || key(p) === selected);
   const options = [null, ...listed, ...(missing ? [{ owner: selected.split('/')[0], id: selected.split('/')[1], label: `${selected} (missing)`, available: false }] : [])];
   const signature = JSON.stringify(options);
   if (select.dataset.options !== signature) {
@@ -214,34 +215,55 @@ const displayValue = () => { try { return JSON.parse($('hands-display-options').
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
 const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); };
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); });
-let displayLayer;
+let displayLayer, displayActivity = null, displayTracking = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
+/** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
+export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
+/** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
+const skeletonName = () => snapshot?.providers?.find(p => key(p) === key(snapshot.selected))?.label ?? 'Skeleton';
 const renderDisplayChoices = () => {
-  const value = displayValue(), choices = [['skeleton', 'Skeleton'], ...(displayLayer ? [['mesh', displayLayer]] : [])];
+  // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
+  // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
+  const value = displayValue();
+  const groups = [['Skeleton', [['skeleton', skeletonName(), true]]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
   const root = $('hands-display-choices'); root.replaceChildren();
-  for (const [key, label] of choices) {
-    const pill = document.createElement('label'); pill.className = 'hands-display-check';
-    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = value.includes(key);
-    box.addEventListener('change', () => {
-      const next = displayValue().filter(item => item !== key); if (box.checked) next.push(key);
-      $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
-    });
-    pill.append(box, label); root.append(pill);
+  let shown = 0, on = 0;
+  for (const [heading, choices] of groups) {
+    const title = document.createElement('span'); title.className = 'hands-display-group'; title.textContent = heading; root.append(title);
+    for (const [choice, label, ready, fullName = label] of choices) {
+      shown++; if (ready && value.includes(choice)) on++;
+      const pill = document.createElement('label'); pill.className = 'hands-display-check';
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(choice); box.disabled = !ready;
+      pill.dataset.tooltip = ready ? fullName : `Install ${fullName}'s prerequisites in the Mesh tab first`;
+      box.addEventListener('change', () => {
+        const next = displayValue().filter(item => item !== choice); if (box.checked) next.push(choice);
+        $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
+      });
+      const name = document.createElement('span'); name.className = 'hands-display-name'; name.textContent = label;
+      pill.append(box, name);
+      // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
+      // keeps one width as states come and go.
+      const badge = choice === 'mesh' ? displayActivity : displayTracking;
+      { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
+      root.append(pill);
+    }
   }
-  $('hands-display-count').textContent = `${choices.filter(([key]) => value.includes(key)).length} of ${choices.length}`;
+  $('hands-display-count').textContent = `${on} of ${shown}`;
 };
 // Collapsing the Display card is remembered per browser.
 { const widget = $('hands-display'), head = widget.querySelector('.hands-display-head');
   const setCollapsed = collapsed => { widget.toggleAttribute('data-collapsed', collapsed); head.setAttribute('aria-expanded', String(!collapsed)); };
   setCollapsed(stored('xrb.hands.displayCollapsed') === '1');
   head.addEventListener('click', () => { const collapsed = !widget.hasAttribute('data-collapsed'); setCollapsed(collapsed); store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); }); }
-const showLayer = label => {
-  if (label === displayLayer) return; displayLayer = label;
+const showLayer = layer => {
+  if (layer?.label === displayLayer?.label && layer?.ready === displayLayer?.ready) return; displayLayer = layer;
   renderDisplayChoices();
 };
 renderDisplayChoices();
 const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
   onLayer: showLayer,
+  // The layer's preparing/starting/failed state shows after its name in the viewport's Display box.
+  onActivity: activity => { if (activity?.text === displayActivity?.text && activity?.tone === displayActivity?.tone) return; displayActivity = activity; renderDisplayChoices(); },
   serialize: operation => enqueue(async () => {
     beginWrite();
     try { return await operation(); } finally { endWrite(); }
@@ -309,7 +331,8 @@ const { handProfile } = await import('/sdk/hand-profile.js');
 const session = createHandsSession({ view, replaying: () => recorder.replaying, decode: decodeMessage });
 const recordingFormat = createProviderFormat({ decode: decodeMessage, normalize: handProfile });
 const { mountHandsLiveControls } = await import('./hands-live-controls.js');
-const liveControls = mountHandsLiveControls({ session, view, load: () => request('GET') });
+const liveControls = mountHandsLiveControls({ session, view, load: () => request('GET'),
+  onTracking: tracking => { if (tracking?.text === displayTracking?.text && tracking?.tone === displayTracking?.tone) return; displayTracking = tracking; renderDisplayChoices(); } });
 export const handsPage = { get view() { return view; }, get snapshot() { return snapshot; }, recorder, session, recordingFormat, request };
 const events = new EventSource('/api/events');
 listenForToasts(events);

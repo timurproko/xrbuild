@@ -117,3 +117,19 @@ test('runtime placement copies the exact CPython into the plugin folder and inst
     assert.ok(local.includes('--no-index') && local[local.indexOf('--find-links') + 1] === 'D:/offline' && !local.includes('--index-url'));
   } finally { await fs.rm(userRoot, { recursive: true, force: true }); }
 });
+
+test('large wheel downloads report byte progress while uv runs, held below 100% until it finishes', async () => {
+  const { withPackageProgress } = await import('../src/python-env.ts');
+  const cache = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-py-progress-'));
+  try {
+    const events: Array<{ done: number; total: number; unit: string }> = [];
+    const set = { wheels: [{ name: 'torch', version: '1', sha256: 'x', bytes: 1000, publisher: 'p', licence: 'l' }] } as never;
+    await withPackageProgress(cache, set, (e: never) => events.push(e), async () => {
+      await fs.writeFile(path.join(cache, 'part'), Buffer.alloc(400)); await new Promise(r => setTimeout(r, 120));
+      await fs.writeFile(path.join(cache, 'more'), Buffer.alloc(2000)); await new Promise(r => setTimeout(r, 120));
+    }, 40);
+    assert.deepEqual(events[0], { step: 'packages', done: 0, total: 1000, unit: 'bytes' });
+    assert.ok(events.some(e => e.done >= 400 && e.done < 1000), 'reports the bytes written so far');
+    assert.ok(events.every(e => e.unit === 'bytes' && e.done <= 990), 'never reaches 100% before the install finishes');
+  } finally { await fs.rm(cache, { recursive: true, force: true }); }
+});

@@ -61,14 +61,16 @@ export function decodeImage(buffer) {
  *                            The client watches exactly the subscribed topics.
  *   declarations             Map topic -> declaration from the running app
  *   onDeclarations(fn)       called when the set of declared topics changes
+ *   setPaused(paused)       while paused, cards keep their values (data still arrives); resume shows the newest
  *   close()
  */
 export function createDebugClient({ WebSocket: Socket = globalThis.WebSocket, warn = (m) => console.warn(m) } = {}) {
   const declarations = new Map(), values = new Map(), subscribers = new Map(), declarationListeners = new Set();
   const warned = new Set();
-  let socket = null, url = null, connected = false, closed = false, retry = null, sentWatch = '', plugins = [];
+  let socket = null, url = null, connected = false, closed = false, retry = null, sentWatch = '', plugins = [], paused = false;
   const once = (key, message) => { if (warned.has(key)) return; warned.add(key); warn(`[debug] ${message}`); };
   const notify = (topic, extra = {}) => {
+    if (paused) return;  // a paused run's cards hold still
     for (const fn of subscribers.get(topic) ?? []) fn({ topic, declaration: declarations.get(topic) ?? null, values: values.get(topic) ?? null, connected, ...extra });
   };
   const notifyAll = () => { for (const topic of subscribers.keys()) notify(topic); for (const fn of declarationListeners) fn(declarations); };
@@ -127,6 +129,8 @@ export function createDebugClient({ WebSocket: Socket = globalThis.WebSocket, wa
   return {
     declarations, values,
     get plugins() { return plugins; },
+    get paused() { return paused; },
+    setPaused(next) { next = !!next; if (next === paused) return; paused = next; if (!paused) notifyAll(); },
     setPlugins(next) { plugins = next; notifyAll(); },
     get connected() { return connected; },
     get url() { return url; },

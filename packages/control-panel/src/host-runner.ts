@@ -58,6 +58,8 @@ export interface RunState {
   /** debug images are currently streamed to the Running card */
   cameraView: boolean;
   phase: 'idle' | 'starting' | 'running' | 'stopping';
+  /** the app's frame loop is held by Pause */
+  paused?: boolean;
   pid: number | null;
   startedMs: number | null;
   channelUrl: string | null;
@@ -187,6 +189,25 @@ export function sendSetProjection(channelUrl: string, orthographic: boolean, Soc
     const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
     ws.onopen = () => {
       ws.send(encodeSetProjection(orthographic));
+      setTimeout(() => { clearTimeout(timer); ws.close(); resolve(); }, 50);
+    };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error('cannot reach the host channel')); };
+  });
+}
+
+export function encodeSetPause(paused: boolean): Uint8Array {
+  const b = encodeSetView(paused);
+  b[0] = 107;  // kSetPause
+  return b;
+}
+
+/** Holds or resumes the running page's frame loop: a short-lived channel client like the projection switch. */
+export function sendSetPause(channelUrl: string, paused: boolean, Socket: typeof WebSocket = WebSocket): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const ws = new Socket(channelUrl);
+    const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
+    ws.onopen = () => {
+      ws.send(encodeSetPause(paused));
       setTimeout(() => { clearTimeout(timer); ws.close(); resolve(); }, 50);
     };
     ws.onerror = () => { clearTimeout(timer); reject(new Error('cannot reach the host channel')); };
@@ -333,6 +354,8 @@ export class HostRunner extends EventEmitter {
   }
 
   private set(patch: Partial<RunState>): void {
+    // A new or ended run is never paused.
+    if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
     this.s = { ...this.s, ...patch };
     this.emit('state', this.state());
   }
@@ -622,6 +645,14 @@ export class HostRunner extends EventEmitter {
     if (!this.s.cameraAvailable) throw new Error('this app has no input camera views');
     await this.sendCameras(this.s.channelUrl, enabled);
     this.set({ cameraView: enabled });
+  }
+
+  /** Pause holds the running app's frame loop; the last frame stays on screen until Resume. */
+  async setPaused(paused: boolean, send = sendSetPause): Promise<void> {
+    if (this.s.phase !== 'running' || !this.s.channelUrl) throw new Error('no native app is running');
+    await send(this.s.channelUrl, paused);
+    this.addLog(`[panel] ${paused ? 'paused' : 'resumed'} the app's frame loop`);
+    this.set({ paused });
   }
 
   /** Stops a host the panel did not start, the clean way. */

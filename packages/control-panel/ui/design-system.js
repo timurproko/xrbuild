@@ -162,8 +162,8 @@ export function transitionPanelHeight(root,render,{selector=':scope > .card',dur
 }
 export function emojiFavicon(emoji,filter=''){const style=filter?` style="filter:${filter}"`:'';const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><text y="50" x="32" text-anchor="middle" font-size="50"${style}>${emoji}</text></svg>`;return`data:image/svg+xml,${encodeURIComponent(svg)}`;}
 export function setPageIdentity(product,emoji,filter=''){document.title=`XR Build · ${product}`;let link=document.querySelector('link[rel="icon"]');if(!link){link=document.createElement('link');link.rel='icon';document.head.append(link);}link.href=emojiFavicon(emoji,filter);}
-export function updateRebuildChip(chip,status,readyLabel=''){const active=!!status.componentsNeedRebuild||!status.exists||status.outdated;chip.className=`chip ${active?'rebuild':'good'}`;chip.textContent=active?'rebuild':readyLabel;chip.title=status.componentsNeedRebuild?'Rebuild needed':!status.exists?'Rebuild required':status.outdated?'Rebuild available':'';chip.hidden=!active;return active;}
-export function updateRestartChip(chip,outdated){const active=!!outdated;chip.className='chip warn';chip.textContent='restart';chip.title='Restart available';chip.hidden=!active;return active;}
+export function updateRebuildChip(chip,status,readyLabel=''){const active=!!status.componentsNeedRebuild||!status.exists||status.outdated;chip.className=`chip ${active?'rebuild':'good'}`;chip.textContent=active?'Rebuild':readyLabel;chip.title=status.componentsNeedRebuild?'Rebuild needed':!status.exists?'Rebuild required':status.outdated?'Rebuild available':'';chip.hidden=!active;return active;}
+export function updateRestartChip(chip,outdated){const active=!!outdated;chip.className='chip warn';chip.textContent='Restart';chip.title='Restart available';chip.hidden=!active;return active;}
 /** Shared field wrapper: callers supply trusted label/control HTML; user hint/error copy is escaped here. */
 export function renderField(labelHtml,controlHtml,{hint='',error='',tag='label'}={}) {
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -244,14 +244,21 @@ export function installDropdowns(root=document){
  const scroll=e=>{if(open&&!open.list.contains(e.target))closeDropdown();},resize=()=>closeDropdown();root.addEventListener('click',click);root.addEventListener('pointerdown',pointer,true);root.addEventListener('keydown',key);addEventListener('scroll',scroll,true);addEventListener('resize',resize);return()=>{closeDropdown();root.removeEventListener('click',click);root.removeEventListener('pointerdown',pointer,true);root.removeEventListener('keydown',key);removeEventListener('scroll',scroll,true);removeEventListener('resize',resize);};
 }
 
-/** Shared lowercase lifecycle captions; source names are formatted separately. */
-export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null } = {}) {
-  if (phase === 'idle') return startedMs ? 'stopped' : 'not started';
-  if (phase === 'starting' && pageFps != null) return 'running';
-  return ({ 'not-started': 'not started', starting: 'starting', waiting: 'waiting', running: 'running', 'no-hands': 'no hands', rejected: 'observation dropped', stalled: 'stalled', stopping: 'stopping', stopped: 'stopped', failed: 'failed', cleanup: 'cleanup', occupied: 'busy' })[phase] ?? 'not started';
+/** Shared capitalised lifecycle captions, like the header's Restart, Rebuild and Update; source names are formatted separately. */
+export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null, paused = false } = {}) {
+  if (paused && (phase === 'running' || phase === 'starting')) return 'Paused';
+  if (phase === 'idle') return startedMs ? 'Stopped' : 'Ready';
+  if (phase === 'starting' && pageFps != null) return 'Running';
+  return ({ 'not-started': 'Ready', starting: 'Starting', waiting: 'Waiting', running: 'Running', 'no-hands': 'No hands', rejected: 'Dropped', paused: 'Paused', stalled: 'Stalled', stopping: 'Stopping', stopped: 'Stopped', failed: 'Failed', cleanup: 'Cleanup', occupied: 'Busy' })[phase] ?? 'Ready';
 }
+/** The run status tone from its lowercase lifecycle caption: live, busy, paused, stopping, warn, err or idle. */
+export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/i.test(text)?'live':/^(starting|cleanup)\b/i.test(text)?'busy':/^stopping\b/i.test(text)?'stopping':/^failed\b/i.test(text)?'err':/^paused\b/i.test(text)?'paused':/^(busy|stalled|dropped)\b/i.test(text)?'warn':'idle';}
+/** Writes a run control's status caption and tone; a detail such as the app or provider name is only in the hover text. */
+export function setRunStatus(element,label,detail=''){const text=String(label??''),title=detail?`${text} · ${detail}`:text;if(element.textContent!==text)element.textContent=text;element.dataset.tone=runStatusTone(text);if(element.title!==title)element.title=title;}
+/** The run control's Pause/Resume: always present so the control keeps its width, enabled only while something runs. */
+export function setPauseButton(button,{paused=false,enabled=false}={}){if(!button.querySelector('svg'))setRunButtonLabel(button,'Pause');const label=paused?'Resume':'Pause';button.setAttribute('aria-label',label);button.dataset.tooltip=label;button.classList.add('xrb-run-pause');button.disabled=!enabled;button.setAttribute('aria-pressed',String(!!paused));}
 /** Start/Stop style buttons: a play or stop icon before the label; textContent stays the label. */
-export function setRunButtonLabel(button,label){const icon=/^stop/i.test(label)?'stop':/^(start|take over)/i.test(label)?'play':'reset';const text=String(label).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));button.innerHTML=`${iconSvg(icon)}<span class="xrb-visually-hidden">${text}</span>`;button.classList.add('xrb-run-button');button.setAttribute('aria-label',String(label));button.dataset.tooltip=String(label);}
+export function setRunButtonLabel(button,label){const icon=/^stop/i.test(label)?'stop':/^pause/i.test(label)?'pause':/^(start|take over|resume)/i.test(label)?'play':'reset';const text=String(label).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));button.innerHTML=`${iconSvg(icon)}<span class="xrb-visually-hidden">${text}</span>`;button.classList.add('xrb-run-button');button.setAttribute('aria-label',String(label));button.dataset.tooltip=String(label);}
 export function mountSidebarSplitter(grid,{key='xrb.sidebar.width',min=null}={}){
   if(!grid||grid.querySelector(':scope > .xrb-sidebar-splitter'))return;
   min??=parseFloat(getComputedStyle(grid).getPropertyValue('--xrb-sidebar-min'))||270;

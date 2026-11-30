@@ -29,12 +29,13 @@
 .debug-board .app-debug-card-head { align-items: center; }
 .debug-board .app-debug-card-tools { align-self: start; margin: -8px -8px -4px auto; }
 .debug-library { display: grid; gap: var(--xrb-card-gap, 16px); }
-.debug-library-group { display: grid; gap: 6px; }
-.debug-widget-item { width: 100%; min-height: 34px; padding: 6px 8px; line-height: 1.4; font-weight: 400; text-align: left; background: transparent; border-color: transparent; cursor: grab; }
+.debug-library-group { display: grid; gap: 8px; }
+/* At rest each widget is an outlined tile like + New project, so it reads as something to drag onto the board. */
+.debug-widget-item { width: 100%; min-height: 38px; padding: 7px 12px 7px 10px; line-height: 1.4; font-weight: 400; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: grab; }
 .debug-widget-item > [data-app-icon=grip] { display: grid; place-items: center; align-self: center; width: 16px; height: 16px; }
 .debug-widget-item > [data-app-icon=grip] > svg { display: block; }
 .debug-widget-item > span:nth-child(2) { min-width: 0; }
-.debug-widget-item:hover:not(:disabled) { background: var(--surface-2); }
+.debug-widget-item:hover:not(:disabled), .debug-widget-item:focus-visible { background: var(--surface-2); border-color: var(--muted); }
 .debug-widget-item:active { cursor: grabbing; }
 .debug-library-entry { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; column-gap: 8px; color: var(--fg); font-size: .85rem; }
 .debug-library-entry.unavailable { color: var(--muted); }

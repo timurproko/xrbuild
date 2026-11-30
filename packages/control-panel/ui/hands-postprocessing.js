@@ -15,7 +15,7 @@ async function request(method, body, suffix = '') {
   return data;
 }
 /** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, serialize = operation => operation() } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation() } = {}) {
   root.hidden = true;
   root.innerHTML = `<form class="xrb-stack hands-postprocessing" aria-label="Hand post-processing">
     <select data-mesh-selector aria-label="Hand mesh" hidden></select>
@@ -120,7 +120,8 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     const prerequisite = !!(p?.setup && (p.needsSetup || p.setupNeeded));
     install.hidden = !prerequisite;
     layer.classList.toggle('is-prerequisite', prerequisite);
-    onLayer(p && (layerSwitch.pending ?? snapshot.choice?.enabled !== false) ? p.label : null);
+    // The Display widget offers the layer only once its prerequisites are installed.
+    onLayer(p && (layerSwitch.pending ?? snapshot.choice?.enabled !== false) ? { label: p.label, ready: !prerequisite } : null);
     // The switch shows the saved state; off keeps the layer and its settings but runs nothing.
     const shownOn = layerSwitch.sync(snapshot.choice?.enabled !== false,
       { disabled: busy || prerequisite || !selected || key(snapshot.choice?.selected) !== selected || !!snapshot.problem });
@@ -192,8 +193,11 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     const requested = layerSwitch.pending, on = requested ?? snapshot?.choice?.enabled !== false;
     const [label, tone] = prerequisite ? ['Prerequisite', 'busy'] : !p?.available ? ['', ''] : !on ? ['Off', 'neutral'] : requested === true ? ['Starting', 'busy'] : state === 'preparing' ? [percent ? `Preparing ${percent}%` : 'Preparing', 'busy']
       : state === 'applying' ? ['Starting', 'busy'] : state === 'applied' ? ['Running', 'ok'] : state === 'failed' ? ['Failed', 'err']
-      : state === 'saving' ? ['Saving', 'neutral'] : ['Ready', 'ok'];
+      : state === 'saving' ? ['Saving', 'neutral'] : ['Ready', 'neutral'];
     badge.textContent = label; badge.className = `state ${tone}`; badge.hidden = !label || root.querySelector('[data-mesh-layer]').hidden;
+    // The layer's state (Ready, Preparing, Running, Failed…) shows after its name in the viewport's Display box.
+    const shown = !root.querySelector('[data-mesh-layer]').hidden && p && label;
+    onActivity(shown ? { text: label, tone } : null);
     // Details go to the Log tab under the plugin's name; the card only shows the badge.
     const logged = state === 'preparing' ? 'Preparing' : state === 'applied' ? 'Running' : state === 'applying' ? 'Starting' : ['failed', 'unsupported'].includes(state) ? text : '';
     if (p && logged && !root.querySelector('[data-mesh-layer]').hidden) handsLog(logged, { source: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : '' });

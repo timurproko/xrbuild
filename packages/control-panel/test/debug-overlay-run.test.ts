@@ -8,6 +8,9 @@ import { REPO } from '../src/env.ts';
 import { freePort, HostRunner } from '../src/host-runner.ts';
 import { debugScratchRoot } from './helpers/debug-scratch.ts';
 
+/** The built-in Cameras preset: the cameras card, then a second one showing the IR stream. */
+const CAMERAS_CARDS = ['core.cameras', { id: 'cameras.ir', topic: 'core.cameras', camera: { device: null, mode: 'ir' } }];
+
 test('Run carries debugPreset through launch preparation into host config and the runner request', async t => {
   const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'overlay-run-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
@@ -42,6 +45,6 @@ test('Run carries debugPreset through launch preparation into host config and th
       assert.equal(config.debug.module, base + '/debug/tools/cards.mjs');
       assert.equal(config.debug.charts, base + '/charts/index.js');
     }
-    else { assert.deepEqual(config.debug.preset.cards, ['core.frame', 'core.cameras']); assert.equal(config.debug.shortcut, 'Ctrl+KeyD'); }
+    else { assert.deepEqual(config.debug.preset.cards, CAMERAS_CARDS); assert.equal(config.debug.shortcut, 'Ctrl+KeyD'); }
   }
 });

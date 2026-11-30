@@ -26,10 +26,15 @@ export function mountHandsShell(view) {
   document.getElementById('hands-view-reset').addEventListener('click', () => view?.resetView(), { signal });
   document.getElementById('hands-view-options').addEventListener('change', event => view?.setViewOptions(JSON.parse(event.target.value)), { signal });
   const viewport = document.getElementById('hands-viewport'), button = document.getElementById('hands-fullscreen');
+  let controlHome = null;
   const sync = () => {
     const active = document.fullscreenElement === viewport;
-    const actions = document.getElementById('hands-session-actions'), slot = viewport.querySelector('.hands-view-run'), header = document.querySelector('.hands-header-run');
-    if (actions && slot && header) (active ? slot : header).append(actions);
+    // The whole run control (Start/Stop, Pause and status in one pill) moves into the fullscreen viewport and back.
+    const control = document.querySelector('.hands-header-run'), slot = viewport.querySelector('.hands-view-run');
+    if (control && slot) {
+      controlHome ??= { parent: control.parentElement, next: control.nextSibling };
+      if (active) slot.append(control); else if (control.parentElement !== controlHome.parent) controlHome.parent.insertBefore(control, controlHome.next);
+    }
     const stats = document.getElementById('hands-stats'), statsSlot = viewport.querySelector('.hands-view-stats'), bar = document.querySelector('.xrb-app-bar');
     if (stats && statsSlot && bar) { if (active) statsSlot.append(stats); else if (stats.parentElement !== bar) bar.append(stats); }
     button.innerHTML = iconSvg(active ? 'exit-fullscreen' : 'fullscreen');

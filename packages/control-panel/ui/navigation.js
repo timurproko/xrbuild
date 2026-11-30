@@ -2,6 +2,7 @@
 import {openFloating} from './design-system.js';
 import {isRetiredHandsTool} from './hands-routes.js';
 import {rebuildHostInPlace,updateInPlace} from './rebuild-dialog.js';
+import {mountAppRunHeader} from './app-run-header.js';
 export {rebuildHostInPlace,updateInPlace};
 export const MAINTENANCE_ACTIONS = Object.freeze([
   Object.freeze({id:'restart',label:'Restart'}),
@@ -97,11 +98,11 @@ export function renderRemoteUpdate(menu, status, activate) {
   let chip = header.querySelector('[data-maintenance="update"]');
   if (!chip) {
     chip = menu.ownerDocument.createElement('span');chip.className = 'chip update';chip.dataset.maintenance = 'update';
-    (header.querySelector('[data-header-status]') ?? header.querySelector('.spacer'))?.before(chip);
+    (header.querySelector('[data-header-status]') ?? header.querySelector('.spacer') ?? header.querySelector('.xrb-run-control'))?.before(chip);
     if (!chip.isConnected) header.append(chip);
     orderMaintenanceLabels(header);
   }
-  chip.textContent = 'update';chip.hidden = !status?.available;
+  chip.textContent = 'Update';chip.hidden = !status?.available;
   chip.setAttribute('role', 'button');chip.tabIndex = 0;
   chip.title = ['core','workspace'].filter(role => status?.[role]?.available)
     .map(role => `${role}: origin/${status[role].branch}, checked ${new Date(status[role].checkedMs).toLocaleTimeString()}`).join('\n');
@@ -113,7 +114,8 @@ function restartDialog(){let dialog=document.querySelector('[data-xrb-restart-di
 function restartFailed(dialog,message){dialog.querySelector('[data-xrb-restart-spinner]').hidden=true;dialog.querySelector('[data-xrb-restart-title]').textContent='Restart failed';dialog.querySelector('[data-xrb-restart-message]').textContent=message;dialog.querySelector('[data-xrb-restart-actions]').hidden=false;}
 export function isReplacementPanel(previous,ping){if(ping?.app!=='xrb-control-panel')return false;const before=typeof previous?.instanceId==='string'?previous.instanceId:'';if(before)return typeof ping.instanceId==='string'&&ping.instanceId!==before;return Number.isInteger(previous?.pid)&&Number.isInteger(ping.pid)&&ping.pid!==previous.pid;}
 export function replaceActiveDocument(target=location){target.replace(target.href);}
-export async function restartPanelInPlace(origin=location.origin){const safe=panelOrigin(origin);if(!safe)throw new Error('Invalid local panel origin');const dialog=restartDialog();dialog.querySelector('[data-xrb-restart-spinner]').hidden=false;dialog.querySelector('[data-xrb-restart-title]').textContent='Restarting';dialog.querySelector('[data-xrb-restart-message]').textContent='The page will reload when it is ready.';dialog.querySelector('[data-xrb-restart-actions]').hidden=true;if(!dialog.open)dialog.showModal();const minimumUntil=Date.now()+1500;let result;try{const response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})}),body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.error||`Restart failed (${response.status})`);result=body;}catch(error){restartFailed(dialog,error instanceof Error?error.message:String(error));return;}const deadline=Date.now()+30_000;while(Date.now()<deadline){await new Promise(resolve=>setTimeout(resolve,250));try{const response=await fetch(new URL('/api/ping',safe),{cache:'no-store'});if(!response.ok)continue;const ping=await response.json();if(isReplacementPanel(result,ping)){await new Promise(resolve=>setTimeout(resolve,Math.max(0,minimumUntil-Date.now())));dialog.close();try{replaceActiveDocument();}catch(error){dialog.showModal();restartFailed(dialog,error instanceof Error?error.message:String(error));}return;}}catch{/* The server is briefly unavailable between processes. */}}restartFailed(dialog,'The restart is taking longer than expected. Close this dialog and choose Restart to try again.');}
+/** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and the dialog closes. */
+export async function restartPanelInPlace(origin=location.origin,{force=true}={}){const safe=panelOrigin(origin);if(!safe)throw new Error('Invalid local panel origin');const dialog=restartDialog();dialog.querySelector('[data-xrb-restart-spinner]').hidden=false;dialog.querySelector('[data-xrb-restart-title]').textContent='Restarting';dialog.querySelector('[data-xrb-restart-message]').textContent='The page will reload when it is ready.';dialog.querySelector('[data-xrb-restart-actions]').hidden=true;if(!dialog.open)dialog.showModal();const minimumUntil=Date.now()+1500;let result;try{const response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})}),body=await response.json().catch(()=>({}));if(!force&&response.status===409){dialog.close();return 'busy';}if(!response.ok)throw new Error(body.error||`Restart failed (${response.status})`);result=body;}catch(error){restartFailed(dialog,error instanceof Error?error.message:String(error));return;}const deadline=Date.now()+30_000;while(Date.now()<deadline){await new Promise(resolve=>setTimeout(resolve,250));try{const response=await fetch(new URL('/api/ping',safe),{cache:'no-store'});if(!response.ok)continue;const ping=await response.json();if(isReplacementPanel(result,ping)){await new Promise(resolve=>setTimeout(resolve,Math.max(0,minimumUntil-Date.now())));dialog.close();try{replaceActiveDocument();}catch(error){dialog.showModal();restartFailed(dialog,error instanceof Error?error.message:String(error));}return 'restarted';}}catch{/* The server is briefly unavailable between processes. */}}restartFailed(dialog,'The restart is taking longer than expected. Close this dialog and choose Restart to try again.');}
 
 export function menuKeyboard(event,menu,close) {
   if(event.key==='Escape'){event.preventDefault();close();return;}
@@ -134,6 +136,8 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
   const refreshRemote = () => { if (safe === location.origin && maintenance) void fetch(new URL('/api/update/available',safe),{cache:'no-store',signal})
     .then(response => response.ok ? response.json() : null).then(status => { if (!signal.aborted) { remoteStatus=status;showRemote(); } }).catch(()=>{}); };
   const remoteTimer = maintenance ? setInterval(refreshRemote,30000) : null;
+  // Every tool page shows a running app's status and Stop in its header.
+  const disposeAppRun = maintenance && safe === location.origin ? mountAppRunHeader(button.closest('.xrb-app-bar, .top')) : () => {};
   refreshRemote();
   if(discover&&safe)void fetch(new URL('/api/navigation',safe),{cache:'no-store',signal}).then(async response=>{
     if(!response.ok)return;
@@ -150,5 +154,5 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
   menu.addEventListener('keydown',e=>menuKeyboard(e,menu,dismiss),{signal});
   menu.addEventListener('click',e=>{const item=e.target.closest('[data-navigation]'),action=item?.dataset.navigation;if(['restart','rebuild','update'].includes(action)&&safe!==location.origin){close();return;}if(action==='update'){e.preventDefault();if(item.getAttribute('aria-disabled')==='true')return;close();void updateInPlace(origin);return;}if(action==='restart'||action==='rebuild'){e.preventDefault();close();void (action==='restart'?restartPanelInPlace(origin):rebuildHostInPlace(origin));return;}if(e.target.closest('[aria-current="page"]'))e.preventDefault();close();},{signal});
   document.addEventListener('click',e=>{if(!button.contains(e.target)&&!menu.contains(e.target))close();},{signal});
-  addEventListener('resize',close,{signal});return ()=>{events.abort();if(remoteTimer)clearInterval(remoteTimer);menu.replaceChildren();close();};
+  addEventListener('resize',close,{signal});return ()=>{events.abort();disposeAppRun();if(remoteTimer)clearInterval(remoteTimer);menu.replaceChildren();close();};
 }

@@ -8,9 +8,12 @@ import { mountNameEditor } from './name-editor.js';
 import {installJobLogCopy, readJobLog} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
-import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse} from './navigation.js';
+import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
-import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,lifecycleStatusLabel} from './design-system.js';
+import {mountAppRunHeader} from './app-run-header.js';
+// Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
+mountAppRunHeader(document.querySelector('header.top'));
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -165,6 +168,8 @@ function report(e) {
   const rawMessage = String(e?.message ?? e ?? 'Unknown error');
   // While the panel restarts it answers every request with 503; the restart dialog reloads the page, so this is not a failure.
   if (isRestartingResponse(e)) return;
+  // Between the old and the new process nothing answers at all; the open restart dialog reloads the page when it is back.
+  if (isPanelUnavailable(e) && document.querySelector('[data-xrb-restart-dialog][open]')) return;
   const blocked = e?.data?.details && typeof e.data.details.reason === 'string' ? e.data.details : null;
   if (e?.data?.details?.needsRebuild) {
     void ask({ title: 'Rebuild needed', message: rawMessage, ok: 'Rebuild', cancel: 'Close' })
@@ -439,7 +444,8 @@ const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/pa
 const loadRemoteUpdates = async () => { state.remoteUpdates = await api('GET', '/api/update/available'); renderUpdate(); };
 const loadMonitors = async () => { try { state.monitors = (await api('GET', '/api/monitors')).monitors ?? []; } finally { state.monitorsLoaded = true; } };
 const loadPlugins = async () => {
-  state.plugins = await api('GET', '/api/plugins').catch(() => null);
+  // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
+  state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
   state.pluginsLoaded = true;
   renderDetail();
   renderHost();
@@ -2545,12 +2551,22 @@ function tile(k, v, cls = '') {
   return `<div class="tile ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
 }
 
-/** The run-state bulb follows the managed lifecycle: muted while starting/stopping, Stop red while running. */
-function runPill() {
+/** The running app's bulb in the list: the same caption and colour as the header's run status (starting, running, stopping). */
+function runPhase() {
   const r = state.run;
   if (!r || r.phase === 'idle') return '';
-  const phase = r.phase === 'stopping' ? 'stopping' : r.phase === 'starting' ? 'launching' : 'running';
-  return `<span class="run-dot ${phase}" title="${phase}" aria-label="${phase}"></span>`;
+  const tone = runStatusTone(lifecycleStatusLabel(r.phase, { startedMs: r.startedMs, pageFps: state.status?.pageFps, paused: r.paused }));
+  return tone === 'live' ? 'running' : tone === 'paused' ? 'paused' : tone === 'stopping' ? 'stopping' : 'launching';
+}
+function runPill() {
+  const phase = runPhase();
+  return phase ? `<span class="run-dot ${phase}" title="${phase}" aria-label="${phase}"></span>` : '';
+}
+/** Updates the list bulb in place with the header status, so it never lags and its blink is not restarted by redraws. */
+function syncRunDot() {
+  const phase = runPhase(), dot = document.querySelector('#projects .run-dot:not(.plugin-issue)');
+  if (!phase || !dot) { if (!!phase !== !!dot) renderProjects(); return; }
+  if (!dot.classList.contains(phase)) { dot.className = `run-dot ${phase}`; dot.title = phase; dot.setAttribute('aria-label', phase); }
 }
 
 function renderRun() {
@@ -2574,8 +2590,9 @@ function renderRun() {
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
   if (runState) runState.hidden = !r;
-  if (runState) runState.textContent = lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps });
+  if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps, paused: r?.paused }));
   renderStatsDock(running ? s : null);
+  syncRunDot();
   renderRunLog();
 }
 
@@ -2632,6 +2649,7 @@ function renderDebugCard(p, running) {
   const box = $('#run-debug'), r = state.run;
   const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
   debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
+  debugView.client?.setPaused?.(!!r?.paused);
   $('.run-debug-heading').hidden = !resolved;
   const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
   // Status events arrive frequently: do not replace a focused/open dropdown on each update.
@@ -2659,7 +2677,8 @@ function debugSelect(p) {
   const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
   const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
   const options = doc.presets.map((x) => [x.id, `${x.name}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
-  return `<span class="run-debug-controls" data-no-tooltip><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact data-xrb-align="end" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></span>`;
+  // The profile comes first and its on/off switch sits at the card's right edge.
+  return `<span class="run-debug-controls" data-no-tooltip><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact data-xrb-align="end" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label></span>`;
 }
 let liveDebugWrites = Promise.resolve();
 function syncRunningDebugOverlay(p) {
@@ -2685,10 +2704,12 @@ $('#run-debug-profile').addEventListener('change', (e) => {
 // rebinding the current action and when it crosses above the sticky bar.
 let runDockVisible = false;
 
-function renderStatsDock(s) {
+function renderStatsDock(running) {
   const dock = $('#stats-dock');
-  dock.hidden = !s || !runDockVisible;
+  // Always shown beside the run control; without a run its rates read – instead of disappearing.
+  dock.hidden = !runDockVisible;
   if (dock.hidden) return;
+  const s = running ?? { pageFps: null, handsHz: null, handState: null };
   const fpsCls = s.pageFps == null ? '' : s.pageFps >= 55 ? 'good' : s.pageFps >= 40 ? 'warn' : 'bad';
   const handsOff = s.handState === 'off';
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
@@ -2812,8 +2833,9 @@ function renderRunLog() {
   el.hidden = entries.length === 0;
   $('#log-empty').hidden = entries.length > 0;
   $('#log-empty').textContent = parsed.length ? 'No log entries match these filters.' : 'No logs yet.';
+  // Clear stays in place and is disabled while there is nothing to clear, so the header never shifts.
   const clear = $('#log-clear');
-  clear.hidden = state.runLog.length === 0;
+  clear.hidden = false; clear.disabled = state.runLog.length === 0;
   clear.setAttribute('aria-disabled', String(state.runLog.length === 0));
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
@@ -2868,7 +2890,7 @@ function renderJobs() {
         <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
         <pre class="log">${esc((j.lines ?? []).slice(-200).join('\n'))}</pre></div></details>`,
   })).join('') : `<div class="empty-note">${allJobs.length ? 'No jobs match these filters.' : 'No jobs yet.'}</div>`;
-  $('#jobs-clear').hidden = !allJobs.some((j) => j.state === 'done' || j.state === 'failed');
+  { const clear = $('#jobs-clear'), none = !allJobs.some((j) => j.state === 'done' || j.state === 'failed'); clear.hidden = false; clear.disabled = none; clear.setAttribute('aria-disabled', String(none)); }
   if (visible) list.scrollTop = atEnd ? list.scrollHeight : scroll;
   state.jobsScroll = visible ? list.scrollTop : scroll;
   state.jobsAtEnd = atEnd;
@@ -3891,6 +3913,7 @@ $('#job-progress-retry').addEventListener('click', () => {
 $('#job-progress').addEventListener('cancel', (event) => { if ($('#job-progress-actions').classList.contains('is-building')) event.preventDefault(); });
 $('#jobs-clear').addEventListener('click', action(async (e) => {
   e.preventDefault();
+  if (e.currentTarget.disabled) return;
   const r = await api('POST', '/api/jobs/clear');
   state.jobs = new Map(r.jobs.map((j) => [j.id, { ...j, lines: state.jobs.get(j.id)?.lines ?? j.lines }]));
   renderJobs();
@@ -4110,11 +4133,22 @@ function syncRunDock(p) {
   setRunButtonLabel(btn, running ? 'Stop' : 'Start');
   btn.title = running ? 'Stop' : 'Start';
   btn.disabled = pending || (!running && (busy || !available));
+  // Pause holds a native run's frame loop; browser previews have no host channel to pause.
+  setPauseButton(dock.querySelector('[data-run-pause]'), { paused: !!state.run?.paused, enabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   runDockVisible = true;
   dock.hidden = false;
   renderStatsDock(state.run && state.run.phase !== 'idle' ? state.status : null);
 }
-$('#run-dock button').addEventListener('click', action(async () => {
+$('#run-dock [data-run-pause]').addEventListener('click', action(async () => {
+  const r = state.run;
+  if (!r || r.phase !== 'running') return;
+  const show = () => { renderRun(); const p = selected(); if (p) syncRunDock(p); };
+  state.run = { ...r, paused: !r.paused }; show();  // respond on the click; the host confirms below
+  try { state.run = await api('POST', '/api/run/pause', { paused: !r.paused }); }
+  catch (error) { if (state.run?.startedMs === r.startedMs) state.run = { ...state.run, paused: r.paused }; show(); throw error; }
+  show();
+}));
+$('#run-dock button:not([data-run-pause])').addEventListener('click', action(async () => {
   const p = selected();
   if (!p) return;
   if (projectRunning(p)) return stopManagedRun();

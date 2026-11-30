@@ -54,7 +54,7 @@ async function reportHarness() {
   const asked: Array<Record<string, unknown>> = [];
   let restarts = 0, answer: unknown = true;
   const ask = async (options: Record<string, unknown>) => { asked.push(options); return options.closeOnly ? null : answer; };
-  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse) as (e: unknown) => void;
+  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelUnavailable', 'document', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, () => false, { querySelector: () => null }) as (e: unknown) => void;
   return { asked, report, restarts: () => restarts, answer: (value: unknown) => { answer = value; } };
 }
 

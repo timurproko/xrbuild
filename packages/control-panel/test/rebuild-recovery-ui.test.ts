@@ -10,14 +10,14 @@ import { withBrowser } from './browser-fixture.ts';
 test('component refresh uses the existing Rebuild concept and truthful header state', () => {
   const chip = { className: '', textContent: '', hidden: true };
   assert.equal(updateRebuildChip(chip, { exists: true, outdated: false, componentsNeedRebuild: true }), true);
-  assert.equal(chip.textContent, 'rebuild'); assert.equal(chip.hidden, false);
+  assert.equal(chip.textContent, 'Rebuild'); assert.equal(chip.hidden, false);
   assert.equal(rebuildPresentation({ kind: 'run', state: 'running', lines: ['Rebuild: preparing application components…'] }).message, 'Rebuild: preparing application components…');
   const restart = rebuildPresentation({ kind: 'run', state: 'failed', error: 'Restart the panel to load changed code.', result: { restart: true }, lines: [] });
   assert.equal(restart.title, 'Restart needed'); assert.equal(restart.succeeded, false);
 });
 
 test('shared progress offers Retry or Restart in place, preserving failed output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
-  const files = new Map(await Promise.all(['rebuild-dialog.js', 'job-log.js', 'design-system.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css'].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
+  const files = new Map(await Promise.all(['rebuild-dialog.js', 'job-log.js', 'design-system.js', 'dom-controls.js', 'range-control.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css'].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
   const server = createServer((req, res) => {
     const name = req.url!.slice(1);
     res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');

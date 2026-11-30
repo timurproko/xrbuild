@@ -43,6 +43,8 @@ export interface Job {
   publication: JobPublication | null;
   release: JobRelease | null;
   result: unknown;
+  /** Cancel was requested; the job ends failed as cancelled once its current process tree has stopped. */
+  cancelling?: boolean;
   /** Update's current step (its last `step <id>` line), kept because /api/jobs sends only the last lines. */
   step?: string | null;
   lines: string[];
@@ -93,9 +95,20 @@ export class LineSplitter {
 }
 
 /** Starts a process and resolves with its exit code; output goes to onLine. */
-export function runProcess(cmd: string, args: string[], onLine: (l: string) => void, opts: SpawnOptions = {}): Promise<number> {
+/** Ends a process and everything it started; on Windows only taskkill /T reaches MSBuild and compiler children. */
+export function killTree(pid: number | undefined): void {
+  if (!pid) return;
+  if (process.platform === 'win32') spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+  else { try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ } } }
+}
+
+export function runProcess(cmd: string, args: string[], onLine: (l: string) => void, opts: SpawnOptions = {}, signal?: AbortSignal): Promise<number> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new JobCancelled()); return; }
     const p = spawn(cmd, args, { ...opts, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const onAbort = () => killTree(p.pid);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    p.on('close', () => signal?.removeEventListener('abort', onAbort));
     const out = new LineSplitter(onLine), err = new LineSplitter(onLine);
     p.stdout!.setEncoding('utf8').on('data', (d: string) => out.push(d));
     p.stderr!.setEncoding('utf8').on('data', (d: string) => err.push(d));
@@ -103,15 +116,22 @@ export function runProcess(cmd: string, args: string[], onLine: (l: string) => v
     p.on('close', (code) => {
       out.flush();
       err.flush();
-      resolve(code ?? 1);
+      if (signal?.aborted) reject(new JobCancelled()); else resolve(code ?? 1);
     });
   });
 }
+
+/** A job stopped by its Cancel action; the job ends failed with a plain "cancelled" reason. */
+export class JobCancelled extends Error { constructor() { super('cancelled'); } }
+
+/** Jobs whose work can be stopped mid-way without leaving half-applied state: a failed build already rolls back. */
+export const CANCELLABLE_JOBS: ReadonlySet<JobKind> = new Set<JobKind>(['host-rebuild']);
 
 interface JobWork {
   ready: boolean;
   body: (ctx: JobContext) => Promise<unknown>;
   ctx: JobContext;
+  abort: AbortController;
 }
 
 const terminal = (job: Job) => job.state === 'done' || job.state === 'failed';
@@ -194,7 +214,7 @@ export class JobRunner extends EventEmitter {
         job.state = 'done';
       } catch (e) {
         job.state = 'failed';
-        job.error = (e as Error).message;
+        job.error = work.abort.signal.aborted ? `${job.kind === 'host-rebuild' ? 'Rebuild' : 'Job'} cancelled` : (e as Error).message;
         if (e instanceof JobFailure) job.result = e.result;
         if (!(e instanceof JobFailure && e.outputLogged)) {
           work.ctx.line(`FAILED: ${job.error}`);
@@ -241,17 +261,19 @@ export class JobRunner extends EventEmitter {
       if (job.lines.length > MAX_LINES) job.lines.splice(0, job.lines.length - MAX_LINES);
       this.emit('line', job, text);
     };
+    const abort = new AbortController();
     const ctx: JobContext = {
       line,
       run: async (cmd, args, opts) => {
+        if (abort.signal.aborted) throw new JobCancelled();
         line(`> ${[cmd, ...args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
-        const code = await runProcess(cmd, args, line, opts);
+        const code = await runProcess(cmd, args, line, opts, abort.signal);
         job.exitCode = code;
         if (code !== 0) throw new Error(`exit code ${code}`);
       },
     };
     this.jobs.push(job);
-    const work: JobWork = { body, ctx, ready: !admission };
+    const work: JobWork = { body, ctx, ready: !admission, abort };
     this.work.set(job.id, work);
     while (this.jobs.length > this.keep) {
       const i = this.jobs.findIndex(terminal);
@@ -266,6 +288,15 @@ export class JobRunner extends EventEmitter {
       work.ready = true;
       if (kind === 'publication') this.pumpPublications(); else this.launch(job);
     });
+    return job;
+  }
+
+  /** Stops a running cancellable job: its current process tree ends and the job fails as cancelled. */
+  cancel(id: number): Job {
+    const job = this.get(id), work = this.work.get(id);
+    if (!job || !work || terminal(job)) throw new JobRefused('That job is not running');
+    if (!CANCELLABLE_JOBS.has(job.kind)) throw new JobRefused(`${job.title} cannot be cancelled`);
+    if (!work.abort.signal.aborted) { work.ctx.line('Cancelling…'); job.cancelling = true; work.abort.abort(); this.emit('change', job); }
     return job;
   }
 

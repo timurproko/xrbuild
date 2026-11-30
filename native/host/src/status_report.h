@@ -21,6 +21,8 @@ bool decodeSetView(const uint8_t* data, size_t size, bool* stereo);
 bool decodeSetCameras(const uint8_t* data, size_t size, bool* enabled);
 // Parses a complete kSetProjection message: false Perspective, true Orthographic.
 bool decodeSetProjection(const uint8_t* data, size_t size, bool* orthographic);
+// Parses a complete kSetPause message: true holds the page's frame loop, false resumes it.
+bool decodeSetPause(const uint8_t* data, size_t size, bool* paused);
 
 struct HostStatus {
   double uptimeS = 0;

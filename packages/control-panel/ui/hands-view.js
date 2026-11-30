@@ -125,18 +125,20 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   }
   resetView();
   let frameId, closed = false, ticks = 0, start = performance.now();
+  // Paused: keep drawing the last hands (appearance changes still apply) instead of letting them age out.
+  let frozen = false;
   function render(now) {
     if (closed) return;
     if (pendingProfile) { const pending = pendingProfile; pendingProfile = null; pending.apply(); }
     controls.update();
     grid.material.uniforms.focus.value.copy(controls.target); grid.material.uniforms.fade.value = Math.max(1, camera.position.distanceTo(controls.target) * 2.5);
-    stream.tick();
+    if (!frozen) stream.tick();
     panel.update({ mode: 'world', center: panelCentre, scale: 1 }, camera);
-    currentHands = stream.active ? input.sample(now) : [];
-    sceneHands = currentHands.map(hand => toSceneHand(hand, panel));
+    if (!frozen) { currentHands = stream.active ? input.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
     tests.setActive(stream.active && !recordedSession);
-    interaction.update(sceneHands, 1); visual.update(currentHands, panel);
-    if (meshClient) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible), panel);
+    if (!frozen) interaction.update(sceneHands, 1);
+    visual.update(currentHands, panel);
+    if (meshClient && !frozen) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible), panel);
     if (!sized) fit();
     if (sized) { renderer.render(scene, camera); axes.render(renderer, camera); } ticks++;
     if (now - start >= 1000) { onMetrics({ renderFps: ticks * 1000 / (now - start), ...stream.metrics(), ...(recordedSession ? { trackingFps: null } : {}) }); ticks = 0; start = now; }
@@ -161,7 +163,9 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     get meshConnectError() { return meshClient?.connectError ?? null; },
     pushFrame(value) { const accepted = stream.pushFrame(value); if (accepted) meshClient?.observed(value.frame.hands.map(h => h.id)); if (accepted) onStatus({ phase: recordedSession ? 'replay' : 'running', hands: value.frame.hands.length }); return accepted; },
     clearHands() { stream.clearHands(); },
-    clearSession() { pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.clearSession(); recordedSession = false; onStatus({ phase: 'idle', hands: null }); },
+    /** Holds the drawn hands while the session is paused. */
+    setFrozen(value) { frozen = !!value && stream.active; },
+    clearSession() { frozen = false; pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.clearSession(); recordedSession = false; onStatus({ phase: 'idle', hands: null }); },
     get replaying() { return recordedSession; },
     get active() { return stream.active; },
     get profile() { return profile ? structuredClone(profile) : null; },

@@ -28,7 +28,7 @@ test('provider autosaves quietly, preserves failed choices, refreshes missing ch
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;window.sourceWrites=0;window.failSource=false;const original=fetch;window.fetch=async(url,options)=>{if(url==='/api/hands'&&options?.method==='PUT'){sourceWrites++;if(failSource)throw Error('Offline');}const response=await original(url,options);if(url==='/api/hands'&&options?.method==='GET'&&window.pauseRead){window.pauseRead=false;await new Promise(resolve=>window.releaseRead=resolve);}return response;};if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;window.sourceWrites=0;window.failSource=false;const original=fetch;window.fetch=async(url,options)=>{if(url==='/api/hands'&&options?.method==='PUT'){sourceWrites++;if(failSource)throw Error('Offline');}const response=await original(url,options);if(String(url).startsWith('/api/hands?presetId=')&&window.pauseRead){window.pauseRead=false;await new Promise(resolve=>window.releaseRead=resolve);}return response;};if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
       await navigate(`http://127.0.0.1:${port}/hands/`, `document.querySelector('#hands-provider')?.value==='workspace:alpha/alpha'`);
       assert.equal(await evaluate(`document.querySelector('#hands-postprocessing-root').hidden`), true);
       assert.equal(await evaluate(`!!document.querySelector('[id^="hands-record"],#hands-save,#hands-reload,#hands-availability,#hands-session-status')`), false);
@@ -44,6 +44,7 @@ test('provider autosaves quietly, preserves failed choices, refreshes missing ch
       await evaluate(`failSource=false;[...document.querySelectorAll('.xrb-toast button')].find(b => b.textContent === 'Retry').click()`);
       await until(evaluate, `document.querySelector('#hands-message').hidden && !document.querySelector('#hands-provider').disabled`);
       assert.equal((await readHandsState(core, workspace)).provider?.id, 'alpha');
+      // Hold the source commit's own preset-scoped read (not a background poll) so the external change lands in between.
       await evaluate('window.pauseRead=true'); await choose('workspace:beta/beta');
       await until(evaluate, `!!window.releaseRead`);
       let state = await readHandsState(core, workspace);

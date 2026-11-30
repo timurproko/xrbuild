@@ -21,6 +21,8 @@ export interface HandVisualStyle {
   jointColor: THREE.ColorRepresentation;
   boneColor: THREE.ColorRepresentation;
   opacity: number;
+  /** 0 matte .. 1 glossy; bones use roughness 1 - shininess, joints stay softer */
+  shininess: number;
   /** pinch-centre sphere diameter, metres (0 = off) */
   pinchDiameterM: number;
 }
@@ -32,8 +34,34 @@ export const DEFAULT_HAND_STYLE: HandVisualStyle = {
   jointColor: new THREE.Color(0, 0.541, 1),
   boneColor: new THREE.Color(0, 0.482, 1),
   opacity: 0.333,
+  shininess: 0.9,
   pinchDiameterM: 0.03,
 };
+
+/** Joint and bone roughness for a shininess: .9 gives the original .5 and .1; joints stay softer than bones. */
+/**
+ * A small studio reflection (bright top, soft key light, dark floor) owned by the hand material: without something to
+ * reflect, roughness only moves a tiny highlight. Shared by every hand; three.js prefilters it per renderer.
+ */
+let studio: THREE.DataTexture | null = null;
+export function handStudioEnvironment(): THREE.DataTexture {
+  if (studio) return studio;
+  const width = 64, height = 32, data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const v = y / (height - 1), key = x > width * .55 && x < width * .8 && v > .6 && v < .85;
+    const level = key ? 1 : v > .8 ? .9 : v > .55 ? .3 : v > .45 ? .55 : .04;
+    const i = (y * width + x) * 4; data[i] = data[i + 1] = data[i + 2] = Math.round(255 * level); data[i + 3] = 255;
+  }
+  studio = new THREE.DataTexture(data, width, height);
+  studio.mapping = THREE.EquirectangularReflectionMapping; studio.colorSpace = THREE.SRGBColorSpace;
+  studio.magFilter = studio.minFilter = THREE.LinearFilter; studio.needsUpdate = true;
+  return studio;
+}
+
+export function skeletonRoughness(shininess: number): [number, number] {
+  const s = Math.min(1, Math.max(0, shininess));
+  return [1 - s * 5 / 9, 1 - s];
+}
 
 export class HandVisual extends THREE.Group {
   readonly style: HandVisualStyle;
@@ -66,6 +94,8 @@ export class HandVisual extends THREE.Group {
     if (!this.meshVisual && !surfaces.length) return;
     if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshViewStyle); this.add(this.meshVisual); }
     this.meshVisual.update(surfaces, panel, this.style);
+    // The mesh shows itself when it has surfaces; a viewer's Display choice still hides it.
+    if (!this.displayMesh) this.meshVisual.visible = false;
   }
   disposeMeshes(): void { this.meshVisual?.dispose(); this.meshVisual = null; }
 
@@ -75,9 +105,11 @@ export class HandVisual extends THREE.Group {
     this.style = { ...DEFAULT_HAND_STYLE, ...style };
     this.baseStyle = { ...this.style, jointColor: new THREE.Color(this.style.jointColor), boneColor: new THREE.Color(this.style.boneColor) };
     const mat = (color: THREE.ColorRepresentation, roughness: number) =>
-      new THREE.MeshStandardMaterial({ color, transparent: true, opacity: this.style.opacity, roughness, metalness: 0, depthWrite: false });
-    this.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 16, 12), mat(this.style.jointColor, 0.5), MAX_HANDS * 21);
-    this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), mat(this.style.boneColor, 0.1), MAX_HANDS * BONES.length);
+      new THREE.MeshStandardMaterial({ color, transparent: true, opacity: this.style.opacity, roughness, metalness: 0, depthWrite: false,
+        envMap: handStudioEnvironment(), envMapIntensity: this.style.shininess });
+    const [jointRoughness, boneRoughness] = skeletonRoughness(this.style.shininess);
+    this.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 16, 12), mat(this.style.jointColor, jointRoughness), MAX_HANDS * 21);
+    this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), mat(this.style.boneColor, boneRoughness), MAX_HANDS * BONES.length);
     for (const mesh of [this.joints, this.bones]) {
       mesh.frustumCulled = false;
       mesh.renderOrder = 20;
@@ -99,11 +131,14 @@ export class HandVisual extends THREE.Group {
     if (overrides.boneDiameterMm !== undefined) this.style.boneDiameterM = a.boneDiameterMm / 1000;
     if (overrides.indicatorDiameterMm !== undefined) this.style.pinchDiameterM = a.indicatorDiameterMm / 1000;
     this.style.opacity = overrides.opacity ?? this.baseStyle.opacity;
+    this.style.shininess = overrides.shininess ?? this.baseStyle.shininess;
+    const [jointRoughness, boneRoughness] = skeletonRoughness(this.style.shininess);
     this.style.jointColor = overrides.jointColorLinear ? new THREE.Color(...a.jointColorLinear) : this.baseStyle.jointColor;
     this.style.boneColor = overrides.boneColorLinear ? new THREE.Color(...a.boneColorLinear) : this.baseStyle.boneColor;
-    for (const [mesh, color] of [[this.joints, this.style.jointColor], [this.bones, this.style.boneColor]] as const) {
+    for (const [mesh, color, roughness] of [[this.joints, this.style.jointColor, jointRoughness], [this.bones, this.style.boneColor, boneRoughness]] as const) {
       const material = mesh.material as THREE.MeshStandardMaterial;
-      material.color.set(color); material.opacity = this.style.opacity;
+      // Shininess sharpens the reflection (roughness) and strengthens it, so matte hands reflect nothing.
+      material.color.set(color); material.opacity = this.style.opacity; material.roughness = roughness; material.envMapIntensity = this.style.shininess;
     }
     this.showJoints = a.showJoints; this.showBones = a.showBones; this.showIndicator = a.showPinchGrabIndicator;
     this.joints.visible = this.showJoints && this.displaySkeleton; this.bones.visible = this.showBones && this.displaySkeleton;
