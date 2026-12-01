@@ -115,7 +115,7 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
 test('the preset badge follows the live mesh state and the log names the tracker Hands', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
   for (const label of ['Preparing', 'Starting', 'Running', 'Failed', 'Prerequisite', 'Ready']) assert.match(app, new RegExp(`label: \`?'?${label}`));
-  assert.match(app, /setInterval\(\(\) => \{\n  if \(document\.hidden\) return;\n  for \(const badge of document\.querySelectorAll\('\[data-hands-preset-status\]'\)\)/);
+  assert.match(app, /setInterval\(\(\) => \{\r?\n  if \(document\.hidden\) return;\r?\n  for \(const badge of document\.querySelectorAll\('\[data-hands-preset-status\]'\)\)/);
   assert.match(app, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands' \};/);
   assert.match(app, /label\.textContent = logSourceLabel\(source\);/);
 });
@@ -136,7 +136,7 @@ test('the Hands dialog adds the Mesh tab, and clearing the log is instant', asyn
   assert.match(app, /mesh = mountHandsPostprocessing\(panel\.firstElementChild,/);
   assert.match(app, /textContent: 'Mesh'/);
   // Log clear: the list empties before the server answers, and comes back only if the request fails.
-  assert.match(app, /state\.runLog = \[\];\n  renderRunLog\(\);\n  try \{ await api\('POST', '\/api\/run\/clear-log'\); \}/);
+  assert.match(app, /state\.runLog = \[\];\r?\n  renderRunLog\(\);\r?\n  try \{ await api\('POST', '\/api\/run\/clear-log'\); \}/);
   const system = await fs.readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
   assert.match(system, /button\.xrb-dialog-close\.xrb-dialog-close-corner \{ margin: -7px -6px -7px auto; align-self: center; \}/);
 });
