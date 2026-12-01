@@ -1,6 +1,8 @@
 /** Opt-in constrained hand mathematics. No live input, rendering or model dependencies. */
 import { add, clamp, conjugate, cross, distance, dot, finitePoint, fromRotationVector, median, mul, norm, normalizeQ, product, rigidFit, rotate, rotationVector, solveSmall, sub, type Point, type Quaternion } from './hand-refiner-math.ts';
 export type { Point, Quaternion } from './hand-refiner-math.ts';
+import { HAND_PARENTS, calibrationWindow, scalarEvidence, persistentEvidence, quantile, shrinkContinuation, shrinkBlocked, boundedLength } from './hand-calibration.ts';
+export { HAND_PARENTS } from './hand-calibration.ts';
 export type HandSide = 'left' | 'right';
 export type JointProvenance = 'observed' | 'corrected' | 'held';
 export type FingerAngles = readonly [number, number, number, number];
@@ -162,7 +164,6 @@ export type RefinerResult = {
   readonly state: RefinerState | null;
 };
 
-export const HAND_PARENTS: readonly number[] = Object.freeze([-1, 0, 1, 2, 3, 0, 5, 6, 7, 0, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19]);
 const rad = (d: number): number => d * Math.PI / 180;
 /** Operational limits, not clinical claims. Thumb CMC has its own opposition frame. */
 export const HAND_ANGLE_LIMITS: readonly (readonly (readonly [number, number])[])[] = Object.freeze(
@@ -364,30 +365,15 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
   // Absolute garbage bounds only, not template proportions or preferred hand anatomy.
   const lengths=measuredLengths(frame).map((l,i)=>admission.supported(i+1) && admission.supported(HAND_PARENTS[i+1]) && l>=.003 && l<=.4 && (i%4!==0 || bases[i/4]!==null) ? l : null);
   const sampleQuality=lengths.map((l,i)=>l===null ? 0 : Math.min(frame.scores[i+1],frame.scores[HAND_PARENTS[i+1]]));
-  const prior=(previous?.calibration ?? []).filter(s=>frame.captureTimeMs-s.timeMs<=600);
-  const window=prior.length && frame.captureTimeMs-prior.at(-1)!.timeMs<8 ? prior : [...prior,{timeMs:frame.captureTimeMs,lengths,bases,quality:sampleQuality}].slice(-64);
+  const window=calibrationWindow(previous?.calibration ?? [],{timeMs:frame.captureTimeMs,lengths,bases,quality:sampleQuality});
   const activeLengths=handBoneLengths(anatomy), nextBases=[...anatomy.bases];
   const nextSegments=anatomy.segments.map(s=>[...s] as [number,number,number]);
-  const quantile=(values:number[],p:number)=>[...values].sort((a,b)=>a-b)[Math.min(values.length-1,Math.floor(values.length*p))];
   for(let i=0;i<20;i++) {
     const recovery=stages[i]==='calibrated', last=updated[i];
-    let samples=window.filter(s=>s.lengths[i]!==null && (!recovery || last===null || s.timeMs>last));
-    if(recovery && samples.length) {
-      // Best-support band, then robust upper inlier quartile: no single longest sample.
-      const best=quantile(samples.map(s=>s.quality[i]),.75);
-      samples=samples.filter(s=>s.quality[i]>=Math.max(.35,best-.1));
-    }
+    const evidence=scalarEvidence(window,i,recovery,last,frame.captureTimeMs);
+    const {samples,center:medianLength,final,gate,inliers,evidenceSpan}=evidence;
     sampleCounts[i]=samples.length;
-    if(samples.length<4 || lengths[i]===null) continue;
-    const values=samples.map(s=>s.lengths[i]!), medianLength=median(values), deviation=median(values.map(v=>Math.abs(v-medianLength)));
-    const span=frame.captureTimeMs-samples[0].timeMs;
-    const final=samples.length>=8 && span>=150;
-    const gate=final ? Math.max(.001,medianLength*.03) : Math.max(.002,medianLength*.08);
-    const inliers=samples.filter(s=>Math.abs(s.lengths[i]!-medianLength)<=gate*3);
-    const evidenceSpan=inliers.length ? inliers.at(-1)!.timeMs-inliers[0].timeMs : 0;
-    if(evidenceSpan<(recovery ? 250 : final ? 150 : 50) || deviation>gate || inliers.length<samples.length*.75 || inliers.length<(recovery || final ? 8 : 4) || Math.abs(lengths[i]!-medianLength)>gate*3) continue;
-    if(recovery && (samples.length<8 || span<250 || last!==null && frame.captureTimeMs-last<1000 ||
-      inliers.some((s,k)=>k>0 && s.timeMs-inliers[k-1].timeMs>150) || frame.captureTimeMs-inliers.at(-1)!.timeMs>75)) continue;
+    if(!persistentEvidence(evidence,lengths[i],frame.captureTimeMs,recovery,last)) continue;
     if(!recovery && (!final && stages[i]==='seeded' || last!==null && frame.captureTimeMs-last<100)) continue;
     const evidenceQuality=median(inliers.map(s=>s.quality[i]));
     let target=recovery ? quantile(inliers.map(s=>s.lengths[i]!),.75) : medianLength;
@@ -395,9 +381,7 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
     const oldLength=activeLengths[i], pending=shrinkTargets[i];
     // Continue only the same authorized target with fresh consistent evidence at comparable quality.
     // Do not demand another confidence improvement for each bounded step toward it.
-    const continuingShrink=recovery && pending!==null && pending.lengthM<oldLength-1e-12 &&
-      Math.abs(medianLength-pending.lengthM)<=gate && Math.abs(target-pending.lengthM)<=gate &&
-      evidenceQuality>=pending.evidenceQuality-.05;
+    const continuingShrink=recovery && shrinkContinuation(pending,oldLength,medianLength,target,gate,evidenceQuality);
     if(continuingShrink) target=pending!.lengthM;
     const shrinkBaseline=continuingShrink ? pending!.baselineQuality : quality[i];
     let base:Point|null=null;
@@ -426,8 +410,7 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
     // bounded shrink may finish inside this initial-trigger deadband, but still needs all gates.
     if(recovery && !continuingShrink && !vectorDisagrees && Math.abs(medianLength-oldLength)<trigger) continue;
     let shrink=target<oldLength-1e-12, directionOnly=false;
-    const radialRejected=shrink && (highWater[i]>target+1e-12 ||
-      recovery && (inliers.length<12 || evidenceSpan<500 || evidenceQuality<.65 || evidenceQuality<shrinkBaseline+.1));
+    const radialRejected=shrink && shrinkBlocked(target,highWater[i],recovery,inliers.length,evidenceSpan,evidenceQuality,shrinkBaseline);
     if(radialRejected) {
       if(!recovery || !base || !vectorDisagrees) continue;
       // A radius veto must not veto an independently supported direction. Hold the active
@@ -436,7 +419,7 @@ function calibrate(frame: RawRefinerFrame, anatomy: HandAnatomy, previous: Refin
       base=mul(base,oldLength/norm(base));
     }
     const step=recovery ? .25 : .5;
-    let nextLength=clamp(target,oldLength*(1-step),oldLength*(1+step));
+    let nextLength=boundedLength(target,oldLength,step);
     if(base) {
       const oldBase=nextBases[i/4], direction=mul(base,1/norm(base));
       let fraction=Math.min(1,oldLength*step/Math.max(1e-12,distance(oldBase,base)));

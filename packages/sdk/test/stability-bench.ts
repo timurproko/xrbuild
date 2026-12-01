@@ -7,6 +7,7 @@ import type { HandsMessage } from '../src/protocol.ts';
 import { readHandsRecording } from './recording.ts';
 import { baselineMetrics, BUILTIN_VARIANTS, effectiveOptions, METRIC_SETTINGS, replayVariant, type Variant } from './stability.ts';
 import { FAULT_SETTINGS, faultRecovery, faultSchedules, injectFault } from './stability-faults.ts';
+import { stabilizerMetrics, pinchMetrics, matchedAngles, rigidFaultResponse } from './stabilizer-metrics.ts';
 
 export const DEFAULT_RECORDINGS = ['rig-2026-10-08.hands', 'touch-2026-10-09.hands'].map((f) => fileURLToPath(new URL(`./data/${f}`, import.meta.url)));
 export interface BenchOptions { seed: number; leadMs: number; dropDurations: number[] }
@@ -31,14 +32,20 @@ export function benchmarkRecording(frames: HandsMessage[], options: Partial<Benc
   const settings = { ...DEFAULT_BENCH, ...options }; validateOptions(settings); validateVariants(variants);
   const reference = replayVariant(frames, BUILTIN_VARIANTS[0], settings.leadMs);
   const schedules = faultSchedules(frames, settings.seed, settings.dropDurations, settings.leadMs);
+  const sdkShown=replayVariant(frames,BUILTIN_VARIANTS[1],settings.leadMs);
+  const sdkFaults=schedules.map(s=>s.status==='scheduled'?replayVariant(injectFault(frames,s),BUILTIN_VARIANTS[1],settings.leadMs):null);
+  const metrics=(shown:ReturnType<typeof replayVariant>,capture:ReturnType<typeof replayVariant>,sdk:ReturnType<typeof replayVariant>)=>({
+    ...baselineMetrics(reference,shown,settings.leadMs,capture),stabilizer:stabilizerMetrics(reference,capture),
+    pinch:pinchMetrics(reference,capture),matchedAngles:matchedAngles(sdk,shown)});
   return { frames: frames.length, schedules, variants: variants.map((variant) => {
-    const shown = replayVariant(frames, variant, settings.leadMs);
+    const shown = replayVariant(frames, variant, settings.leadMs), captureShown=replayVariant(frames,variant,0);
     return { name: variant.name, sdk: variant.sdk, configuration: variant.configuration ?? null, options: effectiveOptions(variant),
-      metrics: baselineMetrics(reference, shown, settings.leadMs, replayVariant(frames,variant,0)),
+      metrics: metrics(shown,captureShown,sdkShown),
       faults: schedules.map((schedule, scenario) => {
         if(schedule.status!=='scheduled') return {scenario,result:null,metrics:null};
-        const faulted=replayVariant(injectFault(frames,schedule),variant,settings.leadMs);
-        return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:baselineMetrics(reference,faulted,settings.leadMs,replayVariant(injectFault(frames,schedule),variant,0))};
+        const injected=injectFault(frames,schedule),faulted=replayVariant(injected,variant,settings.leadMs),faultCapture=replayVariant(injected,variant,0);
+        return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:metrics(faulted,faultCapture,sdkFaults[scenario]!),
+          rigidResponse:schedule.kind==='whole-hand'?rigidFaultResponse(captureShown,faultCapture,schedule.startFrame,schedule.endFrame,schedule.offset,schedule.handId):null};
       }),
     };
   }) };
