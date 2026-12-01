@@ -83,7 +83,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(component,/data-xrb-rebuild-close>Close/);
   assert.match(component,/iconSvg\('check-circle'\)/);assert.match(component,/iconSvg\('error-circle'\)/);
-  assert.match(component,/presentation\.succeeded && autoclose\.checked && dialog\.open/);
+  assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && autoclose\.checked\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);

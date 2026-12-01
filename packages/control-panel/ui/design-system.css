@@ -591,6 +591,7 @@ button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible 
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 8px 12px 8px 0; border-radius: 6px; background: var(--surface-2); }
 .item .stripe { align-self: stretch; margin: -8px 0; border-radius: 6px 0 0 6px; background: var(--accent); }
+.item.tone-neutral .stripe { background: var(--muted); }
 .item.tone-ok .stripe { background: var(--ok); } .item.tone-warn .stripe { background: var(--warn); } .item.tone-err .stripe { background: var(--err); } .item.tone-test .stripe { background: var(--test); }
 .item .main { min-width: 0; }
 .item .title { font-weight: 600; font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -634,7 +635,8 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-rebuild-dialog .xrb-progress-status, .xrb-job-progress-dialog .xrb-progress-status { min-height: 64px; }
 .xrb-rebuild-dialog > .log, .xrb-job-progress-dialog > .log { margin-top: 20px; height: min(33vh, 280px); max-height: none; }
 /* The job log keeps one fixed height while output streams in, so the dialog never grows with it. */
-.xrb-rebuild-dialog > .xrb-copy-block > .log, .xrb-job-progress-dialog > .xrb-copy-block > .log { height: min(33vh, 280px); max-height: none; }
+.xrb-rebuild-dialog > .xrb-copy-block { margin-top: 20px; }
+.xrb-rebuild-dialog > .xrb-copy-block > .log, .xrb-job-progress-dialog > .xrb-copy-block > .log { height: min(33vh, 280px); max-height: none; border: 0; outline: none; }
 .xrb-rebuild-dialog > .xrb-copy-block:has(> .log[hidden]) { min-height: 36px; }
 /* Centred on the title and description, raised slightly so it reads level with the title block. */
 .xrb-progress-status-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; margin-bottom: 8px; }
@@ -652,6 +654,7 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-progress-status-icon[data-state="done"] .xrb-progress-check { display: block; color: var(--ok); }
 .xrb-progress-status-icon[data-state="failed"] .xrb-progress-error { display: block; color: var(--err); }
 .xrb-progress-dialog .ask-buttons.is-building button { visibility: hidden; pointer-events: none; }
+.xrb-rebuild-dialog .ask-buttons.is-building button[data-xrb-rebuild-cancel] { visibility: visible; pointer-events: auto; }
 .xrb-progress-dialog .ask-buttons .toggle { margin: 0; }
 /* Toasts (ui/toast.js): bottom-right notices with a tone dot, a title, a quieter line and optional actions. */
 .xrb-toasts { position: fixed; inset: auto 16px 16px auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; z-index: 1001; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }

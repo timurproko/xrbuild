@@ -3,7 +3,9 @@ export interface RebuildJob {
   kind?:string;
   step?:string|null;
   result?:{state?:string;summary?:string;restartRequired?:boolean;restart?:boolean;title?:string;repositoryLines?:string[];nextAction?:string;repositories?:Array<{role:string;roles?:string[];state:string;from?:string|null;to?:string|null;error?:string|null}>}|null;
-  state:'running'|'done'|'failed';
+  state:'queued'|'running'|'done'|'failed'|'cancelled';
+  cancelled?:boolean;
+  cancelling?:boolean;
   error?:string|null;
   lines?:string[];
 }
@@ -16,6 +18,7 @@ export interface RebuildPresentation {
   outputHidden?:boolean;
   running:boolean;
   succeeded:boolean;
+  cancelled?:boolean;
 }
 export interface RebuildProgressController {
   element:HTMLDialogElement;

@@ -194,6 +194,7 @@ export async function createCoordinator(options = {}) {
     ['/startup.css', [path.join(assets,'startup.css'),'text/css; charset=utf-8']],
     ['/design-system.css', [path.join(system,'design-system.css'),'text/css; charset=utf-8']],
     ['/design-system.js', [path.join(system,'design-system.js'),'text/javascript; charset=utf-8']],
+    ['/job-log.js', [path.join(system,'job-log.js'),'text/javascript; charset=utf-8']],
     // Keep the shared design-system import closure explicit; never expose arbitrary panel files.
     ['/range-control.js', [path.join(system,'range-control.js'),'text/javascript; charset=utf-8']],
     ['/dom-controls.js', [path.join(system,'dom-controls.js'),'text/javascript; charset=utf-8']],
@@ -213,7 +214,7 @@ export async function createCoordinator(options = {}) {
       const s = tokens.get((req.headers.authorization || '').replace(/^Bearer /,''));
       if (!s) return reply(403,{error:'Invalid startup session'});
       if (req.method === 'GET' && url.pathname === '/api/seen') return reply(200,{seen:!!s.seen});
-      if (req.method === 'GET' && url.pathname === '/api/state') { s.seen=true; return reply(200, {state:s.state,title:s.title,message:s.message,output:log.tail(),logFile:log.file,core:root,url:s.state === 'ready' ? s.url : null}); }
+      if (req.method === 'GET' && url.pathname === '/api/state') { s.seen=true; return reply(200, {state:s.state,title:s.title,message:s.message,output:log.tail(),logFile:log.file,core:root,switching:!!s.switching,url:s.state === 'ready' ? s.url : null}); }
       if (req.method !== 'POST' || req.headers.origin !== origin || !['/api/start','/api/retry','/api/close','/api/keep','/api/switch'].includes(url.pathname)) return reply(403,{error:'Invalid startup action'});
       if (Number(req.headers['content-length'] || 0) > 0 || req.headers['transfer-encoding']) return reply(400,{error:'Startup actions take no input'});
       if (url.pathname === '/api/keep' || url.pathname === '/api/switch') {
@@ -222,6 +223,7 @@ export async function createCoordinator(options = {}) {
           s.conflict = null; s.closed = true; update(s, 'cancelled', 'Nothing was stopped. You can close this tab.'); releaseIfDone();
           return reply(200,{closed:true});
         }
+        s.switching = true;
         void start(s, true, s.conflict); return reply(202,{state:s.state});
       }
       if (url.pathname === '/api/close') {
