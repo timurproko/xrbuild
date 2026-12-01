@@ -68,6 +68,19 @@ const result = baselineMetrics(replayVariant(frames, BUILTIN_VARIANTS[0]), shown
 adds fixed-8-mm, adaptive scalar-noise and continuity-off capture estimates, plus explicitly labeled SDK
 compositions. It does not activate correction or supply display prediction. See [measured before/after results](hand-refiner-results.md), including the cases where refiner quality remains worse than today's SDK.
 
+### Direction-preserving bone stabilizer
+
+`packages/sdk/test/hand-bone-stabilizer-variants.ts` adds capture-only and SDK-composed columns without changing the two built-ins. It preserves healthy roots and fixes only the fifteen finger segments; the five wrist spokes deliberately retain provider geometry. See [measured results and explicit failed targets](hand-bone-stabilizer-results.md): fixed segments and much lower garbage-fault error do not make its recording quality or cost acceptable.
+
+```sh
+node packages/sdk/test/stability-bench.ts --variants packages/sdk/test/hand-bone-stabilizer-variants.ts --json ../stabilizer-evidence/quality.json
+node packages/sdk/test/hand-refiner-cost.ts --variants packages/sdk/test/hand-bone-stabilizer-variants.ts --json ../stabilizer-evidence/cost.json
+```
+
+Create that external folder first. Additive JSON contains all/still provider distances, raw-denominator thumb/index/midpoint/aperture error, SDK/variant angle counts on intersected support, independent per-bone revision CV, active length residuals, fifteen-segment/five-spoke CV, update/refusal/provenance counts and explicit missing-output reasons. Whole-hand scenarios also report capture-time equivariance after subtracting their injected vector; that motion is deliberately followed, not rejected. Existing metrics and fault schedules retain their original definitions.
+
+Per-frame optional `stabilizer` evidence is test-side only. It never rewrites scores or labels held coordinates as new evidence. Revision CV uses every available finite corrected segment, including holds; acquisition support stays separate. Cost includes complete correction/state/evidence/output assembly plus optional SDK processing, with cold/provisional/mature phase coverage alongside existing source-window phases. It excludes capture-contract validation and is not proof of correction-plugin budget compliance.
+
 ### Multiple configurations as separate columns
 
 Give each configuration a unique `name` and serializable `configuration` metadata. Reuse the same pure function, closing over the selected settings; initial state is independent for every configuration and scenario. Pass the descriptors to `benchmarkRecording(frames, options, variants)` or `benchmarkFiles(files, options, variants)`. For the CLI, `--variants path/to/local-variants.ts` explicitly imports a **trusted local module** exporting a `variants` array and appends it to the two built-ins. Module code runs with normal Node permissions, not in a sandbox; it is not plugin discovery, installation or activation.
