@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { HAND_APPEARANCE_DEFAULTS, type HandAppearance } from './hand-profile.ts';
 import type { Hand } from './hands.ts';
 import type { PanelFrame } from './stereo.ts';
-import { HandMeshVisual } from './hand-mesh-visual.ts';
+import { HANDS_RENDER_ORDER, HandMeshVisual } from './hand-mesh-visual.ts';
 import type { MeshDrawSurface } from './hand-mesh-protocol.ts';
 
 const BONES = [
@@ -63,6 +63,21 @@ export function skeletonRoughness(shininess: number): [number, number] {
   return [1 - s * 5 / 9, 1 - s];
 }
 
+export { HANDS_RENDER_ORDER };
+
+/** Draws nothing; clears the depth buffer as the hands' pass begins. */
+function handsDepthClear(): THREE.Mesh {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, depthTest: false }));
+  mesh.name = 'app-hands-depth-clear';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = HANDS_RENDER_ORDER;
+  mesh.raycast = () => {};
+  mesh.onBeforeRender = (renderer) => renderer.clearDepth();
+  return mesh;
+}
+
 export class HandVisual extends THREE.Group {
   readonly style: HandVisualStyle;
   private readonly joints: THREE.InstancedMesh;
@@ -117,15 +132,16 @@ export class HandVisual extends THREE.Group {
     this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), mat(this.style.boneColor, boneRoughness), MAX_HANDS * BONES.length);
     for (const mesh of [this.joints, this.bones]) {
       mesh.frustumCulled = false;
-      mesh.renderOrder = 20;
+      mesh.renderOrder = HANDS_RENDER_ORDER + 20;
     }
     for (let i = 0; i < MAX_HANDS; i++) {
       const p = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }));
       p.visible = false;
-      p.renderOrder = 21;
+      p.renderOrder = HANDS_RENDER_ORDER + 21;
       this.pinchSpheres.push(p);
     }
-    this.add(this.joints, this.bones, ...this.pinchSpheres);
+    // The depth clear is last among the children; its render order, not its place, makes it run first.
+    this.add(this.joints, this.bones, ...this.pinchSpheres, handsDepthClear());
   }
 
   /** Drawing only: never changes input, gestures, panel mapping or interaction radii. */
