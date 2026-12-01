@@ -10,10 +10,10 @@ Approved for implementation. Groups match the draft PR's Implementation outcomes
 
 ## 2. A standalone direction-preserving kernel fixes finger segments without moving healthy roots
 
-- [ ] 2.1 Add immutable explicit-state stabilization types and opt-in runtime package subpath with no live import; frozen-input repeat tests cover identity, side, source, epoch, geometry, configuration and clock/reset mappings.
-- [ ] 2.2 Implement per-segment provisional/robust/mature learning with the planned median targets, bounded updates and event diagnostics; focused calibration tests assert fixed lengths between revisions and independent partial-finger progress.
-- [ ] 2.3 Implement guide-direction outward reconstruction preserving wrist and healthy roots; independent bilateral provider-like tests assert exact lengths, measured directions, all algebraic tip/update bounds and intentionally unchanged palm spokes.
-- [ ] 2.4 Add known-geometry thumb/index approach, reversal and stop traces at 30/60 Hz and irregular cadence; tests expose tip, midpoint and aperture error without endpoint pinning or hidden smoothing, and runtime README documents the opt-in capture-only API and limits.
+- [x] 2.1 Add immutable explicit-state stabilization types and opt-in runtime package subpath with no live import; frozen-input repeat tests cover identity, side, source, epoch, geometry, configuration and clock/reset mappings.
+- [x] 2.2 Implement per-segment provisional/robust/mature learning with the planned median targets, bounded updates and event diagnostics; focused calibration tests assert fixed lengths between revisions and independent partial-finger progress.
+- [x] 2.3 Implement guide-direction outward reconstruction preserving wrist and healthy roots; independent bilateral provider-like tests assert exact lengths, measured directions, all algebraic tip/update bounds and intentionally unchanged palm spokes.
+- [x] 2.4 Add known-geometry thumb/index approach, reversal and stop traces at 30/60 Hz and irregular cadence; tests expose tip, midpoint and aperture error without endpoint pinning or hidden smoothing, and runtime README documents the opt-in capture-only API and limits.
 
 ## 3. Palm-local outlier holds retain acquisition evidence and correction-contract provenance
 
