@@ -307,6 +307,21 @@ Discovery SHALL check a bounded regular unlinked JavaScript closure of static re
 - **WHEN** an import escapes containment, resolves through a link, uses ambient/dynamic loading or exceeds closure bounds
 - **THEN** the module is unavailable without evaluating it
 
+### Requirement: Bounded mesh visibility hysteresis
+Standard mesh drawing SHALL use one per-hand hysteresis policy in managed apps and Hands. A single soft-limit excursion SHALL NOT drop an already-visible safe mesh. Persistent excursions SHALL fall back within 75 ms; return SHALL require current valid geometry aged at most 400 ms with residual at most 15 mm. Grace SHALL never bypass hard age, residual, identity, observation-support or generation checks, or reuse a frozen transform.
+
+#### Scenario: Brief threshold excursion
+- **WHEN** a visible hand has one late or slightly over-soft-residual render within hard safety bounds, followed by a valid render
+- **THEN** its mesh stays visible with current-pose compensation and original source age
+
+#### Scenario: Persistent excursion and recovery
+- **WHEN** soft-limit excursions persist through the grace allowance and later a current valid fit arrives inside recovery limits
+- **THEN** mesh first falls back and then returns cleanly, without oscillating at the dropout threshold or resurrecting retired geometry
+
+#### Scenario: Unsafe input during grace
+- **WHEN** a hand changes handedness or identity, loses supported palm anchors, becomes coasting/lost, has degenerate/nonfinite geometry, changes epoch or generation, exceeds a hard limit, or the client closes
+- **THEN** grace ends immediately and no retained surface can survive that invalidation
+
 ### Requirement: Independent per-preset correction choice
 
 Each hand preset SHALL store Off by default or one correction identity, enabled state and schema-versioned per-module settings independently of mesh. Revision-safe writes SHALL preserve source, adjustments, unrelated fields and unselected settings. Missing/disabled selections SHALL remain saved without substitution. Reading or saving an idle preset SHALL NOT start a module, provider or installation.
@@ -378,18 +393,3 @@ This live integration SHALL NOT serialize corrected frames, change raw recording
 #### Scenario: Build with a live correction selected
 - **WHEN** an app is packaged, exported or published during this slice
 - **THEN** existing output behavior remains unchanged, no live module handle leaks and correction is not advertised as part of that output
-
-### Requirement: Bounded mesh visibility hysteresis
-Standard mesh drawing SHALL use one per-hand hysteresis policy in managed apps and Hands. A single soft-limit excursion SHALL NOT drop an already-visible safe mesh. Persistent excursions SHALL fall back within 75 ms; return SHALL require current valid geometry aged at most 400 ms with residual at most 15 mm. Grace SHALL never bypass hard age, residual, identity, observation-support or generation checks, or reuse a frozen transform.
-
-#### Scenario: Brief threshold excursion
-- **WHEN** a visible hand has one late or slightly over-soft-residual render within hard safety bounds, followed by a valid render
-- **THEN** its mesh stays visible with current-pose compensation and original source age
-
-#### Scenario: Persistent excursion and recovery
-- **WHEN** soft-limit excursions persist through the grace allowance and later a current valid fit arrives inside recovery limits
-- **THEN** mesh first falls back and then returns cleanly, without oscillating at the dropout threshold or resurrecting retired geometry
-
-#### Scenario: Unsafe input during grace
-- **WHEN** a hand changes handedness or identity, loses supported palm anchors, becomes coasting/lost, has degenerate/nonfinite geometry, changes epoch or generation, exceeds a hard limit, or the client closes
-- **THEN** grace ends immediately and no retained surface can survive that invalidation
