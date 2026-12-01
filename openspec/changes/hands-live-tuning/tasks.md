@@ -6,7 +6,7 @@
 ## 2. Live Hands controls
 
 - [x] 2.1 Bind existing adjustment/mesh controls to the run independently of editor preset selection; preserve idle behavior and preview.
-- [x] 2.2 Show the running app and launch preset, lock the selector to that active preset, and retire runtime drafts/preferences at run boundaries.
+- [x] 2.2 Keep the active launch preset visible inside its locked control with a short generic tooltip, omit the extra header indicator, and retire runtime drafts/preferences at run boundaries.
 
 ## 3. Independent runtime drawing
 

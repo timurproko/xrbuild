@@ -1,10 +1,10 @@
 # Hands
 
 When no app runs, `/hands/` edits workspace hand presets: a skeleton provider, optional desktop hand-mesh selector,
-SDK hand view and grouped adjustments for the selected preset. While a managed app runs, a small runtime
-indicator identifies a temporary editor initialized from that app's launch snapshot, regardless of which preset was selected here.
-Its label reads **Running app: app name — preset preset name**. The preset selector shows that launch preset as active and
-is locked for the run; all Hands tabs reflect the run's values, not the previously selected editor preset. It opens without optional hand tools.
+SDK hand view and grouped adjustments for the selected preset. While a managed app runs, Hands uses a temporary editor
+initialized from that app's launch snapshot, regardless of which preset was selected here. The locked preset control itself
+shows that launch preset's name and the short tooltip **Locked while app runs**; its accessible name also identifies the app.
+No extra header indicator is shown. All Hands tabs reflect the run's values, not the previously selected editor preset. It opens without optional hand tools.
 Choosing Skeleton provider saves silently for the next app launch; a failed save retains the choice with an inline retry.
 The sidebar omits routine source status/guidance. Viewing this page never starts hardware.
 Start/Stop sits above Skeleton provider. Rejected observations keep a visible diagnostic line with value kind, joint index and count; report that line if real tracking fails. Stalled clears hands/holds after 250 ms and shows dash tracking fps; fresh input resumes, or ten seconds without fresh usable input ends the owned session. Start returns only after worker teardown and ownership release. If cleanup cannot be verified, Retry cleanup replaces permanent Stopping rather than pretending the camera is free. See [session ownership and deadlines](hand-provider-sessions.md).
@@ -60,7 +60,7 @@ Package output contains only declared redistributable mesh files and package-rel
 ## Device-backed acceptance
 
 The runtime and browser contract tests use inert providers and fixture geometry; they do not prove a real tracker or
-processor works on a particular machine. With a real desktop app, check the app/preset label and tab values, independently
+processor works on a particular machine. With a real desktop app, check the active preset name in the locked control and tab values, independently
 hide/recheck mesh and skeleton, then change transform, appearance, mesh color, layer enable/remove/add and supported quality/device
 settings. Preparation may be asynchronous, but valid mesh must return for the chosen generation without switching acquisition.
 Stop and relaunch: the saved app preset must be unchanged and the temporary adjustments must be gone.

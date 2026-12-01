@@ -66,8 +66,8 @@ export function mountTabOverflow(bar) {
   // Selecting a tab or showing another tab's action changes what fits.
   // Layout itself toggles tab visibility, so only selection and tab-action changes trigger it.
   new MutationObserver(records => {
-    if (records.some(r => r.attributeName === 'aria-selected' || r.target.classList?.contains('hands-tab-action'))) requestAnimationFrame(layout);
-  }).observe(bar, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'hidden'] });
+    if (records.some(r => r.attributeName === 'aria-selected' || r.attributeName === 'data-preset-id' || r.target.classList?.contains('hands-tab-action'))) requestAnimationFrame(layout);
+  }).observe(bar, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'hidden', 'data-preset-id'] });
   new ResizeObserver(() => layout()).observe(bar);
   document.fonts?.ready.then(layout);
   layout();

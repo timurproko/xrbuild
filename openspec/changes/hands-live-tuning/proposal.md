@@ -6,7 +6,7 @@ Hands currently persists edits before delivering them and its viewport DISPLAY s
 
 - Add a volatile run-bound Hands editor seeded from the app's launch snapshot, independent of the selected workspace preset.
 - Deliver adjustment, mesh-layer and drawing changes through existing acknowledged runtime contracts; keep drawing overrides outside saved portable profiles.
-- Retire overrides and pending edits on run boundaries, restore the ordinary idle editor, and show a small active-target indicator.
+- Retire overrides and pending edits on run boundaries, restore the ordinary idle editor, and identify the launch preset inside its locked control without another header indicator.
 - Keep acquisition fixed to its launch source and viewport reference-scene controls local; no automatic device switching, capture or installation.
 
 ## Capabilities
