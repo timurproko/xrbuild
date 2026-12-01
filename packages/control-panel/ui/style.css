@@ -369,9 +369,9 @@ dialog.ask .log { max-height: 200px; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
    the box, so nothing shifts), centred on a row as tall as a dropdown beside it. */
-.field-with-status { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.field-with-status > .dropdown { flex: 1 1 auto; min-width: 0; }
-.field-with-status > .state { flex: none; }
+/* The control keeps its full column width; the status sits just outside it, in the grid's free neighbouring space. */
+.field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: 14px; min-width: 0; }
+.field-with-status > .dropdown { min-width: 0; }
 .component-color-row { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .component-color-row button.xrb-swatch.component-color { width: 24px; height: 24px; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; transform: none; }
 .component-color-row button.xrb-swatch.component-color:hover:not(:disabled) { transform: none; outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
