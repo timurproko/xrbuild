@@ -8,7 +8,7 @@ Reuse the mesh run's validated live configure/generation/retirement path for lay
 
 The provider remains fixed for the lifetime of acquisition, as required by the existing ownership contract. The source picker identifies that source and is disabled while controlling a run. Viewport reference scene (grid, monitor, axes and test object) stays local rather than inserting content into an app. Runtime mesh/display preference changes are not written to browser storage. Preset management is unavailable while driving an app.
 
-App preset choices use the same named-only order as the Hands menu. Legacy `default`, absent and deleted references resolve to the first visible named preset without any manifest or personal-setting migration. When no named presets exist, the app selector has a disabled No presets placeholder and operations retain the base-profile fallback. The resolved concrete preset id/name seeds live tuning, so its locked control names the real launch preset rather than the legacy alias.
+App preset choices use the same named-only order as the Hands menu. Legacy `default`, absent and deleted references resolve to the first visible named preset without any manifest or personal-setting migration. When no named presets exist, the app selector has a disabled No presets placeholder and operations retain the base-profile fallback. The resolved concrete preset id/name seeds live tuning, so the locked control's accessible name identifies the real launch preset rather than the legacy alias. The control keeps the exact idle icon markup and dimensions without added visible text; only its disabled state, tooltip and accessible metadata change, preserving tab-row layout.
 
 ## Verification
 

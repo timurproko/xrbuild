@@ -28,4 +28,4 @@ Every app SHALL show Settings with a Hands group and Preset choice above compone
 
 #### Scenario: Live tuning after legacy resolution
 - **WHEN** an app with a legacy or unset reference starts using its resolved named preset
-- **THEN** Hands reflects that actual launch profile and visibly names that preset in its locked control, not the legacy Default alias
+- **THEN** Hands reflects that actual launch profile and identifies the concrete preset in the accessible name of its disabled icon-only control, not the legacy Default alias

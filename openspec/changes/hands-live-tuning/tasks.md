@@ -6,7 +6,7 @@
 ## 2. Live Hands controls
 
 - [x] 2.1 Bind existing adjustment/mesh controls to the run independently of editor preset selection; preserve idle behavior and preview.
-- [x] 2.2 Keep the active launch preset visible inside its locked control with a short generic tooltip, omit the extra header indicator, and retire runtime drafts/preferences at run boundaries.
+- [x] 2.2 Keep the locked preset control icon-only with an accessible launch-preset name and short generic tooltip, omit the extra header indicator, and retire runtime drafts/preferences at run boundaries.
 
 ## 3. Independent runtime drawing
 
@@ -26,3 +26,7 @@
 ## 6. Mesh footer follow-up
 
 - [x] 6.1 Remove the static supported-context description element without an empty layout slot and cover its absence in the browser regression.
+
+## 7. Icon-only locked control follow-up
+
+- [x] 7.1 Remove runtime-only preset text and width overrides while preserving disabled state, generic tooltip and accessible preset identity; cover identical icon markup and tab geometry across both run transitions.

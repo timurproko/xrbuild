@@ -22,9 +22,6 @@
 .hands-adjustment-tabs { gap: 18px; }
 /* Preset menu presentation is shared with Debug in the design system. */
 .hands-presets-empty { margin: 0; padding: 6px 10px; color: var(--muted); font-size: .82rem; }
-.hands-presets button.hands-running-preset-button { display: flex; gap: 6px; width: auto; max-width: 140px; padding-inline: 6px; }
-.hands-running-preset-button svg { flex: none; }
-.hands-running-preset-button [data-running-preset-name] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hands-postprocessing .hands-mesh-delivery { display: flex; align-items: center; flex-wrap: wrap; gap: var(--xrb-space-field); }
 .hands-postprocessing .hands-mesh-delivery > p { min-width: 0; overflow-wrap: anywhere; }
 .hands-postprocessing [data-mesh-message] { overflow-wrap: anywhere; }

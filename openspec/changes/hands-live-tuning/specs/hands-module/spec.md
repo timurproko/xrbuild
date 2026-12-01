@@ -7,7 +7,7 @@ While a managed app runs, Hands SHALL edit a volatile override initialized from 
 #### Scenario: Editor preset differs from the app
 - **WHEN** an app runs with one preset while another preset was selected in Hands
 - **THEN** Hands shows and controls the running app's hands without changing either preset
-- **AND** all tabs reflect the launch profile and its runtime edits, the locked preset control visibly names the active launch preset, has tooltip "Locked while app runs" and an accessible name identifying the preset and app, without an extra header indicator
+- **AND** all tabs reflect the launch profile and its runtime edits, the disabled preset control remains icon-only with tooltip "Locked while app runs" and an accessible name identifying the active launch preset and app, without an extra header indicator
 
 #### Scenario: Run stops or changes
 - **WHEN** the current app stops or a later app starts
@@ -53,7 +53,11 @@ The mesh selector SHALL change only mesh selection/settings under the active edi
 
 ### Requirement: Viewer display menu
 
-The viewer DISPLAY menu SHALL retain independent skeleton and active mesh visibility controls. During a managed run those controls SHALL also reach the app's standard drawing immediately through run-bound runtime control, without altering saved appearance, acquisition, gestures or mesh-layer settings. Mesh color and brightness SHALL likewise be runtime drawing overrides while driving the app. The active launch preset SHALL remain visible inside its locked control; no additional running-app indicator SHALL appear in the header. Viewport reference-scene controls SHALL remain local.
+The viewer DISPLAY menu SHALL retain independent skeleton and active mesh visibility controls. During a managed run those controls SHALL also reach the app's standard drawing immediately through run-bound runtime control, without altering saved appearance, acquisition, gestures or mesh-layer settings. Mesh color and brightness SHALL likewise be runtime drawing overrides while driving the app. The locked preset control SHALL keep the identical icon-only content and dimensions used while idle, without added preset-name text or shifting the tab row across run boundaries; its accessible name SHALL identify the active launch preset and app. No additional running-app indicator SHALL appear in the header. Viewport reference-scene controls SHALL remain local.
+
+#### Scenario: Preset control across run boundaries
+- **WHEN** an app starts or stops while Hands remains open
+- **THEN** the preset control's icon markup, dimensions and tab positions remain unchanged while its disabled state, tooltip and accessible name follow the active run
 
 #### Scenario: Mesh hidden with skeleton visible
 - **WHEN** the person unchecks the active hand mesh while the skeleton remains checked during a desktop run
