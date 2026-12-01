@@ -253,7 +253,7 @@ function screwHand(id: number, roll: number, pinch: V, pinching: boolean): Scene
   return hand(id, { pinch, pinching, points });
 }
 
-test('dial: a pinch turns it like a screwdriver, geared so 30 degrees of hand roll covers the range', () => {
+test('dial: a pinch turns it like a screwdriver, geared so 45 degrees of hand roll covers the range', () => {
   const d = new Dial('d');
   const { frame } = board(d);
   const got = events(d, ['grab', 'change', 'release']);
@@ -263,10 +263,10 @@ test('dial: a pinch turns it like a screwdriver, geared so 30 degrees of hand ro
   frame([screwHand(1, 0, [0.02, 0.01, 0.017], true)]);  // the pinch moves without rolling: no turn
   assert.equal(d.value, 0);
   const deg = THREE.MathUtils.degToRad;
-  frame([screwHand(1, -deg(12), [0.02, 0.01, 0.017], true)]);  // a clockwise 12 degree twist = 12/30 of the range
-  assert.ok(Math.abs(d.value - 12 / 30) < 1e-9, `value ${d.value}`);
-  frame([screwHand(1, -deg(40), [0.02, 0.01, 0.017], true)]);  // past 30 degrees: stops at the top
-  for (let i = 0; i < 12; i++) frame([screwHand(1, -deg(40), [0.02, 0.01, 0.017], false)]);  // open past the 0.15 s grace
+  frame([screwHand(1, -deg(18), [0.02, 0.01, 0.017], true)]);  // a clockwise 18 degree twist = 18/45 of the range
+  assert.ok(Math.abs(d.value - 18 / 45) < 1e-9, `value ${d.value}`);
+  frame([screwHand(1, -deg(60), [0.02, 0.01, 0.017], true)]);  // past 45 degrees: stops at the top
+  for (let i = 0; i < 12; i++) frame([screwHand(1, -deg(60), [0.02, 0.01, 0.017], false)]);  // open past the 0.15 s grace
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'change', 'release']);
   assert.equal(d.value, 1);
   assert.equal(got[0].detail.mode, 'pinch');
@@ -477,9 +477,9 @@ test('dial: a pinch keeps turning it wherever the hand moves, until the fingers 
   frame([screwHand(1, 0, [0.005, 0, 0.017], true)]);
   // The pinching hand moves 30 cm away from the knob and keeps twisting.
   frame([screwHand(1, 0, [0.2, 0.15, 0.2], true)]);
-  frame([screwHand(1, -deg(15), [0.2, 0.15, 0.2], true)]);
+  frame([screwHand(1, -deg(22.5), [0.2, 0.15, 0.2], true)]);
   assert.ok(Math.abs(d.value - 0.5) < 1e-9, `value ${d.value}`);
-  for (let i = 0; i < 12; i++) frame([screwHand(1, -deg(15), [0.2, 0.15, 0.2], false)]);  // open past the grace
+  for (let i = 0; i < 12; i++) frame([screwHand(1, -deg(22.5), [0.2, 0.15, 0.2], false)]);  // open past the grace
   frame([screwHand(1, -deg(25), [0.2, 0.15, 0.2], false)]);  // open fingers: no longer turns it
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
   assert.ok(Math.abs(d.value - 0.5) < 1e-9);
@@ -495,9 +495,19 @@ test('dial: a brief pinch drop (under 0.15 s) keeps the hold; a longer open lets
   frame([screwHand(1, 0, at, true)]);
   for (let i = 0; i < 5; i++) frame([screwHand(1, -deg(10), at, false)]);  // ~83 ms reading open: held, not turned
   assert.equal(d.value, 0, 'no turn while the pinch reads open');
-  frame([screwHand(1, -deg(15), at, true)]);  // the pinch is back: the twist since the last tracked roll applies
+  frame([screwHand(1, -deg(22.5), at, true)]);  // the pinch is back: the twist since the last tracked roll applies
   assert.ok(Math.abs(d.value - 0.5) < 1e-9, `value ${d.value}`);
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change']);
-  for (let i = 0; i < 10; i++) frame([screwHand(1, -deg(15), at, false)]);  // ~167 ms open: released
+  for (let i = 0; i < 10; i++) frame([screwHand(1, -deg(22.5), at, false)]);  // ~167 ms open: released
   assert.equal(got.at(-1)!.type, 'release');
+});
+
+test('dial: a pinch engages a few centimetres in front of the knob, before the fingers reach it', () => {
+  const d = new Dial('d');
+  const { frame } = board(d);
+  const got = events(d, ['grab']);
+  const at: V = [0, 0, 0.017 + 0.06];  // 6 cm in front of the knob face
+  frame([screwHand(1, 0, at, false)]);
+  frame([screwHand(1, 0, at, true)]);
+  assert.deepEqual(got.map((e) => e.type), ['grab']);
 });

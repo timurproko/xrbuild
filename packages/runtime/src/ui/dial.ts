@@ -1,7 +1,7 @@
 // Dial (rotary knob), 270 degrees of travel, clockwise = up, a detent tick every 1/20 and stops at the ends. Three ways to turn it:
 //  - touch: press the knob with a fingertip (a touch ring shows the contact) and move the finger around it in an arc;
 //    the finger stays on the knob, even slightly lifted, until it clearly lifts;
-//  - pinch: pinch the knob and twist the hand like a screwdriver; 30 degrees of roll covers the whole range; the hold
+//  - pinch: pinch the knob and twist the hand like a screwdriver; 45 degrees of roll covers the whole range; the hold
 //    lasts wherever the hand goes until the fingers open for 0.15 s (a brief tracking drop does not let go);
 //  - mouse: a straight drag, up or right turns it up, down or left turns it down.
 import * as THREE from 'three';
@@ -24,8 +24,10 @@ const MOUSE_RANGE = 0.1;  // metres of straight mouse drag for the whole 0..1 ra
 const TOUCH_TRAVEL = 0.005;
 /** A held pinch survives this long reading as open (tracking drops a far or turned pinch for a moment). */
 export const PINCH_RELEASE_GRACE = 0.15;
+/** the pinch engages around a point this far in front of the knob face, within this radius (metres) */
+const PINCH_REACH_AHEAD = 0.02, PINCH_RADIUS = 0.08;
 /** Pinch twist: this much hand roll covers the whole 0..1 range (a wrist turns only so far, so it is geared up). */
-export const SCREW_RANGE = THREE.MathUtils.degToRad(30);
+export const SCREW_RANGE = THREE.MathUtils.degToRad(45);
 
 export class Dial extends Control {
   value = 0;
@@ -50,8 +52,9 @@ export class Dial extends Control {
     this.knobMaterial = visual.knobMaterial;
     this.ticks = visual.ticks;
     this.add(...visual.root.children.slice());
-    // A pinch within 5 cm of the knob's centre (the shared pinch radius) takes it.
-    this.pinch = this.target(new PinchTarget(this, { position: new THREE.Vector3(0, 0, KNOB_Z + KNOB_D) }));
+    // A pinch takes it from a little in front of the knob, before the fingers reach it: within 8 cm of a point
+    // 2 cm out from the knob face (nearest target still wins between neighbours).
+    this.pinch = this.target(new PinchTarget(this, { position: new THREE.Vector3(0, 0, KNOB_Z + KNOB_D + PINCH_REACH_AHEAD), radius: PINCH_RADIUS }));
     this.touch = this.target(new PokeTarget(this, { inside: (x, y) => Math.hypot(x, y) < R, top: KNOB_Z + KNOB_D, travel: TOUCH_TRAVEL }));
     this.touch.tuning = { holdLift: SLIDER_HOLD_LIFT };
     this.pinch.tuning = { pinchReleaseGrace: PINCH_RELEASE_GRACE };
