@@ -51,7 +51,10 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const actionRow = heroButton \? `<div class="project-actions">\$\{heroButton\}<\/div>` : '';/, 'the primary action row sits below the surface content');
   assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/);
   assert.match(app, /const projectActions =[\s\S]*id="out-path"[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/);
-  assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lockedByRun[\s\S]*?\}>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}<\/div><\/section>`, p\.id\)/);
+  assert.match(app, /const lock = lockedByRun \? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';/);
+  assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}`;/,
+    'surface controls remain explicit and become disabled during a run, or replaced by the pending-rebuild notice');
+  assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>`, p\.id\)/);
   assert.match(app, /view: `\$\{fullBox\}\$\{viewBox\}`/);
   assert.doesNotMatch(app, /view: `[^`]*debugSelect/, 'the Debug profile belongs to its own card header');
   assert.match(app, /3D displays always run fullscreen\.[\s\S]*checked disabled> Fullscreen/);
