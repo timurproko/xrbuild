@@ -177,5 +177,6 @@ The comparison is against capture-time provider data, not independent truth or m
 Recording/replay of corrected frames and frozen correction snapshots in Desktop/headset packages, source exports
 and web publications remain later slices. Existing raw packets/readers are untouched and retained replay is
 correction-off. Portable output contains no live correction descriptor, author path or credential. Rebuilds do
-not promise correction in those outputs. The full refiner temporal adapter, broad performance/physical-quality
-acceptance and unrelated production mesh validity-limit drift also remain separate work.
+not promise correction in those outputs. The full refiner temporal adapter and broad performance/physical-quality
+acceptance remain separate work. Mesh retention now follows the shared runtime policy in both apps and Hands,
+without a viewport override; see [retention policy and measurements](hand-mesh-motion.md).

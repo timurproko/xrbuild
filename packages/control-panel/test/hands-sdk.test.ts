@@ -11,7 +11,7 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
   const app = createServer({ repo: REPO, workspace: root, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   try {
-    const base = `http://127.0.0.1:${port}`, queue = ['hands', 'hand-source', 'hand-visual', 'stereo', 'scene-hands', 'interaction/core/interactor'].map(name => `/sdk/${name}.js`), seen = new Set<string>();
+    const base = `http://127.0.0.1:${port}`, queue = ['hands', 'hand-source', 'hand-visual', 'hand-mesh-client', 'stereo', 'scene-hands', 'interaction/core/interactor'].map(name => `/sdk/${name}.js`), seen = new Set<string>();
     const diagnostic = await fs.readFile(path.join(REPO, 'packages/control-panel/ui/debug-background/scene.js'), 'utf8');
     const diagnosticRoots = [...diagnostic.matchAll(/from\s*['"](\/sdk\/[^'"]+)['"]/g)].map(match => match[1]);
     assert.deepEqual(diagnosticRoots.sort(), ['/sdk/channel.js','/sdk/debug-frame.js','/sdk/debug-renderer.js','/sdk/host.js']);
@@ -24,6 +24,9 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
     }
     assert.ok(seen.has('/sdk/launch-parameters.js'), 'source policy includes its bounded launch-compatibility helper');
     assert.ok(seen.has('/sdk/hand-mesh-visual.js'), 'standard drawing dependency is included in the exact browser closure');
+    assert.ok(seen.has('/sdk/hand-mesh-retention.js'), 'the runtime-owned retention policy is in the checked browser closure');
+    for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules'])
+      assert.ok(seen.has(`/sdk/${name}.js`), 'the correction ingress and lazy registration closure coexist with mesh retention');
     for (const name of ['/vendor/three.module.js', '/vendor/OrbitControls.js']) assert.equal((await fetch(base + name)).status, 200);
     for (const name of ['/sdk/index.js', '/sdk/pointer.js', '/sdk/debug-overlay-live.js', '/sdk/component-settings-client.js', '/sdk/hands.ts', '/sdk/../../package.json']) assert.equal((await fetch(base + name)).status, 404, name);
     assert.equal(app.panel.jobs.list().length, 0); assert.equal(app.panel.runner.busy, false);

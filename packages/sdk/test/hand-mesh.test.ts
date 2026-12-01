@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { HandMeshClient, meshRuntime } from '../src/hand-mesh-client.ts';
+import { MESH_RETENTION_POLICY } from '../src/hand-mesh-retention.ts';
 import { encodeMeshResult, decodeMeshResult, meshPacket, MESH_MAX_BYTES, validMeshFrame, type MeshFrame } from '../src/hand-mesh-protocol.ts';
 import { HandVisual } from '../src/hand-visual.ts';
 import { HandInput } from '../src/hands.ts';
@@ -45,7 +46,7 @@ test('mesh client fences late replies, bounds pending frames and never mutates i
   assert.equal(sent.length, 2); assert.equal(sent[1].sampleMs, 10, 'only newest pending retained');
   assert.equal(client.update(hands, 11).length, 1);
   assert.deepEqual(frame, before); assert.deepEqual(a.sample(0), b.sample(0)); assert.deepEqual(ea, eb);
-  now = 101; assert.equal(client.update(hands, 12).length, 0, 'old mesh expires rather than stalls');
+  now = MESH_RETENTION_POLICY.maxAgeMs + 1; assert.equal(client.update(hands, 12).length, 0, 'old mesh expires rather than stalls');
   client.invalidate(); respond!(reply(sent[1])); await tick(); await tick();
   assert.equal(client.update(hands, 13).length, 0, 'retired-revision result cannot revive mesh');
   client.observed([]); assert.equal(client.update([], 14).length, 0);
@@ -93,24 +94,9 @@ test('a viewer can hold mesh results longer, and the frame tells the server with
   assert.equal(validMeshFrame({ ...frame, maxAgeMs: 500 }), true);
   assert.equal(validMeshFrame({ ...frame, maxAgeMs: 50 }), false, 'never stricter than the default');
   assert.equal(validMeshFrame({ ...frame, maxAgeMs: 5000 }), false, 'bounded');
-  assert.equal(validMeshFrame(frame), true, 'absent keeps the 100 ms default');
+  assert.equal(validMeshFrame(frame), true, 'absent keeps the shared standard default');
   client.setDrawLimits({ maxAgeMs: 99999 });
   assert.ok(sent.every(f => f.maxAgeMs === undefined || f.maxAgeMs <= 2000));
-  client.close();
-});
-
-test('a carried mesh bridges a frame without a fresh mesh, only while the hand is still there', () => {
-  let now = 0;
-  const client = new HandMeshClient({ version: 1, url: 'http://127.0.0.1:1234', token: 'a'.repeat(64) }, (async () => new Response(null, { status: 204 })) as typeof fetch, () => now);
-  client.setDrawLimits({ carryMs: 250 });
-  client.update([], 0); // the first update starts the session's generation
-  const surface = { id: 1, topology: 't', positions: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) } as any;
-  (client as any).carried.set(1, { surface, at: 0 });
-  const hand = { id: 1, coasting: true, handedness: 'left', keypoints: [] } as any;
-  now = 100; assert.equal(client.update([hand], now).length, 1, 'a coasting hand keeps its last mesh briefly');
-  now = 400; assert.equal(client.update([hand], now).length, 0, 'not beyond the carry time');
-  (client as any).carried.set(1, { surface, at: 400 });
-  now = 450; assert.equal(client.update([], now).length, 0, 'a hand that left drops its mesh at once');
   client.close();
 });
 
@@ -138,6 +124,6 @@ test('a valid result that leaves a hand out keeps its held mesh, fitted to the c
   // Topology stays cached per hand, so the next result may omit indices.
   reply(sent[2], [{ ...surface(), indices: new Uint32Array(0) }]); await tick(); await tick();
   assert.equal(client.update(moved, 41).length, 1);
-  now = 400; assert.equal(client.update(moved, 400).length, 0, 'the held mesh expires on its source age, never refreshed by renders');
+  now = 40 + MESH_RETENTION_POLICY.maxAgeMs + 1; assert.equal(client.update(moved, now).length, 0, 'the held mesh expires on its source age, never refreshed by renders');
   client.close(); respond?.(new Response(null, { status: 204 }));
 });
