@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-01-hand-correction-ingress/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-01-hand-correction-ingress/acceptance.md",
   "finalizedDate": "2026-12-01",
-  "specBaseSha": "eb5a84e57948b2f6bce7fc84317acb1b287648dc",
+  "specBaseSha": "12f6c58719774245fd17997fb478091d87b20659",
   "acceptanceScenarios": [
     "Off preserves existing input and gesture traces without invoking a correction callback or copying a capture.",
     "Both filtering policies are supported, and pre-filter samples preserve accepted bone lengths after SDK filtering and prediction.",
@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "Experimental refiner is explicitly selectable and Off by default; a shared registration hook accepts independent correctors.",
     "The Hands-only raw overlay reuses Display checkboxes and never feeds interaction or mesh; corrected replay and distribution snapshots remain deferred."
   ],
-  "archiveDigest": "a4eb779c48f34d2abf5b7a8666dc5422270f52f02d4f508d4d4074983e3d158d",
-  "specDigest": "715ae3d0ffeabf6a2f4cf3d3fc65f0ef3140d71f04c608b4d0fdaef65cc1a653",
+  "archiveDigest": "83b4cc3a8de61a5383fc2226742a3c153f930986ace1fc72f76b4e7c1aed1019",
+  "specDigest": "a29e4daf532e1e79d69de3b4b0da97ee6b80494f0c8cf8fe85a73afb5dd4965d",
   "tasksDigest": "3691d802b0ef08dde7adec09b6b24996e7401a7a3b6033b249de6b4dc393aa20",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

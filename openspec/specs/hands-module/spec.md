@@ -857,6 +857,22 @@ Collapsing the Display box SHALL keep its title row and its checkboxes with thei
 - **WHEN** the person collapses Display
 - **THEN** it shows the skeleton and mesh checkboxes with their names only, and expanding restores the headings and badges
 
+### Requirement: Run-bound preset control
+
+While a managed app owns Hands, its preset control SHALL remain disabled and icon-only, with the exact idle icon markup and dimensions, no visible preset-name text and tooltip Locked while app runs. Its accessible name SHALL identify the launch preset and app. Tab positions SHALL remain stable across run boundaries, and no extra running-app header indicator SHALL appear.
+
+#### Scenario: Preset control across run boundaries
+- **WHEN** an app starts or stops while Hands stays open
+- **THEN** icon markup, 28px control width and tab positions remain unchanged while disabled state, tooltip and accessible metadata follow the active run
+
+#### Scenario: Default and named launch profiles
+- **WHEN** a run uses either the base profile or a named preset
+- **THEN** its selected identity remains available to assistive technology and the checked menu state without adding visible preset-name text
+
+#### Scenario: Return to idle
+- **WHEN** the owning app stops
+- **THEN** the ordinary enabled icon control and Presets tooltip return without saving runtime overrides or unfinished drafts
+
 ### Requirement: Existing-style correction layer controls
 
 Hands SHALL expose Off or an available correction using the existing single-choice layer picker, layer card, on/off switch, remove action and declared setting controls before mesh. Saves SHALL be quiet and immediate on finished edits. Failure SHALL use existing inline state and Retry, not a new message/control type. No timeout, smoothing-mode, stage-order or fallback tuning controls SHALL be added.
@@ -885,19 +901,3 @@ Preset operations SHALL include correction selection, enabled state and module s
 #### Scenario: Reset current preset
 - **WHEN** Reset to defaults is chosen
 - **THEN** declared correction settings return to defaults while selected correction, source and mesh identities remain intact
-
-### Requirement: Run-bound preset control
-
-While a managed app owns Hands, its preset control SHALL remain disabled and icon-only, with the exact idle icon markup and dimensions, no visible preset-name text and tooltip Locked while app runs. Its accessible name SHALL identify the launch preset and app. Tab positions SHALL remain stable across run boundaries, and no extra running-app header indicator SHALL appear.
-
-#### Scenario: Preset control across run boundaries
-- **WHEN** an app starts or stops while Hands stays open
-- **THEN** icon markup, 28px control width and tab positions remain unchanged while disabled state, tooltip and accessible metadata follow the active run
-
-#### Scenario: Default and named launch profiles
-- **WHEN** a run uses either the base profile or a named preset
-- **THEN** its selected identity remains available to assistive technology and the checked menu state without adding visible preset-name text
-
-#### Scenario: Return to idle
-- **WHEN** the owning app stops
-- **THEN** the ordinary enabled icon control and Presets tooltip return without saving runtime overrides or unfinished drafts
