@@ -37,7 +37,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   const panelCentre = new THREE.Vector3();
   /** Hands are drawn where they physically are relative to the screen: the Transform offset only changes what apps receive. */
   function placeHands() { const d = profile ? profile.offsetMm : { x: 0, y: 0, z: 0 }; panelCentre.set(-d.x / 1000, -d.y / 1000, -d.z / 1000); }
-  // Endless grid in the panel plane (z = 0, the monitor's plane): 5 cm cells drawn in a shader, fading with distance.
+  // Endless grid in the panel plane (z = 0): 5 cm cells drawn in a shader, fading with distance.
   const grid = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { color: { value: new THREE.Color('#ffffff') }, opacity: { value: .5 }, cell: { value: .05 }, fade: { value: 2 }, focus: { value: new THREE.Vector3() } },
@@ -52,21 +52,6 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       }`,
   }));
   grid.frustumCulled = false; grid.renderOrder = -1; scene.add(grid);
-  // The selected monitor as a frame in the panel plane: hands are in panel metres (x right, y up, z toward the
-  // viewer, origin at the screen), so the frame shows where hands are relative to the screen.
-  const monitor = new THREE.Group(); monitor.visible = false; scene.add(monitor);
-  let monitorShown = true;
-  function setMonitor(value, { keepView = false } = {}) {
-    // The same size again (the live list confirming the remembered one) changes nothing, so the view never jumps.
-    if (value?.widthMm && monitorSize && Math.abs(monitorSize.w - value.widthMm / 1000) < 1e-6 && Math.abs(monitorSize.h - value.heightMm / 1000) < 1e-6) return;
-    for (const object of [...monitor.children]) { object.geometry.dispose(); object.material.dispose(); monitor.remove(object); }
-    if (!value?.widthMm || !value?.heightMm) { monitor.visible = false; monitorSize = null; return; }
-    const w = value.widthMm / 1000, h = value.heightMm / 1000, color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#86a4ff';
-    const corners = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => new THREE.Vector3(x, y, 0));
-    monitor.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners), new THREE.LineBasicMaterial({ color })));
-    monitor.add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .06, depthWrite: false, side: THREE.DoubleSide })));
-    monitor.visible = monitorShown; monitorSize = { w, h }; if (!keepView) resetView();
-  }
   // Axes appear as an orientation widget in the bottom-left corner (View › Axes), not at the origin.
   const axes = createAxisGizmo(); axes.visible = false;
   const panel = new PanelFrame(), input = new HandInput(), ingress = new HandFrameIngress(input, 'native'), visual = new HandVisual(), interaction = new Interactor();
@@ -95,7 +80,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       if (closed || request !== profileRequest || !isCurrent() || !allowed()) { resolve(false); return; }
       if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(performance.now()); clearHands(); }
       ingress.profile = next; visual.applyAppearance(next.appearance); profile = next; stream.setReady(true);
-      // The frame, grid and object stay centred; the hands are drawn without the Transform offset, i.e. where they
+      // The grid and object stay centred; the hands are drawn without the Transform offset, i.e. where they
       // physically are relative to the screen (the offset only changes what apps receive).
       placeHands(); resolve(true);
     } }; });
@@ -113,15 +98,9 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   const fit = () => { const { width, height } = viewport.getBoundingClientRect(); sized = width > 0 && height > 0; if (!sized) return; renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); };
   // Resizing clears the canvas; draw again in the same frame so dragging the panel splitter never flashes an empty view.
   fit(); const resize = new ResizeObserver(() => { fit(); if (sized && frameId !== undefined && !closed) { renderer.render(scene, camera); axes.render(renderer, camera); } }); resize.observe(viewport);
-  // Reset frames the selected monitor (with a margin) when there is one, else the default hand workspace.
-  let monitorSize = null;
+  // Reset restores the default hand workspace, independent of old resolution preferences.
   function resetView() {
-    let distance = .72;
-    if (monitorSize) {
-      const half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-      distance = Math.min(controls.maxDistance, Math.max(controls.minDistance, 1.15 * Math.max(monitorSize.h / 2 / half, monitorSize.w / 2 / (half * camera.aspect))));
-    }
-    camera.position.set(0, .02, distance); controls.target.set(0, 0, monitorSize ? 0 : .04); controls.update();
+    camera.position.set(0, .02, .72); controls.target.set(0, 0, .04); controls.update();
   }
   resetView();
   let frameId, closed = false, ticks = 0, start = performance.now();
@@ -186,8 +165,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     },
     clearLegacy() { clearLegacy(); if (!stream.active) onStatus({ phase: 'idle', hands: null }); },
     resetView,
-    setViewOptions(options) { grid.visible = options.includes('grid'); axes.visible = options.includes('axes'); monitorShown = options.includes('monitor'); monitor.visible = monitorShown && monitor.children.length > 0; tests.setVisible(options.includes('object')); },
-    setMonitor,
+    setViewOptions(options) { grid.visible = options.includes('grid'); axes.visible = options.includes('axes'); tests.setVisible(options.includes('object')); },
     setObject(kind) { return tests.setShape(kind); },
     setObjectPosition(x, y, z) { tests.setPosition(x, y, z); },
     /** Grid line color (hex) and opacity (0-1). */

@@ -1,5 +1,5 @@
 // Shared, framework-neutral navigation. Maintenance choices are explicit one-shot actions.
-import {openFloating,iconSvg} from './design-system.js';
+import {openFloating} from './design-system.js';
 import {isRetiredHandsTool} from './hands-routes.js';
 import {rebuildHostInPlace,updateInPlace} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
@@ -85,7 +85,6 @@ export function renderNavigationMenu(menu,{origin,tools=[],current='projects',in
     if(item.separator)el.setAttribute('role','separator');
     else{
       el.setAttribute('role','menuitem');el.dataset.navigation=item.id;el.href=item.href;el.textContent=item.label;
-      if(item.id==='debug'){const glyph=document.createElement('span');glyph.className='xrb-navigation-glyph';glyph.setAttribute('aria-hidden','true');glyph.innerHTML=iconSvg('activity');el.prepend(glyph,document.createTextNode(' '));}
       if(ids[item.id])el.id=ids[item.id];if(item.current)el.setAttribute('aria-current','page');
       if(indicators&&['rebuild','restart','update'].includes(item.id)){const dot=document.createElement('span');dot.className=item.id==='restart'?'menu-dot':item.id==='update'?'menu-dot update':'menu-dot rebuild';dot.id=item.id==='rebuild'?'host-rebuild-dot':item.id==='update'?'panel-update-dot':'panel-restart-dot';dot.hidden=true;dot.setAttribute('aria-hidden','true');el.append(dot);}
     }

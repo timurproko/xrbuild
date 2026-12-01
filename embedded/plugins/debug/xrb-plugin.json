@@ -3,7 +3,7 @@
   "type": "plugin",
   "version": "0.1.0",
   "description": "Live diagnostic cards composed into workspace presets, on the Debug page and the app page.",
-  "glyph": "📈",
+  "glyph": "📊",
   "config": [{ "key": "shortcut", "label": "Overlay shortcut", "type": "shortcut", "default": "Ctrl+KeyD", "hint": "Focus this field and press Ctrl or Alt with a key, or a function key alone. Applies on the next app start." }],
   "exports": { "debug-module": "./debug-tools.mjs" }
 }

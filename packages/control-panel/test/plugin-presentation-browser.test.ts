@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser } from './browser-fixture.ts';
 
-test('Plugins omit empty Settings and share the Debug chart across list, header and navigation', {
+test('Plugins omit empty Settings and render Debug through the manifest emoji path used by Hands', {
   skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..');
@@ -24,10 +24,19 @@ test('Plugins omit empty Settings and share the Debug chart across list, header 
       await navigate(`${panel.url}plugins/`, `!!document.querySelector('[data-plugin="bundled:debug"]')`);
       await evaluate(`document.querySelector('[data-plugin="bundled:debug"]').click()`);
       assert.equal(await evaluate(`!!document.querySelector('#plugin-detail .settings-owner-heading')`), false);
-      const glyph = await evaluate(`document.querySelector('[data-plugin="bundled:debug"] .plugin-symbol svg').outerHTML`);
-      assert.match(glyph, /M2 2v12h12M4 10l3-4 3 2 4-5/);
-      assert.equal(await evaluate(`document.querySelector('.plugin-hero-icon .plugin-symbol svg').outerHTML`), glyph);
-      assert.equal(await evaluate(`document.querySelector('[data-navigation="debug"] .xrb-navigation-glyph svg').outerHTML`), glyph);
+      const manifest = JSON.parse(await fs.readFile(path.join(repo, 'embedded/plugins/debug/xrb-plugin.json'), 'utf8'));
+      const glyph = await evaluate(`document.querySelector('[data-plugin="bundled:debug"] .plugin-symbol-emoji.plugin-symbol-tinted').textContent`);
+      assert.equal(glyph, manifest.glyph);
+      assert.equal(await evaluate(`document.querySelector('.plugin-hero-icon .plugin-symbol-emoji.plugin-symbol-tinted').textContent`), glyph);
+      assert.equal(await evaluate(`!!document.querySelector('[data-plugin="bundled:debug"] svg, .plugin-hero-icon svg')`), false, 'no custom chart SVG remains');
+      await evaluate(`document.querySelector('.xrb-product-menu').click()`);
+      assert.equal(await evaluate(`document.querySelector('[data-navigation="debug"]').textContent`), 'Debug');
+      assert.equal(await evaluate(`document.querySelector('[data-navigation="debug"]').childElementCount`), 0, 'Debug navigation is plain text, with no icon');
+      const left = await evaluate(`['projects','hands','debug','plugins','settings'].map(id=>{const range=document.createRange();range.selectNodeContents(document.querySelector('[data-navigation="'+id+'"]'));return range.getBoundingClientRect().left})`);
+      assert.equal(new Set(left).size, 1, 'Debug text aligns with the other page entries');
+      await evaluate(`document.querySelector('.xrb-product-menu').click()`);
+      assert.deepEqual(await evaluate(`(()=>{const debug=document.querySelector('[data-plugin="bundled:debug"] .plugin-symbol-emoji');return [getComputedStyle(debug).filter,getComputedStyle(debug).fontFamily]})()`),
+        await evaluate(`(()=>{const hands=document.querySelector('[data-plugin="bundled:input-hands"] .plugin-symbol-emoji');return [getComputedStyle(hands).filter,getComputedStyle(hands).fontFamily]})()`), 'Debug uses the same tint/font rendering as Hands');
       await evaluate(`document.querySelector('[data-plugin="bundled:publisher-webxr"]').click()`);
       assert.equal(await evaluate(`!!document.querySelector('#plugin-detail .settings-owner-heading')`), true, 'populated plugin settings remain');
     });
