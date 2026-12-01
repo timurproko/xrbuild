@@ -34,11 +34,11 @@ export function benchmarkRecording(frames: HandsMessage[], options: Partial<Benc
   return { frames: frames.length, schedules, variants: variants.map((variant) => {
     const shown = replayVariant(frames, variant, settings.leadMs);
     return { name: variant.name, sdk: variant.sdk, configuration: variant.configuration ?? null, options: effectiveOptions(variant),
-      metrics: baselineMetrics(reference, shown, settings.leadMs),
+      metrics: baselineMetrics(reference, shown, settings.leadMs, replayVariant(frames,variant,0)),
       faults: schedules.map((schedule, scenario) => {
         if(schedule.status!=='scheduled') return {scenario,result:null,metrics:null};
         const faulted=replayVariant(injectFault(frames,schedule),variant,settings.leadMs);
-        return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:baselineMetrics(reference,faulted,settings.leadMs)};
+        return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:baselineMetrics(reference,faulted,settings.leadMs,replayVariant(injectFault(frames,schedule),variant,0))};
       }),
     };
   }) };
@@ -74,6 +74,8 @@ export function renderTable(report: BenchReport): string {
     const columns = ['metric', ...r.variants.map((v) => v.name)];
     const row = (name: string, get: (v: RecordingResult['variants'][number]) => string) => [name, ...r.variants.map(get)];
     lines.push(`\n## ${r.file} (${r.frames} frames, SHA-256 ${r.sha256})`, table(columns, [
+      row('capture all RMS / P95 mm (samples/eligible)',v=>`${fmt(v.metrics.capture.all.rms,1000)} / ${fmt(v.metrics.capture.all.p95,1000)} (${v.metrics.capture.all.samples}/${v.metrics.capture.all.eligible})`),
+      row('capture still RMS / P95 mm (samples/eligible)',v=>`${fmt(v.metrics.capture.still.rms,1000)} / ${fmt(v.metrics.capture.still.p95,1000)} (${v.metrics.capture.still.samples}/${v.metrics.capture.still.eligible})`),
       row('still jitter RMS mm (samples/eligible)', (v) => `${fmt(v.metrics.still.rms, 1000)} (${v.metrics.still.samples}/${v.metrics.still.eligible})`),
       row('display lag RMS / P95 mm (samples/eligible)', (v) => `${fmt(v.metrics.lag.rms, 1000)} / ${fmt(v.metrics.lag.p95, 1000)} (${v.metrics.lag.samples}/${v.metrics.lag.eligible})`),
       row('bone CV median / worst %', (v) => `${fmt(v.metrics.boneCv.median, 100)} / ${fmt(v.metrics.boneCv.worst, 100)}`),
