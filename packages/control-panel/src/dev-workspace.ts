@@ -137,6 +137,10 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
   if (overlaps(source, root) || overlaps(sourceUserRoot, root) || inside(root, core) || inside(root, os.homedir()))
     throw new Error('Snapshot destination must not overlap source workspace, runtime storage, home or core');
   if (!(await fs.stat(source)).isDirectory()) throw new Error('Source workspace must be a directory');
+  // A repository-local workspace also has a containing core checkout that must remain untouched.
+  const sourceCore = path.dirname(source);
+  if (sourceCore !== core && inside(sourceCore, root) && await fs.lstat(path.join(sourceCore, '.git')).catch(() => null))
+    throw new Error('Snapshot destination must not overlap the source core checkout');
   return { source, root, sourceUserRoot, core };
 }
 
@@ -194,7 +198,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         // Copy them without executing setup; their own consumer still validates their installation records.
         const runtimeHome = path.dirname(runtime.cwd), copiedHome = path.dirname(copiedRuntime);
         for (const name of await fs.readdir(runtimeHome)) {
-          if (name === declaration.runtime.generation || ['cache', '.cache', 'downloads'].includes(name) || name.endsWith('.lock')) continue;
+          if (name === declaration.runtime.generation || ['cache', '.cache', 'downloads', '.downloads', 'build', 'builds', 'setup-inputs'].includes(name) || name.endsWith('.lock')) continue;
           log(`[dev-panel] Copying companion runtime asset ${plugin.id}/${name}…`);
           await copyTree(path.join(runtimeHome, name), path.join(copiedHome, name), sourceUserRoot, false);
         }

@@ -15,8 +15,9 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const base = await fs.mkdtemp(path.join(REPO, '.artifacts/dev-workspace-'));
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const base = await fs.mkdtemp(path.join(scratch, 'dev-workspace-'));
   t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const source = path.join(base, 'source'), core = path.join(base, 'core'), root = path.join(base, 'snapshot'), sourceUserRoot = path.join(base, 'runtimes');
   const write = async (relative: string, value: unknown) => { const file = path.join(source, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
@@ -113,6 +114,10 @@ test('validated native build and installed mesh runtime are rebound only in copi
   await fs.writeFile(path.join(runtime, 'worker.exe'), 'fixture-not-executed');
   const companion = path.join(path.dirname(runtime), 'gpu-g2'); await fs.mkdir(companion);
   await fs.writeFile(path.join(companion, 'installation.json'), '{"status":"complete"}');
+  for (const name of ['build', '.downloads']) {
+    await fs.mkdir(path.join(path.dirname(runtime), name));
+    await fs.writeFile(path.join(path.dirname(runtime), name, 'cache.txt'), 'do not copy absolute build/download caches');
+  }
   const owner = { owner: 'workspace:surface', sourceRoot: plugin, declaration };
   const receipt = JSON.stringify(await meshRuntimeReceipt(owner, runtime));
   await fs.writeFile(path.join(runtime, MESH_RUNTIME_RECEIPT), receipt);
@@ -123,6 +128,7 @@ test('validated native build and installed mesh runtime are rebound only in copi
   assert.equal(tracker.nativeRebuilt, true); assert.equal(tracker.nativeProblem, null);
   const userRoot = path.join(snapshot.home, '.xrbuild'), registry = await handMeshRegistry(catalog, { userRoot });
   assert.equal(await fs.readFile(path.join(userRoot, 'plugins/surface-runtime/gpu-g2/installation.json'), 'utf8'), '{"status":"complete"}');
+  for (const name of ['build', '.downloads']) await assert.rejects(fs.access(path.join(userRoot, 'plugins/surface-runtime', name)));
   assert.equal(registry.plugins[0].available, true);
   await registry.plugins[0].launch!();
   assert.equal(await fs.readFile(path.join(runtime, MESH_RUNTIME_RECEIPT), 'utf8'), receipt);
@@ -176,4 +182,11 @@ test('saved absolute workspace/runtime paths are rebased only in the copied stat
   assert.equal(copied.model, path.join(snapshot.home, '.xrbuild/plugins/surface/model.bin'));
   assert.equal(copied.external, 'not a path');
   assert.equal(await fs.readFile(path.join(f.source, 'config/plugins/tracker/preferences.json'), 'utf8'), source);
+});
+
+test('snapshot storage cannot write into the separate source core checkout', async t => {
+  const f = await fixture(t), sourceCore = path.join(f.base, 'live-core'), source = path.join(sourceCore, '.xrbuild');
+  await fs.mkdir(path.join(sourceCore, '.git'), { recursive: true }); await fs.mkdir(source);
+  await assert.rejects(prepareDevSnapshot({ ...f.options, source, root: path.join(sourceCore, 'preview') }), /source core checkout/);
+  await assert.rejects(fs.access(path.join(sourceCore, 'preview')));
 });
