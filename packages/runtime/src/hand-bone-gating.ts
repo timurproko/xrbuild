@@ -39,11 +39,14 @@ function palmTransport(raw:GuideInput,previous:GateState,eligible:readonly boole
     const residual=source.map((p,i)=>weights[i]?distance(add(fit.translation,rotate(fit.rotation,p)),target[i]):Infinity);
     const mask=residual.map((r,i)=>weights[i] && r<=.008?1:0), count=mask.reduce<number>((s,n)=>s+n,0), center=median(residual.filter((_,i)=>weights[i]));
     if(count>=3 && (count>bestCount || count===bestCount && center<bestResidual)) {best=fit;bestCount=count;bestResidual=center;bestMask=mask;}
+    // If the full least-squares fit already admits every eligible anchor, every winning
+    // candidate refits that identical set. Avoid redundant leave-one-out solves.
+    if(omit===-1 && count>=3 && mask.every((w,i)=>w===weights[i])) return fit;
   }
   return best ? rigidFit(source,target,bestMask):null;
 }
 export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:number):GuideResult|null {
-  const eligible=raw.joints.map((p,j)=>finitePoint(p) && raw.scores[j]!==null && Number.isFinite(raw.scores[j]) && raw.scores[j]!>0 && raw.supported?.[j]!==false);
+  const eligible=raw.joints.map((p,j)=>finitePoint(p) && raw.scores[j]!==null && Number.isFinite(raw.scores[j]) && raw.scores[j]!>0 && (raw.supported===undefined || raw.supported[j]===true));
   if(!eligible[0]) return null; // Capture wrist cannot be replaced under the correction contract.
   const fit=previous?palmTransport(raw,previous,eligible,graceMs):null;
   const initial=previous?null:coldPalm(raw.joints,eligible);

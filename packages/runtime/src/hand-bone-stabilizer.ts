@@ -13,7 +13,11 @@ export interface StabilizerOptions { readonly graceMs?:number }
 export const STABILIZER_POLICY=Object.freeze({graceMs:250,maxGraceMs:400,scoreThreshold:.35,minSegmentM:.003,maxSegmentM:.12,maxRootM:.18,
   windowMs:600,windowSamples:64,sampleIntervalMs:8,seedSamples:4,seedSpanMs:50,matureSamples:8,matureSpanMs:150,
   initialMaxStepM:.002,initialFraction:.1,initialCooldownMs:100,matureMaxStepM:.001,matureFraction:.05,matureCooldownMs:1000,
-  persistenceMs:250,shrinkPersistenceMs:500,isolatedThresholdM:.025,isolatedSpeedMps:.25,palmInlierM:.008,releaseSamples:3,releaseSpanMs:30});
+  persistenceMs:250,shrinkPersistenceMs:500,isolatedThresholdM:.025,isolatedSpeedMps:.25,palmInlierM:.008,releaseSamples:3,releaseSpanMs:30,
+  seedMadMinM:.002,seedMadFraction:.08,matureMadMinM:.001,matureMadFraction:.03,inlierFraction:.75,inlierWidth:3,
+  bestQualityQuantile:.75,bestQualityBand:.1,reestimateDiscrepancyM:.002,reestimateDiscrepancyFraction:.08,reestimateInliers:8,
+  evidenceMaxGapMs:150,evidenceFreshnessMs:75,shrinkMinSamples:12,shrinkMinQuality:.65,shrinkQualityGain:.1,continuationQualityTolerance:.05,
+  releaseDirectionDeg:20,releaseLengthDeltaM:.003,releaseLengthFraction:.1,releaseMaxGapMs:50,palmMinTriangleAreaM2:1e-8,palmMinSine:.01});
 export interface StabilizerState {
   readonly context:string; readonly captureTimeMs:number; readonly sequence:number; readonly graceMs:number; readonly gate:GateState|null; readonly learning:LengthLearning;
 }
@@ -24,7 +28,7 @@ export interface StabilizerPose {
   readonly lengthEvents:readonly LengthEvent[]; readonly lengthReasons:readonly string[]; readonly displacementBoundsM:readonly number[];
   readonly observationAgeMs:readonly (number|null)[]; readonly state:StabilizerState;
 }
-export type StabilizerResult=StabilizerPose|{readonly available:false;readonly reason:string;readonly state:StabilizerState|null};
+export type StabilizerResult=StabilizerPose|{readonly available:false;readonly reason:string;readonly state:StabilizerState|null;readonly lengthEvents?:readonly LengthEvent[];readonly lengthReasons?:readonly string[]};
 const contextOf=(raw:StabilizerFrame,graceMs:number)=>JSON.stringify([raw.sourceId,raw.epoch,raw.handId,raw.handedness,raw.geometryRevision,
   raw.configurationRevision??null,raw.ingressRevision??null,raw.clockRevision??null,graceMs]);
 /** Treat returned state as immutable. Every changed object/array is newly owned; no previous-state writes. */
@@ -47,7 +51,7 @@ export function stabilizeHandStep(raw:StabilizerFrame,previous:StabilizerState|n
     raw.scores[j]!==null && raw.scores[j]!>=.35 && raw.scores[HAND_PARENTS[j]]!==null && raw.scores[HAND_PARENTS[j]]!>=.35 ? distance(raw.joints[j],raw.joints[HAND_PARENTS[j]]):null);
   const learning=learnBoneLengths({timeMs:raw.captureTimeMs,lengths,quality:HAND_SEGMENTS.map((j,i)=>lengths[i]===null?0:Math.min(raw.scores[j]!,raw.scores[HAND_PARENTS[j]]!))},previous?.learning??null);
   const state:StabilizerState={context,captureTimeMs:raw.captureTimeMs,sequence:raw.sequence,graceMs:grace,gate:admission.state,learning:learning.state};
-  if(!admission.complete || learning.state.bones.some(b=>b.length===null)) return {available:false,reason:'unlearned-segment',state};
+  if(!admission.complete || learning.state.bones.some(b=>b.length===null)) return {available:false,reason:'unlearned-segment',state,lengthEvents:learning.events,lengthReasons:learning.reasons};
   const joints=guides.map(p=>[...p] as Point), bounds=Array<number>(21).fill(0);
   HAND_SEGMENTS.forEach((j,i)=>{
     const p=HAND_PARENTS[j], ell=distance(guides[j],guides[p]), length=learning.state.bones[i].length!;

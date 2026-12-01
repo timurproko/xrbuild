@@ -41,6 +41,12 @@ test('partial dimensions learn independently, active values only change on bound
     state=next.state;
   }
   assert.equal(state!.bones[1].length,null);assert.ok(state!.bones[0].length!>.025);assert.ok(state!.window.length<=64);
+  assert.equal(state!.bones[0].stage,'mature','seed updates cannot restart the maturity window forever');
+});
+test('an authorized provisional shrink finishes after maturity without inventing another score gain',()=>{
+  let state:LengthLearning|null=null;
+  for(let t=0;t<=17000;t+=20) state=learnBoneLengths({timeMs:t,lengths:[t===0?.04:.03],quality:[.8]},state).state;
+  assert.equal(state!.bones[0].stage,'mature');assert.ok(Math.abs(state!.bones[0].length!-.03)<1e-12);
 });
 for(const cadence of [[1000/30],[1000/60],[8,23,17,31]]) test(`known-geometry approach/reversal/stop is causal at ${cadence} ms`,()=>{
   let state:StabilizerState|null=null, maxTip=0,maxAperture=0;

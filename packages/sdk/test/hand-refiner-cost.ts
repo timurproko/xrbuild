@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { HandInput } from '../src/hands.ts';
 import type { HandsMessage } from '../src/protocol.ts';
-import { BUILTIN_VARIANTS, type Variant } from './stability.ts';
+import { BUILTIN_VARIANTS, type Variant, type StabilizerEvidence } from './stability.ts';
 import { DEFAULT_RECORDINGS } from './stability-bench.ts';
 import { readHandsRecording } from './recording.ts';
 import { faultSchedules, injectFault } from './stability-faults.ts';
@@ -22,14 +22,15 @@ export function measureVariantCost(frames:HandsMessage[],variant:Variant<any>,le
     const input=variant.sdk ? new HandInput(variant.options) : null;
     let state=variant.correction?.initialState(),last=-Infinity,roster='',start=0,hands=0,elapsed=0;
     const times:number[]=[], phases:{startup:number[];early:number[];steady:number[]}={startup:[],early:[],steady:[]};
+    const calibrationPhases:{cold:number[];provisional:number[];mature:number[];unknown:number[]}={cold:[],provisional:[],mature:[],unknown:[]};
     const cpu=process.cpuUsage();
     for(const frame of frames) {
       const current=frame.hands.map(h=>`${h.id}:${h.handedness}`).sort().join(',');
       if(current!==roster || frame.captureTimeMs<=last || frame.captureTimeMs-last>50) {state=variant.correction?.initialState();start=frame.captureTimeMs;}
       roster=current;last=frame.captureTimeMs;
       const before=performance.now();
-      let corrected=frame;
-      if(variant.correction) {const next=variant.correction.step(frame,state);corrected=next.frame;state=next.state;}
+      let corrected=frame,calibration:Readonly<Record<number,StabilizerEvidence>>|undefined;
+      if(variant.correction) {const next=variant.correction.step(frame,state);corrected=next.frame;state=next.state;calibration=next.stabilizer;}
       if(input) {input.push(corrected,frame.captureTimeMs);input.sample(frame.captureTimeMs+leadMs);}
       const duration=performance.now()-before;
       if(measure && frame.hands.length) {
@@ -38,12 +39,16 @@ export function measureVariantCost(frames:HandsMessage[],variant:Variant<any>,le
         times.push(perHand);
         const age=frame.captureTimeMs-start;
         phases[age<=50 ? 'startup' : age<=500 ? 'early' : 'steady'].push(perHand);
+        for(const hand of frame.hands) {
+          const e=calibration?.[hand.id];
+          calibrationPhases[!e?'unknown':age===0?'cold':e.available && e.stages.length && e.stages.every(s=>s==='mature')?'mature':'provisional'].push(perHand);
+        }
       }
     }
     const used=process.cpuUsage(cpu);
     return {inputHandFrames:hands,elapsedMeanPerHandMs:hands ? elapsed/hands : null,
       processCpuMeanPerHandMs:hands ? (used.user+used.system)/1000/hands : null,
-      perCallPerHand:summary(times),sourceWindowPhases:{startup:summary(phases.startup),early:summary(phases.early),steady:summary(phases.steady)}};
+      perCallPerHand:summary(times),calibrationPhases:Object.fromEntries(Object.entries(calibrationPhases).map(([k,v])=>[k,summary(v)])),sourceWindowPhases:{startup:summary(phases.startup),early:summary(phases.early),steady:summary(phases.steady)}};
   };
   run(false); // Independent warm-up, no state shared with the measured stream.
   return run(true);

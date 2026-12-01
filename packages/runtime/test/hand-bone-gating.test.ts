@@ -72,6 +72,8 @@ test('orientation support expiry, near-collinear cold palm and score unknowns ar
   assert.equal(stabilizeHandStep({...unavailable,captureTimeMs:250,sequence:251},held.state).available,false);
   const line={...frame(),joints:frame().joints.map((_,j):Point=>[0,j*.004,0])};assert.equal(stabilizeHandStep(line).available,false);
   assert.equal(stabilizeHandStep({...frame(),scores:Array(21).fill(null)}).available,false);
+  assert.equal(stabilizeHandStep({...frame(),supported:Array(21).fill(null)}).available,false,'explicit unknown support is not positive evidence');
+  assert.equal(stabilizeHandStep({...frame(),scores:Array(21).fill(0),supported:Array(21).fill(true)}).available,false);
   assert.ok(stabilizeHandStep({...frame(),scores:Array(21).fill(1.2)}).available,'historical positive scores are not normalized');
 });
 test('capture output conversion validates tokens, wrist and real historical held references',()=>{
