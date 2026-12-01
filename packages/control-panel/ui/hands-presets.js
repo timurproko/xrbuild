@@ -36,14 +36,15 @@ export async function importBrowserPresets(api = request, storage = globalThis.l
 export const BASE_PRESET = 'default';
 export const listedPresets = data => ({ ...data, presets: data.presets.filter(p => p.id !== BASE_PRESET) });
 /** Workspace persistence adapter; the shared menu owns presentation, never editor write queues. */
-export function mountHandsPresets(tabs, providers, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {} } = {}) {
+export function mountHandsPresets(tabs, providers, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {}, canImport = async () => true } = {}) {
   const slot = tabs.ownerDocument.createElement('span'); slot.className = 'hands-tab-action xrb-tab-action hands-presets'; tabs.append(slot);
   const fail = error => toast({ title: 'Hand presets', message: error.message, tone: 'err', id: 'hands-presets' });
-  let importing=null,imported=false;
-  const ensureImported=()=>{if(imported)return Promise.resolve();return importing??=importBrowserPresets(api,storage).then(()=>{imported=true;}).finally(()=>{importing=null;});};
+  let importing=null,imported=false,runContext=null;
+  const runState = () => ({ presets: [{ id: runContext.presetId, name: runContext.presetName }], selected: runContext.presetId });
+  const ensureImported=()=>{if(imported)return Promise.resolve();return importing??=(async()=>{if(!await canImport())return;await importBrowserPresets(api,storage);imported=true;})().finally(()=>{importing=null;});};
   const menu = mountPresetMenu(slot, {
     classPrefix: 'hands', confirmDelete: true, onSelected, onError: fail,
-    load: async () => { await ensureImported(); return listedPresets(await api()); },
+    load: async () => { if (runContext) return runState(); await ensureImported(); return listedPresets(await api()); },
     mutate: async (operation, args, state) => {
       await beforeChange();
       const revision = state.revision;
@@ -62,5 +63,20 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
   const sync = () => { slot.hidden = !PRESET_TABS.has(tabs.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab); if (slot.hidden) menu.close(); };
   const observer = new MutationObserver(sync); observer.observe(tabs, { attributes: true, subtree: true, attributeFilter: ['aria-selected'] }); sync();
   void ensureImported().catch(fail);
-  return { refresh: () => menu.refresh(), dispose() { observer.disconnect(); menu.dispose(); slot.remove(); } };
+  return { refresh: () => menu.refresh(),
+    setRuntime(context) {
+      if (JSON.stringify(context ?? null) === JSON.stringify(runContext)) return;
+      runContext = context ?? null; menu.close();
+      const button = slot.querySelector('[data-presets-button]');
+      button.disabled = !!runContext;
+      const label = runContext ? `Preset: ${runContext.presetName} — locked while ${runContext.projectName} runs` : 'Presets';
+      button.setAttribute('aria-label', label); button.dataset.tooltip = label;
+      if (runContext) { button.dataset.presetId = runContext.presetId; menu.refresh(runState()); }
+      else {
+        delete button.dataset.presetId;
+        // Refresh the ordinary selected preset without adopting a late response from another run.
+        void api().then(data => { if (!runContext) menu.refresh(listedPresets(data)); }).catch(fail);
+      }
+    },
+    dispose() { observer.disconnect(); menu.dispose(); slot.remove(); } };
 }

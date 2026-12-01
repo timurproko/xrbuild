@@ -36,8 +36,9 @@ test('managed mesh gateway survives dev startup, follows None and keeps missing 
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   t.after(async () => { cleanupFails = false; panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await app.close(); await fs.rm(root, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${port}/api/hands/postprocessing`;
-  const get = () => fetch(url).then(r => r.json());
-  const put = (body: unknown) => fetch(url, { method: 'PUT', headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const target = () => fetch(`http://127.0.0.1:${port}/api/hands/runtime`).then(r => r.json());
+  const get = async () => { const { presetId } = await target(); return fetch(url + (presetId ? `?presetId=${encodeURIComponent(presetId)}` : '')).then(r => r.json()); };
+  const put = async (body: object) => { const { presetId } = await target(); return fetch(url, { method: 'PUT', headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...body, ...(presetId ? { presetId } : {}) }) }); };
   let data = await get(); assert.equal(data.choice.selected, null); assert.equal(data.plugins.length, 1);
   assert.equal(data.plugins[0].program, undefined); assert.equal(data.plugins[0].declaration.program, undefined); assert.equal(data.running, false);
   const selected = { owner: 'workspace:example', id: 'surface' };
@@ -85,7 +86,9 @@ test('managed mesh gateway survives dev startup, follows None and keeps missing 
   assert.equal(panel.meshRun.state().owner, null, 'None drains the optional processor only');
   client.close(); visual.disposeMeshes();
   panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state());
-  await panel.run(project, 'built'); assert.equal(config.handMeshRuntime.version, 1, 'None retains a processor-free gateway for later enablement');
+  data = await get(); assert.deepEqual(data.choice.selected, selected, 'runtime None never rewrites the saved preset');
+  assert.equal((await put({ selected: null, revision: data.revision, registryRevision: data.registryRevision })).status, 200);
+  await panel.run(project, 'built'); assert.equal(config.handMeshRuntime.version, 1, 'saved None retains a processor-free gateway for later enablement');
   panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state());
   data = await get(); assert.equal((await put({ selected, revision: data.revision, registryRevision: data.registryRevision })).status, 200);
   await fs.unlink(path.join(plugin, 'missing-runtime.exe'));

@@ -49,7 +49,8 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     const buttonLabel = cleanupPending && !stopping ? 'Retry cleanup' : stoppingNow ? 'Stop' : active ? 'Stop' : status.takeoverAvailable ? 'Take over' : 'Start';
     if (button.textContent !== buttonLabel || !button.classList.contains('xrb-run-button')) setRunButtonLabel(button, buttonLabel);
     // Start stays clickable when only the provider is missing or unavailable; a click explains why instead.
-    button.disabled = stopping || !cleanupPending && (stoppingNow || !active && (!data || !view?.profile || phase === 'occupied' && !status.takeoverAvailable || !!view?.replaying));
+    button.disabled = !!data?.runtime || stopping || !cleanupPending && (stoppingNow || !active && (!data || !view?.profile || phase === 'occupied' && !status.takeoverAvailable || !!view?.replaying));
+    animation.disabled = !!data?.runtime;
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
     // The header is the run's lifecycle; how tracking is going (waiting, no hands, stalled, dropped) shows in Display.
