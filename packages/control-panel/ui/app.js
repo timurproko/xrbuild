@@ -1308,7 +1308,7 @@ async function openHandsAdjust(presetId, presetName) {
   const dialog = document.createElement('dialog');
   dialog.className = 'xrb-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
-  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body"><div id="hands-adjust-root"></div></div>`;
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
   document.body.append(dialog);
   installIcons(dialog);
   // The body stays hidden until its tabs stand in their saved order with the first one selected: no flash of the
@@ -1338,7 +1338,7 @@ async function openHandsAdjust(presetId, presetName) {
   // Mesh: the Hands module's layer editor as a third tab (same settings, saved and delivered the same way).
   const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling;
   const geometryTab = tabs?.querySelector('[data-tab="geometry"]');
-  if (!geometryTab) { body.style.visibility = ''; return; }  // the editor always renders its tab strip
+  if (!geometryTab) { body.style.visibility = ''; done(); return; }  // the editor always renders its tab strip
   const prefix = geometryTab.id.replace(/-tab-geometry$/, '');
   const tab = document.createElement('button');
   Object.assign(tab, { type: 'button', className: 'xrb-tab', id: `${prefix}-tab-mesh`, textContent: 'Mesh', tabIndex: -1 });
@@ -1354,12 +1354,18 @@ async function openHandsAdjust(presetId, presetName) {
   tabs.querySelector(':scope > [role="tab"]')?.click();
   body.style.visibility = '';
   // The tabs show at once, first one active; the preset's values fill in as they load.
-  let appearance = {};
-  try { const data = await load(); appearance = { ...data.appearanceDefaults, ...data.profile?.appearance }; editor.refresh(data, { discard: true }); }
-  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); return; }
+  // Everything the tabs show loads at once; the content stays behind one spinner until all of it is in, so the
+  // fields never fill in piece by piece.
+  const done = () => body.classList.remove('is-loading');
   const meshLoad = id => id ? send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/postprocessing') : send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
+  const firstMeshRequest = meshLoad(), firstMesh = firstMeshRequest.catch(() => null);
+  let meshFirstUsed = false;
+  let appearance = {}, first = null;
+  try { const data = first = await load(); appearance = { ...data.appearanceDefaults, ...data.profile?.appearance }; editor.refresh(data, { discard: true }); }
+  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); return; }
   mesh = mountHandsPostprocessing(panel.firstElementChild, {
-    load: meshLoad,
+    // Its first read is the request already in flight.
+    load: id => (!id && !meshFirstUsed ? (meshFirstUsed = true, firstMeshRequest) : meshLoad(id)),
     save: body => send('PUT', body, '/api/hands/postprocessing'),
     retry: body => send('POST', body, '/api/hands/postprocessing/retry'),
     serialize: operation => (queue = queue.then(operation, operation)),
@@ -1386,7 +1392,7 @@ async function openHandsAdjust(presetId, presetName) {
   const appearancePanel = root.querySelector('[id$="-panel-appearance"]');
   if (appearancePanel) {
     const field = document.createElement('div'); field.className = 'xrb-field-label';
-    field.innerHTML = '<span>Display</span><div class="hands-display-toggles" role="group" aria-label="Display" data-hands-adjust-display></div>';
+    field.innerHTML = '<div class="hands-display-toggles" role="group" aria-label="Display" data-hands-adjust-display></div>';  // the tab is named Display
     appearancePanel.prepend(field);
     const row = field.querySelector('[data-hands-adjust-display]');
     let hands = null, layer = null;
@@ -1415,7 +1421,7 @@ async function openHandsAdjust(presetId, presetName) {
       if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); }
     };
     try {
-      [hands, layer] = await Promise.all([load(), meshLoad().then(snapshot => {
+      [hands, layer] = await Promise.all([first, firstMesh.then(snapshot => {
         const selected = snapshot?.choice?.enabled === false ? null : snapshot?.choice?.selected;
         const plugin = selected && snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
         return plugin ? { label: plugin.label, short: plugin.label.replace(/\s*hand\s+mesh$/i, '').trim() || plugin.label, ready: !(plugin.setup && (plugin.needsSetup || plugin.setupNeeded)) } : null;
@@ -1423,6 +1429,7 @@ async function openHandsAdjust(presetId, presetName) {
     } catch { /* the row still offers the skeleton */ }
     render();
   }
+  done();
 }
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-hands-adjust]');

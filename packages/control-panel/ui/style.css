@@ -418,6 +418,11 @@ dialog.ask .log { max-height: 200px; }
 .hands-adjust-dialog .hands-adjustment-tabs { flex: none; margin: 12px 20px 0 0; padding-inline: 0; }
 .hands-adjust-dialog #hands-adjust-root { flex: 1; min-height: 0; overflow: hidden auto; padding: 16px 20px 20px 0; }
 /* The dialog adjusts the preset's existing mesh layer; adding or removing layers stays on the Hands page. */
+/* Loading: one spinner where the content goes, the content revealed whole once every value is in. */
+.hands-adjust-dialog .hands-adjust-body { position: relative; }
+.hands-adjust-dialog .hands-adjust-spinner { position: absolute; left: calc(50% - 14px); top: calc(50% - 14px); display: none; }
+.hands-adjust-dialog .hands-adjust-body.is-loading .hands-adjust-spinner { display: block; }
+.hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
 .hands-adjust-dialog [data-mesh-layers], .hands-adjust-dialog [data-mesh-layer-remove] { display: none !important; }
 
 /* Tabs to content: 16px in every tabbed card (the card's 12px gap + 4px), as under Run/Publish/Build. */

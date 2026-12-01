@@ -94,7 +94,7 @@ async function mountAdjustments(data) {
   const appearance = $('hands-adjustments-root').querySelector('[id$="-panel-appearance"]');
   if (appearance && !$('hands-display-show')) {
     const field = document.createElement('div'); field.className = 'xrb-field-label';
-    field.innerHTML = '<span>Display</span><div id="hands-display-show" class="hands-display-toggles" role="group" aria-label="Display"></div>';
+    field.innerHTML = '<div id="hands-display-show" class="hands-display-toggles" role="group" aria-label="Display"></div>';  // the tab is named Display
     appearance.prepend(field);
   }
   renderDisplayChoices();
