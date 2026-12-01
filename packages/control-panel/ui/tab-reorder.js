@@ -77,7 +77,10 @@ export function installTabReorder(root = document) {
     if (!tab) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    if (tab === dragged) clear(); else showLine(tab, side(tab, event));
+    const where = side(tab, event), tabs = tabsOf(tab.parentElement), at = tabs.indexOf(tab);
+    // No line where dropping would leave the tab in place: on itself, or in the gap right beside it.
+    const unchanged = tab === dragged || tabs[where === 'before' ? at - 1 : at + 1] === dragged;
+    if (unchanged) clear(); else showLine(tab, where);
   };
   const drop = (event) => {
     const tab = tabAt(event);
