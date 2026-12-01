@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { JobRunner, JobCancelled, killTree, runProcess } from '../src/jobs.ts';
+import { runGit, runUpdate, type GitRunner } from '../src/update.ts';
+import { CHECKOUT_JOURNAL } from '../src/update-checkout.ts';
+import { fixture, git } from './helpers/update-fixture.ts';
+
+const until = async (check: () => boolean | Promise<boolean>) => {
+  const end = Date.now() + 15000;
+  while (Date.now() < end) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 25)); }
+  assert.fail('Timed out waiting for owned work');
+};
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const treeScript = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'inherit'});console.log('OWNED '+process.pid+' '+c.pid);setInterval(()=>{},1000);`;
+
+for (const kind of ['host-rebuild', 'update'] as const) test(`${kind} Cancel waits for the owned command tree, leaves an unrelated process alive and prevents later commands`, async t => {
+  const unrelated = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
+  t.after(() => killTree(unrelated.pid));
+  const jobs = new JobRunner();
+  const job = jobs.start(kind, null, kind, async ctx => {
+    await ctx.run(process.execPath, ['-e', treeScript]);
+    assert.fail('no command after cancellation');
+  });
+  t.after(() => { if (!job.endedMs) jobs.cancel(job.id); });
+  await until(() => job.lines.some(line => line.startsWith('OWNED ')));
+  const pids = job.lines.find(line => line.startsWith('OWNED '))!.split(' ').slice(1).map(Number);
+  assert.equal(pids.length, 2);
+  jobs.cancel(job.id);
+  await jobs.wait(job);
+  assert.equal(job.cancelled, true); assert.equal(job.state, 'failed');
+  assert.match(job.error!, /cancelled/); assert.ok(job.lines.some(line => line.startsWith('CANCELLED:')));
+  await until(() => pids.every(pid => !alive(pid)));
+  assert.ok(alive(unrelated.pid!), 'Cancel must not target an unrelated process');
+});
+
+test('Cancel during admission skips the body, and a body that returns after Cancel cannot report success', async () => {
+  const jobs = new JobRunner();
+  let admit!: () => void;
+  jobs.beforeStart = () => new Promise<void>(resolve => { admit = resolve; });
+  const queued = jobs.start('update', null, 'Update', async () => assert.fail('cancelled queued body ran'));
+  jobs.cancel(queued.id); admit(); await jobs.wait(queued);
+  assert.equal(queued.cancelled, true);
+  jobs.beforeStart = () => {};
+  let finish!: () => void;
+  const running = jobs.start('update', null, 'Update', async () => new Promise<void>(resolve => { finish = resolve; }));
+  jobs.cancel(running.id); finish(); await jobs.wait(running);
+  assert.equal(running.cancelled, true); assert.notEqual(running.state, 'done');
+});
+
+test('fresh recipe worker kills its active command and finishes finally cleanup before Cancel completes', async t => {
+  const f = await fixture(t), cleaned = path.join(f.root, 'cleaned');
+  const source = `import fs from 'node:fs/promises';import {workerJobContext} from ${JSON.stringify(new URL('../src/jobs.ts', import.meta.url).href)};
+    const {ctx,dispose}=workerJobContext();try{await ctx.run(process.execPath,['-e',${JSON.stringify(treeScript)}]);}catch{}finally{await fs.writeFile(${JSON.stringify(cleaned)},'cleanup complete');dispose();}`;
+  const abort = new AbortController(), lines: string[] = [];
+  const running = runProcess(process.execPath, ['--input-type=module', '-e', source], line => lines.push(line), { cancellation: 'ipc' }, abort.signal);
+  const rejected = assert.rejects(running, JobCancelled);
+  await until(() => lines.some(line => line.startsWith('OWNED ')));
+  const pids = lines.find(line => line.startsWith('OWNED '))!.split(' ').slice(1).map(Number);
+  abort.abort(); await rejected;
+  assert.equal(await fs.readFile(cleaned, 'utf8'), 'cleanup complete');
+  await until(() => pids.every(pid => !alive(pid)));
+});
+
+test('cancellable Update preserves workspace data but treats core locks and settings as ordinary source', async t => {
+  const f = await fixture(t);
+  await f.core.publish('pnpm-lock.yaml', 'core lock source\n');
+  const coreTarget = await f.core.publish('xrb-panel.json', 'core source\n');
+  const workspaceTarget = await f.workspace.publish('xrb-panel.json', 'remote defaults\n');
+  await fs.writeFile(path.join(f.workspace.checkout, 'xrb-panel.json'), 'personal settings\n');
+  const jobs = new JobRunner();
+  const job = jobs.start('update', null, 'Update', ctx => runUpdate(f.workspace.checkout, ctx, {
+    core: f.core.checkout, git: f.runner, setupCore: async () => {}, outputsReady: async () => true, rebuild: async () => [],
+  }));
+  await jobs.wait(job); assert.equal(job.state, 'done', job.error ?? '');
+  assert.equal(f.core.head(), coreTarget); assert.equal(f.workspace.head(), workspaceTarget);
+  assert.equal(await fs.readFile(path.join(f.core.checkout, 'pnpm-lock.yaml'), 'utf8'), 'core lock source\n');
+  assert.equal(await fs.readFile(path.join(f.core.checkout, 'xrb-panel.json'), 'utf8'), 'core source\n');
+  assert.equal(await fs.readFile(path.join(f.workspace.checkout, 'xrb-panel.json'), 'utf8'), 'personal settings\n');
+});
+
+test('Cancel in Pull kills real Git and its descendants, retains a partial checkout journal and safely retries', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout, before = f.workspace.head();
+  const local = path.join(dir, 'xrb-panel.json'); await fs.writeFile(local, 'personal settings\n');
+  const target = await f.workspace.publish('shared.txt', 'incoming source\n');
+  const originalIndex = await fs.readFile(path.join(dir, '.git/index'));
+  const script = path.join(f.root, 'held-git.cjs'); await fs.writeFile(script, treeScript);
+  const jobs = new JobRunner(); let held = false, built = false, log = (_line: string) => {};
+  const runner: GitRunner = async (args, cwd, opts) => {
+    if (!held && args[0] === 'read-tree' && args.includes('-u') && !args.includes('-n')) {
+      held = true;
+      // An interrupted Git checkout can have written some source bytes, but not published its index/ref.
+      await fs.writeFile(path.join(dir, 'shared.txt'), 'incoming source\n');
+      return runGit(['-c', `alias.block=!"${process.execPath.replaceAll('\\', '/')}" "${script.replaceAll('\\', '/')}"`, 'block'], cwd, { ...opts, onLine: log });
+    }
+    return f.runner(args, cwd, opts);
+  };
+  const job = jobs.start('update', null, 'Update', ctx => { log = ctx.line; return runUpdate(dir, ctx, { git: runner, rebuild: async () => { built = true; return []; } }); });
+  t.after(() => { if (!job.endedMs) jobs.cancel(job.id); });
+  await until(() => job.lines.some(line => line.startsWith('OWNED ')));
+  assert.equal(job.step, 'pull', 'the stalled command is actually in Step 4');
+  const pids = job.lines.find(line => line.startsWith('OWNED '))!.split(' ').slice(1).map(Number);
+  jobs.cancel(job.id); await jobs.wait(job);
+  assert.equal(job.cancelled, true); assert.equal(job.error, 'Update cancelled'); assert.equal(built, false);
+  await until(() => pids.every(pid => !alive(pid)));
+  assert.equal(f.workspace.head(), before);
+  assert.deepEqual(await fs.readFile(path.join(dir, '.git/index')), originalIndex);
+  assert.equal(await fs.readFile(local, 'utf8'), 'personal settings\n');
+  await fs.access(path.join(dir, '.git', CHECKOUT_JOURNAL));
+  await assert.rejects(fs.access(path.join(dir, '.git/index.lock')), { code: 'ENOENT' });
+  assert.ok(job.lines.some(line => line.includes('Retry Update to resume')));
+  await fs.writeFile(path.join(dir, 'other.txt'), 'unrelated local edit\n');
+  await runUpdate(dir, f.ctx, { git: f.runner, outputsReady: async () => true, rebuild: async () => [] });
+  assert.equal(f.workspace.head(), target);
+  assert.equal(await fs.readFile(local, 'utf8'), 'personal settings\n');
+  assert.equal(await fs.readFile(path.join(dir, 'other.txt'), 'utf8'), 'unrelated local edit\n');
+  await assert.rejects(fs.access(path.join(dir, '.git', CHECKOUT_JOURNAL)), { code: 'ENOENT' });
+  assert.equal(git(dir, 'diff', '--cached', '--name-only'), '');
+});

@@ -32,7 +32,7 @@ test('only cancellable jobs accept Cancel, and the rebuild dialog offers it whil
   const ui = path.resolve(import.meta.dirname, '../ui');
   const dialog = await fs.readFile(path.join(ui, 'rebuild-dialog.js'), 'utf8');
   assert.match(dialog, /data-xrb-rebuild-cancel hidden>Cancel</);
-  assert.match(dialog, /const cancellable = presentation\.running && job\?\.kind === 'host-rebuild'/);
+  assert.match(dialog, /const cancellable = presentation\.running && \['host-rebuild', 'update'\]\.includes\(job\?\.kind\)/);
   assert.match(dialog, /\/api\/jobs\/\$\{id\}\/cancel/);
   const panel = await fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8');
   assert.match(panel, /api\[0\] === 'jobs' && api\[2\] === 'cancel'/);

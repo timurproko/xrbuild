@@ -7,6 +7,6 @@
 
 ## 2. Updating and Rebuilding stop owned work safely
 
-- [ ] 2.1 Thread cancellation through owned process trees, Git, fresh workers and follow-up boundaries; verify process-tree termination, no later work and worker cleanup with focused tests.
-- [ ] 2.2 Journal cancellable source checkout and preserve retry state on interruption; verify cancellation during Pull and successful safe retry without losing local edits.
-- [ ] 2.3 Expose the footer Cancel action for both maintenance kinds, handle request errors and close on the explicit cancelled result; verify browser tests, footer layout and updated recovery documentation.
+- [x] 2.1 Thread cancellation through owned process trees, Git, fresh workers and follow-up boundaries; verify process-tree termination, no later work and worker cleanup with focused tests.
+- [x] 2.2 Journal cancellable source checkout and preserve retry state on interruption; verify cancellation during Pull and successful safe retry without losing local edits.
+- [x] 2.3 Expose the footer Cancel action for both maintenance kinds, handle request errors and close on the explicit cancelled result; verify browser tests, footer layout and updated recovery documentation.

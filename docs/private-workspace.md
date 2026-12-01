@@ -104,13 +104,13 @@ When incoming defaults differ, Update succeeds and names the skipped paths. Insp
 through the panel. Never replace personal settings blindly, merge JSON automatically or commit credentials to make
 Update work. Incoming project changes never replace the person's local project tree.
 
-Current checkouts do not run a checkout procedure. Behind checkouts normally use plain `git merge --ff-only` with
-autostash disabled and untracked/ignored-file protection; Git decides whether staged source changes are safe,
-including source already staged exactly as incoming. Only incoming protected data that differs locally needs the
-special index-aware checkout: protected working paths are excluded and the branch advances to the exact fetched
-commit without a merge commit.
+Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
+autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.
+Panel updates use the recoverable index-aware checkout for every fast-forward so Cancel is safe during Pull;
+CLI updates also use it when incoming protected data differs locally. Protected working paths are excluded and
+the branch advances to the exact fetched commit without a merge commit.
 
-That special case publishes one immutable prepared journal directory under Git metadata (`xrb-update-checkout`),
+The recoverable checkout publishes one immutable prepared journal directory under Git metadata (`xrb-update-checkout`),
 separately from build resume markers. It has no mutable checkout/ready phase or owner-token file writes. A complete
 index snapshot and its ownership file acquire the index lock atomically. New Windows/Linux records bind the PID to
 its OS process creation identity, so a reused PID does not strand a dead writer's lock or preparation. Unknown
@@ -118,6 +118,23 @@ identities and legacy PID-only records conservatively preserve an apparently liv
 against the recorded old/new snapshots. Completion atomically retires the directory before cleanup. The next Update
 rolls back abandoned preparation and finishes or cleans interrupted publications automatically, including legacy
 `journal.next` files. Outside source/index/ref edits and unknown foreign locks are still preserved, never forced away.
+
+### Cancel an Update or Rebuild
+
+The **Updating** and **Rebuilding** dialogs offer **Cancel** at the right of the footer, opposite **Autoclose on finish**.
+Cancel stops the active owned Git, package-manager or build command and its descendants, including during
+**Step 4 of 6, Pull: Fast-forwarding to the fetched commit**. It prevents later repositories/steps from starting.
+The dialog stays open as **Cancelling** until the command and cleanup have stopped, then closes and reports
+**Update cancelled** or **Rebuild cancelled**; the job log retains that result. A rejected request stays visible
+and Cancel can be retried. Cancelling never restarts the panel or stops unrelated processes.
+
+Completed source advances are not rolled back. If checkout was interrupted, its immutable journal and original
+index remain recoverable; choose **Update** again before running/building from that checkout. Retry checks recorded
+source bytes, preserves outside edits and finishes the safe fast-forward. Build/setup retry markers remain until
+preparation succeeds. Fresh build workers stop their current command and finish normal lock/failed-receipt cleanup;
+an unresponsive worker is forcibly stopped after a bounded grace period. If a foreign or leftover lock remains,
+verify its owner stopped and inspect the preserved state instead of blindly deleting it or resetting local work.
+Desktop prerequisite installation is not made cancellable by this maintenance action.
 
 ### Repository-owner tracking cleanup
 
