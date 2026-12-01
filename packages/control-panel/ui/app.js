@@ -4052,9 +4052,11 @@ for (const tab of ACTIVITY_TABS) {
   $(`#activity-${tab}-tab`).addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    const at = ACTIVITY_TABS.indexOf(tab), n = ACTIVITY_TABS.length;
+    // Arrows follow the visible order, which the user may have changed by dragging the tabs.
+    const order = Array.from(document.querySelectorAll('.activity-tabs [role="tab"]'), (b) => b.id.replace(/^activity-|-tab$/g, ''));
+    const at = order.indexOf(tab), n = order.length;
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (at + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
-    selectActivityTab(ACTIVITY_TABS[next], true);
+    selectActivityTab(order[next], true);
   });
 }
 selectActivityTab(state.activityTab);

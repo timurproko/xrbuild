@@ -1,0 +1,87 @@
+// Drag-and-drop tab reordering for every ARIA tablist (text or icon tabs, any page). The order is remembered per
+// page and tab strip in this browser and re-applied whenever the strip is rendered again. Tabs keep their ids,
+// selection and handlers; only their position changes. Keyboard arrows follow the visible order.
+
+const STORAGE_PREFIX = 'xrb.tabOrder.';
+/** A strip's identity: the same strip on every project (Run/Publish/Build) shares one order. */
+const stripKey = (list) => `${location.pathname}|${list.dataset.xrbTabsOrder ?? list.getAttribute('aria-label') ?? list.id ?? ''}`;
+/** A tab's stable identity within its strip. */
+const tabKey = (tab) => tab.dataset.surface ?? tab.dataset.view ?? tab.dataset.tab ?? (tab.id || tab.getAttribute('aria-controls') || tab.textContent.trim());
+const tabsOf = (list) => Array.from(list.children).filter((child) => child.getAttribute?.('role') === 'tab');
+
+function readOrder(list) {
+  try { const value = JSON.parse(localStorage.getItem(STORAGE_PREFIX + stripKey(list)) ?? 'null'); return Array.isArray(value) ? value : null; }
+  catch { return null; }
+}
+function saveOrder(list) {
+  try { localStorage.setItem(STORAGE_PREFIX + stripKey(list), JSON.stringify(tabsOf(list).map(tabKey))); } catch { /* storage unavailable: this view only */ }
+}
+
+/** Puts the strip's tabs in the saved order (unknown tabs keep their place after the known ones). Returns true if moved. */
+export function applyTabOrder(list, order = readOrder(list)) {
+  const tabs = tabsOf(list);
+  if (!order || tabs.length < 2) return false;
+  const rank = (tab) => { const i = order.indexOf(tabKey(tab)); return i < 0 ? order.length + tabs.indexOf(tab) : i; };
+  const sorted = [...tabs].sort((a, b) => rank(a) - rank(b));
+  if (sorted.every((tab, i) => tab === tabs[i])) return false;
+  // Re-insert the tabs as one run where the first tab stood; other children (spacers, actions) keep their places.
+  let at = tabs[0].previousSibling;
+  for (const tab of sorted) { list.insertBefore(tab, at ? at.nextSibling : list.firstChild); at = tab; }
+  return true;
+}
+
+export function installTabReorder(root = document) {
+  let dragged = null;
+  const clear = () => root.querySelectorAll?.('.xrb-tab-drop-before, .xrb-tab-drop-after').forEach((t) => t.classList.remove('xrb-tab-drop-before', 'xrb-tab-drop-after'));
+  const prepare = (list) => {
+    for (const tab of tabsOf(list)) if (!tab.draggable) tab.draggable = true;
+    if (applyTabOrder(list)) dispatchEvent(new Event('resize'));  // the selection underline re-measures
+  };
+  const scan = (node) => {
+    if (!(node instanceof Element)) return;
+    if (node.matches('[role="tablist"]')) prepare(node);
+    node.querySelectorAll('[role="tablist"]').forEach(prepare);
+    const parent = node.parentElement;
+    if (node.getAttribute('role') === 'tab' && parent?.matches('[role="tablist"]')) prepare(parent);
+  };
+  const side = (tab, event) => { const r = tab.getBoundingClientRect(); return event.clientX < r.left + r.width / 2 ? 'before' : 'after'; };
+  const tabAt = (event) => { const tab = event.target.closest?.('[role="tab"]'); return tab && dragged && tab.parentElement === dragged.parentElement ? tab : null; };
+  const start = (event) => {
+    const tab = event.target.closest?.('[role="tab"]');
+    if (!tab || !tab.parentElement?.matches('[role="tablist"]') || tabsOf(tab.parentElement).length < 2) return;
+    dragged = tab;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', tabKey(tab));
+    requestAnimationFrame(() => tab.classList.add('xrb-tab-dragging'));
+  };
+  const over = (event) => {
+    const tab = tabAt(event);
+    if (!tab) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    clear();
+    if (tab !== dragged) tab.classList.add(`xrb-tab-drop-${side(tab, event)}`);
+  };
+  const drop = (event) => {
+    const tab = tabAt(event);
+    if (!tab) return;
+    event.preventDefault();
+    const list = tab.parentElement;
+    if (tab !== dragged) {
+      list.insertBefore(dragged, side(tab, event) === 'before' ? tab : tab.nextSibling);
+      saveOrder(list);
+      list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
+      dispatchEvent(new Event('resize'));
+    }
+    clear();
+  };
+  const end = () => { dragged?.classList.remove('xrb-tab-dragging'); dragged = null; clear(); };
+  scan(root === document ? document.documentElement : root);
+  const observer = new MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) scan(node); });
+  observer.observe(root === document ? document.documentElement : root, { childList: true, subtree: true });
+  root.addEventListener('dragstart', start);
+  root.addEventListener('dragover', over);
+  root.addEventListener('drop', drop);
+  root.addEventListener('dragend', end);
+  return () => { observer.disconnect(); root.removeEventListener('dragstart', start); root.removeEventListener('dragover', over); root.removeEventListener('drop', drop); root.removeEventListener('dragend', end); };
+}

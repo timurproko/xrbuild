@@ -673,3 +673,9 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-toast > button.xrb-toast-close { align-self: start; margin: -5px -4px 0 0; }
 @keyframes xrb-toast-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .xrb-toast { animation: none; } .xrb-toast[data-leaving] { transition: none; } }
+
+/* Drag-to-reorder tabs: the dragged tab dims and a 2px accent bar marks where it will land. */
+[role="tab"][draggable="true"] { -webkit-user-drag: element; }
+[role="tab"].xrb-tab-dragging { opacity: .45; }
+[role="tab"].xrb-tab-drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+[role="tab"].xrb-tab-drop-after { box-shadow: inset -2px 0 0 var(--accent); }
