@@ -619,8 +619,11 @@ dialog.xrb-progress-dialog:focus, dialog.xrb-progress-dialog:focus-visible { out
 .xrb-dialog-header.xrb-dialog-header-compact h1 { font-size: 1.3rem; }
 .xrb-dialog-title { margin: 0; color: var(--fg); font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: normal; text-transform: none; }
 button.xrb-dialog-close.xrb-dialog-close-corner { margin: -14px -16px 0 auto; }
-button.xrb-dialog-close { width: 30px; height: 30px; min-width: 30px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.35rem; line-height: 1; }
-button.xrb-dialog-close:hover:not(:disabled), button.xrb-dialog-close:focus-visible { border: 0; background: var(--surface-2); color: var(--fg); outline: none; }
+/* Dialog close: the shared 16px close icon in the same 28px rounded-square hover as every other icon button. */
+button.xrb-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); line-height: 1; }
+button.xrb-dialog-close svg { display: block; }
+button.xrb-dialog-close:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
+button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .xrb-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .xrb-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 .xrb-progress-status { display: flex; align-items: center; gap: 16px; }

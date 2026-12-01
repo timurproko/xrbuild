@@ -170,7 +170,7 @@
   <!-- The panel's own confirm / prompt / message dialog (ask() in app.js). -->
   <dialog id="ask" class="xrb-dialog ask">
     <form method="dialog">
-      <div class="xrb-dialog-header"><h3 id="ask-title"></h3><button type="button" id="ask-close" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" hidden>×</button></div>
+      <div class="xrb-dialog-header"><h3 id="ask-title"></h3><button type="button" id="ask-close" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close" hidden></button></div>
       <p id="ask-message" class="muted"></p>
       <a id="ask-link" target="_blank" rel="noopener noreferrer" hidden></a>
       <div id="ask-details-block" class="xrb-copy-block xrb-copy-block-area" hidden>
@@ -189,7 +189,7 @@
     <form method="dialog" class="studio">
       <div class="studio-head xrb-dialog-header xrb-dialog-header-compact">
         <h1 id="studio-title">Change icon</h1>
-        <button value="cancel" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" title="Close">×</button>
+        <button value="cancel" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" title="Close" data-app-icon="close"></button>
       </div>
       <div class="studio-grid">
         <span class="label" id="studio-preview-label">Render preview</span>
