@@ -45,7 +45,8 @@ function palmTransport(raw:GuideInput,previous:GateState,eligible:readonly boole
   }
   return best ? rigidFit(source,target,bestMask):null;
 }
-export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:number):GuideResult|null {
+/** gateOnly omits anatomical range admission and reconstruction-only direction work. */
+export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:number,gateOnly=false):GuideResult|null {
   const eligible=raw.joints.map((p,j)=>finitePoint(p) && raw.scores[j]!==null && Number.isFinite(raw.scores[j]) && raw.scores[j]!>0 && (raw.supported===undefined || raw.supported[j]===true));
   if(!eligible[0]) return null; // Capture wrist cannot be replaced under the correction contract.
   const fit=previous?palmTransport(raw,previous,eligible,graceMs):null;
@@ -87,9 +88,9 @@ export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:numbe
   }
   if(rejected[0]) return null;
   const accepted=eligible.map((ok,j)=>ok && !rejected[j]);
-  for(const root of HAND_ROOTS) if(accepted[root] && distance(raw.joints[root],raw.joints[0])>.18) {accepted[root]=false;reasons[root]='root-out-of-range';}
+  for(const root of gateOnly?[]:HAND_ROOTS) if(accepted[root] && distance(raw.joints[root],raw.joints[0])>.18) {accepted[root]=false;reasons[root]='root-out-of-range';}
   // Do not condemn a healthy proximal joint because its distal neighbour is garbage.
-  for(const j of HAND_SEGMENTS) if(accepted[j] && accepted[HAND_PARENTS[j]] && !validLength(distance(raw.joints[j],raw.joints[HAND_PARENTS[j]]))) {
+  for(const j of gateOnly?[]:HAND_SEGMENTS) if(accepted[j] && accepted[HAND_PARENTS[j]] && !validLength(distance(raw.joints[j],raw.joints[HAND_PARENTS[j]]))) {
     accepted[j]=false;reasons[j]='edge-out-of-range';
   }
   let complete=true;
@@ -103,7 +104,7 @@ export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:numbe
   if(history.some((h,j)=>!accepted[j] && h && raw.captureTimeMs-h.capturePageMs>=graceMs)) return null;
   const guides=history.map((h,j):Point=>accepted[j]?[...raw.joints[j]]:h?worldPoint(palm,h.local):[0,0,0]);
   const directions:(Point|null)[]=Array(21).fill(null), directionSupported=accepted.slice(), savedDirections=[...(previous?.directions??Array(21).fill(null))];
-  for(const j of HAND_SEGMENTS) {
+  for(const j of gateOnly?[]:HAND_SEGMENTS) {
     const p=HAND_PARENTS[j],length=distance(guides[j],guides[p]);
     directionSupported[j]=accepted[j] && accepted[p] && validLength(length);
     if(history[j] && history[p] && validLength(length)) directions[j]=unit(sub(guides[j],guides[p]));

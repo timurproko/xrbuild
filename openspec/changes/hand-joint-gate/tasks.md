@@ -2,10 +2,10 @@
 
 ## 1. Gate-only correction preserves admitted provider joints and bounds rejected joints through shared palm-local gating
 
-- [ ] 1.1 Add the explicit-state gate-only runtime kernel using shared admission without learning/reconstruction; focused tests assert bit-identical admitted XYZ including signed zero, unchanged scores, immutable repeatability and exact supported descendants beside held ancestors.
-- [ ] 1.2 Add only the narrow shared gate-only policy needed to avoid anatomical-range and reconstruction-direction rejection; run existing bone-gating/stabilizer focused regressions and cover any changed shared behavior explicitly.
-- [ ] 1.3 Cover isolated positive-score spikes, zero-score garbage, nonfinite standalone input, cold partial support, wrist rejection, persistent recovery, palm-local translation/rotation, independent expiry and context/stale-capture fences with targeted runtime tests.
-- [ ] 1.4 Document the pure API, observed/held semantics, 250-ms default and 400-ms ceiling, exact raw-geometry detection dependencies and lack of learned-length output; check documentation against focused examples.
+- [x] 1.1 Add the explicit-state gate-only runtime kernel using shared admission without learning/reconstruction; focused tests assert bit-identical admitted XYZ including signed zero, unchanged scores, immutable repeatability and exact supported descendants beside held ancestors.
+- [x] 1.2 Add only the narrow shared gate-only policy needed to avoid anatomical-range and reconstruction-direction rejection; run existing bone-gating/stabilizer focused regressions and cover any changed shared behavior explicitly.
+- [x] 1.3 Cover isolated positive-score spikes, zero-score garbage, nonfinite standalone input, cold partial support, wrist rejection, persistent recovery, palm-local translation/rotation, independent expiry and context/stale-capture fences with targeted runtime tests.
+- [x] 1.4 Document the pure API, observed/held semantics, 250-ms default and 400-ms ceiling, exact raw-geometry detection dependencies and lack of learned-length output; check documentation against focused examples.
 
 ## 2. Offline gate-only and SDK-composed columns expose exactness, clean gate events and every fault schedule
 
