@@ -26,7 +26,7 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
     await evaluate(`document.querySelector('#activity-log-tab').click();document.querySelector('#activity-log-tab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')`), 'true');
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
-    await until(`${order}.join()==='Debug,Log,Jobs'`);
+    await until(`${order}.join()==='Debug,Logs,Jobs'`);
     // The workflow tabs re-render with every project view: their saved order is re-applied each time.
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('[data-surface="build"]'),to=document.querySelector('[data-surface="display"]'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.left+2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
