@@ -42,7 +42,7 @@ The viewer toolbar SHALL offer a Display multi-select after Reset, separated fro
 
 ### Requirement: No generated or laboratory modes
 
-Hands SHALL NOT expose fixtures, browser hand-landmark acquisition, general surface inspection, two-view fusion or benchmarks. Fixture and laboratory benchmark/comparison code and tests SHALL remain removed; the live raw/corrected drawing overlay SHALL NOT create a laboratory mode. Browser landmark/fusion source SHALL remain unwired for a future provider, with calibration and recording dependencies preserved. Synthetic SHALL remain only an ordinary installed provider choice, never a preview/fallback.
+Hands SHALL NOT expose fixtures, browser hand-landmark acquisition, general surface inspection, two-view fusion or benchmarks. Fixture and laboratory benchmark/comparison code/tests SHALL remain removed; the live raw/corrected overlay SHALL NOT create a laboratory mode. Browser landmark/fusion source SHALL stay unwired for a future provider, preserving calibration/recording dependencies. Synthetic SHALL remain an ordinary installed provider choice, never a preview/fallback.
 
 #### Scenario: Hands opened idle
 - **WHEN** Hands opens without a live provider session

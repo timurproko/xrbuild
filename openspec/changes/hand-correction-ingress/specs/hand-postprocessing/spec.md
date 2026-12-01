@@ -4,7 +4,7 @@
 
 ### Requirement: Separate passive correction declaration
 
-Plugins SHALL support one version-one handCorrection entry identifying a contained built JavaScript module with stable owner-qualified identity, label and settings version. Its bounded data settings SHALL allow only boolean, finite bounded number or select values with valid defaults. Optional filteringPolicy SHALL accept owns-smoothing or pre-filter; omission SHALL retain owns-smoothing compatibility. Provider, mesh execution, stage-order and bypass-policy fields SHALL NOT become correction fields.
+Plugins SHALL support one v1 handCorrection entry with a contained built JavaScript module, stable owner-qualified identity, label and settings version. Settings SHALL allow only bounded boolean, finite bounded number or select values with valid defaults. Optional filteringPolicy SHALL be owns-smoothing or pre-filter; omission SHALL mean owns-smoothing. Provider, mesh execution, stage-order and bypass-policy fields SHALL NOT be correction fields.
 
 #### Scenario: Bounded settings
 - **WHEN** a declaration contains at most eight valid settings and supported bounded values
