@@ -32,9 +32,9 @@ Plugins SHALL omit the entire Settings section when no renderable settings exist
 
 ### Requirement: Debug chart identity
 
-Debug SHALL use its standard manifest chart emoji only in the Plugins list and plugin header, through the same glyph/font/tint rendering path as Hands and at appropriate sizes. It SHALL NOT substitute a custom chart SVG. The Debug navigation entry SHALL remain plain text, with no icon and aligned with the other page entries.
+Debug SHALL use the chosen Part Alternation Mark emoji (U+303D with U+FE0F emoji presentation) only in the Plugins list and plugin header, through the same glyph/font/tint rendering path as Hands at 23px and 38px respectively. It SHALL NOT substitute a custom chart SVG. The Debug navigation entry SHALL remain plain text, with no icon and aligned with the other page entries.
 
 #### Scenario: Debug appears across panel surfaces
 
 - **WHEN** the person views Debug in Plugins and opens navigation
-- **THEN** Debug's list/header icons use the manifest chart emoji through the shared tinted glyph classes, while its navigation entry stays aligned plain text without an icon
+- **THEN** Debug's list/header icons use the clear zigzag emoji through the shared tinted glyph classes, while its navigation entry stays aligned plain text without an icon

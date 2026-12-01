@@ -9,10 +9,10 @@
 - [x] 2.1 Omit Settings when no renderable controls exist, retaining populated settings and save behavior.
 - [x] 2.2 Cover empty, shortcut-only, conditional and populated settings and capture before/after evidence.
 
-## 3. Debug chart emoji
+## 3. Debug zigzag emoji
 
-- [x] 3.1 Use the manifest chart emoji through the same glyph path as Hands in the Plugins list/header only, removing the unused custom SVG and retaining plain-text navigation.
-- [x] 3.2 Compare Bar Chart and Chart Increasing at list/header sizes, save both candidates, and cover the delivered glyph and navigation alignment.
+- [x] 3.1 Use the chosen Part Alternation Mark emoji through the same glyph path as Hands in the Plugins list/header only, removing the unused custom SVG and retaining plain-text navigation.
+- [x] 3.2 Confirm the chosen emoji survives normal tint at 23px/38px on the real Plugins page, retain comparison/final screenshots, and cover its codepoints, sizes and navigation alignment.
 
 ## 4. Hands without Monitor
 
