@@ -245,6 +245,20 @@ Current hardening's recording/fault comparison and startup/calibration/steady-st
 correction, and refiner provider-reference error/still jitter remain worse than today's SDK on both recordings.
 The focused pure hardening regressions run with `node --test packages/runtime/test/hand-refiner-hardening.test.ts`.
 
+## Standalone bone stabilization
+
+`@app/runtime/hand-bone-stabilizer` exports the opt-in pure `stabilizeHandStep(raw, previous, options)` capture kernel. Supply panel-metre joints, unchanged scores, capture time/sequence and source/epoch/hand/geometry identity; retain its explicit returned state only for that context. Nothing imports it into live input. It has no joint limits, model fit, general smoother or display predictor.
+
+The fifteen finger segments use fixed learned lengths and gated measured directions. Healthy wrist and finger roots remain exact provider points, so the five wrist spokes are intentionally not fixed. Length learning shares robust scalar windows and shrink authorization with the refiner but uses median targets and smaller 2-mm provisional / 1-mm mature step caps. Every update is diagnosed; scores and caller-owned data are never rewritten. Treat returned state as immutable.
+
+Root anchoring, measured directions and new lengths cannot also preserve the fingertip. Tip displacement is the sum of directed length changes, bounded by the sum of their magnitudes; pinch midpoint/aperture need separate measurement. The conservative operational supported-chain bound is 351 mm, not a claim of typical error. No finite displacement-to-raw bound is possible for arbitrary unsupported garbage. This is experimental capture mathematics, not a complete correction plugin or a replacement for SDK defaults.
+
+Unsupported, nonfinite and neighbour-inconsistent observations are gated before calibration and direction reconstruction. Their last accepted guides move in the supported palm frame until their own original grace deadline (250 ms default, 400 ms ceiling). A persistent geometrically consistent positive-score candidate can recover from a wrong hold; zero score cannot. Missing/rejected wrists and expired required history make output unavailable. Per-joint observed/corrected/held kinds, accepted raw evidence, output direction dependencies and historical references remain separate.
+
+[Measured results](../../docs/hand-bone-stabilizer-results.md) report both recordings and all declared targets: standalone lengths and garbage containment pass, but complete quality and cost acceptance fails. Do not replace SDK defaults with this experiment.
+
+`stabilizerCaptureFrame` and `stabilizerCaptureOutput` provide checked capture conversion, not the plugin's process/sample temporal owner. Focused checks: `node --test packages/runtime/test/hand-bone-stabilizer.test.ts packages/runtime/test/hand-bone-gating.test.ts packages/runtime/test/hand-correction-contract.test.ts`.
+
 ## Retained app compatibility
 
 Launch helpers emit the canonical app query namespace and the historical namespace for already-built apps. Readers accept either; input-off restrictions win if aliases disagree. Historical return targets use only their own namespace so an older destination can update projection or remove launch state without leaving stale canonical fields. Both preview projection channels remain supported. Headset launches use `app-xr=enter`, while previously installed start URLs are still accepted.
