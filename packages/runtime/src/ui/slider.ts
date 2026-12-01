@@ -82,8 +82,8 @@ export class Slider extends Control {
     this.listen(this.touch, (e) => this.onTarget(e, 'touch', true));
     this.listen(this.track, (e) => this.onTarget(e, 'touch', false));
     this.showStatus();
-    this.visuals.capture(this);
     this.add(this.cursor);
+    this.visuals.capture(this);
     if (options.theme) this.setTheme(options.theme);
   }
 

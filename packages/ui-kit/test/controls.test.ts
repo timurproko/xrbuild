@@ -242,20 +242,48 @@ test('slider: the mouse jumps the handle to the track and drags it; a stepped sl
   assert.equal(st.value, 1);
 });
 
-test('dial: a pinch at the rim turns it by the angle swept; release ends the grab', () => {
+/** A pinching hand whose knuckle line (index to pinky knuckle) is rolled by `roll` radians about the panel normal. */
+function screwHand(id: number, roll: number, pinch: V, pinching: boolean): SceneHand {
+  const tip = v3(pinch), points = Array.from({ length: 21 }, () => tip.clone());
+  const half = 0.04, c = Math.cos(roll), s = Math.sin(roll);
+  points[5] = new THREE.Vector3(pinch[0] - c * half, pinch[1] + 0.05 - s * half, pinch[2] + 0.04);  // index knuckle
+  points[17] = new THREE.Vector3(pinch[0] + c * half, pinch[1] + 0.05 + s * half, pinch[2] + 0.04);  // pinky knuckle
+  return hand(id, { pinch, pinching, points });
+}
+
+test('dial: a pinch turns it like a screwdriver, by the hand roll, not by moving around the rim', () => {
   const d = new Dial('d');
   const { frame } = board(d);
   const got = events(d, ['grab', 'change', 'release']);
-  const z = 0.017;
-  const R = 0.022;
-  frame([hand(1, { pinch: [R, 0, z] })]);
-  frame([hand(1, { pinch: [R, 0, z], pinching: true })]);
-  const a = -Math.PI / 4;  // clockwise 45 degrees = value up by 45/270
-  frame([hand(1, { pinch: [Math.cos(a) * R, Math.sin(a) * R, z], pinching: true })]);
-  frame([hand(1, { pinch: [Math.cos(a) * R, Math.sin(a) * R, z], pinching: false })]);
+  const at: V = [0.005, 0, 0.017];
+  frame([screwHand(1, 0, at, false)]);
+  frame([screwHand(1, 0, at, true)]);
+  frame([screwHand(1, 0, [0.02, 0.01, 0.017], true)]);  // the pinch moves without rolling: no turn
+  assert.equal(d.value, 0);
+  frame([screwHand(1, -Math.PI / 4, [0.02, 0.01, 0.017], true)]);  // a clockwise 45 degree twist = up by 45/270
+  frame([screwHand(1, -Math.PI / 4, [0.02, 0.01, 0.017], false)]);
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
   assert.ok(Math.abs(d.value - 45 / 270) < 1e-9, `value ${d.value}`);
   assert.equal(got[0].detail.mode, 'pinch');
+});
+
+test('dial: a fingertip press shows the touch ring and an arc around the centre turns it until the finger lifts', () => {
+  const d = new Dial('d');
+  const { frame } = board(d);
+  const got = events(d, ['grab', 'change', 'release']);
+  const top = 0.017, r = 0.016;
+  const tip = (a: number, z: number) => hand(1, { tip: [Math.cos(a) * r, Math.sin(a) * r, z] });
+  frame([tip(0, 0.07)]);
+  frame([tip(0, top - 0.004)]);
+  const ring = d.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh | undefined;
+  assert.ok(ring?.visible, 'the touch ring shows on the pressed knob');
+  assert.ok(Math.hypot(ring!.position.x, ring!.position.y) < 1e-9, 'at the knob centre while taken');
+  frame([tip(-Math.PI / 8, top + 0.006)]);  // slightly lifted: still turning
+  frame([tip(-Math.PI / 4, top - 0.002)]);
+  assert.ok(Math.abs(d.value - 45 / 270) < 1e-9, `value ${d.value}`);
+  frame([tip(-Math.PI / 4, top + 0.03)]);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'change', 'release']);
+  assert.equal(got[0].detail.mode, 'touch');
 });
 
 test('dial: the mouse turns it with a straight drag (up or right = up), not an arc', () => {
