@@ -363,7 +363,8 @@ dialog.ask .log { max-height: 200px; }
 /* Settings and Debug cards share the Plugins card header: a full-width divider under the title. */
 .card > .settings-owner-heading.run-debug-heading { height: 43px; min-height: 43px !important; margin-top: -16px; }
 .card > .settings-owner-heading + * { margin-top: var(--xrb-space-stack); }
-.component-settings-card .card-collapse { margin-left: auto; }
+/* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
+.component-settings-card .card-collapse { margin-left: auto; margin-inline-end: -10px; }
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 .component-settings-card[data-collapsed] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 .component-settings-card[data-collapsed] > .settings-owner-heading { border-bottom-color: transparent; margin-bottom: -16px; }
