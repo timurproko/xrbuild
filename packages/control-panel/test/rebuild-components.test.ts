@@ -112,7 +112,7 @@ for (const origin of ['workspace', 'bundled']) for (const action of ['rebuild', 
   assert.equal(done.state, 'done', done.lines.join('\n'));
   // Rebuild's only follow-up is the visible embedded working-copy refresh; preparation is never a separate job.
   assert.equal(f.server.panel.jobs.list().filter(job => job.kind !== 'project-refresh').length, 1);
-  assert.ok(done.lines.some(line => line.includes('preparing application components')));
+  assert.ok(done.lines.some(line => line.includes('prepare application components')));
   assert.equal(f.server.panel.publishers.found[0]!.publisher.label, 'after');
   assert.equal(f.server.panel.pluginServiceStatus().pending, false);
   assert.notEqual((await embeddedServiceRuntime(f.core, f.user)).root, f.first.runtime);
@@ -184,7 +184,7 @@ test('Run rebuilds missing native output before launching in the same job', asyn
   assert.equal(done.state, 'done', done.lines.join('\n'));
   assert.equal(f.counts().nativeBuilds, 1); assert.equal(f.counts().launches, 1);
   assert.equal(f.server.panel.jobs.list().length, 1);
-  assert.ok(done.lines.some(line => line.includes('compiling the host')));
+  assert.ok(done.lines.some(line => line.includes('compile the host')));
 });
 
 test('failed preparation retains output and retries without deleting old generations', async t => {

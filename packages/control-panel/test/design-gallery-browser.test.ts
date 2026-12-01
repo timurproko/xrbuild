@@ -261,8 +261,8 @@ test('Design system offers dependency cases with a clean dimmed background and s
     await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-install="native-deps"]').click()`);
     await until(evaluate,`!!document.querySelector('#preview').contentDocument.querySelector('[data-desktop-step="native-deps"] .state.ok')`);
     await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-refresh]').click()`);
-    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-refresh]').textContent`),'Checking...');
-    await until(evaluate,`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-refresh]').textContent==='Refresh'`);
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-refresh]').getAttribute('aria-label')`),'Checking...');
+    await until(evaluate,`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-refresh]').getAttribute('aria-label')==='Refresh'`);
     assert.equal(await evaluate(`new Promise(resolve=>{const frame=document.querySelector('#preview'),request=new frame.contentWindow.XMLHttpRequest();request.open('GET','/api/host/setup');request.onload=()=>resolve(false);request.onerror=()=>resolve(true);request.send();})`),true,'case CSP blocks real API requests independently of the fetch mock');
     for(const theme of ['light','dark']){
       await evaluate(`window.xrbTheme.set('${theme}')`);

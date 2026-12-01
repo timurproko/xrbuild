@@ -37,7 +37,7 @@ test('standalone View job links still open retained jobs without holding up the 
       assert.equal(await evaluate('location.pathname'),'/','standalone View job returns to Apps');
       assert.equal(await evaluate(`new URLSearchParams(location.search).has('job')`),false);
       assert.match(await evaluate(`document.querySelector('details[data-job="${job.id}"]').textContent`),/Retained output/);
-      assert.equal(await evaluate(`document.querySelector('#job-progress-view-job')?.textContent`),'View job','ordinary job progress keeps its navigation action');
+      assert.equal(await evaluate(`!!document.querySelector('#job-progress-view-job')`),false,'job progress dialogs end with Retry/Close, no View job');
     }
     const image=await send('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(scratch,'view-job-after.png'),Buffer.from(image.data,'base64'));

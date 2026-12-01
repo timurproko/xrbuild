@@ -533,7 +533,7 @@ export class Panel {
     this.preparingRebuild = true;
     try {
       if (prepareServices || this.servicesPending) {
-        ctx.line('Rebuild: preparing application components…');
+        ctx.line('Rebuild: prepare application components…');
         this.changingPlugins = true;
         try {
           if (prepareServices) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
@@ -546,7 +546,7 @@ export class Panel {
       if (this.servicesPending) throw this.servicesRefusal();
       if (buildNative) {
         throwIfJobCancelled(ctx);
-        ctx.line('Rebuild: compiling the host and selected plugins…');
+        ctx.line('Rebuild: compile the host and selected plugins…');
         const tools = await this.desktopSetup.deps.tools();
         throwIfJobCancelled(ctx);
         if (!tools.cmake) throw new HttpError(409, 'Desktop prerequisites are missing; open Rebuild to complete Desktop setup.', { needsRebuild: true });
@@ -1608,16 +1608,37 @@ export class Panel {
     try { status = await packager.setupStatus(); }
     catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
     if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
-    return status;
+    // Only the documented fields reach the browser.
+    const { state, reason, termsUrl, steps } = status;
+    return { state, ...(reason !== undefined ? { reason } : {}), ...(termsUrl !== undefined ? { termsUrl } : {}),
+      ...(steps ? { steps: steps.map(({ id, label, state: stepState, detail, installable, termsUrl: stepTerms }) => ({ id, label, state: stepState, ...(detail !== undefined ? { detail } : {}), ...(installable ? { installable } : {}), ...(stepTerms ? { termsUrl: stepTerms } : {}) })) } : {}) };
   }
 
-  async packageSetup(p: Project, acceptTerms: boolean): Promise<Job> {
-    return this.withPluginServices(async () => this.preparePackageSetup(await this.prepareProject(p), acceptTerms));
+  async packageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
+    return this.withPluginServices(async () => this.preparePackageSetup(await this.prepareProject(p), acceptTerms, step));
   }
-  private async preparePackageSetup(p: Project, acceptTerms: boolean): Promise<Job> {
+  private async preparePackageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
     const packager = this.selectedPackager(p);
     if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
     const status = await this.packageSetupStatus(p);
+    if (step !== undefined) {
+      // One checklist step: only a missing step the packager marked installable, after its own license.
+      const target = status.steps?.find(item => item.id === step);
+      if (!target || !target.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
+      if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
+      return this.startJob('packager-setup', p.id, `install ${target.label} (${packager.name})`, async (ctx) => {
+        // Cancel aborts the step's own processes (downloads, sdkmanager, npm, Gradle) through this signal.
+        try { await packager.setup!({ log: ctx.line, acceptTerms, step, signal: ctx.signal }); }
+        catch (error) { throwIfJobCancelled(ctx); throw error; }
+        // Ask this packager directly: a step may change plugin configuration (toolchain switch), which marks plugin
+        // discovery changed until running jobs end; the shared services gate would refuse this check from inside the job.
+        const raw = await packager.setupStatus!();
+        const after = validSetupStatus(raw) ? raw.steps?.find(item => item.id === step) : undefined;
+        if (after?.state !== 'ready') throw new Error(`${target.label} is not ready after installing`);
+        ctx.line(`${target.label} is ready.`);
+        return { platform: packager.name, step };
+      });
+    }
     if (status.state !== 'setup-required') throw new HttpError(409, status.reason ?? `packager is ${status.state}; setup is not available`);
     if (status.termsUrl && !acceptTerms) throw new HttpError(409, 'acknowledge the packager terms before setup', { termsUrl: status.termsUrl });
     return this.startJob('packager-setup', p.id, `set up package tools (${packager.name})`, async (ctx) => {
@@ -2190,9 +2211,10 @@ export class Panel {
         sendJson(res, 202, jobSummary(await this.packageBuild(p, await readJson(req))));
         return true;
       case 'package-setup': {
-        const body = await readJson<{ acceptTerms?: unknown }>(req);
+        const body = await readJson<{ acceptTerms?: unknown; step?: unknown }>(req);
         if (body.acceptTerms !== undefined && typeof body.acceptTerms !== 'boolean') throw new HttpError(400, 'acceptTerms must be a boolean');
-        sendJson(res, 202, jobSummary(await this.packageSetup(p, body.acceptTerms === true)));
+        if (body.step !== undefined && (typeof body.step !== 'string' || !/^[a-z0-9-]{1,40}$/.test(body.step))) throw new HttpError(400, 'step must be a setup step id');
+        sendJson(res, 202, jobSummary(await this.packageSetup(p, body.acceptTerms === true, body.step as string | undefined)));
         return true;
       }
       case 'publish':

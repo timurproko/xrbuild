@@ -516,7 +516,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
     },
     prepareComponents: async () => {
       if (!deps.core || !await fs.access(path.join(deps.core, 'embedded')).then(() => true, () => false)) return;
-      ctx.line('Rebuild: checking application components…');
+      ctx.line('Rebuild: check application components…');
       await (deps.setupServices ?? rebuildUpdatedServices)(deps.core, workspace, ctx);
     },
     build: async scope => {

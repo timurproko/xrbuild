@@ -19,7 +19,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /class="xrb-spinner xrb-spinner-small" aria-hidden="true"/, 'running publication operations show the shared decorative spinner');
   assert.match(app, /raw: true, disabled: pending \|\| checking \|\| !publisherNames\.length/, 'Publisher stays selectable while published so every destination keeps its own workflow; it locks only while checking or a publication job runs');
   assert.match(app, /const selectedSlug = published && typeof status\?\.deployedSlug === 'string'[\s\S]*\? status\.deployedSlug[\s\S]*typeof pub\.slug === 'string'/, 'the disabled field shows the actual deployed slug, including an empty root route');
-  assert.match(app, /field\('App slug', 'publication\.slug', selectedSlug, \{ autocomplete: 'off', disabled: pending \|\| checking, readonly: published \}\)/, 'Slug uses the shared field component and locks only while pending or published');
+  assert.match(app, /field\('App slug', 'publication\.slug', selectedSlug, \{ autocomplete: 'off', disabled: pending \|\| checking \|\| !publisherNames\.length, readonly: published \}\)/, 'Slug uses the shared field component and locks while pending, without publishers or published');
   assert.doesNotMatch(app, /id="act-unpublish" class="nav-search-btn compact-icon"/, 'the published row no longer uses a trash action');
   assert.match(app, /j\.kind === 'publication' && \(j\.state === 'queued' \|\| j\.state === 'running'\)[\s\S]*renderDetail\(\)/, 'queued and running publication jobs refresh the selected Build surface');
   assert.match(app, /prev\?\.state === 'running' && j\.state === 'done'\) finishPublicationJob\(j\)/, 'successful publication completion applies immediate UI feedback');
@@ -91,7 +91,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /const projectActions =[\s\S]*publishSurface \? ''[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/, 'Folder precedes JSON and Publish omits the folder');
   assert.match(app, /const publicationLink = m \? publicationHeroLink\(p\) : ''[\s\S]*data-surface="publish"[\s\S]*data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/, 'the published URL is rendered once in the workflow tab row, before the Folder/JSON actions');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');
-  assert.match(app, /\$\{settings\}\$\{buildSettings\}\$\{actionRow\}<\/div><\/section>/, 'the primary action sits left-aligned below all surface content');
+  assert.match(app, /: `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}`;[\s\S]*<div class=\"project-surface-content\" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>/, 'the primary action sits left-aligned below all surface content');
   assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'folder/JSON stay at the identity row\'s right edge');
   assert.match(app, /document\.addEventListener\('contextmenu', \(event\) => event\.preventDefault\(\)\)/, 'the browser context menu is suppressed outside panel-owned actions');
   assert.doesNotMatch(app, /no-package-fields/);
@@ -119,7 +119,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /state\.publicationOverrides\.set\(key, override\);[\s\S]*state\.publicationEffects\.set\(key, effect\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(true\)/, 'successful publication completion paints the final sidebar state before publisher polling');
   assert.match(app, /j\.kind === 'publication' && \(j\.state === 'queued' \|\| j\.state === 'running'\)[\s\S]*renderProjects\(\);/, 'queued-to-running publication events repaint the sidebar');
   assert.match(app, /prev\?\.state === 'running' && j\.state === 'failed'[\s\S]*publicationJobViews\.delete\(j\.projectId\)[\s\S]*renderProjects\(\);/, 'failed publication restores the prior sidebar state immediately');
-  assert.match(app, /job\.state === 'done' && \(!status \|\| status\.state === 'ready'\)\) \$\('#job-progress'\)\.close\(\)/, 'verified setup closes the dialog even after changing projects');
+  assert.match(app, /job\.state === 'done' && \(!status \|\| status\.state === 'ready' \|\| job\.result\?\.step\)\) \$\('#job-progress'\)\.close\(\)/, 'verified setup closes the dialog even after changing projects');
   assert.match(app, /progressError = status\.reason \?\? 'Package tools are not ready after setup\.'/, 'failed verification keeps the diagnostic dialog visible');
   assert.doesNotMatch(app, /No packages for this platform yet/);
   assert.match(app, /api\('DELETE', `\/api\/packages\/\$\{encodeURIComponent\(channel\)\}\/\$\{encodeURIComponent\(file\)\}`\)/);
@@ -127,7 +127,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /id="out-path" data-tooltip="Open package folder"/, 'the Build hero exposes the package folder action');
   assert.doesNotMatch(index, /id="packages"/, 'package history is not a permanent standalone card');
   assert.match(app, /\[\$\('#settings'\), \$\('#component-settings'\), \$\('#build-settings'\)\]\.filter\(Boolean\)/, 'the Build form is optional');
-  assert.match(app, /showProgressDialog\('package', job\)/, 'package builds use the progress modal');
+  assert.match(app, /showProgressDialog\('package', null\)[\s\S]*?progressJobId = job\.id/, 'package builds open the progress modal at once and attach the job');
   assert.match(app, /Package built/);
   assert.doesNotMatch(app, /built \$\{ago\(p\.webBuildMs\)\}/, 'project and Publish cards omit build-age labels');
 });
@@ -214,7 +214,7 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(shared, /\.dropdown-btn\[aria-invalid="true"\] \{ border-color: var\(--err\); \}[\s\S]*\.dropdown-btn\[aria-expanded="true"\], \.dropdown-btn:focus-visible/, 'dropdown errors use the same red border while focus retains the shared accent treatment');
   assert.match(shared, /\.xrb-help\.field-error \{ color: var\(--err\); font-size: \.71rem; font-weight: 400; line-height: 1\.45; \}/, 'field errors retain standard description typography and change only color');
   assert.doesNotMatch(shared, /\[aria-invalid="true"\][^{]*\{[^}]*var\(--err-soft\)/, 'invalid fields do not use a red-filled background');
-  assert.match(shared, /input:disabled, select:disabled, input:read-only\[aria-disabled="true"\] \{[^}]*color: var\(--muted\);[^}]*opacity: \.5;/, 'disabled and published read-only destination inputs are visibly muted');
+  assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: \.4;/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
   assert.match(css, /#ask-cancel, #ask-ok \{ width: 96px;/, 'confirmation actions are compact and equal-width');
   assert.match(shared, /\.item \.xrb-icon-button:hover:not\(:disabled\)/, 'item delete icons have a visible shared hover');
   assert.match(css, /\.publication-hero-link \{ display: inline-flex;[\s\S]*color: var\(--muted\); font: \.76rem\/1\.35 var\(--font-mono\)/, 'the hero publication link reuses the former deployment-detail typography');

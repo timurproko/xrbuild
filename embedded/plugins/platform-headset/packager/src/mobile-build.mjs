@@ -52,6 +52,7 @@ export async function buildApk(o,toolchain,runGradle=gradle){
  env.PATH=[path.join(toolchain.jdkPath,'bin'),path.join(env.SystemRoot??env.SYSTEMROOT??env.WINDIR??'C:/Windows','System32')].join(path.delimiter);
  env.JAVA_HOME=toolchain.jdkPath;env.ANDROID_HOME=toolchain.sdkPath;env.GRADLE_USER_HOME=o.cacheDir??path.join(path.dirname(o.projectDir),'gradle');
  env.ANDROID_AAPT_IGNORE=ASSET_IGNORE_PATTERN;
+ if(toolchain.gradleReadOnlyCache)env.GRADLE_RO_DEP_CACHE=toolchain.gradleReadOnlyCache;
  const temp=path.join(path.dirname(o.projectDir),'temp');await plain(temp,true);await fs.mkdir(temp,{recursive:true});env.TEMP=temp;env.TMP=temp;
  await plain(env.GRADLE_USER_HOME,true);await fs.mkdir(env.GRADLE_USER_HOME,{recursive:true});
  const proc=Object.create(process);Object.defineProperty(proc,'env',{value:env});

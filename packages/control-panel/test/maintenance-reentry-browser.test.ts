@@ -59,7 +59,7 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-xrb-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
     assert.equal(enabled.x, pending.x); assert.equal(enabled.y, pending.y, 'enabling Cancel must not move the footer');
     await until(() => phases === 1);
-    if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-message]').textContent.includes('Step 4 of 6')`));
+    if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-message]').textContent.includes('(4/6)')`));
     const active = await browser.evaluate(`({title:document.querySelector('[data-xrb-rebuild-title]').textContent,message:document.querySelector('[data-xrb-rebuild-message]').textContent})`);
     await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').click()`);
     await sleep(650); // Includes a status poll while the server is still doing owned cleanup.

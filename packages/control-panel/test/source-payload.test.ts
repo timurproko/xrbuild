@@ -37,3 +37,17 @@ test('already-vendored selected packages share their canonical copy and generate
     { from: app, to: '.', inventory: inventory(['vendor/runtime/package.json']) },
   ]), /collides with generated dependency metadata/);
 });
+
+test('source payload leaves out tests and vendored package READMEs, keeping app files', () => {
+  for (const file of ['test/build.test.mjs', 'src/__tests__/a.ts', 'tests/x.js', 'src/widget.spec.ts', 'src/main.test.js', 'vendor/package-1-2/test/layout.test.mjs'])
+    assert.equal(sourcePayloadPath(file), false, file);
+  for (const file of ['src/main.js', 'README.md', 'src/testing-utils.js', 'vendor/package-1-2/index.js', 'docs/README.md'])
+    assert.equal(sourcePayloadPath(file), true, file);
+});
+
+test('a bundled dependency README is left out; the app README stays as README.app.md', () => {
+  const inventory = (files: string[]) => ({ files, hashes: Object.fromEntries(files.map(f => [f, 'h'])) });
+  const plan = planSourcePayload([{ from: '/app', to: '.', inventory: inventory(['README.md', 'src/main.js']) }, { from: '/dep', to: 'vendor/package-1-2', inventory: inventory(['README.md', 'index.js']) }]);
+  const copied = plan.copies.map(copy => copy.relative).sort();
+  assert.deepEqual(copied, ['README.app.md', 'src/main.js', 'vendor/package-1-2/index.js']);
+});

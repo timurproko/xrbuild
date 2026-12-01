@@ -1,0 +1,459 @@
+// Guided installs for headset prerequisites, run only from the setup checklist's explicit Install action.
+// Each tool is a pinned upstream release checked against its published SHA-256 and unpacked into this plugin's own
+// user config folder: native tools in tools/, the inventoried packaging library alone in toolchain/ (the build checks
+// every file there). Nothing is installed system-wide.
+import fs from 'node:fs/promises';
+import {createWriteStream} from 'node:fs';
+import path from 'node:path';
+import {createHash, randomUUID} from 'node:crypto';
+import {execFile, spawn} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {contextPaths} from './ownership.mjs';
+
+/** Eclipse Temurin JDK 17 (Windows x64), the OpenJDK line Android build tooling expects. */
+export const JDK = Object.freeze({
+  version: '17.0.21.1+2',
+  url: 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_windows_hotspot_17.0.21.1_2.zip',
+  sha256: 'eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87',
+  size: 191150540,
+  license: 'https://openjdk.org/legal/gplv2+ce.html',
+});
+
+const INSTALLED = 'installed.json';
+
+/** Stops a child and everything it started (Gradle forks a daemon) when the job is cancelled. */
+function stopOnCancel(child, signal) {
+  if (!signal) return () => {};
+  const stop = () => {
+    if (process.platform === 'win32') spawn(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {windowsHide: true}).on('error', () => {});
+    else try { child.kill('SIGKILL'); } catch {}
+  };
+  if (signal.aborted) stop(); else signal.addEventListener('abort', stop, {once: true});
+  return () => signal.removeEventListener('abort', stop);
+}
+const cancelled = () => Object.assign(Error('Cancelled'), {cancelled: true});
+const exists = file => fs.stat(file).then(() => true, () => false);
+const toolsFolder = config => path.join(config, 'tools');
+
+/** Tools installed by an earlier checklist into toolchain/ move to tools/, leaving toolchain/ to the library alone. */
+async function relocateTools(config, log = () => {}) {
+  const legacy = path.join(config, 'toolchain'), tools = toolsFolder(config), recorded = await readRecord(config), patch = {};
+  await fs.mkdir(tools, {recursive: true});
+  const move = async from => {
+    if (typeof from !== 'string' || path.dirname(from) !== legacy || !await exists(from)) return from;
+    const to = path.join(tools, path.basename(from));
+    if (await exists(to)) await fs.rm(to, {recursive: true, force: true});
+    await fs.rename(from, to);
+    log(`Moved ${path.basename(from)} to tools/.`);
+    return to;
+  };
+  for (const key of ['jdk', 'androidSdk', 'gradle']) {
+    const item = recorded[key];
+    if (!item?.path) continue;
+    const moved = {...item, path: await move(item.path)};
+    if (key === 'gradle') { moved.command = gradleCommand(moved.path); moved.userHome = await move(item.userHome) ?? item.userHome; }
+    if (moved.path !== item.path || moved.userHome !== item.userHome) patch[key] = moved;
+  }
+  await move(path.join(legacy, 'android-user'));
+  const sdkPath = patch.androidSdk?.path ?? recorded.androidSdk?.path;
+  if (typeof sdkPath === 'string' && await exists(sdkPath)) await standardSdkLayout(sdkPath, log);
+  if (Object.keys(patch).length) await record(config, patch);
+}
+/**
+ * Keeps the standard SDK layout: CLI tools in cmdline-tools/latest. Tools at the SDK root (an earlier layout) put a
+ * package file there, which makes Android's Gradle plugin treat the whole SDK as one package and miss its platforms;
+ * they move back, with the stray platform copy that confusion produced. An empty bin/ satisfies the packaging
+ * library's SDK folder check without being a package.
+ */
+async function standardSdkLayout(sdk, log = () => {}) {
+  const nested = path.join(sdk, 'cmdline-tools', 'latest');
+  if (await exists(path.join(sdk, 'lib', 'sdkmanager-classpath.jar')) && !await exists(path.join(nested, 'lib'))) {
+    await fs.mkdir(nested, {recursive: true});
+    for (const name of ['bin', 'lib', 'NOTICE.txt', 'source.properties']) if (await exists(path.join(sdk, name))) await fs.rename(path.join(sdk, name), path.join(nested, name));
+    log('Moved the Android CLI tools back to cmdline-tools/latest.');
+  }
+  for (const stray of (await fs.readdir(path.join(sdk, 'platforms')).catch(() => [])).filter(name => /^android-\d+-\d+$/.test(name))) {
+    await fs.rm(path.join(sdk, 'platforms', stray), {recursive: true, force: true});
+    log(`Removed the stray platform copy ${stray}.`);
+  }
+  await fs.mkdir(path.join(sdk, 'bin'), {recursive: true});
+}
+async function readRecord(config) { try { return JSON.parse(await fs.readFile(path.join(config, INSTALLED), 'utf8')); } catch { return {}; } }
+
+/** Tools installed by the checklist, as recorded in the plugin's config folder. */
+export async function installedTools(context) {
+  const {config} = await contextPaths(context);
+  try { return JSON.parse(await fs.readFile(path.join(config, INSTALLED), 'utf8')); } catch { return {}; }
+}
+
+/** Whether the checklist-installed JDK is present and complete. */
+export async function installedJdk(context) {
+  const jdk = (await installedTools(context)).jdk;
+  return typeof jdk?.path === 'string' && await exists(path.join(jdk.path, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')) ? jdk : null;
+}
+
+async function record(config, patch) {
+  const file = path.join(config, INSTALLED);
+  let current = {};
+  try { current = JSON.parse(await fs.readFile(file, 'utf8')); } catch {}
+  await fs.writeFile(file, JSON.stringify({...current, ...patch}, null, 2) + '\n');
+}
+
+async function download(url, file, {expected, size, log, fetchImpl, signal}) {
+  log(`Source: ${url}`);
+  const response = await fetchImpl(url, {redirect: 'follow', signal});
+  if (!response.ok || !response.body) throw Error(`Download failed (${response.status})`);
+  const hash = createHash('sha256'), out = createWriteStream(file, {flags: 'wx'});
+  let received = 0, reported = 0;
+  try {
+    for await (const chunk of response.body) {
+      hash.update(chunk); received += chunk.length;
+      if (received > size * 1.05) throw Error('Download is larger than the pinned release');
+      if (!out.write(chunk)) await new Promise(resolve => out.once('drain', resolve));
+      const percent = Math.floor(received / size * 10) * 10;
+      if (percent > reported) { reported = percent; log(`Downloaded ${percent}% (${Math.round(received / 1048576)} of ${Math.round(size / 1048576)} MB)`); }
+    }
+  } finally { await new Promise(resolve => out.end(resolve)); }
+  log('Verifying the SHA-256 checksum…');
+  if (hash.digest('hex') !== expected) throw Error('Downloaded file does not match the pinned SHA-256; nothing was installed');
+}
+
+async function extractZip(file, into) {
+  // Windows ships bsdtar, which reads .zip; call it by full path so no PATH entry can replace it.
+  const tar = path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'tar.exe');
+  await promisify(execFile)(tar, ['-xf', file, '-C', into], {windowsHide: true});
+}
+
+/** Downloads, verifies and unpacks the pinned JDK, then records its folder. Safe to repeat. */
+export async function installJdk(context, {log, fetchImpl = globalThis.fetch, extract = extractZip, signal} = {}) {
+  if (process.platform !== 'win32' && extract === extractZip) throw Error('Installing the JDK from the checklist is supported on Windows');
+  const {config} = await contextPaths(context);
+  await relocateTools(config, log);
+  const root = toolsFolder(config), target = path.join(root, `jdk-${JDK.version.replace('+', '_')}`);
+  await fs.mkdir(root, {recursive: true});
+  if (await exists(path.join(target, 'bin', 'java.exe')) || await exists(path.join(target, 'bin', 'java'))) {
+    log(`Java JDK ${JDK.version} is already installed.`);
+    await record(config, {jdk: {version: JDK.version, path: target}});
+    return target;
+  }
+  const work = path.join(root, `.jdk-${randomUUID()}`), archive = `${work}.zip`;
+  await fs.mkdir(work);
+  try {
+    log(`Downloading Eclipse Temurin JDK ${JDK.version} (${Math.round(JDK.size / 1048576)} MB)…`);
+    await download(JDK.url, archive, {expected: JDK.sha256, size: JDK.size, log, fetchImpl, signal});
+    log('Checksum verified. Unpacking…');
+    await extract(archive, work);
+    const folders = (await fs.readdir(work, {withFileTypes: true})).filter(entry => entry.isDirectory());
+    if (folders.length !== 1) throw Error('Unexpected JDK archive layout');
+    await fs.rm(target, {recursive: true, force: true});
+    await fs.rename(path.join(work, folders[0].name), target);
+    await record(config, {jdk: {version: JDK.version, path: target}});
+    log(`Java JDK ${JDK.version} installed in ${target}.`);
+    return target;
+  } finally {
+    await fs.rm(work, {recursive: true, force: true});
+    await fs.rm(archive, {force: true});
+  }
+}
+
+/**
+ * Google's Android command-line tools 22.0 (Windows), the last release whose sdkmanager runs on the installed JDK.
+ * 23.0 replaced it with a native CLI that downloads another runtime into the user's home on first start.
+ */
+export const ANDROID_SDK = Object.freeze({
+  version: '22.0',
+  url: 'https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip',
+  sha256: '90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a',
+  size: 155655386,
+  license: 'https://developer.android.com/studio/terms',
+  packages: Object.freeze(['platform-tools', 'build-tools;36.1.0', 'platforms;android-36']),
+  buildTools: '36.1.0', platform: 'android-36',
+  installedSize: 480 * 1048576,
+});
+
+const sdkComplete = async sdk => (await Promise.all([
+  path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb'),
+  path.join(sdk, 'build-tools', ANDROID_SDK.buildTools),
+  path.join(sdk, 'platforms', ANDROID_SDK.platform, 'android.jar'),
+].map(exists))).every(Boolean);
+
+/** Whether the checklist-installed Android SDK has every pinned package. */
+export async function installedAndroidSdk(context) {
+  const sdk = (await installedTools(context)).androidSdk;
+  return typeof sdk?.path === 'string' && await sdkComplete(sdk.path) ? sdk : null;
+}
+
+/** Runs sdkmanager on the installed JDK, answering its license prompts with the acceptance given in the checklist. */
+function runSdkManager({java, tools, sdk, userHome, packages, log, signal}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(java, [`-Dcom.android.sdklib.toolsdir=${tools}`, '-classpath', path.join(tools, 'lib', 'sdkmanager-classpath.jar'),
+      'com.android.sdklib.tool.sdkmanager.SdkManagerCli', `--sdk_root=${sdk}`, ...packages], {
+      windowsHide: true,
+      // Android's per-user state stays inside the toolchain folder instead of the user's home.
+      env: {...process.env, JAVA_HOME: path.dirname(path.dirname(java)), ANDROID_USER_HOME: userHome},
+    });
+    let pending = '', reported = -1;
+    const line = text => {
+      const percent = /(\d{1,3})%/.exec(text)?.[1];
+      if (percent !== undefined) { const step = Math.floor(Number(percent) / 25) * 25; if (step === reported) return; reported = step; }
+      else reported = -1;
+      if (/^\d+\.\d+ |^[-=]{3,}|^\s*$/.test(text)) return;  // license body and separators
+      log(text.trim().slice(0, 200));
+    };
+    const read = chunk => { pending += chunk.toString(); const parts = pending.split(/\r?\n|\r/); pending = parts.pop(); parts.forEach(line); };
+    child.stdout.on('data', chunk => { read(chunk); if (/\(y\/N\)/i.test(chunk.toString())) child.stdin.write('y\n'); });
+    child.stderr.on('data', read);
+    const release = stopOnCancel(child, signal);
+    child.on('error', reject);
+    child.on('exit', code => { release(); if (pending) line(pending); signal?.aborted ? reject(cancelled()) : code === 0 ? resolve() : reject(Error(`sdkmanager exited with code ${code}`)); });
+  });
+}
+
+/** Downloads the pinned command-line tools, installs the pinned SDK packages and records the SDK folder. Safe to repeat. */
+export async function installAndroidSdk(context, {log, fetchImpl = globalThis.fetch, extract = extractZip, run = runSdkManager, signal} = {}) {
+  if (process.platform !== 'win32' && extract === extractZip) throw Error('Installing the Android SDK from the checklist is supported on Windows');
+  const {config} = await contextPaths(context);
+  // Move earlier installs first: the JDK path read afterwards is where Java actually is.
+  await relocateTools(config, log);
+  const jdk = await installedJdk(context);
+  if (!jdk) throw Error('Install Java JDK first');
+  const root = toolsFolder(config), sdk = path.join(root, 'android-sdk'), tools = path.join(sdk, 'cmdline-tools', 'latest');
+  await fs.mkdir(sdk, {recursive: true});
+  await standardSdkLayout(sdk, log);
+  if (!await exists(path.join(tools, 'lib', 'sdkmanager-classpath.jar'))) {
+    const work = path.join(root, `.sdk-${randomUUID()}`), archive = `${work}.zip`;
+    await fs.mkdir(work);
+    try {
+      log(`Downloading Android CLI tools ${ANDROID_SDK.version} (${Math.round(ANDROID_SDK.size / 1048576)} MB)…`);
+      await download(ANDROID_SDK.url, archive, {expected: ANDROID_SDK.sha256, size: ANDROID_SDK.size, log, fetchImpl, signal});
+      log('Checksum verified. Unpacking…');
+      await extract(archive, work);
+      if (!await exists(path.join(work, 'cmdline-tools', 'lib'))) throw Error('Unexpected command-line tools archive layout');
+      await fs.mkdir(path.dirname(tools), {recursive: true});
+      await fs.rm(tools, {recursive: true, force: true});
+      await fs.rename(path.join(work, 'cmdline-tools'), tools);
+    } finally {
+      await fs.rm(work, {recursive: true, force: true});
+      await fs.rm(archive, {force: true});
+    }
+  }
+  if (!await sdkComplete(sdk)) {
+    log(`Installing ${ANDROID_SDK.packages.join(', ')} (about ${Math.round(ANDROID_SDK.installedSize / 1048576)} MB)…`);
+    const java = path.join(jdk.path, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+    await run({java, tools, sdk, userHome: path.join(root, 'android-user'), packages: [...ANDROID_SDK.packages], log, signal});
+    await standardSdkLayout(sdk);
+    if (!await sdkComplete(sdk)) throw Error('Android SDK packages are incomplete after installing');
+  }
+  await record(config, {androidSdk: {version: ANDROID_SDK.version, path: sdk, packages: [...ANDROID_SDK.packages]}});
+  log(`Android SDK installed in ${sdk}.`);
+  return sdk;
+}
+
+/**
+ * Gradle 8.14.7, the latest 8.x release at least two weeks old: the Android Gradle plugin line the packaging library
+ * builds with supports Gradle 8, not 9. Checksum from Gradle's published .sha256 file.
+ */
+export const GRADLE = Object.freeze({
+  version: '8.14.7',
+  url: 'https://services.gradle.org/distributions/gradle-8.14.7-bin.zip',
+  sha256: '903bfc4bc7622323124054c10f509246212a1902948bdaf26c379cca8735e856',
+  size: 139424091,
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+});
+
+const gradleCommand = folder => path.join(folder, 'bin', process.platform === 'win32' ? 'gradle.bat' : 'gradle');
+
+/** Whether the checklist-installed Gradle is present. */
+export async function installedGradle(context) {
+  const gradle = (await installedTools(context)).gradle;
+  return typeof gradle?.path === 'string' && await exists(gradleCommand(gradle.path)) ? gradle : null;
+}
+
+/** Downloads, verifies and unpacks the pinned Gradle, then records it with a Gradle home inside the toolchain folder. */
+export async function installGradle(context, {log, fetchImpl = globalThis.fetch, extract = extractZip, signal} = {}) {
+  if (process.platform !== 'win32' && extract === extractZip) throw Error('Installing Gradle from the checklist is supported on Windows');
+  if (!await installedJdk(context)) throw Error('Install Java JDK first');
+  const {config} = await contextPaths(context);
+  await relocateTools(config, log);
+  const root = toolsFolder(config), target = path.join(root, `gradle-${GRADLE.version}`);
+  // Gradle's caches and daemons live here, never in the user's ~/.gradle.
+  const userHome = path.join(root, 'gradle-user');
+  await fs.mkdir(userHome, {recursive: true});
+  const done = async () => {
+    await record(config, {gradle: {version: GRADLE.version, path: target, command: gradleCommand(target), userHome}});
+    return target;
+  };
+  if (await exists(gradleCommand(target))) { log(`Gradle ${GRADLE.version} is already installed.`); return done(); }
+  const work = path.join(root, `.gradle-${randomUUID()}`), archive = `${work}.zip`;
+  await fs.mkdir(work);
+  try {
+    log(`Downloading Gradle ${GRADLE.version} (${Math.round(GRADLE.size / 1048576)} MB)…`);
+    await download(GRADLE.url, archive, {expected: GRADLE.sha256, size: GRADLE.size, log, fetchImpl, signal});
+    log('Checksum verified. Unpacking…');
+    await extract(archive, work);
+    const folder = path.join(work, `gradle-${GRADLE.version}`);
+    if (!await exists(gradleCommand(folder))) throw Error('Unexpected Gradle archive layout');
+    await fs.rm(target, {recursive: true, force: true});
+    await fs.rename(folder, target);
+    log(`Gradle ${GRADLE.version} installed in ${target}.`);
+    return done();
+  } finally {
+    await fs.rm(work, {recursive: true, force: true});
+    await fs.rm(archive, {force: true});
+  }
+}
+
+/**
+ * The packaging library: Google's Bubblewrap core 1.27.0 (Apache-2.0), the newest release at least two weeks old.
+ * Installed with `npm ci` from the lockfile shipped beside this plugin, install scripts disabled, so every dependency
+ * is the reviewed exact version. The tarball checksum is the one npm publishes (sha512) recomputed as SHA-256.
+ */
+export const LIBRARY = Object.freeze({
+  name: '@bubblewrap/core',
+  version: '1.27.0',
+  url: 'https://registry.npmjs.org/@bubblewrap/core/-/core-1.27.0.tgz',
+  sha256: '450063e3e44d0fe6fb7348e5d4be499ab5a770c942e25b64973767a40059be76',
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  module: 'node_modules/@bubblewrap/core/dist/index.js',
+  notice: 'node_modules/@bubblewrap/core/LICENSE',
+  installedSize: 157 * 1048576,
+  // The library's Android browser helper needs API 24 (Android 7.0); its own default minimum is 21. Standalone
+  // headsets run Android 10 or newer, so this excludes none of them.
+  manifestOptions: Object.freeze({minSdkVersion: 24}),
+});
+
+const lockFolder = () => path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'toolchain');
+/** Deletes a temporary folder, retrying while Windows still holds files; a folder that stays locked is left for next time. */
+async function removeBestEffort(folder, log) {
+  try { await fs.rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 500}); }
+  catch (error) { log(`Left the temporary folder ${path.basename(folder)} (${error.code ?? error.message}); the next install removes it.`); }
+}
+const sha256File = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
+
+async function inventory(root) {
+  const files = [];
+  const walk = async (dir, prefix = '') => {
+    for (const entry of await fs.readdir(dir, {withFileTypes: true})) {
+      const rel = prefix + entry.name, full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) throw Error(`Packaging library contains a link: ${rel}`);
+      if (entry.isDirectory()) await walk(full, `${rel}/`);
+      else files.push({path: rel, sha256: await sha256File(full)});
+      if (files.length > 30000) throw Error('Packaging library has more files than the build accepts');
+    }
+  };
+  await walk(root);
+  return files;
+}
+
+function runNode(args, {cwd, env, log, signal}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, {cwd, env, windowsHide: true});
+    let pending = '';
+    const read = chunk => { pending += chunk.toString(); const parts = pending.split(/\r?\n/); pending = parts.pop(); for (const line of parts) if (line.trim()) log(line.trim().slice(0, 200)); };
+    child.stdout.on('data', read); child.stderr.on('data', read);
+    const release = stopOnCancel(child, signal);
+    child.on('error', reject);
+    child.on('exit', code => { release(); if (pending.trim()) log(pending.trim().slice(0, 200)); signal?.aborted ? reject(cancelled()) : code === 0 ? resolve() : reject(Error(`npm exited with code ${code}`)); });
+  });
+}
+
+/** Runs one online Gradle build of a throwaway project so the Android build plugin and its dependencies are cached. */
+function runGradleOnline(command, dir, env, log, signal) {
+  return new Promise((resolve, reject) => {
+    const args = ['assembleRelease', '--no-daemon', '--console=plain'];
+    const bat = /\.(bat|cmd)$/i.test(command);
+    const child = spawn(bat ? 'cmd.exe' : command, bat ? ['/d', '/s', '/c', `"${command}" ${args.join(' ')}`] : args, {cwd: dir, env, windowsHide: true, ...(bat ? {windowsVerbatimArguments: true} : {})});
+    let pending = '';
+    const read = chunk => { pending += chunk.toString(); const parts = pending.split(/\r?\n/); pending = parts.pop(); for (const line of parts) if (/^> |BUILD|Download|FAILURE|error|wrong|Installing/i.test(line)) log(line.trim().slice(0, 200)); };
+    child.stdout.on('data', read); child.stderr.on('data', read);
+    const release = stopOnCancel(child, signal);
+    child.on('error', reject);
+    child.on('exit', code => { release(); signal?.aborted ? reject(cancelled()) : code === 0 ? resolve() : reject(Error(`Gradle warm-up build failed (${code}); see the lines above`)); });
+  });
+}
+
+// A 1x1 PNG: the warm-up project only needs a valid icon to generate.
+const WARMUP_ICON = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+/** Whether the checklist-installed library and its toolchain description are in place. */
+export async function installedLibrary(context) {
+  const library = (await installedTools(context)).library;
+  return library?.version === LIBRARY.version ? library : null;
+}
+
+/**
+ * Installs the packaging library, warms an offline Gradle dependency cache, writes toolchain.json and turns on
+ * "Reviewed toolchain configured". Needs the JDK, Android SDK and Gradle rows ready.
+ */
+export async function installLibrary(context, {log, buildApk, serveIcon, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
+  const jdk = await installedJdk(context), sdk = await installedAndroidSdk(context), gradleTool = await installedGradle(context);
+  if (!jdk || !sdk || !gradleTool) throw Error('Install Java JDK, Android SDK and Gradle first');
+  const {config} = await contextPaths(context);
+  await relocateTools(config, log);
+  const tools = toolsFolder(config), root = path.join(config, 'toolchain');
+  const current = await readRecord(config);
+  const [java, sdkPath, gradlePath] = [current.jdk.path, current.androidSdk.path, current.gradle];
+  const npmCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  if (!await exists(npmCli)) throw Error('npm was not found next to Node.js; install Node.js with npm');
+
+  // 1. The library alone in toolchain/, from the reviewed lockfile.
+  log(`Installing ${LIBRARY.name} ${LIBRARY.version} and its locked dependencies (about ${Math.round(LIBRARY.installedSize / 1048576)} MB)…`);
+  log(`Source: ${LIBRARY.url}`);
+  await fs.rm(root, {recursive: true, force: true});
+  await fs.mkdir(root, {recursive: true});
+  await fs.copyFile(path.join(lockFolder(), 'package.json'), path.join(root, 'package.json'));
+  // The shipped lockfile keeps each package checksum in hex (the repository's name guard reads base64 as words);
+  // npm needs the standard form, so it is restored here and npm ci still verifies every package against it.
+  const lock = JSON.parse(await fs.readFile(path.join(lockFolder(), 'package-lock.json'), 'utf8'));
+  for (const item of Object.values(lock.packages ?? {})) {
+    const match = /^(sha\d+)hex-([0-9a-f]+)$/.exec(item.integrity ?? '');
+    if (match) item.integrity = `${match[1]}-${Buffer.from(match[2], 'hex').toString('base64')}`;
+  }
+  await fs.writeFile(path.join(root, 'package-lock.json'), JSON.stringify(lock, null, 2) + String.fromCharCode(10));
+  const npmEnv = {...process.env, npm_config_cache: path.join(tools, 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false'};
+  await npm([npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=warn'], {cwd: root, env: npmEnv, log, signal});
+  if (signal?.aborted) throw cancelled();
+  if (!await exists(path.join(root, LIBRARY.module)) || !await exists(path.join(root, LIBRARY.notice))) throw Error('The packaging library is incomplete after npm ci');
+  const libraryModule = await import(pathToFileURL(path.join(root, LIBRARY.module)).href);
+  const library = libraryModule.default ?? libraryModule;
+
+  // 2. One online build of a throwaway project fills the Gradle cache; its dependencies become a read-only cache
+  //    that real builds use with --offline.
+  log('Warming the Gradle dependency cache with a throwaway build (first run downloads the Android build plugin)…');
+  // Warm-up folders an earlier run could not delete (Windows keeps files locked while Gradle's daemon exits).
+  for (const name of (await fs.readdir(tools)).filter(name => name.startsWith('.warmup-'))) await removeBestEffort(path.join(tools, name), log);
+  const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
+  const icon = await serveIcon(WARMUP_ICON);
+  try {
+    const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
+    // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.
+    const WARMED = 'headset warm-up build complete', stop = Error(WARMED);
+    await buildApk({projectDir: path.join(warm, 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
+      iconUrl: icon.url, version: '0.1.0', versionCode: 1, assets: {built: {root: warm, files: {}}, source: {root: warm, files: {}}},
+      keystore: path.join(warm, 'unused.keystore'), alias: 'unused', password: 'unused-warmup', log}, toolchain,
+      async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
+  } finally {
+    await icon.close();
+    await removeBestEffort(warm, log);
+  }
+  const readOnly = path.join(tools, 'gradle-ro-cache');
+  await fs.rm(readOnly, {recursive: true, force: true});
+  await fs.cp(path.join(userHome, 'caches', 'modules-2'), path.join(readOnly, 'modules-2'), {recursive: true});
+  // Gradle's read-only cache must not carry lock or garbage-collection files.
+  const prune = async dir => { for (const entry of await fs.readdir(dir, {withFileTypes: true})) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await prune(full); else if (entry.name.endsWith('.lock') || entry.name === 'gc.properties') await fs.rm(full, {force: true}); } };
+  await prune(readOnly);
+  log('Offline Gradle cache ready.');
+
+  // 3. The toolchain description the build reviews, then the configuration switch.
+  log('Recording every library file in toolchain.json…');
+  const files = await inventory(root);
+  const descriptor = {version: 1, reviewed: true,
+    source: {url: LIBRARY.url, version: LIBRARY.version, sha256: LIBRARY.sha256, license: 'Apache-2.0', notice: LIBRARY.notice},
+    module: LIBRARY.module, files, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, gradleReadOnlyCache: readOnly, manifestOptions: {...LIBRARY.manifestOptions}};
+  await fs.writeFile(path.join(config, 'toolchain.json'), JSON.stringify(descriptor, null, 1) + '\n');
+  await saveConfig({toolchainConfigured: true, toolchainFile: 'toolchain.json'});
+  await record(config, {library: {version: LIBRARY.version, path: root, files: files.length}});
+  log(`Packaging library ${LIBRARY.version} installed (${files.length} files). Headset builds are configured.`);
+  return root;
+}

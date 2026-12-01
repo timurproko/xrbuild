@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {test} from 'node:test';
+import {ANDROID_SDK,GRADLE,JDK,LIBRARY,installAndroidSdk,installGradle,installJdk,installLibrary,installedAndroidSdk,installedGradle,installedJdk} from '../src/install.mjs';
+import {createPackager} from '../src/packager.mjs';
+
+async function fixture(t){
+ const scratch=process.env.XRB_TEST_ROOT??path.join(process.env.XRB_CORE??process.cwd(),'.artifacts');await fs.mkdir(scratch,{recursive:true});
+ const root=await fs.mkdtemp(path.join(scratch,'headset-install-'));
+ const core=path.join(root,'core'),workspace=path.join(root,'user'),sourceRoot=path.join(core,'embedded/plugins/platform-headset'),config=path.join(workspace,'config/plugins/platform-headset');
+ await fs.mkdir(sourceRoot,{recursive:true});await fs.mkdir(config,{recursive:true});
+ const context={core,workspace,plugin:{id:'platform-headset',origin:'bundled',sourceRoot},config:{file:path.join(config,'config.json'),values:{toolchainConfigured:false,toolchainFile:'toolchain.json'}}};
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));return{context,config};
+}
+// A response whose bytes hash to the pinned value is impossible to fake, so the hash check is exercised by refusal,
+// and the success path swaps in a pin for synthetic bytes through the same download function.
+const body=bytes=>({ok:true,status:200,body:(async function*(){yield bytes;})()});
+const fakeExtract=async(archive,into)=>{const jdk=path.join(into,'jdk-17-test','bin');await fs.mkdir(jdk,{recursive:true});await fs.writeFile(path.join(jdk,'java.exe'),'');await fs.writeFile(path.join(jdk,'java'),'');};
+
+test('a download that does not match the pinned SHA-256 installs nothing',async t=>{
+ const f=await fixture(t),lines=[];
+ await assert.rejects(installJdk(f.context,{log:l=>lines.push(l),fetchImpl:async()=>body(Buffer.from('not the jdk')),extract:fakeExtract}),/does not match the pinned SHA-256/);
+ assert.equal(await installedJdk(f.context),null);
+ assert.deepEqual((await fs.readdir(path.join(f.config,'tools'))),[],'no partial download or unpacked folder is left behind');
+});
+
+test('the checklist offers the JDK with its license and reports it ready once installed',async t=>{
+ const f=await fixture(t),p=await createPackager(f.context);
+ const before=(await p.setupStatus()).steps.find(s=>s.id==='jdk');
+ assert.equal(before.state,'missing');assert.equal(before.termsUrl,JDK.license);assert.match(before.detail,/Temurin/);
+ await assert.rejects(p.setup({log(){},acceptTerms:false,step:'jdk'}),/Accept the JDK license/);
+ const target=path.join(f.config,'tools',`jdk-${JDK.version.replace('+','_')}`);
+ await fs.mkdir(path.join(target,'bin'),{recursive:true});await fs.writeFile(path.join(target,'bin','java.exe'),'');await fs.writeFile(path.join(target,'bin','java'),'');
+ await installJdk(f.context,{log(){},fetchImpl:async()=>{throw Error('an installed JDK is not downloaded again');},extract:fakeExtract});
+ assert.equal((await installedJdk(f.context)).path,target);
+ assert.equal((await p.setupStatus()).steps.find(s=>s.id==='jdk').state,'ready');
+});
+
+test('the Android SDK row waits for the JDK, then installs the pinned packages through sdkmanager',async t=>{
+ const f=await fixture(t),p=await createPackager(f.context);
+ const waiting=(await p.setupStatus()).steps.find(s=>s.id==='android-sdk');
+ assert.equal(waiting.installable,process.platform==='win32'?false:false);assert.equal(waiting.detail,'Install Java JDK first');assert.equal(waiting.termsUrl,undefined);
+ await assert.rejects(installAndroidSdk(f.context,{log(){},extract:fakeExtract,run:async()=>{}}),/Install Java JDK first/);
+ const jdk=path.join(f.config,'tools',`jdk-${JDK.version.replace('+','_')}`);
+ await fs.mkdir(path.join(jdk,'bin'),{recursive:true});await fs.writeFile(path.join(jdk,'bin','java.exe'),'');await fs.writeFile(path.join(jdk,'bin','java'),'');
+ await installJdk(f.context,{log(){},extract:fakeExtract});
+ const offered=(await p.setupStatus()).steps.find(s=>s.id==='android-sdk');
+ assert.equal(offered.state,'missing');assert.match(offered.detail,/build tools 36\.1\.0 and Android 16/);
+ if(process.platform==='win32'){assert.equal(offered.installable,true);assert.equal(offered.termsUrl,ANDROID_SDK.license);}
+ await assert.rejects(p.setup({log(){},acceptTerms:false,step:'android-sdk'}),/Accept the Android SDK license/);
+ // Pre-placed command-line tools skip the download; the fake sdkmanager writes what the real one installs.
+ const sdk=path.join(f.config,'tools','android-sdk'),tools=path.join(sdk,'cmdline-tools','latest');
+ await fs.mkdir(path.join(tools,'lib'),{recursive:true});await fs.writeFile(path.join(tools,'lib','sdkmanager-classpath.jar'),'');
+ let ran=null;
+ await installAndroidSdk(f.context,{log(){},fetchImpl:async()=>{throw Error('tools already present');},extract:fakeExtract,run:async o=>{ran=o;
+  for(const file of ['platform-tools/adb.exe','platform-tools/adb','platforms/android-36/android.jar'])await fs.mkdir(path.dirname(path.join(o.sdk,file)),{recursive:true}).then(()=>fs.writeFile(path.join(o.sdk,file),''));
+  await fs.mkdir(path.join(o.sdk,'build-tools','36.1.0'),{recursive:true});}});
+ assert.deepEqual(ran.packages,[...ANDROID_SDK.packages]);assert.equal(ran.sdk,sdk);assert.ok(ran.userHome.startsWith(path.join(f.config,'tools')),'Android user state stays in the tools folder');
+ assert.equal((await installedAndroidSdk(f.context)).path,sdk);
+ assert.equal((await p.setupStatus()).steps.find(s=>s.id==='android-sdk').state,'ready');
+});
+
+test('the Gradle row waits for the JDK, verifies the pinned download and keeps Gradle home in the toolchain folder',async t=>{
+ const f=await fixture(t),p=await createPackager(f.context);
+ assert.equal((await p.setupStatus()).steps.find(s=>s.id==='gradle').detail,'Install Java JDK first');
+ await assert.rejects(installGradle(f.context,{log(){},extract:fakeExtract}),/Install Java JDK first/);
+ const jdk=path.join(f.config,'tools',`jdk-${JDK.version.replace('+','_')}`);
+ await fs.mkdir(path.join(jdk,'bin'),{recursive:true});await fs.writeFile(path.join(jdk,'bin','java.exe'),'');await fs.writeFile(path.join(jdk,'bin','java'),'');
+ await installJdk(f.context,{log(){},extract:fakeExtract});
+ const offered=(await p.setupStatus()).steps.find(s=>s.id==='gradle');
+ assert.equal(offered.state,'missing');assert.match(offered.detail,new RegExp(`Gradle ${GRADLE.version.replace(/\./g,'\.')}`));
+ await assert.rejects(p.setup({log(){},acceptTerms:false,step:'gradle'}),/Accept the Gradle license/);
+ await assert.rejects(installGradle(f.context,{log(){},fetchImpl:async()=>body(Buffer.from('not gradle')),extract:fakeExtract}),/does not match the pinned SHA-256/);
+ const target=path.join(f.config,'tools',`gradle-${GRADLE.version}`);
+ await fs.mkdir(path.join(target,'bin'),{recursive:true});await fs.writeFile(path.join(target,'bin','gradle.bat'),'');await fs.writeFile(path.join(target,'bin','gradle'),'');
+ await installGradle(f.context,{log(){},fetchImpl:async()=>{throw Error('an installed Gradle is not downloaded again');},extract:fakeExtract});
+ const installed=await installedGradle(f.context);
+ assert.equal(installed.path,target);assert.ok(installed.userHome.startsWith(path.join(f.config,'tools')),'Gradle home stays in the tools folder');
+ assert.equal((await p.setupStatus()).steps.find(s=>s.id==='gradle').state,'ready');
+});
+
+test('the library row installs from the lockfile, moves tools out of toolchain/ and leaves a reviewed, ready toolchain',async t=>{
+ const f=await fixture(t),p=await createPackager(f.context);
+ assert.equal((await p.setupStatus()).steps.find(s=>s.id==='library').detail,'Install Java JDK, Android SDK and Gradle first');
+ // Tools from an earlier checklist that still live in toolchain/.
+ const legacy=path.join(f.config,'toolchain'),jdk=path.join(legacy,`jdk-${JDK.version.replace('+','_')}`),sdk=path.join(legacy,'android-sdk'),gradle=path.join(legacy,`gradle-${GRADLE.version}`);
+ for(const file of [path.join(jdk,'bin','java.exe'),path.join(jdk,'bin','java'),path.join(sdk,'platform-tools','adb.exe'),path.join(sdk,'platform-tools','adb'),path.join(sdk,'platforms','android-36','android.jar'),path.join(gradle,'bin','gradle.bat'),path.join(gradle,'bin','gradle'),path.join(sdk,'bin','sdkmanager.bat'),path.join(sdk,'lib','sdkmanager-classpath.jar'),path.join(sdk,'source.properties'),path.join(sdk,'platforms','android-36-2','package.xml')]){await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'');}
+ await fs.mkdir(path.join(sdk,'build-tools','36.1.0'),{recursive:true});
+ await fs.writeFile(path.join(f.config,'installed.json'),JSON.stringify({jdk:{path:jdk},androidSdk:{path:sdk},gradle:{path:gradle,command:path.join(gradle,'bin','gradle.bat'),userHome:path.join(legacy,'gradle-user')}}));
+ await fs.mkdir(path.join(legacy,'gradle-user'),{recursive:true});
+ const offered=(await p.setupStatus()).steps.find(s=>s.id==='library');
+ assert.equal(offered.state,'missing');assert.match(offered.detail,/Bubblewrap core 1\.27\.0/);
+ await assert.rejects(p.setup({log(){},acceptTerms:false,step:'library'}),/Accept the packaging library license/);
+ const lines=[],saved=[];
+ await installLibrary(f.context,{log:l=>lines.push(l),serveIcon:async()=>({url:'http://127.0.0.1/icon.png',close:async()=>{}}),saveConfig:async v=>{saved.push(v);Object.assign(f.context.config.values,v);},
+  npm:async(args,{cwd,env})=>{assert.deepEqual(args.slice(1),['ci','--ignore-scripts','--no-audit','--no-fund','--loglevel=warn']);assert.ok(env.npm_config_cache.startsWith(path.join(f.config,'tools')),'npm cache stays in tools/');
+   const core=path.join(cwd,'node_modules','@bubblewrap','core');await fs.mkdir(path.join(core,'dist'),{recursive:true});await fs.writeFile(path.join(core,'dist','index.js'),'module.exports={};');await fs.writeFile(path.join(core,'LICENSE'),'Apache License 2.0');},
+  gradle:async(command,dir,env)=>{const jar=path.join(env.GRADLE_USER_HOME,'caches','modules-2','files-2.1','agp.jar');await fs.mkdir(path.dirname(jar),{recursive:true});await fs.writeFile(jar,'jar');await fs.writeFile(path.join(env.GRADLE_USER_HOME,'caches','modules-2','modules-2.lock'),'');},
+  buildApk:async(o,toolchain,run)=>{assert.equal(toolchain.gradleCommand,path.join(f.config,'tools',`gradle-${GRADLE.version}`,'bin','gradle.bat'));await run(toolchain.gradleCommand,o.projectDir,{GRADLE_USER_HOME:o.cacheDir},()=>{});}});
+ // Tools moved; toolchain/ holds only the library.
+ assert.ok(await fs.stat(path.join(f.config,'tools',path.basename(jdk))));await assert.rejects(fs.stat(jdk));
+ // An earlier root layout moves back to cmdline-tools/latest (no package file at the SDK root, which hid its platforms
+ // from the Android Gradle plugin); the stray platform copy goes; an empty bin/ remains for the library's folder check.
+ const sdkNow=path.join(f.config,'tools','android-sdk');
+ assert.ok(await fs.stat(path.join(sdkNow,'cmdline-tools','latest','lib','sdkmanager-classpath.jar')));await assert.rejects(fs.stat(path.join(sdkNow,'source.properties')));
+ await assert.rejects(fs.stat(path.join(sdkNow,'platforms','android-36-2')));assert.deepEqual(await fs.readdir(path.join(sdkNow,'bin')),[]);
+ assert.deepEqual((await fs.readdir(legacy)).sort(),['node_modules','package-lock.json','package.json']);
+ const descriptor=JSON.parse(await fs.readFile(path.join(f.config,'toolchain.json'),'utf8'));
+ assert.equal(descriptor.source.sha256,LIBRARY.sha256);assert.deepEqual(descriptor.manifestOptions,{minSdkVersion:24},'builds target the browser helper minimum Android version');assert.ok(descriptor.files.some(file=>file.path===LIBRARY.module));
+ assert.ok(await fs.stat(path.join(descriptor.gradleReadOnlyCache,'modules-2','files-2.1','agp.jar')));await assert.rejects(fs.stat(path.join(descriptor.gradleReadOnlyCache,'modules-2','modules-2.lock')),'no lock files in the read-only cache');
+ assert.deepEqual(saved,[{toolchainConfigured:true,toolchainFile:'toolchain.json'}]);
+ const status=await p.setupStatus();
+ assert.equal(status.state,'ready');assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready']);
+ assert.ok(lines.some(l=>/Offline Gradle cache ready/.test(l)));
+});
+
+test('installing the SDK after tools moved out of toolchain/ starts Java from its new folder',async t=>{
+ const f=await fixture(t),legacy=path.join(f.config,'toolchain'),jdk=path.join(legacy,`jdk-${JDK.version.replace('+','_')}`);
+ for(const file of [path.join(jdk,'bin','java.exe'),path.join(jdk,'bin','java')]){await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,'');}
+ await fs.writeFile(path.join(f.config,'installed.json'),JSON.stringify({jdk:{path:jdk}}));
+ const tools=path.join(f.config,'tools','android-sdk','cmdline-tools','latest');await fs.mkdir(path.join(tools,'lib'),{recursive:true});await fs.writeFile(path.join(tools,'lib','sdkmanager-classpath.jar'),'');
+ let java=null;
+ await installAndroidSdk(f.context,{log(){},extract:fakeExtract,run:async o=>{java=o.java;
+  for(const file of ['platform-tools/adb.exe','platform-tools/adb','platforms/android-36/android.jar'])await fs.mkdir(path.dirname(path.join(o.sdk,file)),{recursive:true}).then(()=>fs.writeFile(path.join(o.sdk,file),''));
+  await fs.mkdir(path.join(o.sdk,'build-tools','36.1.0'),{recursive:true});}});
+ assert.ok(java.startsWith(path.join(f.config,'tools')),`java runs from tools/, got ${java}`);
+});
+
+test('the icon server closes even while a client keeps its connection busy',async()=>{
+ const {serveIcon}=await import('../src/packager.mjs');
+ const net=await import('node:net');
+ const icon=await serveIcon(Buffer.from('89504e470d0a1a0a0000000000000000','hex'));
+ // Like the packaging library's HTTP client: the connection stays open and is never read to its end.
+ const {port}=new URL(icon.url);const socket=net.connect(Number(port),'127.0.0.1');
+ await new Promise(resolve=>socket.once('connect',resolve));socket.write(['GET /icon.png HTTP/1.1','Host: 127.0.0.1','Connection: keep-alive','','GET /icon.png HTTP/1.1','Host: 127.0.0.1',''].join(String.fromCharCode(13,10)));
+ socket.pause();await new Promise(r=>setTimeout(r,100));
+ const closed=await Promise.race([icon.close().then(()=>true),new Promise(r=>setTimeout(()=>r(false),2000))]);
+ socket.destroy();
+ assert.equal(closed,true,'close() must not wait for a busy kept-alive connection');
+});
