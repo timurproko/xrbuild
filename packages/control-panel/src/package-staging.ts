@@ -52,7 +52,8 @@ export async function resolvePackagerInputs(options: PackagerBuildOptions, stati
 export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof resolvePackagerInputs>>, folder: string, neutral = true): Promise<PackagerBuildOptions> {
   const { options, hosted, snapshot, config, app, runtime, plugins, libraries, iconHash, sources, generatedIcon } = closure;
   // Normalize only generated overlay paths; app and library source bytes stay untouched.
-  const stagedConfig = neutral && config?.debug ? { ...config, debug: { ...config.debug, module: './app-debug/cards.mjs', charts: './app-debug/charts/index.js' } } : config;
+  const baseConfig = config && options.embed === false ? { ...config, url: options.launchUrl } : config;
+  const stagedConfig = neutral && baseConfig?.debug ? { ...baseConfig, debug: { ...baseConfig.debug, module: './app-debug/cards.mjs', charts: './app-debug/charts/index.js' } } : baseConfig;
   const debugRoot = stagedConfig?.debug?.module === './app-debug/cards.mjs' ? 'app-debug' : 'xrb-debug';
   await assertPackageDestination(folder, sources);
   await fs.mkdir(path.dirname(folder), { recursive: true }); await fs.mkdir(folder);

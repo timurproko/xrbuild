@@ -340,7 +340,8 @@ int main() {
     // Installed from a package, a station agent starts the exe without arguments: the app
     // then lives in the "app" folder next to it.
     std::wstring requestedAppDir = args.appDir;
-    if (requestedAppDir.empty() && args.url.empty() && GetFileAttributesW((dir + L"\\app\\index.html").c_str()) != INVALID_FILE_ATTRIBUTES)
+    std::string url = hostcfg::selectUrl(fileCfg, args);
+    if (requestedAppDir.empty() && url.empty() && GetFileAttributesW((dir + L"\\app\\index.html").c_str()) != INVALID_FILE_ATTRIBUTES)
       requestedAppDir = dir + L"\\app";
     if (!requestedAppDir.empty()) {
       wchar_t full[MAX_PATH * 2];
@@ -350,7 +351,6 @@ int main() {
       if (GetFileAttributesW((appDir + L"\\index.html").c_str()) == INVALID_FILE_ATTRIBUTES)
         throw std::runtime_error("--app-dir has no index.html: " + narrow(appDir));
     }
-    std::string url = args.url;
     if (url.empty() && !appDir.empty()) url = std::string(kAppOrigin) + "/index.html";
     if (url.empty()) url = fileUrl(dir + L"\\testpages\\sbs.html");
     if (iconRender) {

@@ -286,6 +286,16 @@ static void testHostConfig() {
   EXPECT(hostcfg::inferValue("C:\\cams") == json("C:\\cams"));
   EXPECT(hostcfg::inferValue("") == json(""));
 
+  HostArgs urlArgs;
+  const json online = {{"url", "https://example.test/apps/sample/"}};
+  EXPECT(hostcfg::selectUrl(online, urlArgs) == "https://example.test/apps/sample/");
+  EXPECT(hostcfg::selectUrl(json::object(), urlArgs).empty());
+  EXPECT(hostcfg::selectUrl(json{{"url", 12}}, urlArgs).empty());
+  urlArgs.appDir = L"local-app";
+  EXPECT(hostcfg::selectUrl(online, urlArgs).empty());
+  urlArgs.url = "https://override.test/";
+  EXPECT(hostcfg::selectUrl(online, urlArgs) == urlArgs.url);
+
   HostArgs a;
   json file = json::parse(R"({"input":"tracker","display":"stereo","plugins":{"tracker":{"exposureUs":5000,"laserPower":100},"stereo":{"mode":"3d"}}})");
   hostcfg::Selection s = hostcfg::selectRoles(file, a);

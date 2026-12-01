@@ -10,7 +10,7 @@
 
 ## 3. Desktop packages open the published address when not embedded
 
-- [ ] 3.1 Leave out `app/` and record `url` in `xrb-app.json`; make the host open it; verify with desktop-package tests and host-tests.
+- [x] 3.1 Leave out `app/` and record `url` in `xrb-app.json`; make the host open it; verify with desktop-package tests and host-tests.
 
 ## 4. Headset packages embed the built app in a WebView app when Embed is checked
 
