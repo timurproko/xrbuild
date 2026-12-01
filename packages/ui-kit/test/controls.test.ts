@@ -251,7 +251,7 @@ function screwHand(id: number, roll: number, pinch: V, pinching: boolean): Scene
   return hand(id, { pinch, pinching, points });
 }
 
-test('dial: a pinch turns it like a screwdriver, by the hand roll, not by moving around the rim', () => {
+test('dial: a pinch turns it like a screwdriver, geared so 15 degrees of hand roll covers the range', () => {
   const d = new Dial('d');
   const { frame } = board(d);
   const got = events(d, ['grab', 'change', 'release']);
@@ -260,10 +260,13 @@ test('dial: a pinch turns it like a screwdriver, by the hand roll, not by moving
   frame([screwHand(1, 0, at, true)]);
   frame([screwHand(1, 0, [0.02, 0.01, 0.017], true)]);  // the pinch moves without rolling: no turn
   assert.equal(d.value, 0);
-  frame([screwHand(1, -Math.PI / 4, [0.02, 0.01, 0.017], true)]);  // a clockwise 45 degree twist = up by 45/270
-  frame([screwHand(1, -Math.PI / 4, [0.02, 0.01, 0.017], false)]);
-  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
-  assert.ok(Math.abs(d.value - 45 / 270) < 1e-9, `value ${d.value}`);
+  const deg = THREE.MathUtils.degToRad;
+  frame([screwHand(1, -deg(6), [0.02, 0.01, 0.017], true)]);  // a clockwise 6 degree twist = 6/15 of the range
+  assert.ok(Math.abs(d.value - 6 / 15) < 1e-9, `value ${d.value}`);
+  frame([screwHand(1, -deg(20), [0.02, 0.01, 0.017], true)]);  // past 15 degrees: stops at the top
+  frame([screwHand(1, -deg(20), [0.02, 0.01, 0.017], false)]);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'change', 'release']);
+  assert.equal(d.value, 1);
   assert.equal(got[0].detail.mode, 'pinch');
 });
 
