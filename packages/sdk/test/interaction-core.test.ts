@@ -229,3 +229,18 @@ test('disabling a target drops its capture; a hand already pinching cannot take 
   assert.equal(events.at(-1)!.reason, 'disabled');
   assert.equal(t.state.held, false);
 });
+
+test('holdLift: a drag poke stays held when the finger lifts slightly and lets go once it clearly lifts', () => {
+  const ix = new Interactor();
+  const t = ix.add(new PokeTarget(new THREE.Object3D(), { inside: square(0.015), top: 0.02, travel: 0.009 }));
+  t.tuning = { holdLift: 0.015 };
+  const events = record(t);
+  const at = (x: number, z: number) => ix.update([hand(1, { tip: [x, 0, z] })], 1);
+  at(0, 0.06); at(0, 0.025); at(0, 0.013);
+  assert.equal(types(events).join(), 'start');
+  at(0.04, 0.03);  // 4 cm aside and 1 cm in front of the surface: a plain button would have released
+  assert.equal(types(events).join(), 'start,move');
+  at(0.04, 0.036);  // 1.6 cm in front: lifted
+  assert.equal(events.at(-1)!.type, 'end');
+  assert.equal(events.at(-1)!.reason, 'release');
+});

@@ -1,5 +1,6 @@
 // Slider and stepped slider. Three ways to hold the handle:
-//  - touch-drag: push the fingertip onto the handle and slide; lift the finger to let go (poke target on the handle);
+//  - touch-drag: push the fingertip onto the handle and slide; a touch ring shows the contact and the handle stays
+//    with the finger, even off the handle or slightly lifted, until the finger clearly lifts (poke target on the handle);
 //  - pinch: pinch near the handle, move, release the pinch (pinch target at the handle);
 //  - the track: a poke (or mouse press) on the track jumps the handle there and drags on.
 // A stepped slider snaps to its steps with a tick per step, pitched by position (higher toward the end);
@@ -7,7 +8,7 @@
 // detents) and clicks at each end.
 import * as THREE from 'three';
 import { PinchTarget, PokeTarget, type TargetEvent } from '../index.ts';
-import { Control, sourceOf } from './control.ts';
+import { Control, placeCursor, sourceOf, touchCursor } from './control.ts';
 import { pitchOf, play } from './sound.ts';
 import { sliderVisual } from './default-visuals.ts';
 import { approach } from './theme.ts';
@@ -27,6 +28,8 @@ const HANDLE_W = 0.022, HANDLE_H = 0.032, HANDLE_D = 0.014;
 const HANDLE_Z = 0.004;
 const HANDLE_TOP = HANDLE_Z + HANDLE_D;
 const TOUCH_TRAVEL = 0.006;
+/** A touch drag lets go only once the fingertip is this far in front of the surface (an unsteady finger keeps dragging). */
+export const SLIDER_HOLD_LIFT = 0.015;
 
 export type SliderMode = 'touch' | 'pinch' | 'mouse';
 
@@ -43,6 +46,7 @@ export class Slider extends Control {
   private readonly pinch: PinchTarget;
   private readonly touch: PokeTarget;
   private readonly track: PokeTarget;
+  private readonly cursor = touchCursor();
   private grab: { mode: SliderMode; offset: number } | null = null;
   private shownX: number;
   private hover = 0;
@@ -72,11 +76,14 @@ export class Slider extends Control {
       inside: (x, y) => Math.abs(x) < L / 2 + TRACK_H / 2 && Math.abs(y) < TRACK_H / 2 && Math.abs(x - hx()) >= HANDLE_W / 2,
       top: TRACK_D, travel: 0.005,
     }));
+    this.touch.tuning = { holdLift: SLIDER_HOLD_LIFT };
+    this.track.tuning = { holdLift: SLIDER_HOLD_LIFT };
     this.listen(this.pinch, (e) => this.onTarget(e, 'pinch', true));
     this.listen(this.touch, (e) => this.onTarget(e, 'touch', true));
     this.listen(this.track, (e) => this.onTarget(e, 'touch', false));
     this.showStatus();
     this.visuals.capture(this);
+    this.add(this.cursor);
     if (options.theme) this.setTheme(options.theme);
   }
 
@@ -138,6 +145,11 @@ export class Slider extends Control {
     this.press = approach(this.press, this.grab ? 1 : 0, dt);
     this.hover = approach(this.hover, this.enabled ? hoverFrom : 0, dt);
     this.handle.position.set(this.shownX, 0, HANDLE_Z + this.press * 0.003 - (this.grab?.mode === 'touch' ? Math.min(this.touch.state.depth, TOUCH_TRAVEL) * 0.5 : 0));
+    // The touch ring: under a hovering fingertip, then on the handle for the whole touch drag.
+    const heldPoke = [this.touch, this.track].find(t => t.state.held && t.state.holder !== -1);
+    const poke = heldPoke ?? (this.track.state.proximity > this.touch.state.proximity ? this.track : this.touch);
+    placeCursor(this.cursor, poke, poke === this.track ? TRACK_D : HANDLE_TOP, this.enabled);
+    if (heldPoke) this.cursor.position.set(this.shownX, 0, this.handle.position.z + HANDLE_D + 0.0016);
     this.refreshTheme();
     if (!this.steps) {
       // Fully round ends, from the track's left end to under the handle; rebuilt every 0.5 mm of change.

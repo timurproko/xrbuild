@@ -407,7 +407,8 @@ export class Interactor {
       c.depth = Math.min(t.travel, Math.max(0, -gap));
       c.local.copy(tip);
       c.world.copy(h.tip);
-      if (c.depth <= t.travel * tune.releaseAt) { this.end(id, c, 'release'); return; }
+      const lifted = tune.holdLift > 0 ? gap >= tune.holdLift : c.depth <= t.travel * tune.releaseAt;
+      if (lifted) { this.end(id, c, 'release'); return; }
     } else if (t.kind === 'pinch' || t.kind === 'grab') {
       const held = t.kind === 'pinch' ? h.hand.pinching : h.hand.pinching || h.hand.grabbing;
       if (!held) { this.end(id, c, 'release'); return; }

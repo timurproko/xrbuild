@@ -213,7 +213,7 @@ test('slider: touch-drag pushes the handle and slides; lifting lets go', () => {
   frame([hand(1, { tip: [0, 0, 0.08] })]);
   frame([hand(1, { tip: [0, 0, top - 0.005] })]);
   frame([hand(1, { tip: [0.02, 0, top - 0.005] })]);
-  frame([hand(1, { tip: [0.02, 0, top + 0.01] })]);
+  frame([hand(1, { tip: [0.02, 0, top + 0.02] })]);
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
   assert.equal(got[0].detail.mode, 'touch');
   assert.ok(Math.abs((got[1].detail.value as number) - (0.5 + 0.02 / 0.13)) < 1e-9);
@@ -400,4 +400,23 @@ test('a disabled trackball hides its axis guide and shows it again when enabled'
   ball.setEnabled(true); for (let i = 0; i < 60; i++) ball.update(1 / 60);
   assert.equal(guide().visible, true);
   ball.dispose();
+});
+
+test('slider: a touch drag sticks to an unsteady finger until it clearly lifts, with the touch ring on the handle', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  const top = 0.018;
+  frame([hand(1, { tip: [0, 0, 0.08] })]);
+  frame([hand(1, { tip: [0, 0, top - 0.005] })]);
+  // Drifts 2.5 cm below the handle and lifts 8 mm off the surface: still dragging.
+  frame([hand(1, { tip: [0.03, -0.025, top + 0.008] })]);
+  s.update(1 / 60);
+  const ring = s.children.find((o) => o.userData.visualRole === 'touchCursor' || (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh | undefined;
+  assert.ok(ring?.visible, 'the touch ring shows while the finger holds the handle');
+  frame([hand(1, { tip: [0.04, -0.025, top + 0.008] })]);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'change']);
+  assert.ok(Math.abs((got.at(-1)!.detail.value as number) - (0.5 + 0.04 / 0.13)) < 1e-9, 'follows the finger off the handle');
+  frame([hand(1, { tip: [0.04, -0.025, top + 0.02] })]);
+  assert.equal(got.at(-1)!.type, 'release', 'a clear lift lets go');
 });

@@ -13,6 +13,11 @@ export interface InteractionTuning {
   /** press registers at this fraction of the travel, releases below the second */
   pressAt: number;
   releaseAt: number;
+  /**
+   * Drags (slider handles): when > 0 a pressed poke stays held while the fingertip is closer than this to the
+   * surface, wherever it slides, so an unsteady finger keeps dragging until it clearly lifts. 0: release at `releaseAt`.
+   */
+  holdLift: number;
   /** a pinch starting within this distance of a pinch target takes it */
   pinchRadius: number;
   /** a pinch or fist within this distance of a grab target takes it */
@@ -29,6 +34,7 @@ export const DEFAULT_TUNING: InteractionTuning = {
   pokeArmDepth: 0.004,
   pressAt: 0.6,
   releaseAt: 0.3,
+  holdLift: 0,
   pinchRadius: 0.05,
   grabRadius: 0.05,
   volumeEngage: 6,
