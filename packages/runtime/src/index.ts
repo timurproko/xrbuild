@@ -273,7 +273,6 @@ export class Runtime {
       if (this.meshClient) {
         const ids = m.hands.filter(isValidHand).map(h => h.id);
         this.meshClient.observed(ids);
-        if (!ids.length) this.handsObject.updateMeshes([], this.view.panel);
       }
       this.deliveryMs.push(this.host!.hostNow() - m.captureTimeMs);
       if (this.deliveryMs.length > 60) this.deliveryMs.shift();

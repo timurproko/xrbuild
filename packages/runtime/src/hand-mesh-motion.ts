@@ -18,6 +18,23 @@ function wristFrame(pose: MeshPose): Matrix4 | null {
   z.normalize(); y.crossVectors(z, x).normalize();
   return new Matrix4().makeBasis(x, y, z).setPosition(wrist);
 }
+/**
+ * Drawing lifetime is the sampled skeleton lifetime, not fit freshness. If its palm temporarily
+ * lacks reliable orientation, hold the last valid rotation but still translate to the current wrist.
+ * Always derive placement from immutable source coordinates, never from accumulated vertex edits.
+ */
+export function retainedMeshMotion(source: MeshPose, current: MeshPose, previous?: number[]): { transform: number[]; residualM?: number; anchorHeld: boolean } | null {
+  const motion = meshMotion(source, current);
+  if (motion) return { ...motion, anchorHeld: false };
+  if (source.id !== current.id || source.handedness !== current.handedness || current.handedness === 'unknown'
+    || !wristFrame(source) || current.keypoints.length !== 21 || current.keypoints.some(p => p.length !== 3 || p.some(n => !Number.isFinite(n)))) return null;
+  const delta = previous ? new Matrix4().fromArray(previous) : new Matrix4();
+  delta.setPosition(0, 0, 0);
+  const offset = new Vector3(...source.keypoints[0]).applyMatrix4(delta);
+  delta.setPosition(new Vector3(...current.keypoints[0]).sub(offset));
+  return { transform: delta.elements, anchorHeld: true };
+}
+
 /** Pure source-to-current transform. Always operate on original geometry, never the previous render. */
 export function meshMotion(source: MeshPose, current: MeshPose): { transform: number[]; residualM: number } | null {
   if (source.id !== current.id || source.handedness !== current.handedness || current.handedness === 'unknown') return null;

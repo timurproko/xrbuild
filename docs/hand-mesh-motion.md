@@ -1,6 +1,24 @@
 # Compensated hand mesh motion
 
-## Retention drift: paired baseline measurement
+## Current tracked-hand lifetime
+
+A validated mesh now stays rendered for as long as its sampled SDK skeleton is shown. Missing, late, empty or rejected inference results do not remove it. Capture omissions and coasting are not loss until the existing skeleton path removes/resets that hand. Genuine sampled loss, identity/side replacement, explicit session/layer/configuration retirement and disposal still fence geometry and late replies.
+
+Every render places the original validated surface at the current wrist with current stable palm orientation. If support/orientation is temporarily unusable, its last valid rotation follows current finite wrist translation; source vertices and normals are never cumulatively deformed. Old finger articulation may visibly lag a current skeleton during a fit stall: continuity is not fresh anatomical accuracy.
+
+The 500-ms limit still bounds acceptance of newly arriving results and fresh drawing-generation evidence. The 20-mm residual remains a diagnostic held-fit threshold, not a deletion gate. Original source age and support are never refreshed by receipt or rendering. `Running (held fit)`, per-surface `fitHeld`/`anchorHeld` and opt-in [visibility diagnostics](hand-mesh-visibility.md) distinguish retained drawing from fresh fitting. Recovery/grace constants remain exported for compatibility and historical comparisons but no longer expire standard drawing. Legacy `setDrawLimits` configures fit admission/diagnostics; `carryMs` no longer limits visual lifetime.
+
+Real recorded tracking through two installed production processors reproduced hard-residual and recovery/grace dropouts in both Hands and native desktop apps, plus capture-omission dropout in apps. The same replay after the source correction is reported in the linked change's acceptance record. No live-camera or current-articulation accuracy claim follows from replayed continuity.
+
+Focused regression command:
+
+```sh
+node --test packages/sdk/test/hand-mesh-continuity.test.ts packages/sdk/test/hand-mesh-retention.test.ts packages/sdk/test/hand-mesh-isolation.test.ts packages/sdk/test/hand-mesh-drawing-state.test.ts packages/control-panel/test/hand-mesh-policy.test.ts
+```
+
+## Historical retention drift: paired baseline measurement
+
+The remaining measurements describe PR #99 and older policies, **not the current tracked-hand visual lifetime**. They are retained to explain why unifying thresholds and bridging omissions did not resolve all real-processor flicker.
 
 Before this change the app path used 100 ms / 10 mm / zero carry; Hands overrode to 500 ms / 20 mm / 250 ms carry.
 The following baseline isolates both actual client policies before unifying them. The updated explicit benches
@@ -48,7 +66,7 @@ also transforms normals. Original geometry is uploaded only on a new result; the
 between results, without cumulative vertex deformation or a second global size/offset. Interaction still uses
 only skeleton joints.
 
-## One runtime retention policy
+## Historical runtime retention policy (PR #99)
 
 `MESH_RETENTION_POLICY` in `packages/runtime/src/hand-mesh-retention.ts` is the single source of standard app
 and Hands limits. SDK modules reexport runtime; the app constructor and Hands use the same client defaults,
@@ -68,7 +86,7 @@ checks drawing evidence past 100 ms and its later expiry, and still rejects that
 The existing protocol still accepts explicit legacy
 100-ms limits; protocol upper bounds and the two-second stuck-work watchdog are not drawing defaults.
 
-Every retained render rechecks the current skeleton and recomputes rigid placement. A single slightly-over-soft
+Under this historical policy, every retained render rechecked the current skeleton and recomputed rigid placement. A single slightly-over-soft
 frame starts elapsed-time grace; recovery clears it, repeated bad frames do not restart it, and persistent
 excursions drop at 75 ms. Hidden skin reappears only inside recovery limits. Hard age/residual limits always win,
 and drawing-generation evidence expires on the local clock even if rendering pauses. Valid replies omitting a
@@ -84,7 +102,7 @@ pose change, not anatomical fit/confidence. Large articulation correctly remains
 a detached surface. Explicit nonstandard `setDrawLimits` callers remain supported, but its legacy `carryMs`
 parameter now means pose-checked bounded grace; it can never retain a frozen transform or bypass safety.
 
-## Final paired results and selected bounds
+## Historical paired results and selected bounds
 
 The final contained real-transport run retained the same baseline client snapshot (100 ms / 10 mm / zero carry
 for apps, 500 ms / 20 mm / frozen 250-ms carry for Hands) and exercised the actual new Hands construction.

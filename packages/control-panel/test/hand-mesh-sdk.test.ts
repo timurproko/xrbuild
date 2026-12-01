@@ -35,11 +35,14 @@ test('real fake sidecar draws two mid-detail meshes through standard SDK drawing
     assert.ok(group); assert.equal(group.children.length, 2); assert.equal(app.xrb.handsObject.parent, app.scene);
     for (const child of group.children) assert.equal(((child as THREE.Mesh).geometry.getAttribute('position')).count, 2859);
     const skeleton = structuredClone(app.xrb.currentHands.map(h => h.keypoints));
+    socket.receive(handsMessage([], performance.now())); app.xrb.render(app.scene, app.camera);
+    assert.equal(app.xrb.currentHands.length, 2);
+    assert.equal(group.children.length, 2, 'empty acquisition preserves skin for the same skeleton grace');
+    await wait(425); app.xrb.render(app.scene, app.camera);
+    assert.equal(app.xrb.currentHands.length, 0); assert.equal(group.children.length, 0, 'sampled loss clears both drawings');
     await run.stop(); // A sidecar death must not change input, gestures or app availability.
     socket.receive(handsMessage(hands, performance.now())); app.xrb.render(app.scene, app.camera);
     assert.deepEqual(app.xrb.currentHands.map(h => h.keypoints), skeleton);
-    socket.receive(handsMessage([], performance.now()));
-    assert.equal(group.children.length, 0, 'no-hand invalidation is immediate, not skeleton-grace delayed');
     app.dispose(); app = null;
     // Drawing opt-out keeps the normal input path and never attaches either standard visual.
     app = createXrbApp(renderer, { autoStart: false, handVisual: false, xrb: { pointer: false, hands: { smoothing: false, prediction: false } } });

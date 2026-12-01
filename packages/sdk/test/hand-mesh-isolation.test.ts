@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { HandMeshClient } from '../src/hand-mesh-client.ts';
 import { encodeMeshResult, type MeshFrame } from '../src/hand-mesh-protocol.ts';
-import { MESH_RETENTION_POLICY } from '../src/hand-mesh-retention.ts';
 import { poseAt } from './mesh-motion-bench.ts';
 import type { Hand } from '../src/hands.ts';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -33,14 +32,11 @@ async function fixture(t: TestContext) {
   const seeded = update(10); assert.deepEqual(seeded.map(s => s.id), [1, 2]);
   return { client, hands, update, reply, seeded, requests };
 }
-for (const action of ['unsupported', 'coasting', 'degenerate', 'handedness', 'observed-loss', 'replacement-id'] as const) {
+for (const action of ['handedness', 'sampled-loss', 'replacement-id'] as const) {
   test(`${action} on one hand preserves the other's mesh and fences only the retired hand`, async t => {
     const f = await fixture(t), input = f.hands();
-    if (action === 'unsupported') input[1].observations = { confidence: Array(21).fill(null), supported: Array(21).fill(true), ageMs: Array(21).fill(null) }, input[1].observations.supported[5] = false;
-    if (action === 'coasting') input[1].coasting = true;
-    if (action === 'degenerate') input[1].keypoints[5] = input[1].keypoints[17];
     if (action === 'handedness') input[1].handedness = 'right';
-    if (action === 'observed-loss') f.client.observed([1]);
+    if (action === 'sampled-loss') { input.pop(); f.client.observed([1]); }
     if (action === 'replacement-id') { input[1].id = 3; f.client.observed([1, 3]); }
     const first = f.update(20, input);
     assert.deepEqual(first.map(s => s.id), [1]); assert.equal(first[0].positions, f.seeded[0].positions);
@@ -56,11 +52,13 @@ for (const action of ['unsupported', 'coasting', 'degenerate', 'handedness', 'ob
     assert.deepEqual(f.update(50).map(s => s.id), [1, 2], 'a new association can recover independently');
   });
 }
-test('another hand becoming unsafe does not renew or erase the healthy hand grace window', async t => {
-  const f = await fixture(t), input = f.hands(); input[0].keypoints[8][2] += .017;
+test('coasting and large residual preserve both sampled hands without renewing source age', async t => {
+  const f = await fixture(t), input = f.hands(); input[0].keypoints[8][2] += .06;
   assert.deepEqual(f.update(20, input).map(s => s.id), [1, 2]);
-  input[1].coasting = true;
-  assert.deepEqual(f.update(30, input).map(s => s.id), [1]);
-  assert.deepEqual(f.update(20 + MESH_RETENTION_POLICY.graceMs - 1, input).map(s => s.id), [1]);
-  assert.deepEqual(f.update(20 + MESH_RETENTION_POLICY.graceMs, input).map(s => s.id), [], 'only its own persistent residual ends healthy-hand grace');
+  input[1].coasting = true; f.client.observed([1]);
+  for (const at of [30, 100, 1000]) {
+    const surfaces = f.update(at, input);
+    assert.deepEqual(surfaces.map(s => s.id), [1, 2]);
+    assert.deepEqual(surfaces.map(s => s.sourceAgeMs), [at, at]);
+  }
 });

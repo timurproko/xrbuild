@@ -8,10 +8,10 @@
 
 ## 2. Shared SDK retention keeps validated mesh visible for the sampled hand lifetime
 
-- [ ] 2.1 Preserve a failing SDK regression for the measured branch, then split fit admission/freshness from retained visual lifetime; cover repeated samples, missing/204/late results and omissions beyond the former display ceiling with zero post-seed missing renders.
-- [ ] 2.2 Align capture/coasting handling with sampled skeleton lifetime in runtime and thin consumer wiring; test partial two-hand omissions, temporary weak/degenerate anchors, current wrist placement, immutable source geometry and unaffected companion retention.
-- [ ] 2.3 Reject failed or malformed exchanges atomically without deleting valid retained drawing; test transient error recovery and retain identity, side, epoch, geometry/configuration replacement, explicit retirement and late-reply fencing controls.
-- [ ] 2.4 Keep fit age, held status and fresh/applied/drawing generations honest; update only necessary supervisor status integration and focused tests, and replace conflicting retention guidance in docs/hand-mesh-motion.md and docs/hands.md.
+- [x] 2.1 Preserve a failing SDK regression for the measured branch, then split fit admission/freshness from retained visual lifetime; cover repeated samples, missing/204/late results and omissions beyond the former display ceiling with zero post-seed missing renders.
+- [x] 2.2 Align capture/coasting handling with sampled skeleton lifetime in runtime and thin consumer wiring; test partial two-hand omissions, temporary weak/degenerate anchors, current wrist placement, immutable source geometry and unaffected companion retention.
+- [x] 2.3 Reject failed or malformed exchanges atomically without deleting valid retained drawing; test transient error recovery and retain identity, side, epoch, geometry/configuration replacement, explicit retirement and late-reply fencing controls.
+- [x] 2.4 Keep fit age, held status and fresh/applied/drawing generations honest; update only necessary supervisor status integration and focused tests, and replace conflicting retention guidance in docs/hand-mesh-motion.md and docs/hands.md.
 
 ## 3. SDK continuity regressions cover both processor contracts and real consumer construction
 

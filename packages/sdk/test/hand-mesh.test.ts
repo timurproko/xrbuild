@@ -46,7 +46,7 @@ test('mesh client fences late replies, bounds pending frames and never mutates i
   assert.equal(sent.length, 2); assert.equal(sent[1].sampleMs, 10, 'only newest pending retained');
   assert.equal(client.update(hands, 11).length, 1);
   assert.deepEqual(frame, before); assert.deepEqual(a.sample(0), b.sample(0)); assert.deepEqual(ea, eb);
-  now = MESH_RETENTION_POLICY.maxAgeMs + 1; assert.equal(client.update(hands, 12).length, 0, 'old mesh expires rather than stalls');
+  now = MESH_RETENTION_POLICY.maxAgeMs + 1; assert.equal(client.update(hands, 12).length, 1, 'old fit remains visible for the sampled hand lifetime');
   client.invalidate(); respond!(reply(sent[1])); await tick(); await tick();
   assert.equal(client.update(hands, 13).length, 0, 'retired-revision result cannot revive mesh');
   client.observed([]); assert.equal(client.update([], 14).length, 0);
@@ -100,7 +100,7 @@ test('a viewer can hold mesh results longer, and the frame tells the server with
   client.close();
 });
 
-test('a valid result that leaves a hand out keeps its held mesh, fitted to the current pose, until the source-age bound', async () => {
+test('a valid result that leaves a hand out keeps its held mesh beyond the fit-age bound', async () => {
   let now = 0, respond: ((r: Response) => void) | null = null;
   const sent: MeshFrame[] = [];
   const fetcher = (async (url: string, init: RequestInit) => {
@@ -124,6 +124,6 @@ test('a valid result that leaves a hand out keeps its held mesh, fitted to the c
   // Topology stays cached per hand, so the next result may omit indices.
   reply(sent[2], [{ ...surface(), indices: new Uint32Array(0) }]); await tick(); await tick();
   assert.equal(client.update(moved, 41).length, 1);
-  now = 40 + MESH_RETENTION_POLICY.maxAgeMs + 1; assert.equal(client.update(moved, now).length, 0, 'the held mesh expires on its source age, never refreshed by renders');
+  now = 40 + MESH_RETENTION_POLICY.maxAgeMs + 1; assert.equal(client.update(moved, now).length, 1, 'retained skin stays visible without refreshing its original fit age');
   client.close(); respond?.(new Response(null, { status: 204 }));
 });

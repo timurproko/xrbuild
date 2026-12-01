@@ -59,7 +59,10 @@ test('compensated client uses original snapshot age, not refreshed dispatch or p
   const current = [{ ...hands[0], keypoints: moved(hands[0].keypoints, .2) }];
   const skin = client.update(current, 38); assert.equal(skin.length, 1); assert.equal(skin[0].sourceAgeMs, 30); assert.ok(skin[0].residualM! < 1e-12);
   now = 90; await reply(1); assert.equal(client.update(current, 98)[0].sourceAgeMs, 80);
-  now = 10 + MESH_MAX_SOURCE_AGE_MS + 1; assert.equal(client.update(current, now + 8).length, 0, 'refreshing dispatch did not buy a longer lifetime');
+  now = 10 + MESH_MAX_SOURCE_AGE_MS + 1;
+  const held = client.update(current, now + 8); assert.equal(held.length, 1);
+  assert.equal(held[0].sourceAgeMs, MESH_MAX_SOURCE_AGE_MS + 1, 'dispatch cannot refresh fit age even though the visual remains');
+  assert.equal(held[0].fitHeld, true);
   now = -1; assert.equal(client.update(current, 7).length, 0, 'backwards source clock cannot show a mesh');
   assert.deepEqual(hands, source);
 });
