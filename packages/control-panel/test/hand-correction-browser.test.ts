@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { readHandsState } from '../src/hands-state.ts';
+import { LiveHands } from '../src/hands-live.ts';
+import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { decodeMessage } from '../../runtime/src/protocol.ts';
+import { handsMessage } from '../../runtime/test/fixtures.ts';
+
+test('correction reuses layer controls, stays Off by default and saves without capture or altering mesh/adjustment drafts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const parent = process.env.XRB_TEST_ROOT ?? '.artifacts'; await fs.mkdir(parent, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(parent, 'correction-browser-')), core = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  t.after(async () => { await app.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]')`);
+    assert.equal(await evaluate(`document.querySelector('[data-correction-selector]').value`), '');
+    assert.equal(await evaluate(`document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]').textContent`), 'Experimental refiner');
+    await assert.rejects(fs.stat(path.join(workspace, 'config/hands/profile.json')), /ENOENT/);
+    await evaluate(`{ const draft=document.querySelector('[data-field="sizeFactor"]');draft.value='.9';draft.dispatchEvent(new Event('input',{bubbles:true}));const select=document.querySelector('[data-correction-selector]');select.value='core/experimental-refiner';select.dispatchEvent(new Event('change',{bubbles:true})); }`);
+    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.dirty==='false' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
+    let state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).selected, { owner: 'core', id: 'experimental-refiner' });
+    assert.equal(state.profile.sizeFactor, 1); assert.equal(state.raw.postprocessing, undefined);
+    assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '.9');
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root .hands-mesh-layer')!==null`), true);
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-context]')`), null);
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root #hands-mesh-color')===null`), true);
+    await evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);
+    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('[data-correction-selector]').value==='' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
+    state = await readHandsState(core, workspace); assert.equal((state.raw.correction as any).selected, null);
+    assert.equal(await evaluate('captureCalls'), 0); assert.equal(app.panel.handSessions.busy, false); assert.equal(app.panel.runner.busy, false);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+
+test('checked correction drives the same app/Hands pose and the existing raw checkbox only changes drawing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const parent = process.env.XRB_TEST_ROOT ?? '.artifacts'; await fs.mkdir(parent, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(parent, 'correction-compare-')), core = path.resolve(import.meta.dirname, '../../..'), plugin = path.join(workspace, 'plugins/example');
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Example', type: 'plugin', version: '1.0.0', handCorrection: { version: 1, id: 'clean', label: 'Example correction', module: 'main.js', settingsVersion: 1, filteringPolicy: 'pre-filter', settings: [] } }));
+  await fs.writeFile(path.join(plugin, 'main.js'), `export default {filteringPolicy:'pre-filter',create(){return {process(c){return {version:1,token:c.token,hands:c.hands.map(h=>({id:h.id,handedness:h.handedness,keypoints:h.keypoints.map((p,j)=>j===8?[p[0]+.015,p[1],p[2]]:p),provenance:h.keypoints.map((p,j)=>({kind:j===8?'constrained':'unchanged',reason:'fixture',residualM:null}))}))}},sample(){throw Error('unused')},reset(){},dispose(){}}}};`);
+  const port = await freePort(), app = createServer({ repo: core, workspace, port }), panel = app.panel as any;
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  const live = new LiveHands(handProfile(), 'a'.repeat(64)); panel.liveHands = live;
+  const descriptor = await panel.correctionArtifacts.prepare(core, workspace, { version: 1, selected: { owner: 'workspace:example', id: 'clean' }, settings: {} }, live.envelope.runId, 'core/test', `http://127.0.0.1:${port}`);
+  assert.equal(descriptor.problem, undefined);
+  t.after(async () => { await app.close(); live.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="workspace:example/clean"]')`);
+    await evaluate(`{const select=document.querySelector('[data-correction-selector]');select.value='workspace:example/clean';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.saving==='false' && document.querySelector('#hands-correction-root').dataset.dirty==='false' && [...document.querySelectorAll('.hands-display-check')].some(x=>x.textContent.includes('Raw skeleton'))`)) break; await sleep(30); }
+    const raw = decodeMessage(handsMessage([{ id: 1, at: [0, -.05, .1] }]));
+    const result = await evaluate(`(async()=>{
+      const {handsPage}=await import('/hands.js'), {HandCorrectionLoader}=await import('/sdk/hand-correction-loader.js'), {HandInput}=await import('/sdk/hands.js'), {HandFrameIngress}=await import('/sdk/hand-source.js');
+      const loader=new HandCorrectionLoader(location.origin), descriptor=${JSON.stringify(descriptor)}; await loader.load(descriptor); if(loader.problem)throw Error(loader.problem);
+      const input=new HandInput(), appIngress=new HandFrameIngress(input,'native'), profile={sizeFactor:.8,offsetMm:{x:10,y:0,z:0}};
+      appIngress.profile=(await import('/sdk/hand-profile.js')).handProfile(profile);appIngress.configureCorrection(loader.module,{});
+      const view=handsPage.view;await view.setProfile(profile,{correction:descriptor});view.beginSession({epoch:'comparison',source:{owner:'core',id:'test'}});
+      const toggleRaw=()=>[...document.querySelectorAll('.hands-display-check')].find(x=>x.textContent.includes('Raw skeleton')).querySelector('input').click();toggleRaw();
+      const frame=${JSON.stringify(raw)};
+      for(let seq=1;seq<=18;seq++){const at=performance.now();frame.seq=seq;frame.captureTimeMs=at;frame.hostTimeMs=at+1;view.pushFrame({epoch:'comparison',sequence:seq,frame,capturePageMs:at});appIngress.push('native',frame,at,appIngress.generation,{provider:'core/test',epoch:'comparison',sequence:seq});await new Promise(requestAnimationFrame);}
+      const pair=view.rawComparison, hands=structuredClone(view.currentHands), appHands=appIngress.sample(performance.now());
+      const state={status:view.correctionState.state,visible:view.rawComparisonVisible,pair:pair?structuredClone(pair):null,hands,appHands};
+      toggleRaw();await new Promise(requestAnimationFrame);state.hidden=!view.rawComparisonVisible;state.after=structuredClone(view.currentHands);
+      toggleRaw();window.comparisonFixture={view,appIngress,loader};return state;
+    })()`);
+    assert.equal(result.status, 'active'); assert.equal(result.visible, true); assert.equal(result.hidden, true);
+    assert.deepEqual(result.hands[0].keypoints, result.appHands[0].keypoints);
+    assert.deepEqual(result.after[0].keypoints, result.hands[0].keypoints);
+    assert.ok(Math.abs(result.pair.hands[0].correctedAdjustedKeypoints[8][0] - result.pair.hands[0].rawAdjustedKeypoints[8][0] - .012) < 1e-12);
+    await evaluate(`document.querySelector('[role="tab"][data-tab="post"]').click()`);
+    const picture = await send('Page.captureScreenshot', { format: 'png' }); await fs.writeFile(path.join(parent, 'correction-comparison.png'), Buffer.from(picture.data, 'base64'));
+    assert.equal(await evaluate(`(()=>{comparisonFixture.view.clearSession();comparisonFixture.appIngress.close();comparisonFixture.loader.close();return comparisonFixture.view.rawComparison===null&&!comparisonFixture.view.rawComparisonVisible})()`), true);
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});

@@ -384,15 +384,19 @@ Capture-output validation SHALL require matching source/generation tokens, hand 
 
 ### Requirement: Correction temporal ownership interface
 
-The published plugin interface SHALL assign capture correction/smoothing and separate display-time prediction to the correction plugin through synchronous process/sample operations, plus reset/dispose. Its soft allowance SHALL be 2 ms, not a preemptive guarantee. Publishing this interface SHALL NOT activate correction or substitute SDK filtering for missing plugin temporal behavior.
+Correction modules SHALL declare `owns-smoothing` or `pre-filter`. The former SHALL supply constrained capture smoothing and display prediction, with SDK axis smoothing/prediction skipped. The latter SHALL clean capture joints before SDK filtering/prediction, followed by fixed-length restoration. The soft callback-plus-validation allowance SHALL remain 2 ms and SHALL NOT be described as preemptive.
+
+#### Scenario: Plugin owns temporal behavior
+- **WHEN** an explicitly selected owns-smoothing module processes a capture and is sampled for display
+- **THEN** its validated temporal pose is used without SDK axis filtering or prediction and without advancing capture gesture debounce on sampling
 
 #### Scenario: Capture-only refiner
-- **WHEN** a refiner supplies corrected capture-time joints/provenance/residuals but no temporal adapter
-- **THEN** the interface does not identify it as a complete smoothing/display-prediction plugin and integration remains required follow-up work
+- **WHEN** the existing capture-only refiner is registered for live use
+- **THEN** it is clearly experimental and declares pre-filter rather than being represented as a complete smoothing/display-prediction module
 
 #### Scenario: Existing runtime use
-- **WHEN** an app uses the runtime without an explicitly integrated correction plugin
-- **THEN** the new contract entry alone invokes no callback and changes no existing filtering, prediction, gesture or native-signal behavior
+- **WHEN** correction is Off or no correction has been selected
+- **THEN** no correction callback or capture copy runs and existing filtering, prediction, gestures and native signals remain exactly unchanged
 
 ### Requirement: Recovery independent of tracking rejection
 When reliable current geometry persistently disagrees with the accepted prediction, capture refinement SHALL compare normal tracking with a measurement-initialized recovery using weaker temporal regularization. Both candidates SHALL use the same current eligible measurements and measurement-based score for selection. Prediction disagreement alone SHALL NOT exclude recovery evidence. Output SHALL remain finite and anatomically feasible.
@@ -669,3 +673,161 @@ The offline benchmark SHALL compare raw, unchanged SDK defaults, standalone stab
 #### Scenario: Failed experimental target
 - **WHEN** either recording misses a declared acceptance threshold
 - **THEN** the failed cells and known limitations remain published without relaxing thresholds, suppressing fixtures or promoting the kernel to a live-ready correction plugin
+
+### Requirement: Shared immutable corrected ingress
+
+Explicitly enabled correction SHALL run synchronously once per admitted capture before user size/offset and shared SDK input. It SHALL preserve complete hand identity/order/count, provider scores, native fields and clocks, retaining immutable raw input. Invalid raw hands SHALL NOT become admissible through correction. Empty/stale input SHALL retain existing clearing and grace behavior.
+
+#### Scenario: Corrected capture with nonidentity transform
+- **WHEN** a module returns a valid corrected capture under nonidentity user size/offset
+- **THEN** corrected joints receive the user transform once, provider data remains unchanged and Hands and managed apps consume the same effective skeleton
+
+#### Scenario: Repeated capture and render
+- **WHEN** a capture is repeated or sampled for several renders
+- **THEN** it is not processed twice and samples do not create new acquisition evidence or advance gesture debounce
+
+#### Scenario: Complete hand set
+- **WHEN** more hands arrive than standard drawing supports
+- **THEN** correction retains the complete admitted set rather than silently truncating it to drawing capacity
+
+#### Scenario: Empty or stale source
+- **WHEN** hands disappear or source freshness expires
+- **THEN** correction cannot resurrect old poses or extend existing support/grace deadlines
+
+### Requirement: Fixed lengths after SDK temporal processing
+
+Pre-filter samples SHALL preserve the module's current accepted capture bone lengths, scaled once by user size, after SDK smoothing and prediction. Restoration SHALL follow filtered bone directions without moving the sampled wrist or adding observations. Degenerate directions SHALL use a finite accepted direction, not produce nonfinite geometry.
+
+#### Scenario: Articulating filtered hand
+- **WHEN** capture orientations vary while the module's bone lengths stay fixed and SDK filters/prediction are active
+- **THEN** final sampled bone lengths match those accepted lengths within floating-point tolerance and existing gesture decisions still use capture joints
+
+#### Scenario: Coincident filtered joints
+- **WHEN** a filtered bone direction has zero length
+- **THEN** restoration uses a finite accepted direction and retains the required length without changing acquisition scores
+
+### Requirement: Corrected computed gestures with held-start guards
+
+Computed pinch/grab SHALL use corrected adjusted capture joints with existing capture-count debounce and thresholds. Held provenance on joints required by a computed gesture SHALL prevent that gesture from starting or accumulating start debounce from held evidence alone. Existing native pinch/grab policy and flags SHALL keep their meaning. Sampling SHALL NOT synthesize gesture captures.
+
+#### Scenario: Held fingertip near the thumb
+- **WHEN** a held fingertip would satisfy computed pinch entry over repeated captures
+- **THEN** it cannot initiate pinch, and fresh eligible captures must satisfy normal debounce before pinch can start
+
+#### Scenario: Held finger closes the hand
+- **WHEN** held joints required by curl classification would satisfy computed grab entry
+- **THEN** they cannot initiate computed grab or accumulate its start count
+
+#### Scenario: Native gesture signal
+- **WHEN** provider native gestures are enabled by the existing SDK policy
+- **THEN** their flags retain existing semantics independently of the computed-gesture held guard
+
+### Requirement: Correction reset and safe mode boundaries
+
+Correction and downstream temporal/gesture state SHALL retire on source, epoch, clock discontinuity, identity/handedness retirement, geometry, correction configuration, failure, Stop and disposal boundaries. Reused IDs SHALL NOT inherit prior support/anatomy. Mode transitions SHALL release held interactions without click and fence old mesh poses. Appearance-only edits SHALL NOT reset correction.
+
+#### Scenario: Identity reused after retirement
+- **WHEN** a new hand reuses a retired numeric ID or changes handedness
+- **THEN** no previous correction anatomy, held reference or support history transfers into that hand
+
+#### Scenario: Correction changes during a hold
+- **WHEN** correction is enabled, disabled, replaced or bypassed during interaction
+- **THEN** old holds release without click before the new mode admits input, and old samples/mesh cannot attach to it
+
+#### Scenario: Appearance changes
+- **WHEN** only skeleton appearance changes
+- **THEN** correction state, filters and active holds continue unchanged
+
+### Requirement: Distinct correction outcomes and latched bypass
+
+Solver budget exhaustion SHALL use the best accepted valid result; insufficient measurements SHALL identify bounded held output or explicit unavailability. Throws, returned soft overruns, asynchronous or invalid results SHALL instead bypass the entire capture to current raw input. Three consecutive execution/validation failures SHALL latch correction off until explicit Retry, configuration change or a new run, with existing-style status.
+
+#### Scenario: Solver work limit
+- **WHEN** a solver returns a valid best accepted pose labelled budget-exhausted within the runtime allowance
+- **THEN** that pose is used and is not counted as an execution failure
+
+#### Scenario: Insufficient measurements
+- **WHEN** a module returns an insufficient-measurement held result within grace
+- **THEN** held provenance and original support age remain explicit without failure counting or confidence inflation
+
+#### Scenario: Cold insufficient measurements
+- **WHEN** insufficient measurements have no valid reusable history
+- **THEN** unavailability is labelled separately from module failure and no synthetic supported result is invented
+
+#### Scenario: Exception or invalid output
+- **WHEN** a callback throws, returns late, returns a Promise or supplies invalid output
+- **THEN** the complete frame uses current raw input, old correction state is retired and the execution-failure count advances
+
+#### Scenario: Repeated callback failure
+- **WHEN** three consecutive execution or validation failures occur
+- **THEN** no more module callbacks run until an explicit recovery boundary, raw input continues and saved selection remains intact
+
+### Requirement: Exact gate-only capture correction
+An explicitly invoked gate-only corrector SHALL preserve each admitted provider joint coordinate bit-identically and all provider scores, identities and clocks unchanged. It SHALL NOT apply learned lengths, anatomical reconstruction, model fitting, smoothing or prediction. Supported descendants of a held joint SHALL remain exact current observations unless independently rejected.
+
+#### Scenario: Supported finite provider geometry
+- **WHEN** a provider joint is supported and finite and is not an isolated geometric jump
+- **THEN** its output coordinates are bit-identical to input even if its measured bone length varies or a neighbouring joint is held
+
+#### Scenario: Pure repeated invocation
+- **WHEN** identical immutable input and prior state are supplied twice
+- **THEN** output and next state are identical without modifying caller-owned data or acquisition scores
+
+### Requirement: Gate-only local fault admission
+Gate-only correction SHALL reject unsupported or nonfinite joints and isolated jumps unconfirmed by chain neighbours and the palm. It SHALL reuse shared gating rather than duplicate it. Reliable coherent whole-hand motion SHALL never be gated by absolute displacement or speed. Any recent provider-geometry reference SHALL influence detection only, never output coordinates.
+
+#### Scenario: High-score isolated fingertip teleport
+- **WHEN** a positive-score fingertip jumps while its chain neighbours and palm remain coherent
+- **THEN** its admission is rejected separately from its untouched provider score
+
+#### Scenario: Coherent rigid motion
+- **WHEN** supported whole-hand translation and rotation produce large coordinate displacements
+- **THEN** all otherwise admitted joints pass through exactly without global speed rejection
+
+#### Scenario: Unsupported arbitrary coordinates
+- **WHEN** a zero-score or nonfinite joint replaces a previously supported measurement
+- **THEN** arbitrary coordinates do not affect admission history or become current observation evidence
+
+### Requirement: Gate-only bounded palm-local holds
+Rejected joints SHALL hold their last admitted palm-local position through supported palm motion without extrapolation, using independent original support deadlines and the existing grace bound of at most 400 ms. Available joints SHALL identify observed or held provenance and genuine support references. Recovery SHALL release holds; cold missing history, expired required support or an unsupported wrist SHALL yield explicit unavailability.
+
+#### Scenario: Palm moves while one finger joint is absent
+- **WHEN** a joint loses support and the palm moves within that joint's grace period
+- **THEN** only that joint's held position follows the palm, its support age increases and supported neighbours remain unchanged
+
+#### Scenario: Recovery and expiry
+- **WHEN** rejected evidence becomes admissible or its independent deadline expires
+- **THEN** recovery returns the exact current provider point, while expiry returns explicit unavailability rather than extending a hold or fabricating fresh support
+
+#### Scenario: Retired or stale capture context
+- **WHEN** identity, side, source, epoch, geometry or configuration changes, or a stale capture arrives
+- **THEN** retired history is not reused and stale input cannot refresh evidence or deadlines
+
+### Requirement: Gate-only pre-filter ownership
+The gate-only module SHALL declare pre-filter ownership, leaving subsequent smoothing and prediction to today's SDK. Until the shared ingress registration hook is merged into the default branch it SHALL remain self-contained and benchmark-only, with remaining registration documented. Registration SHALL use that hook rather than introduce another ingress path, change defaults or claim plugin-owned temporal processing.
+
+#### Scenario: Ingress hook is not on the default branch
+- **WHEN** the gate-only experiment is delivered before the reviewed hook is merged
+- **THEN** offline composition is available without live activation, new preset controls or changes to SDK defaults
+
+#### Scenario: Shared hook is available
+- **WHEN** registration is implemented after the hook reaches the default branch
+- **THEN** the module declares pre-filter behavior through the shared hook with its established reset and provenance contract
+
+### Requirement: Visible clean gate audit
+Clean replay SHALL report gated joint-frames over all eligible input joint-frames, unavailable coverage and exact-pass-through checks for every admitted joint. Every gated event on the clean rig recording SHALL identify original sequence, time, hand, joint and reason. The known ring-finger motion at capture sequence 4802 SHALL be inspected explicitly without substituting a replay-local counter for source identity.
+
+#### Scenario: Real articulation resembles a fault
+- **WHEN** clean ring-finger motion at sequence 4802 or any other clean motion is gated
+- **THEN** its reason and effect remain visible as a possible false gate rather than being hidden by aggregate quality or corrected support
+
+### Requirement: Gate-only SDK-relative benchmark acceptance
+Both existing recordings SHALL compare raw, unchanged SDK defaults, gate-only and gate-only followed by SDK defaults on identical clean input and all thirteen existing fault schedules. Reports SHALL retain coverage, every failed target and explicit pass/fail for exactness, gated fraction, capture/display distance, still jitter, angle jumps, pinch, fault peaks/recovery and P95 cost. Missing output SHALL NOT count as zero error.
+
+#### Scenario: Complete matched experiment
+- **WHEN** the gate-only benchmark runs
+- **THEN** reports identify exact revision, fixture hashes, settings, schedules, denominators, all/still joint-group distances, matched angle coverage, thumb-index aperture error and warmed per-input-hand cost
+
+#### Scenario: Acceptance target fails
+- **WHEN** quality exceeds its predeclared SDK-relative margin, pinch aperture P95 exceeds SDK by 0.5 mm, or P95 cost reaches 0.1 ms per hand
+- **THEN** the failure is published without loosening thresholds, suppressing fixtures, modifying SDK defaults or presenting provider-reference distance as physical accuracy

@@ -18,6 +18,8 @@ const joinOwnedWorker = (exe: string, pid: number, birth: string) => new Promise
 export interface SessionDependencies {
   prepare(request: SessionSelectionRequest): ReturnType<typeof prepareHandSession>;
   acquire(): () => void;
+  retireCorrection?(runId: string): void;
+  correction?(prepared: Awaited<ReturnType<typeof prepareHandSession>>, runId: string): Promise<import('../../runtime/src/hand-correction-loader.ts').HandCorrectionDescriptor | null>;
   /** Optional, synchronous gateway allocation; processor startup must use the shared reuse fence. */
   mesh?(prepared: Awaited<ReturnType<typeof prepareHandSession>>): HandMeshRun;
   meshRetirement?: HandMeshRetirement;
@@ -149,6 +151,8 @@ export class HandSessions {
       const prepared = await this.deps.prepare(request);
       if (s.cancelled || this.closed) throw new Error('Hands Start cancelled');
       s.source = prepared.source; s.live = new LiveHands(prepared.profile, prepared.revision, s.id, 'Hands session');
+      if (this.deps.correction) s.live.envelope.correction = await this.deps.correction(prepared, s.id);
+      if (s.cancelled || this.closed) throw new Error('Hands Start cancelled');
       // Allocate only a gateway here. Its processor-start hook enforces the shared reuse fence.
       // Neither a previous optional tree's join nor failure can delay the skeleton worker.
       void this.retireMesh();
@@ -167,7 +171,7 @@ export class HandSessions {
       child.on('close', () => {
         s.launcherClosed = true;
         if (!s.cancelled) { s.cancelled = true; s.token = ''; s.phase = 'failed'; s.reason ||= 'Provider worker exited unexpectedly'; }
-        s.live?.close();
+        s.live?.close(); this.deps.retireCorrection?.(s.id);
         if (this.sessionMesh?.session === s) void this.retireMesh();
         void this.verifyEnded(s);
       });
@@ -212,7 +216,7 @@ export class HandSessions {
       await reservation?.close(); reservation = null; s.preparing = false;
       await this.stop(s, s.cancelled && !s.reason ? '' : (e as Error).message);
       throw new HttpError(409, s.reason || 'Hands Start cancelled');
-    } finally { await reservation?.close(); s.preparing = false; this.finishDrained(s); }
+    } finally { await reservation?.close(); if (s.cancelled) this.deps.retireCorrection?.(s.id); s.preparing = false; this.finishDrained(s); }
   }
   /** Only positive death evidence is durable. Failed checks are shared in-flight, then retired for retry. */
   private verifyEnded(s: Running): Promise<boolean> {
@@ -242,7 +246,7 @@ export class HandSessions {
   private stop(s: Running, reason = ''): Promise<void> {
     s.reason ||= reason;
     if (s.stop) return s.stop;
-    s.cancelled = true; s.token = ''; s.live?.close(); s.reason ||= reason; s.phase = 'stopping';
+    s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';
     const meshCleanup = this.retireMesh();
     const attempt = (async () => {
       const preparingBy = performance.now() + 31000;

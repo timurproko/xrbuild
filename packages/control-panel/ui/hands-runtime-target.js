@@ -3,7 +3,7 @@
 export function handsRuntimeRequests(send) {
   return async (method, body, endpoint = '/api/hands') => {
     const url = new URL(endpoint, 'http://panel.local');
-    if (method === 'GET' && ['/api/hands', '/api/hands/postprocessing'].includes(url.pathname) && !url.searchParams.has('presetId')) {
+    if (method === 'GET' && ['/api/hands', '/api/hands/postprocessing', '/api/hands/correction'].includes(url.pathname) && !url.searchParams.has('presetId')) {
       const target = await send('GET', null, '/api/hands/runtime');
       if (target.presetId) url.searchParams.set('presetId', target.presetId);
       endpoint = `${url.pathname}${url.search}`;
