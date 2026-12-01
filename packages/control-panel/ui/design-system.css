@@ -677,7 +677,5 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 /* Drag-to-reorder tabs: the dragged tab dims and a 2px accent bar marks where it will land. */
 [role="tab"][draggable="true"] { -webkit-user-drag: element; }
 [role="tab"].xrb-tab-dragging { opacity: .45; }
-/* The drop line stands in the gap before or after the tab under the pointer, full tab height minus a small inset. */
-[role="tab"].xrb-tab-drop-before::before, [role="tab"].xrb-tab-drop-after::before { content: ''; position: absolute; top: 9px; bottom: 9px; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 2; }
-[role="tab"].xrb-tab-drop-before::before { left: -7px; }
-[role="tab"].xrb-tab-drop-after::before { right: -7px; }
+/* One drop line, centred in the gap where the dragged tab will land (placed by tab-reorder.js). */
+.xrb-tab-drop-line { position: absolute; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 2; }

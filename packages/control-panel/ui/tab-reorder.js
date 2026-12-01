@@ -34,7 +34,23 @@ export function applyTabOrder(list, order = readOrder(list)) {
 
 export function installTabReorder(root = document) {
   let dragged = null;
-  const clear = () => root.querySelectorAll?.('.xrb-tab-drop-before, .xrb-tab-drop-after').forEach((t) => t.classList.remove('xrb-tab-drop-before', 'xrb-tab-drop-after'));
+  // One drop line, centred in the gap where the tab will land and half the tab text's height.
+  const line = document.createElement('span');
+  line.className = 'xrb-tab-drop-line';
+  line.setAttribute('aria-hidden', 'true');
+  const clear = () => line.remove();
+  const showLine = (tab, where) => {
+    const list = tab.parentElement, tabs = tabsOf(list), at = tabs.indexOf(tab);
+    const neighbour = tabs[where === 'before' ? at - 1 : at + 1];
+    const box = list.getBoundingClientRect(), r = tab.getBoundingClientRect(), n = neighbour?.getBoundingClientRect();
+    const x = where === 'before' ? (n ? (n.right + r.left) / 2 : r.left - 6) : (n ? (r.right + n.left) / 2 : r.right + 6);
+    const height = Math.max(8, Math.round(parseFloat(getComputedStyle(tab).fontSize) || 12));
+    if (getComputedStyle(list).position === 'static') list.style.position = 'relative';
+    line.style.left = `${x - box.left - 1}px`;
+    line.style.top = `${r.top - box.top + (r.height - height) / 2}px`;
+    line.style.height = `${height}px`;
+    if (line.parentElement !== list) list.append(line);
+  };
   const prepare = (list) => {
     for (const tab of tabsOf(list)) if (!tab.draggable) tab.draggable = true;
     if (applyTabOrder(list)) resyncSelection(list);
@@ -61,8 +77,7 @@ export function installTabReorder(root = document) {
     if (!tab) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    clear();
-    if (tab !== dragged) tab.classList.add(`xrb-tab-drop-${side(tab, event)}`);
+    if (tab === dragged) clear(); else showLine(tab, side(tab, event));
   };
   const drop = (event) => {
     const tab = tabAt(event);
