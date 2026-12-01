@@ -1,5 +1,5 @@
 // Switch (toggle): poke anywhere on it to flip it. The knob slides to the new side and the
-// track lights up while on.
+// track lights up while on; while the finger holds the press, the touch ring sits at the knob's centre.
 import * as THREE from 'three';
 import { PokeTarget } from '../index.ts';
 import { Control, placeCursor, sourceOf, touchCursor } from './control.ts';
@@ -64,6 +64,12 @@ export class Switch extends Control {
     this.hover = approach(this.hover, this.enabled ? Math.max(s.proximity, s.mouseOver ? 0.6 : 0) : 0, dt);
     this.refreshTheme();
     placeCursor(this.cursor, this.poke, this.top - this.shown, this.enabled);
+    // Pressed by a finger: the touch ring sits at the knob's centre and rides with it to the new side.
+    if (this.enabled && s.held && s.holder !== -1) {
+      this.cursor.position.set(this.x, 0, this.top - this.shown + 0.0004);
+      this.cursor.scale.setScalar(1);
+      this.cursor.material.opacity = 1;
+    }
     this.fade(dt);
   }
 

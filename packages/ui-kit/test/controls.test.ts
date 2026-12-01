@@ -448,3 +448,17 @@ test('slider: a touch drag sticks to an unsteady finger until it clearly lifts, 
   frame([hand(1, { tip: [0.04, -0.025, top + 0.02] })]);
   assert.equal(got.at(-1)!.type, 'release', 'a clear lift lets go');
 });
+
+test('switch: a finger press puts the touch ring at the knob centre and it rides with the knob', () => {
+  const sw = new Switch('s');
+  const { frame } = board(sw);
+  const top = 0.016;
+  frame([hand(1, { tip: [0.02, 0.005, 0.07] })]);
+  frame([hand(1, { tip: [0.02, 0.005, top - 0.005] })]);
+  assert.equal(sw.isOn, true);
+  for (let i = 0; i < 60; i++) frame([hand(1, { tip: [0.02, 0.005, top - 0.005] })]);
+  const ring = sw.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  const knob = sw.children.find((o) => o !== ring && o.type === 'Group')!;
+  assert.ok(ring.visible);
+  assert.ok(Math.abs(ring.position.x - knob.position.x) < 1e-9 && ring.position.y === 0, 'centred on the knob, not under the fingertip');
+});
