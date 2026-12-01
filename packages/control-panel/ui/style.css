@@ -392,3 +392,8 @@ dialog.ask .log { max-height: 200px; }
 /* Hover like a dropdown: its hover fill (surface-2) around the colour and the same hover line at the edge. */
 .component-color-row button.xrb-swatch.component-color:hover:not(:disabled) { transform: none; border-color: var(--surface-2); outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
 .component-color-row button.xrb-swatch.component-color:focus-visible { transform: none; outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* A settings group heading with an action at its end (Hands: open the Hands module). */
+.component-settings-heading { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.component-settings-heading > h2 { margin: 0; }
+.component-settings-heading > .xrb-icon-button { margin-left: auto; margin-inline-end: -6px; }

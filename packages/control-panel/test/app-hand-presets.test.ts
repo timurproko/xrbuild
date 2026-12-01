@@ -119,3 +119,12 @@ test('the preset badge follows the live mesh state and the log names the tracker
   assert.match(app, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands' \};/);
   assert.match(app, /label\.textContent = logSourceLabel\(source\);/);
 });
+
+test('the Hands heading in an app Settings opens the Hands module on that preset in a new tab', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const hands = await fs.readFile(new URL('../ui/hands.js', import.meta.url), 'utf8');
+  assert.match(app, /<h2>Hands<\/h2><a class="xrb-icon-button" href="\/hands\/\$\{presetId \? `\?preset=\$\{encodeURIComponent\(presetId\)\}` : ''\}" target="_blank" rel="noopener"/);
+  assert.match(hands, /new URLSearchParams\(location\.search\)\.get\('preset'\)/);
+  assert.match(hands, /\/api\/hands\/presets\/selected', \{ method: 'PUT'/);
+  assert.match(hands, /url\.searchParams\.delete\('preset'\); history\.replaceState/);
+});

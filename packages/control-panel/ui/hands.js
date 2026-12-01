@@ -383,6 +383,19 @@ events.addEventListener('plugins-changed', () => { void load(); });
 events.addEventListener('run', () => { void load(); });
 const deliveryTimer = setInterval(() => { if (!writes) void load(); }, 1000);
 addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { event.preventDefault(); event.returnValue = ''; } });
+// Opened from an app's Settings (gear beside Hands): edit that app's preset. The choice becomes the Hands selection
+// once, then the address loses the parameter so a reload does not switch again.
+{
+  const wanted = new URLSearchParams(location.search).get('preset');
+  if (wanted && /^[a-zA-Z0-9-]{1,80}$/.test(wanted)) {
+    try {
+      const list = await (await fetch('/api/hands/presets', { cache: 'no-store' })).json();
+      if (list.selected !== wanted && list.presets?.some(p => p.id === wanted))
+        await fetch('/api/hands/presets/selected', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: wanted, revision: list.revision }) });
+    } catch { /* the page still opens on the current selection */ }
+    const url = new URL(location.href); url.searchParams.delete('preset'); history.replaceState(null, '', url);
+  }
+}
 addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 await load();
 void pageLoading.finish();
