@@ -87,7 +87,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /const packageControl = m && surface === 'build' \? packageAction\(p\)/, 'package controls appear only on Build');
   assert.match(app, /`action-button \$\{danger \? 'danger-solid' : 'primary'\}`/, 'dialog confirmation actions share button dimensions');
   assert.match(app, /const buildSettings = !displaySurface && \(packageFields \|\| publication\) \?/);
-  assert.match(app, /project-workflow-tabs xrb-tabs" role="tablist"[\s\S]*data-surface="display"[\s\S]*>Develop<[\s\S]*data-surface="build"[\s\S]*>Build</);
+  assert.match(app, /project-workflow-tabs xrb-tabs" role="tablist"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /const projectActions =[\s\S]*publishSurface \? ''[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/, 'Folder precedes JSON and Publish omits the folder');
   assert.match(app, /const publicationLink = m \? publicationHeroLink\(p\) : ''[\s\S]*data-surface="publish"[\s\S]*data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/, 'the published URL is rendered once in the workflow tab row, before the Folder/JSON actions');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');

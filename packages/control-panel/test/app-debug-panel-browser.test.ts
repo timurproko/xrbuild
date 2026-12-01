@@ -20,7 +20,7 @@ async function fixture(t: TestContext, mode = 'enabled', realRepo = false) {
   for (const id of ['sample', 'other', 'headset']) {
     const dir = path.join(workspace, 'projects/unsorted', id); await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: id, kind: 'app', entry: 'dist', target: id === 'headset' ? 'webxr' : 'host',
-      ...(id === 'sample' ? { publication: { enabled: true, publisher: 'fixture', slug: id, id: '55555555-5555-4555-8555-555555555555' } } : {}) }));
+      ...(id === 'sample' ? { inputs: ['mouse', 'keyboard', 'hand'], publication: { enabled: true, publisher: 'fixture', slug: id, id: '55555555-5555-4555-8555-555555555555' } } : {}) }));
   }
   if (mode === 'disabled') await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['debug'], settings: {} }));
   const server = createServer({ repo: realRepo ? REPO : repo, workspace, port: await freePort() });
@@ -70,7 +70,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.equal(await evaluate(`import('/debug/tools/cards.mjs').then(x=>x.loadCards('/charts/index.js')).then(()=>true).catch(e=>String(e))`), true);
     await wait(`${ready} || __errors.length>0`);
     assert.deepEqual(await evaluate(`__errors`), [], await evaluate(`document.querySelector('#run-debug-empty').textContent`));
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]')).map(t=>t.textContent.trim())`), ['Develop','Settings','Publish','Build']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]')).map(t=>t.textContent.trim())`), ['Run','Publish','Build']);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
     await wait(`document.querySelector('#run-state').textContent==='Ready'`);
     assert.equal(await evaluate(`document.querySelectorAll('#detail #act-debug').length`), 0);
@@ -83,7 +83,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-tooltip], #run-debug-profile [title]')`), null, 'the profile control has no tooltip');
     assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card-head .app-debug-card-group').length`), 0);
 
-    for (const surface of ['display', 'publish', 'build', 'components']) {
+    for (const surface of ['display', 'publish', 'build']) {
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await wait(`!!document.querySelector('#detail [data-surface="${surface}"][aria-selected="true"]')`);
       assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false, surface);
@@ -470,8 +470,9 @@ test('app Debug profile width and switch position remain stable and compact acro
       assert.equal(current.width, before.width); assert.equal(current.left, before.left); assert.equal(current.switchLeft, before.switchLeft);
       assert.ok(Math.abs(current.textCenter-current.buttonCenter)<1, 'compact profile text is vertically centered');
     }
-    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),h=document.querySelector('.run-debug-heading h2').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect();return Math.abs((g.top-h.bottom)-(p.bottom-g.bottom))<3})()`), 'title-to-widgets spacing matches bottom padding');
-    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect(),s=document.querySelector('#act-debug-enabled').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect(),h=document.querySelector('.run-debug-heading h2').getBoundingClientRect();return Math.abs((b.top-p.top-1)-(g.top-b.bottom))<1&&Math.abs((s.top+s.bottom-b.top-b.bottom)/2)<1&&Math.abs((h.top+h.bottom-b.top-b.bottom)/2)<1})()`), 'switch, dropdown and title share a vertical center with equal space above and before widgets');
+    // The Debug header carries a divider (like Plugins): divider-to-widgets spacing matches the bottom padding.
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),h=document.querySelector('.run-debug-heading').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect();return Math.abs((g.top-h.bottom)-(p.bottom-g.bottom))<3})()`), 'divider-to-widgets spacing matches bottom padding');
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect(),s=document.querySelector('#act-debug-enabled').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect(),h=document.querySelector('.run-debug-heading h2').getBoundingClientRect(),d=document.querySelector('.run-debug-heading').getBoundingClientRect();return Math.abs((b.top-p.top-1)-(d.bottom-b.bottom))<1.5&&Math.abs((s.top+s.bottom-b.top-b.bottom)/2)<1&&Math.abs((h.top+h.bottom-b.top-b.bottom)/2)<1})()`), 'switch, dropdown and title share a vertical center, centred in the divided header');
     await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.dropdown-list .xrb-option-label')).every(s=>s.getBoundingClientRect().height<25)`), 'normal profile labels do not wrap into multiple lines');
     assert.ok(await evaluate(`Math.abs(document.querySelector('.dropdown-list').getBoundingClientRect().right-document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect().right)<1`), 'profile popup aligns to the right edge of its button');
@@ -539,9 +540,9 @@ test('Debug controls stay only in the card header and fresh apps launch with Deb
     assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`),'Debug is off.');
     await evaluate(`document.querySelector('#run-dock button').click()`);await wait(`__launches.length===1&&!document.querySelector('#run-dock button').disabled`);
     assert.equal(await evaluate(`__launches[0].debugPreset`),'none','an unconfigured app explicitly requests no in-app overlay');
-    await evaluate(`document.querySelector('[data-surface="components"]').click()`);await wait(`!!document.querySelector('#settings [name="handPreset"]')`);
-    assert.equal(await evaluate(`!!document.querySelector('#settings-debug-enabled,#settings-debug-preset,#settings .run-debug-controls')`),false);
-    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#settings h2')).every(h=>h.textContent!=='Debug')`));
+    // App settings never carry Debug controls: Debug has its own card.
+    assert.equal(await evaluate(`!!document.querySelector('#settings-debug-enabled,#settings-debug-preset,#settings .run-debug-controls,#component-settings .run-debug-controls')`),false);
+    assert.ok(await evaluate(`Array.from(document.querySelectorAll('#settings h2,#component-settings h2')).every(h=>h.textContent!=='Debug')`));
     await evaluate(`document.querySelector('#act-debug-enabled').click()`);
     assert.equal(await evaluate(`document.querySelector('#act-debug-enabled').checked`),true);
     assert.equal(await evaluate(`document.querySelector('#act-debug').disabled`),false);
@@ -577,8 +578,9 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')` });
     await navigate(server.url, `document.querySelector('#run-debug-empty')?.textContent==='No widgets added.'`);
     assert.deepEqual(await evaluate(`(()=>{const e=document.querySelector('#run-debug-empty'),s=getComputedStyle(e);return {border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`), { border:style.border,align:style.align,font:style.font,padding:style.padding });
-    await evaluate(`document.querySelector('[data-surface=components]').click()`);
-    const handsSpacing = await evaluate(`(()=>{const h=document.querySelector('#settings h2'),tabs=document.querySelector('[data-surface=components]').closest('[role=tablist]');return {gap:h.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom,height:h.getBoundingClientRect().height}})()`);
+    for (let i = 0; i < 100 && !(await evaluate(`!!document.querySelector('#component-settings h2')`)); i++) await sleep(30);
+    // Hands is the first section of the Settings card, under its divider header (as a palette group under its tabs).
+    const handsSpacing = await evaluate(`(()=>{const h=document.querySelector('#component-settings h2'),head=document.querySelector('.component-settings-card .settings-owner-heading');return {gap:h.getBoundingClientRect().top-head.getBoundingClientRect().bottom,height:h.getBoundingClientRect().height}})()`);
     assert.ok(Math.abs(paletteSpacing.first-handsSpacing.gap)<1, JSON.stringify({paletteSpacing,handsSpacing}));
     assert.ok(Math.abs(paletteSpacing.next-handsSpacing.gap)<1, 'Capture has the same section spacing as Hands');
     assert.equal(paletteSpacing.height,handsSpacing.height);

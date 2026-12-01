@@ -685,7 +685,7 @@ test('real browser shows normal embedded workflows after an installed update wit
     await navigate(f.server.url, `!!document.querySelector('.project-workflow-tabs')`);
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     await evaluate(`document.querySelector('.proj[data-id="bundled:sample"]').click()`);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]'),x=>x.textContent)`), ['Develop', 'Publish', 'Build']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.project-workflow-tabs [role="tab"]'),x=>x.textContent)`), ['Run', 'Publish', 'Build']);
     assert.equal(await evaluate(`!!document.querySelector('#bundled-run-settings, #bundled-copy, .bundled-sec, #keep-working-sources')`), false);
     assert.equal(await evaluate(`document.querySelector('.project-hero').textContent.includes('Installed sources changed')`), false);
     assert.equal(await evaluate(`document.querySelector('.proj[data-id="bundled:sample"]').draggable`), true);

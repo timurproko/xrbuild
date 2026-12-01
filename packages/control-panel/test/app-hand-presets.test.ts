@@ -60,10 +60,9 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
   await withBrowser(async ({ navigate, evaluate }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     const show = async (id: string, value: string) => {
-      await navigate(`${f.server.url}?project=${encodeURIComponent(id)}`, `!!document.querySelector('[data-surface="components"]')`);
+      await navigate(`${f.server.url}?project=${encodeURIComponent(id)}`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="${id}"]').click()`);
       await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='${id}'`);
-      await evaluate(`document.querySelector('[data-surface="components"]').click()`);
       await wait(`document.querySelector('[name="handPreset"]')?.value==='${value}'`);
     };
     for (const id of ['plain', 'launcher']) {
