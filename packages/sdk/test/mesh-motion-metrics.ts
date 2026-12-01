@@ -25,7 +25,7 @@ export function summarizeMotion(rows: MotionRow[]) {
     const previous = last.get(row.id);
     if (previous && previous.shown !== row.shown) transitions++;
     if (!row.shown) { if (!start.has(row.id)) start.set(row.id, row.at); longestDropoutMs = Math.max(longestDropoutMs, row.at - start.get(row.id)!); }
-    else start.delete(row.id);
+    else { if (start.has(row.id)) longestDropoutMs = Math.max(longestDropoutMs, row.at - start.get(row.id)!); start.delete(row.id); }
     last.set(row.id, row);
   }
   return { samples: rows.length, unavailableFraction: unavailable.length / rows.length, reasons,

@@ -3,7 +3,7 @@ import type { HandObservations } from './hands.ts';
 
 import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
 /** Standard compensated drawing lifetime, shared by apps, Hands and service defaults. */
-export const MESH_MAX_SOURCE_AGE_MS = MESH_RETENTION_POLICY.maxAgeMs;
+export const MESH_MAX_SOURCE_AGE_MS: number = MESH_RETENTION_POLICY.maxAgeMs;
 /** A viewer may accept older mesh results (slow CPU fits) up to this bound, sent as a frame's `maxAgeMs`. */
 export const MESH_HOLD_LIMIT_MS = 2000;
 export const meshMaxAge = (frame: { maxAgeMs?: number }) => frame.maxAgeMs ?? MESH_MAX_SOURCE_AGE_MS;

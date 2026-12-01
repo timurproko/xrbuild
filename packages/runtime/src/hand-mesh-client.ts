@@ -66,7 +66,7 @@ export class HandMeshClient {
   /**
    * Each hand's latest valid surface with the frame it was fitted for. A result without a hand (a processor that skips
    * a repeated sample, or weak evidence) leaves that hand's surface in place: it is fitted to the current skeleton every
-   * render until its source age passes the hold bound, so processors that answer only some frames never flicker.
+   * render while its original source age and current pose satisfy the shared retention policy.
    */
   private held = new Map<number, { frame: MeshFrame; surface: MeshSurface }>();
   private controller: AbortController | null = null;
@@ -124,7 +124,7 @@ export class HandMeshClient {
     const association = shown.map(h => `${h.id}:${h.handedness}`).sort().join(',');
     if (association !== this.association) { this.association = association; this.invalidate(); }
     const now = this.now(), meshes: MeshDrawSurface[] = [];
-    let drawnFrame: MeshFrame | null = null, expiresAt = -Infinity;
+    let drawnFrame: MeshFrame | null = null, drawUntil = -Infinity, expiresAt = Infinity;
     for (const [id, held] of this.held) {
       const age = this.sourceAge(held.frame);
       // Age comes only from the source sample, never from render or dispatch activity.
@@ -142,8 +142,9 @@ export class HandMeshClient {
       }
       if (!visibility.visible) continue;
       meshes.push({ ...held.surface, ...motion, sourceAgeMs: age });
-      const until = Math.min(now - age + this.maxAgeMs, visibility.excursionAt === null ? Infinity : visibility.excursionAt + this.graceMs);
-      if (until > expiresAt) { drawnFrame = held.frame; expiresAt = until; }
+      const graceUntil = visibility.excursionAt === null ? Infinity : visibility.excursionAt + this.graceMs;
+      const until = Math.min(now - age + this.maxAgeMs, graceUntil);
+      if (until > drawUntil) { drawnFrame = held.frame; drawUntil = until; expiresAt = graceUntil; }
     }
     this.status = meshes.length ? 'Running' : this.configuration?.phase === 'Preparing' ? 'Preparing'
       : this.configuration?.reason ? `Skeleton fallback: ${this.configuration.reason}` : 'Skeleton fallback: mesh not ready or current';

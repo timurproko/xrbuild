@@ -77,6 +77,94 @@ pose change, not anatomical fit/confidence. Large articulation correctly remains
 a detached surface. Explicit nonstandard `setDrawLimits` callers remain supported, but its legacy `carryMs`
 parameter now means pose-checked bounded grace; it can never retain a frozen transform or bypass safety.
 
+## Final paired results and selected bounds
+
+The final contained real-transport run retained the same baseline client snapshot (100 ms / 10 mm / zero carry
+for apps, 500 ms / 20 mm / frozen 250-ms carry for Hands) and exercised the actual new Hands construction.
+The production-construction regression separately drives the app and Hands construction blocks with identical
+clock/transport/poses and asserts identical surfaces, limits, grace transitions and safety fallback. Thus the new
+Hands column also describes the app's shared client policy, not a second preview-only tuning.
+
+| Motion / profile | App before unavailable | Age only | Residual only | Both | Hands before | Shared after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Still / heavy | 2.99% | 2.99% | 0% | 0% | 0% | 0% |
+| Normal / heavy | 0% | 0% | 0% | 0% | 0% | 0% |
+| Fast / heavy | 7.67% | 0.33% | 7.33% | 0% | 0% | 0% |
+| Severe articulation / heavy | 87.33% | 0% | 87.00% | 0.33% | 0% | 75.00% |
+| Still / heavy + omissions | 11.33% | 11.33% | 0% | 0% | 0% | 0% |
+| Normal / heavy + omissions | 10.33% | 6.50% | 0% | 3.67% | 0% | 0% |
+| Fast / heavy + omissions | 13.46% | 3.49% | 6.31% | 3.65% | 0% | 0% |
+| Severe articulation / heavy + omissions | 87.87% | 0.17% | 75.75% | 11.96% | 1.83% | 80.90% |
+| Fast / light solver | 8.47% | 0.66% | 7.81% | 0% | 0% | 0% |
+| Fast / assumed slower stress | 74.17% | 38.67% | 4.67% | 30.67% | 0% | 0.50% |
+
+Rounding can prevent columns adding exactly. The mixed normal baseline also has 0.17% other/transport loss;
+the slower stress has 0.17%. The shared slower fast loss is 0.17% hard residual and 0.33% recovery/grace loss.
+The heavy severe shared loss splits into 71.67% hard residual and 3.33% recovery/grace; mixed severe is
+78.90% residual and 1.99% recovery/grace. No unsafe frozen carry is used to suppress those losses.
+
+Final fast omission supply rates were app-before **17.46%**, Hands-before **19.74%**, shared **19.85%** of
+requested hands. App-before unavailable renders with latest-reply omission were **8.80% of all hand-renders**;
+shared was zero. Omission supply and render loss have different denominators, overlap, and must not be added.
+The plain/light/slower runs supplied all requested hands. Separate all-omitted fixtures yield 100% unavailable;
+seeded-then-omitted regression surfaces still expire, so this does not repair a processor that stops fitting.
+
+| Visible shared geometry | Residual P50 / P95 / P99 / max (mm) | Source age P50 / P95 / P99 / max (ms) |
+| --- | ---: | ---: |
+| Normal / heavy | 2.39 / 4.55 / 4.95 / 5.44 | 51.8 / 70.0 / 86.3 / 87.8 |
+| Fast / heavy | 4.14 / 11.06 / 15.11 / 17.59 | 51.4 / 69.4 / 85.1 / 88.8 |
+| Normal / heavy + omissions | 2.59 / 7.35 / 15.30 / 18.02 | 53.0 / 167.4 / 251.5 / 267.6 |
+| Fast / heavy + omissions | 4.55 / 12.22 / 14.67 / 16.86 | 51.6 / 168.2 / 251.6 / 287.6 |
+| Severe articulation / heavy | 8.15 / 18.20 / 19.59 / 19.67 | 39.2 / 67.3 / 70.6 / 70.6 |
+| Fast / light solver | 4.56 / 12.03 / 14.89 / 17.62 | 53.6 / 85.5 / 90.4 / 104.5 |
+| Fast / assumed slower stress | 8.68 / 15.63 / 17.22 / 18.03 | 118.2 / 184.5 / 219.5 / 251.2 |
+
+Current rigid wrist error was below 1e-9 mm throughout the shared synthetic runs; this is mathematical anchoring,
+not anatomical fit. In the paired final severe-heavy baseline, old Hands reached 117.39 mm residual and 60.08 mm
+wrist detachment; shared max residual was 19.67 mm with no detached frozen surface. Final heavy app fast
+worker round trip P50/P95/P99 was 16.29/22.20/26.25 ms, complete HTTP body 28.2/34.5/40.6 ms. These vary
+between runs: the earlier calibrated baseline above is retained rather than silently replaced. Slower stress
+injects 30–70 ms work with 140-ms tails; its approximately 52–62 ms median worker round trip is an explicit
+assumption, **not measured accelerator performance**.
+
+### Why these values
+
+Replay of the measured heavy HTTP-body distribution uses the actual client/codec/visual at 60/30 Hz with two
+seconds warmup and twenty measured seconds per phase. It does not double-add transport latency. With mixed
+omissions, fast unavailable fractions for hard age caps 150 / 250 / 350 / 500 ms were **6.54 / 1.58 / 0.04 /
+0.04% at 60 Hz**, but **8.25 / 5.75 / 3.58 / 1.83% at 30 Hz**. Still at 30 Hz was **7.92 / 5.33 / 2.83 /
+0%**. The 500-ms candidate is the least permissive tested age ceiling that removes still dropout and keeps
+ordinary moving dropout below two percent at both cadences. Its 30-Hz fast visible residual P50/P95/P99/max was
+2.83/8.16/15.70/19.99 mm, age 66.67/200/400/466.67 ms; residual safety, not age, explains its remaining 1.83%.
+
+The 20-mm hard residual matches the person's accepted preview reference; 15 mm is the stricter recovery limit,
+not permission to show 20-plus-mm geometry for grace. The 75-ms grace covers ordinary short excursions without
+the old 250-ms frozen-pose linger. Hard age and residual always clip grace. The zero-flicker preview stress
+baseline is not an acceptance target when it only stays visible by drawing detached surfaces.
+
+Virtual replay has no independent-joint filtering; fast rigid motion is therefore easier than the actual filtered
+viewport. Lightweight and slower-stress measured distributions were also replayed at 30/60 Hz with omissions;
+all raw rows and summaries remain with the task handoff. No real capture, private model or real-plugin geometry
+was measured here. Ordinary-motion evidence improves substantially, but longer real worker omission bursts,
+unsupported joints or excessive articulation must still fall back. Physical rig confirmation remains necessary.
+
+### Reproduce focused checks
+
+Use an explicit owned proof folder, disposable browser and a locally built contained supervisor. Set
+`XRB_TEST_ROOT` to that proof folder so the tests create no checkout scratch. For legacy comparisons,
+`BASELINE_CLIENT` must be a pre-change client snapshot with its original 100-ms/10-mm defaults frozen and its
+imports resolved to the current compatible codec/motion helper; the wall bench serves that snapshot itself.
+Without `--baseline-client`, the virtual bench reports only the shared policy, never a mislabeled legacy run.
+
+```bash
+node --test packages/sdk/test/hand-mesh-retention.test.ts packages/sdk/test/mesh-motion-metrics.test.ts packages/control-panel/test/hand-mesh-policy.test.ts packages/control-panel/test/hands-sdk.test.ts
+XRB_PROOF_DIR="$PROOF_DIR/wall" XRB_BENCH_BASELINE="$BASELINE_CLIENT" XRB_BENCH_PROFILE=heavy XRB_BENCH_OMISSIONS=mixed node packages/control-panel/test/fixtures/mesh-motion-wall-bench.ts
+node packages/sdk/test/mesh-motion-bench.ts --baseline-client="$BASELINE_CLIENT" --transport="$PROOF_DIR/wall/wall-motion-results.json" --omissions=mixed --out="$PROOF_DIR/replay.json"
+```
+
+The wall bench additionally requires `XRB_TEST_BROWSER` and `XRB_TEST_MESH_SUPERVISOR`; it stops workers,
+its server and the browser on completion/failure. PNGs are synthetic viewport proof only, not a rig recording.
+
 ## Historical 100-ms comparison (not the current policy)
 
 The following measurements predate shared retention. Their old client/scheduler and benchmark revision must be

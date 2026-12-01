@@ -11,6 +11,7 @@ import type { Hand } from '../src/hands.ts';
 import type { Vec3 } from '../src/protocol.ts';
 import { openHand } from './fixtures.ts';
 import { meshMotion } from '../src/hand-mesh-motion.ts';
+import { MESH_RETENTION_POLICY } from '../src/hand-mesh-retention.ts';
 import { summarizeMotion, rejectionReason, percentiles, omitHand, workerDelay, type TimingProfile, type MotionRow } from './mesh-motion-metrics.ts';
 
 export type Motion = 'still' | 'normal' | 'fast' | 'articulation-stress';
@@ -99,14 +100,14 @@ async function main() {
   const arg = (name: string) => process.argv.find(a => a.startsWith(name + '='))?.slice(name.length + 1);
   const output = arg('--out'); if (!output) throw new Error('Explicit --out=<owned task path> required');
   const baseline = arg('--baseline-client');
-  const Before = baseline ? (await import(pathToFileURL(path.resolve(baseline)).href)).HandMeshClient : HandMeshClient;
+  const Before = baseline ? (await import(pathToFileURL(path.resolve(baseline)).href)).HandMeshClient : null;
   const measured = arg('--transport') ? JSON.parse(await fs.readFile(arg('--transport')!, 'utf8')) : null;
   const results = [];
   for (const hz of [60, 30]) for (const motion of ['still', 'normal', 'fast', 'articulation-stress'] as Motion[]) {
     const profile = (arg('--profile') ?? 'heavy') as TimingProfile, omissions = arg('--omissions') ?? 'none';
     const latency = measured?.httpRows?.filter((r: any) => r.policy === 'app-before' && r.motion === motion).map((r: any) => r.bodyMs);
-    for (const policy of legacyPolicies) results.push(await measureRetention(Before, motion, hz, policy, profile, omissions, latency));
-    if (baseline) results.push(await measureRetention(HandMeshClient, motion, hz, { label: 'shared', maxAgeMs: Number(arg('--age') ?? 500), maxResidualM: Number(arg('--residual') ?? .02) }, profile, omissions, latency));
+    if (Before) for (const policy of legacyPolicies) results.push(await measureRetention(Before, motion, hz, policy, profile, omissions, latency));
+    results.push(await measureRetention(HandMeshClient, motion, hz, { label: 'shared', maxAgeMs: MESH_RETENTION_POLICY.maxAgeMs, maxResidualM: MESH_RETENTION_POLICY.maxResidualM }, profile, omissions, latency));
   }
   await fs.writeFile(output, JSON.stringify({ method: 'actual client/codec/visual; virtual clock with measured HTTP body replay or explicitly assumed transport; no scanout/anatomical fit claim', verticesPerHand: surfaceFor(poseAt(0, 'still')).positions.length / 3, results }, null, 2));
   console.log(JSON.stringify(results.map(({ rows, ...summary }) => summary), null, 2));

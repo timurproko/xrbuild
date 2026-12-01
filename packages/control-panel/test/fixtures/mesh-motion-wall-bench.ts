@@ -73,12 +73,12 @@ try {
       window.picture='current-hands';
       HandVisual.prototype.updateMeshes=function(surfaces,panel){
         const at=performance.now(),lists=[...clients.map(c=>{c.observed(v.currentHands.map(h=>h.id));return c.update(v.currentHands,at);}),surfaces];
-        if(recording&&v.currentHands.length===2)for(let i=0;i<3;i++)for(const h of v.currentHands){
+        if(v.currentHands.length===2)for(let i=0;i<3;i++)for(const h of v.currentHands){
           const label=labels[i],s=lists[i].find(m=>m.id===h.id),state=supply[label],latest=state.latest.get(h.id);
           if(s&&!drawn.has(s.positions)){const age=s.sourceAgeMs??0,history=state.history.get(h.id)||[];let best=null,error=Infinity;for(const item of history){const e=Math.abs((at-item.at)-age);if(e<error){best=item;error=e;}}if(best)drawn.set(s.positions,best);}
           const source=s?drawn.get(s.positions):latest,ageMs=source?at-source.at:null,residualM=source?meshMotion(source.pose,h)?.residualM??null:null;
           const attachmentErrorM=s&&source?new THREE.Vector3(...source.pose.keypoints[0]).applyMatrix4(new THREE.Matrix4().fromArray(s.transform)).distanceTo(new THREE.Vector3(...h.keypoints[0])):null;
-          rows.push({at,motion,policy:label,id:h.id,shown:!!s,ageMs,residualM,attachmentErrorM,workerOmitted:state.omitted.get(h.id)??false,reason:s?null:rejectionReason(ageMs,residualM,limits[i].maxAgeMs,limits[i].maxResidualM)});
+          if(recording)rows.push({at,motion,policy:label,id:h.id,shown:!!s,ageMs,residualM,attachmentErrorM,workerOmitted:state.omitted.get(h.id)??false,reason:s?null:rejectionReason(ageMs,residualM,limits[i].maxAgeMs,limits[i].maxResidualM)});
         }
         draw.call(this,lists[labels.indexOf(picture)],panel);
       };
@@ -109,4 +109,9 @@ try {
     console.log(JSON.stringify(summaries, null, 2));
     await evaluate('alive=false;clients.forEach(c=>c.close());v.clearSession();dispatchEvent(new Event("pagehide"))');
   });
-} finally { await Promise.all(runs.map(r => r.stop())); await app.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+} finally {
+  const stopped = await Promise.allSettled(runs.map(r => r.stop()));
+  await app.close(); await fs.rm(workspace, { recursive: true, force: true });
+  const failure = stopped.find(r => r.status === 'rejected');
+  if (failure?.status === 'rejected') throw failure.reason;
+}

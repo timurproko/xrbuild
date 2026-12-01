@@ -18,6 +18,7 @@ test('motion attribution keeps overlapping rules and worker omission independent
   assert.equal(result.unavailableFraction, .5); assert.equal(result.reasons['age-only'], .5);
   assert.equal(result.workerOmittedRenderFraction, 1); assert.equal(result.unavailableWithWorkerOmissionFraction, .5);
   assert.equal(result.visibleResidualMm.p99, 5); assert.equal(result.transitions, 1);
+  assert.equal(summarizeMotion([...rows, { ...rows[0], at: 20 }]).longestDropoutMs, 10, 'a one-render dropout lasts until recovery, not zero milliseconds');
 });
 test('worker profiles and independent omission bursts are deterministic', () => {
   assert.equal(workerDelay(1, 'light'), 1); assert.equal(workerDelay(1, 'heavy'), 1);

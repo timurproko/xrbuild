@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Bounded fresh geometry only
-The path SHALL hold at most one frame in flight and one newest pending frame. Results SHALL pass finite-value, size, index and identity checks. Compensated mesh SHALL obey one shared finite source-age and current-pose residual policy, including bounded hysteresis. Retired epochs/revisions, changed identity, empty/no-hand input and disposal SHALL invalidate mesh immediately. Negotiated configuration generations SHALL fence results and cached topology.
+The path SHALL hold at most one frame in flight and one newest pending frame. Results SHALL pass finite-value, size, index and identity checks. Compensated mesh SHALL obey one shared 500-ms hard source-age and 20-mm hard residual policy, with bounded hysteresis. Retired epochs/revisions, changed identity, empty/no-hand input and disposal SHALL invalidate mesh immediately. Negotiated configuration generations SHALL fence results and cached topology.
 
 #### Scenario: Late or malformed result
 - **WHEN** a result exceeds the shared hard source-age bound, is oversized or invalid, or belongs to another pose epoch
@@ -54,7 +54,7 @@ The SDK mesh client SHALL keep each hand's latest valid surface with its source 
 ## ADDED Requirements
 
 ### Requirement: Bounded mesh visibility hysteresis
-Standard mesh drawing SHALL use one per-hand hysteresis policy in managed apps and Hands. A single soft-limit excursion SHALL NOT drop an already-visible safe mesh. Persistent excursions SHALL fall back within a finite grace period; return SHALL require current valid geometry inside the recovery limits. Grace SHALL never bypass hard age, residual, identity, observation-support or generation checks, or reuse a frozen transform.
+Standard mesh drawing SHALL use one per-hand hysteresis policy in managed apps and Hands. A single soft-limit excursion SHALL NOT drop an already-visible safe mesh. Persistent excursions SHALL fall back within 75 ms; return SHALL require current valid geometry aged at most 400 ms with residual at most 15 mm. Grace SHALL never bypass hard age, residual, identity, observation-support or generation checks, or reuse a frozen transform.
 
 #### Scenario: Brief threshold excursion
 - **WHEN** a visible hand has one late or slightly over-soft-residual render within hard safety bounds, followed by a valid render

@@ -24,14 +24,17 @@ async function fixture(t: TestContext) {
     const request = requests.at(-1)!;
     request.resolve(new Response(encodeMeshResult({ type: 'result', version: 2, runId: 'run', settingsGeneration: 1,
       epoch: request.frame.epoch, sequence: request.frame.sequence, revision: request.frame.revision,
-      meshes: omitted ? [] : [{ id: 1, topology: 'triangle', positions: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) }], ...change }) as BodyInit));
+      meshes: omitted ? [] : [{ id: 1, topology: 'triangle', positions: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) }], ...change }) as BodyInit,
+      { headers: { 'x-app-mesh-state': JSON.stringify({ ...state, drawingGeneration: 1 }) } }));
     await tick(); await tick();
   };
   await tick(); client.observed([1]); update(0); await reply(); assert.equal(update(10).length, 1);
   return { client, requests, hand, update, reply, now: (at: number) => { now = at; } };
 }
 test('protocol and motion limits are aliases of the one immutable policy', () => {
-  assert.ok(Object.isFrozen(policy)); assert.equal(MESH_MAX_SOURCE_AGE_MS, policy.maxAgeMs); assert.equal(MESH_MAX_RESIDUAL_M, policy.maxResidualM);
+  assert.ok(Object.isFrozen(policy));
+  assert.deepEqual(policy, { maxAgeMs: 500, recoverAgeMs: 400, maxResidualM: .020, recoverResidualM: .015, graceMs: 75 });
+  assert.equal(MESH_MAX_SOURCE_AGE_MS, policy.maxAgeMs); assert.equal(MESH_MAX_RESIDUAL_M, policy.maxResidualM);
 });
 test('single slightly over-soft residual stays visible, persistent excursion expires and recovers cleanly', async t => {
   const f = await fixture(t), residual = (policy.recoverResidualM + policy.maxResidualM) / 2;
@@ -43,12 +46,27 @@ test('single slightly over-soft residual stays visible, persistent excursion exp
   assert.equal(f.client.state?.drawingGeneration, null);
   assert.equal(f.update(50 + policy.graceMs).length, 1);
 });
+test('a single late source frame recovers with a newer fit without toggling', async t => {
+  const f = await fixture(t);
+  assert.equal(f.update(policy.recoverAgeMs + 1).length, 1);
+  await f.reply(); // In-flight source at 10 ms, not response receipt time.
+  const surfaces = f.update(policy.recoverAgeMs + 2);
+  assert.equal(surfaces.length, 1); assert.equal(surfaces[0].sourceAgeMs, policy.recoverAgeMs - 8);
+  assert.equal(f.client.state?.drawingGeneration, 1);
+});
 test('source age grace is finite and drawing evidence expires without renders', async t => {
   const f = await fixture(t);
   assert.equal(f.update(policy.recoverAgeMs + 1).length, 1);
-  f.now(policy.recoverAgeMs + policy.graceMs + 2);
+  f.now(policy.recoverAgeMs + 1 + policy.graceMs);
   assert.equal(f.client.state?.drawingGeneration, null, 'paused rendering cannot extend grace evidence');
   assert.equal(f.update(policy.recoverAgeMs + policy.graceMs + 2).length, 0);
+  assert.equal(f.update(policy.maxAgeMs + 1).length, 0);
+});
+test('drawing diagnostics use the same inclusive hard age and exclusive grace boundary as rendering', async t => {
+  const f = await fixture(t);
+  assert.equal(f.update(policy.maxAgeMs).length, 1);
+  assert.equal(f.client.state?.drawingGeneration, 1);
+  f.now(policy.maxAgeMs + .001); assert.equal(f.client.state?.drawingGeneration, null);
   assert.equal(f.update(policy.maxAgeMs + 1).length, 0);
 });
 test('worker omissions preserve source age and never renew grace or stale geometry', async t => {
