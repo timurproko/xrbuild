@@ -3010,7 +3010,8 @@ function renderJobs() {
     tone: tone[jobState(j)],
     title: esc(j.title),
     detail: j.error ? `<span class="${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}">${esc(j.error)}</span>` : '',
-    value: `<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>`,
+    // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
+    value: `${['running', 'queued'].includes(j.state) ? `<button type="button" class="xrb-icon-button job-cancel" data-job-cancel="${j.id}" aria-label="Cancel ${esc(j.title)}" data-tooltip="${esc(j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled')}" ${j.cancellable && !j.cancelling ? '' : 'disabled'}>${iconSvg('close')}</button>` : ''}<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>`,
     note: dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)),
     body: `<details ${j.id === state.openJob ? 'open' : ''} data-job="${j.id}"><summary>output</summary>
         <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
@@ -3020,6 +3021,11 @@ function renderJobs() {
   if (visible) list.scrollTop = atEnd ? list.scrollHeight : scroll;
   state.jobsScroll = visible ? list.scrollTop : scroll;
   state.jobsAtEnd = atEnd;
+  list.querySelectorAll('[data-job-cancel]').forEach((button) => button.addEventListener('click', action(async (event) => {
+    event.stopPropagation();
+    button.disabled = true;
+    await api('POST', `/api/jobs/${button.dataset.jobCancel}/cancel`, {});
+  })));
   list.querySelectorAll('details').forEach((d) => {
     d.addEventListener('toggle', () => { if (d.open) state.openJob = Number(d.dataset.job); });
     installJobLogCopy(d.querySelector('.job-copy'), () => readJobLog(location.origin, state.jobs.get(Number(d.dataset.job))));
@@ -3959,6 +3965,10 @@ function renderProgressDialog() {
   $('#job-progress-view-job').disabled = !!progressError && !job;
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
+  const cancel = $('#job-progress-cancel');
+  cancel.hidden = !running || !job;
+  cancel.disabled = !job?.cancellable || !!job?.cancelling;
+  if (job?.cancelBlocked) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
   $('#job-progress-actions').classList.toggle('is-building', running && !setup);
   $('#job-progress-autoclose').closest('label').hidden = setup;
   if (!setup && job?.state === 'done' && $('#job-progress-autoclose').checked) dialog.close();
@@ -4030,6 +4040,12 @@ $('#job-progress-view-job').addEventListener('click', () => {
   void openJobInActivity(progressJobId);
 });
 $('#job-progress-close').addEventListener('click', () => $('#job-progress').close());
+$('#job-progress-cancel').addEventListener('click', action(async () => {
+  const job = state.jobs.get(progressJobId);
+  if (!job?.cancellable) return;
+  $('#job-progress-cancel').disabled = true;
+  await api('POST', `/api/jobs/${job.id}/cancel`, {});
+}));
 $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').close(); void restartPanel().catch(report); });
 $('#job-progress-retry').addEventListener('click', () => {
   const job = state.jobs.get(progressJobId);
