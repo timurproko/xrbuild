@@ -660,7 +660,7 @@ export class Runtime {
     }
     // Headset joints are already predicted to the frame's display time by the headset.
     const handSampleMs = xr ? now : now + this.displayLatencyMs;
-    this.currentHands = this.hands.sample(handSampleMs);
+    this.currentHands = this.handIngress.sample(handSampleMs);
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
     this.returnControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');

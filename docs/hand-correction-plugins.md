@@ -19,7 +19,13 @@ A module declares `filteringPolicy`, never a user smoothing option:
   then restores accepted capture bone lengths along the filtered directions, preserving the sampled wrist.
 
 Computed gestures use corrected capture joints and capture-count debounce; sampling never advances debounce.
-Native provider gesture policy remains unchanged. Off retains today's complete processing exactly.
+Held thumb/index tips cannot start computed pinch, and held curl/scale dependencies cannot start computed grab;
+these captures clear start debounce rather than accumulating synthetic evidence. Native provider gesture policy
+remains unchanged. Off retains today's complete processing exactly. Apps and Hands call the same ingress sample
+seam before interaction and mesh. In pre-filter mode, final tip/marker aliases are rebuilt after length restoration.
+In owns-smoothing mode, display samples are checked separately (their predicted wrist may move), preserve capture
+age/grace and cannot refresh provider scores/support. A failed sample uses the retained current raw capture after
+safe reset, once, without rerunning process or manufacturing additional gesture captures.
 
 **Required follow-up:** the independently developed `@app/runtime/hand-refiner` / `refineHandStep` currently
 returns corrected capture-time joints, provenance and residuals only. A temporal adapter supplying smoothing,

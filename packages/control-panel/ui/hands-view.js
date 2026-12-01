@@ -135,7 +135,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     grid.material.uniforms.focus.value.copy(controls.target); grid.material.uniforms.fade.value = Math.max(1, camera.position.distanceTo(controls.target) * 2.5);
     if (!frozen) stream.tick();
     panel.update({ mode: 'world', center: panelCentre, scale: 1 }, camera);
-    if (!frozen) { currentHands = stream.active ? input.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
+    if (!frozen) { currentHands = stream.active ? ingress.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
     tests.setActive(stream.active && !recordedSession);
     if (!frozen) interaction.update(sceneHands, 1);
     visual.update(currentHands, panel);

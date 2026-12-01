@@ -1,5 +1,5 @@
 import { launchParameters } from './launch-parameters.ts';
-import { HandInput } from './hands.ts';
+import { HandInput, type Hand } from './hands.ts';
 import { HandCorrectionStage, type CorrectionContext, type CorrectionState } from './hand-correction-stage.ts';
 import type { HandCorrectionModule, CorrectionReset } from './hand-correction.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
@@ -59,8 +59,27 @@ export class HandFrameIngress {
     }
     const prepared = prepareHandFrame(effective, this.profile);
     this.capabilities = prepared.capabilities ?? ALL_CAPABILITIES;
-    this.input.push(prepared, capturePageMs);
+    const corrected = this.correction?.output;
+    if (corrected) this.input.push(prepared, capturePageMs, { policy: this.correction!.policy,
+      held: new Map(corrected.hands.map(h => [h.id, h.provenance.map(p => p.kind === 'held')])) });
+    else this.input.push(prepared, capturePageMs);
     return true;
+  }
+  sample(samplePageMs: number): Hand[] {
+    const hands = this.input.sample(samplePageMs), stage = this.correction;
+    if (!stage?.output || stage.policy !== 'owns-smoothing' || !hands.length) return hands;
+    const sampled = stage.sample(samplePageMs);
+    if (!sampled) {
+      if (stage.raw && stage.captureInput) this.input.push(prepareHandFrame(stage.raw, this.profile), stage.captureInput.capturePageMs);
+      return this.input.sample(samplePageMs);
+    }
+    const prepared = prepareHandFrame(sampled, this.profile);
+    return hands.map(h => {
+      const keypoints = prepared.hands.find(w => w.id === h.id)?.keypoints;
+      if (!keypoints) return h;
+      const a = keypoints[4], b = keypoints[8];
+      return { ...h, keypoints, tip: b, pinchPoint: a.map((v, i) => (v + b[i]) / 2) as Vec3 };
+    });
   }
   reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.input.reset(now); this.capabilities = ALL_CAPABILITIES; }
   close(now = performance.now()): void { this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }

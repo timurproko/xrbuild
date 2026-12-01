@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HandFrameIngress, prepareHandFrame } from '../src/hand-source.ts';
-import { HandInput } from '../src/hands.ts';
+import { HandInput, restoreHandBoneLengths } from '../src/hands.ts';
 import { decodeMessage, type HandsMessage } from '../src/protocol.ts';
 import type { HandCorrectionModule, CorrectionCaptureInput, CorrectionCaptureOutput, CorrectionReset } from '../src/hand-correction.ts';
 import { handsMessage } from './fixtures.ts';
@@ -78,4 +78,61 @@ test('reset failures retire the instance rather than retrying it per capture', (
   ingress.configureCorrection({ create: () => ({ process() { calls++; throw Error('bad'); }, sample() { throw Error('bad'); }, reset() { throw Error('bad reset'); }, dispose() { disposed++; } }) }, {}, () => 0);
   ingress.push('native', wire(1), 16); ingress.push('native', wire(2), 32);
   assert.equal(calls, 1); assert.equal(disposed, 1); assert.equal(ingress.correctionState.state, 'failed');
+});
+test('held joints cannot begin computed pinch or grab and fresh evidence must complete debounce', () => {
+  const f = fixture(c => ({ ...output(c), hands: output(c).hands.map(h => {
+    const keypoints = h.keypoints.map(p => [...p] as [number, number, number]);
+    if (c.token.sequence > 1) keypoints[8] = [...keypoints[4]];
+    return { ...h, keypoints, provenance: h.provenance.map((p, j) => j === 8 && c.token.sequence > 1 ? {
+      ...p, kind: c.token.sequence < 5 ? 'held' as const : 'constrained' as const,
+      ...(c.token.sequence < 5 ? { heldFrom: { sequence: 1, capturePageMs: 16 } } : {}) } : p) };
+  }) }));
+  for (let seq = 1; seq <= 4; seq++) { f.ingress.push('native', wire(seq), seq * 16); assert.equal(f.ingress.sample(seq * 16)[0].pinching, false); }
+  f.ingress.push('native', wire(5), 80); assert.equal(f.ingress.sample(80)[0].pinching, false);
+  for (let i = 0; i < 10; i++) assert.equal(f.ingress.sample(80 + i)[0].pinching, false);
+  f.ingress.push('native', wire(6), 96); assert.equal(f.ingress.sample(96)[0].pinching, true);
+  const input = new HandInput({ nativeGrab: false }); const ingress = new HandFrameIngress(input, 'native');
+  ingress.configureCorrection({ filteringPolicy: 'pre-filter', create: () => ({ process(c) {
+    const result = output(c); return { ...result, hands: result.hands.map(h => ({ ...h, keypoints: h.keypoints.map((p, j) => [8, 12, 16, 20].includes(j) ? h.keypoints[9] : p),
+      provenance: h.provenance.map((p, j) => [8, 12, 16, 20].includes(j) ? { ...p, kind: 'held' as const, heldFrom: { sequence: c.token.sequence, capturePageMs: c.capturePageMs } } : p) })) };
+  }, sample() { throw Error('unused'); }, reset() {}, dispose() {} }) }, {}, () => 0);
+  for (let seq = 1; seq < 5; seq++) { ingress.push('native', wire(seq), seq * 16); assert.equal(ingress.sample(seq * 16)[0].grabbing, false); }
+});
+test('native provider flags retain their meaning even with held computed dependencies', () => {
+  const input = new HandInput({ nativePinch: true }), ingress = new HandFrameIngress(input, 'native');
+  ingress.configureCorrection(fixture().module, {}, () => 0);
+  const raw = wire(); raw.hands[0].pinch[0] = true; raw.hands[0].grabbing = true;
+  ingress.push('native', raw, 16); const h = ingress.sample(16)[0]; assert.ok(h.pinching); assert.ok(h.grabbing);
+});
+test('owns-smoothing uses validated module prediction, not SDK axes, and sample failures latch without repeat capture callbacks', () => {
+  let calls = 0, samples = 0, fail = false;
+  const input = new HandInput(), ingress = new HandFrameIngress(input, 'native'); let capture: CorrectionCaptureInput;
+  ingress.configureCorrection({ filteringPolicy: 'owns-smoothing', create: () => ({ process(c) { calls++; capture = c; return output(c); },
+    sample(r) { samples++; if (fail) throw Error('sample'); return { ...output(capture), samplePageMs: r.samplePageMs, hands: output(capture).hands.map(h => ({ ...h, keypoints: h.keypoints.map(p => [p[0] + .02, p[1], p[2]] as [number, number, number]) })) }; }, reset() {}, dispose() {} }) }, {}, () => 0);
+  ingress.push('native', wire(), 16); const a = ingress.sample(24)[0]; assert.equal(a.keypoints[0][0], wire().hands[0].keypoints[0][0] + .02); assert.equal(a.lastSeen, 16);
+  assert.deepEqual(a.tip, a.keypoints[8]); assert.equal(calls, 1);
+  fail = true;
+  for (let seq = 2; seq <= 4; seq++) {
+    ingress.push('native', wire(seq), seq * 16); const raw = ingress.sample(seq * 16)[0]; assert.deepEqual(raw.rawKeypoints, wire(seq).hands[0].keypoints);
+    const old = samples; ingress.sample(seq * 16 + 1); assert.equal(samples, old);
+  }
+  assert.equal(ingress.correctionState.state, 'failed'); ingress.push('native', wire(5), 80); assert.equal(calls, 4);
+});
+test('pre-filter retains SDK smoothing/prediction and restores every final length including scaled degenerate directions', () => {
+  const f = fixture(); f.ingress.profile.sizeFactor = .7;
+  let last: HandsMessage = wire();
+  for (let seq = 1; seq <= 8; seq++) {
+    last = wire(seq); const angle = seq * .3;
+    last.hands[0].keypoints = last.hands[0].keypoints.map(p => [p[0] * Math.cos(angle) - p[1] * Math.sin(angle) + seq * .03, p[0] * Math.sin(angle) + p[1] * Math.cos(angle), p[2]]);
+    f.ingress.push('native', last, seq * 16);
+    const reference = prepareHandFrame(last, f.ingress.profile).hands[0].keypoints, sampled = f.ingress.sample(seq * 16 + 8)[0];
+    for (let j = 1; j < 21; j++) { const parent = j % 4 === 1 ? 0 : j - 1;
+      const length = (k: typeof reference) => Math.hypot(...k[j].map((v, a) => v - k[parent][a]));
+      assert.ok(Math.abs(length(sampled.keypoints) - length(reference)) < 1e-12);
+    }
+    assert.deepEqual(sampled.tip, sampled.keypoints[8]);
+  }
+  assert.notDeepEqual(f.ingress.sample(136)[0].keypoints[0], prepareHandFrame(last, f.ingress.profile).hands[0].keypoints[0]);
+  const reference = last.hands[0].keypoints, restored = restoreHandBoneLengths(reference.map(() => [0, 0, 0]), reference);
+  assert.ok(restored.flat().every(Number.isFinite)); assert.deepEqual(restored[0], [0, 0, 0]);
 });

@@ -16,10 +16,10 @@
 
 ## 3. Corrected gestures and both filtering policies preserve held-start safety and final sampled bone lengths
 
-- [ ] 3.1 Add correction companion metadata to HandInput without changing its default path; ingress tests assert computed pinch/grab use corrected adjusted capture joints, held dependencies cannot accumulate start debounce, native gesture policy is preserved and repeated samples cannot start gestures.
-- [ ] 3.2 Implement owns-smoothing sample consumption and validation with SDK axis smoothing/prediction skipped; fake temporal-module tests cover moving sampled wrist, tokens, stale samples, age/grace, sample failures and no duplicate processing or gesture capture evidence on raw fallback.
-- [ ] 3.3 Implement pre-filter SDK composition plus parent-first fixed-length restoration after smoothing/prediction, preserving sampled wrist and recomputing positional aliases; ingress tests assert exact lengths under articulation, user scaling, prediction and degenerate filtered directions.
-- [ ] 3.4 Switch apps and Hands to the same correction-aware sampling seam before interaction and mesh; matched-consumer tests compare final poses, gestures and evidence while preserving each consumer's existing mesh policy, and docs explain capture versus sample ownership.
+- [x] 3.1 Add correction companion metadata to HandInput without changing its default path; ingress tests assert computed pinch/grab use corrected adjusted capture joints, held dependencies cannot accumulate start debounce, native gesture policy is preserved and repeated samples cannot start gestures.
+- [x] 3.2 Implement owns-smoothing sample consumption and validation with SDK axis smoothing/prediction skipped; fake temporal-module tests cover moving sampled wrist, tokens, stale samples, age/grace, sample failures and no duplicate processing or gesture capture evidence on raw fallback.
+- [x] 3.3 Implement pre-filter SDK composition plus parent-first fixed-length restoration after smoothing/prediction, preserving sampled wrist and recomputing positional aliases; ingress tests assert exact lengths under articulation, user scaling, prediction and degenerate filtered directions.
+- [x] 3.4 Switch apps and Hands to the same correction-aware sampling seam before interaction and mesh; matched-consumer tests compare final poses, gestures and evidence while preserving each consumer's existing mesh policy, and docs explain capture versus sample ownership.
 
 ## 4. Existing-style correction selection and checked live delivery apply the same preset configuration to Hands and managed apps
 

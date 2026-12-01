@@ -110,7 +110,26 @@ export type HandEvent =
   | { type: 'appear' | 'lost'; hand: Hand }
   | { type: 'pinchstart' | 'pinchend' | 'grabstart' | 'grabend'; hand: Hand };
 
+export interface HandCaptureCorrection {
+  policy: 'pre-filter' | 'owns-smoothing';
+  held: ReadonlyMap<number, readonly boolean[]>;
+}
+const BONE_PARENT = [0, 0, 1, 2, 3, 0, 5, 6, 7, 0, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19];
+/** Preserve the sampled wrist and filtered directions, then restore accepted capture lengths. */
+export function restoreHandBoneLengths(points: Vec3[], reference: readonly Vec3[]): Vec3[] {
+  const out = points.map(p => [...p] as Vec3);
+  for (let j = 1; j < NUM_KEYPOINTS; j++) {
+    const parent = BONE_PARENT[j];
+    const d = points[j].map((v, a) => v - points[parent][a]);
+    const accepted = reference[j].map((v, a) => v - reference[parent][a]);
+    const length = Math.hypot(...accepted), norm = Math.hypot(...d);
+    const direction = norm > 1e-12 ? d.map(v => v / norm) : length > 1e-12 ? accepted.map(v => v / length) : [0, 0, 0];
+    out[j] = direction.map((v, a) => out[parent][a] + v * length) as Vec3;
+  }
+  return out;
+}
 interface Track {
+  correction?: { policy: HandCaptureCorrection['policy']; held: readonly boolean[] };
   id: number;
   handedness: number;
   filters: OneEuro[];
@@ -172,7 +191,7 @@ export class HandInput {
   }
 
   /** Feeds one HANDS message. `capturePageMs` is its capture time on the page clock. */
-  push(msg: HandsMessage, capturePageMs: number): void {
+  push(msg: HandsMessage, capturePageMs: number, correction?: HandCaptureCorrection): void {
     this.newestCapture = Math.max(this.newestCapture, capturePageMs);
     const caps: HandCapabilities = msg.capabilities ?? ALL_CAPABILITIES;
     for (const wire of msg.hands) {
@@ -192,7 +211,9 @@ export class HandInput {
       }
       const raw = wire.keypoints.map((p) => [p[0], p[1], p[2]] as Vec3);
       const track = t;
-      if (this.opts.predictionVelocity === 'window') this.updateWindowVelocity(track, raw, capturePageMs);
+      track.correction = correction ? { policy: correction.policy, held: correction.held.get(wire.id) ?? [] } : undefined;
+      const smoothing = this.opts.smoothing && correction?.policy !== 'owns-smoothing';
+      if (correction?.policy !== 'owns-smoothing' && this.opts.predictionVelocity === 'window') this.updateWindowVelocity(track, raw, capturePageMs);
       track.handedness = wire.handedness;
       track.captureTime = capturePageMs;
       track.confidence = Array.from({ length: NUM_KEYPOINTS }, (_, i) => {
@@ -203,7 +224,7 @@ export class HandInput {
       });
       track.lastSeen = capturePageMs;
       track.raw = raw;
-      if (this.opts.smoothing) {
+      if (smoothing) {
         track.smoothed = raw.map((p, k) => [0, 1, 2].map((a) => track.filters[k * 3 + a].filter(p[a], capturePageMs)) as Vec3);
         if (this.opts.predictionVelocity === 'filter') track.velocity = raw.map((_, k) => [0, 1, 2].map((a) => track.filters[k * 3 + a].velocity) as Vec3);
       } else {
@@ -282,6 +303,7 @@ export class HandInput {
   }
 
   private updateDistancePinch(t: Track): void {
+    if (!t.distancePinch && t.correction && [KP.THUMB_TIP, KP.INDEX_TIP].some(j => t.correction!.held[j])) { t.pinchCount = 0; return; }
     const d = dist(t.raw[KP.THUMB_TIP], t.raw[KP.INDEX_TIP]);
     if (!t.distancePinch) {
       t.pinchCount = d < this.opts.pinchEnterM ? t.pinchCount + 1 : 0;
@@ -293,6 +315,7 @@ export class HandInput {
   }
 
   private updateCurlGrab(t: Track): void {
+    if (!t.curlGrab && t.correction && [0, 5, 9, 13, 17, 8, 12, 16, 20].some(j => t.correction!.held[j])) { t.grabCount = 0; return; }
     const c = fingerCurl(t.raw);
     if (!t.curlGrab) {
       t.grabCount = c < this.opts.grabEnterCurl ? t.grabCount + 1 : 0;
@@ -317,12 +340,14 @@ export class HandInput {
 
   private view(t: Track, displayPageMs: number): Hand {
     const coasting = t.lastSeen < this.newestCapture;
-    const leadMs = this.opts.prediction && !coasting ? Math.min(Math.max(displayPageMs - t.captureTime, 0), this.opts.maxPredictionMs) : 0;
+    const leadMs = this.opts.prediction && t.correction?.policy !== 'owns-smoothing' && !coasting ? Math.min(Math.max(displayPageMs - t.captureTime, 0), this.opts.maxPredictionMs) : 0;
     const k = leadMs / 1000;
-    const keypoints = t.smoothed.map((p, i) => [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k] as Vec3);
+    const filtered = t.smoothed.map((p, i) => [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k] as Vec3);
+    const keypoints = t.correction?.policy === 'pre-filter' ? restoreHandBoneLengths(filtered, t.raw) : filtered;
     const a = keypoints[KP.THUMB_TIP], b = keypoints[KP.INDEX_TIP];
     const { pinchOpenM: open, pinchEnterM: enter } = this.opts;
-    const strength = (open - dist(t.smoothed[KP.THUMB_TIP], t.smoothed[KP.INDEX_TIP])) / (open - enter);
+    const strengthPoints = t.correction ? t.raw : t.smoothed;
+    const strength = (open - dist(strengthPoints[KP.THUMB_TIP], strengthPoints[KP.INDEX_TIP])) / (open - enter);
     return {
       id: t.id,
       handedness: t.handedness === 0 ? 'left' : t.handedness === 1 ? 'right' : 'unknown',
