@@ -10,11 +10,12 @@ const shared = read('design-system.css');
 
 test('activity labels and ordering match the visible actions', () => {
   const html = read('index.html');
-  assert.match(html, /<h2>Debug<\/h2>/);
+  assert.match(html, /id="activity-jobs-tab"[\s\S]*>Jobs<[\s\S]*id="activity-debug-tab"[\s\S]*>Debug<[\s\S]*id="activity-log-tab"[\s\S]*>Log</, 'Debug is the second Activity tab');
   assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);
   assert.doesNotMatch(html, /<h2>Running<\/h2>/);
   assert.ok(html.indexOf('id="activity-jobs-tab"') < html.indexOf('id="activity-log-tab"'));
-  assert.match(app, /e\.key === 'Home' \? 'jobs' : e\.key === 'End' \? 'log'/);
+  assert.match(app, /const ACTIVITY_TABS = \['jobs', 'debug', 'log'\];/);
+  assert.match(app, /e\.key === 'Home' \? 0 : e\.key === 'End' \? n - 1/);
   const browserButton = app.slice(app.indexOf('function headsetButtons')).match(/const button = ([\s\S]*?);\r?\n  const dev/)?.[1];
   assert.ok(browserButton);
   assert.doesNotMatch(browserButton, /title=|data-tooltip=/, 'Browser Run has no tooltip, even when disabled');

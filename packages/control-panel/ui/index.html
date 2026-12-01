@@ -37,18 +37,11 @@
     </section>
 
     <aside id="side" class="xrb-card-stack">
-      <section class="card" id="run-card" hidden>
-        <div class="row settings-owner-heading xrb-card-heading run-debug-heading"><h2>Debug</h2><span class="spacer"></span><span id="run-debug-profile"></span></div>
-        <div id="run-warning" class="warning" hidden></div>
-        <p id="run-note" class="empty-note" hidden></p>
-        <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
-        <div id="run-debug" class="run-debug app-debug-grid"></div>
-        <p id="run-debug-empty" class="empty-note" hidden></p>
-      </section>
       <section class="card activity-card" id="log-card">
         <div class="xrb-tab-toolbar">
         <div class="activity-tabs" role="tablist" aria-label="Activity output">
           <button type="button" class="activity-tab" role="tab" id="activity-jobs-tab" aria-controls="activity-jobs" aria-selected="false" tabindex="-1">Jobs</button>
+          <button type="button" class="activity-tab" role="tab" id="activity-debug-tab" aria-controls="activity-debug" aria-selected="false" tabindex="-1">Debug</button>
           <button type="button" class="activity-tab" role="tab" id="activity-log-tab" aria-controls="activity-log" aria-selected="true">Log</button>
         </div>
         <div class="xrb-tab-toolbar-center">
@@ -68,12 +61,24 @@
         </div>
         <div class="xrb-tab-toolbar-end">
           <span id="activity-log-actions"><button type="button" class="xrb-icon-button log-clear" id="log-clear" title="Clear the log" aria-label="Clear log" aria-disabled="true" data-app-icon="close" hidden></button></span>
+          <!-- The selected app's Debug profile and its enable switch, shown with the Debug tab. -->
+          <span id="activity-debug-actions" hidden><span id="run-debug-profile"></span></span>
           <span id="activity-jobs-actions" hidden><button type="button" class="xrb-icon-button" id="jobs-clear" title="Remove finished jobs from the list" aria-label="Clear jobs" data-app-icon="close" hidden></button></span>
         </div>
         </div>
         <div id="activity-log" role="tabpanel" aria-labelledby="activity-log-tab">
           <div id="run-log" class="console" role="log" aria-live="off" hidden></div>
           <div id="log-empty" class="empty-note">The host log shows here while an app runs.</div>
+        </div>
+        <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden>
+          <div id="run-card" hidden>
+            <div id="run-warning" class="warning" hidden></div>
+            <p id="run-note" class="empty-note" hidden></p>
+            <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
+            <div id="run-debug" class="run-debug app-debug-grid"></div>
+            <p id="run-debug-empty" class="empty-note" hidden></p>
+          </div>
+          <p id="run-debug-none" class="empty-note">Select an app to see its Debug.</p>
         </div>
         <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden>
           <div id="jobs" class="list"></div>

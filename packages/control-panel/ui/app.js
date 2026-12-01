@@ -30,7 +30,7 @@ function fitActivity() {
 }
 addEventListener('resize', fitActivity);
 { const watch = new ResizeObserver(() => requestAnimationFrame(fitActivity));
-  for (const id of ['detail', 'run-card', 'activity-log', 'activity-jobs']) { const el = document.getElementById(id); if (el) watch.observe(el); } }
+  for (const id of ['detail', 'run-card', 'activity-log', 'activity-jobs', 'activity-debug']) { const el = document.getElementById(id); if (el) watch.observe(el); } }
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
@@ -71,7 +71,7 @@ const state = {
   appSettings: { cursor: 'system' },
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
-  activityTab: localStorage.getItem('panel.activityTab') === 'jobs' ? 'jobs' : 'log',
+  activityTab: ['jobs', 'debug'].includes(localStorage.getItem('panel.activityTab')) ? localStorage.getItem('panel.activityTab') : 'log',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
   dashboardScroll: 0,
   fieldErrors: {},
@@ -2689,6 +2689,7 @@ function renderRun() {
   note.classList.toggle('app-error', !!pageError);
   const debugShown = renderDebugCard(project, running);
   $('#run-card').hidden = !debugShown && warn.hidden && note.hidden;
+  $('#run-debug-none').hidden = !$('#run-card').hidden;
   // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
@@ -2753,7 +2754,6 @@ function renderDebugCard(p, running) {
   const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
   debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
   debugView.client?.setPaused?.(!!r?.paused);
-  $('.run-debug-heading').hidden = !resolved;
   const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
   // Status events arrive frequently: do not replace a focused/open dropdown on each update.
   if (profile.dataset.markup !== markup) {
@@ -4027,28 +4027,34 @@ $('#jobs-clear').addEventListener('click', action(async (e) => {
 }));
 
 
-// Keep the log and jobs mounted while switching tabs: output, scroll and open job details survive.
+// Activity tabs in order: Jobs, Debug (the selected app's live widgets), Log.
+const ACTIVITY_TABS = ['jobs', 'debug', 'log'];
+// Keep the log, jobs and debug widgets mounted while switching tabs: output, scroll and open job details survive.
 function selectActivityTab(name, focus = false) {
   if (state.activityTab === 'jobs' && !$('#activity-jobs').hidden) state.jobsScroll = $('#jobs').scrollTop;
   state.activityTab = name;
   localStorage.setItem('panel.activityTab', name);
-  for (const tab of ['log', 'jobs']) {
+  for (const tab of ACTIVITY_TABS) {
     const button = $(`#activity-${tab}-tab`);
     button.setAttribute('aria-selected', String(tab === name));
     button.tabIndex = tab === name ? 0 : -1;
     $(`#activity-${tab}`).hidden = tab !== name;
-    $(`#activity-${tab}-filters`).hidden = tab !== name;
+    const filters = $(`#activity-${tab}-filters`);
+    if (filters) filters.hidden = tab !== name;
     $(`#activity-${tab}-actions`).hidden = tab !== name;
   }
   if (name === 'jobs') $('#jobs').scrollTop = state.jobsAtEnd ? $('#jobs').scrollHeight : (state.jobsScroll ?? 0);
   if (focus) $(`#activity-${name}-tab`).focus();
+  requestAnimationFrame(fitActivity);
 }
-for (const tab of ['log', 'jobs']) {
+for (const tab of ACTIVITY_TABS) {
   $(`#activity-${tab}-tab`).addEventListener('click', () => selectActivityTab(tab));
   $(`#activity-${tab}-tab`).addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    selectActivityTab(e.key === 'Home' ? 'jobs' : e.key === 'End' ? 'log' : tab === 'log' ? 'jobs' : 'log', true);
+    const at = ACTIVITY_TABS.indexOf(tab), n = ACTIVITY_TABS.length;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (at + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
+    selectActivityTab(ACTIVITY_TABS[next], true);
   });
 }
 selectActivityTab(state.activityTab);

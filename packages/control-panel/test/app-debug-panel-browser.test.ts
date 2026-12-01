@@ -49,6 +49,8 @@ async function seedDefaultCards(server: Awaited<ReturnType<typeof fixture>>, car
 test('app Debug header persists across tabs, profiles, reloads and selected-app run states', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    // Debug lives in the Activity card's second tab: open it so its widgets and controls are laid out.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug')` });
     const wait = async (expression: string) => {
       for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(40); }
       assert.fail(expression + ': ' + await evaluate(`JSON.stringify({message:document.querySelector('#run-debug-empty').textContent,selection:document.querySelector('#projects .proj.selected')?.dataset.id,errors:__errors})`));
@@ -92,7 +94,7 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     }
     for (const width of [1280, 720, 420]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-      assert.ok(await evaluate(`{const h=document.querySelector('.run-debug-heading').getBoundingClientRect(),s=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();s.right<=h.right+1&&s.left>=h.left&&s.bottom<=h.bottom+1;}`), `profile stays inside header at ${width}px`);
+      assert.ok(await evaluate(`{const h=document.querySelector('#log-card .xrb-tab-toolbar').getBoundingClientRect(),s=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();s.right<=h.right+1&&s.left>=h.left&&s.bottom<=h.bottom+1;}`), `profile stays inside header at ${width}px`);
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     const choose = async (value: string) => evaluate(`{const toggle=document.querySelector('#act-debug-enabled');if(${JSON.stringify(value)}==='none'){if(toggle.checked)toggle.click();}else{if(!toggle.checked)toggle.click();const s=document.querySelector('#act-debug');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));}}`);
@@ -161,6 +163,8 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
 test('app and Debug pages use the same responsive card grid and quiet idle widgets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    // Debug lives in the Activity card's second tab: open it so its widgets and controls are laid out.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug')` });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
     const layouts: unknown[][] = [];
@@ -378,6 +382,8 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
 test('app Debug switch preserves legacy off choices and uses the editor profile list', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    // Debug lives in the Activity card's second tab: open it so its widgets and controls are laid out.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug')` });
     const wait = async expression => { for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('fixture-seeded')){localStorage.setItem('fixture-seeded','1');localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','none');}` });
     const ready = `!!document.querySelector('#act-debug-enabled') && !!document.querySelector('#run-debug-profile .dropdown-btn')`;
@@ -459,6 +465,8 @@ test('Debug Library refreshes disabled plugin visibility without rewriting saved
 test('app Debug profile width and switch position remain stable and compact across selections', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    // Debug lives in the Activity card's second tab: open it so its widgets and controls are laid out.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug')` });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('#run-debug-profile .xrb-select-fit-options')`);
@@ -471,8 +479,8 @@ test('app Debug profile width and switch position remain stable and compact acro
       assert.ok(Math.abs(current.textCenter-current.buttonCenter)<1, 'compact profile text is vertically centered');
     }
     // The Debug header carries a divider (like Plugins): divider-to-widgets spacing matches the bottom padding.
-    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),h=document.querySelector('.run-debug-heading').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect();return Math.abs((g.top-h.bottom)-(p.bottom-g.bottom))<3})()`), 'divider-to-widgets spacing matches bottom padding');
-    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect(),s=document.querySelector('#act-debug-enabled').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect(),h=document.querySelector('.run-debug-heading h2').getBoundingClientRect(),d=document.querySelector('.run-debug-heading').getBoundingClientRect();return Math.abs((b.top-p.top-1)-(d.bottom-b.bottom))<1.5&&Math.abs((s.top+s.bottom-b.top-b.bottom)/2)<1&&Math.abs((h.top+h.bottom-b.top-b.bottom)/2)<1})()`), 'switch, dropdown and title share a vertical center, centred in the divided header');
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#run-card').getBoundingClientRect(),h=document.querySelector('#log-card .xrb-tab-toolbar').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect();return Math.abs((g.top-h.bottom)-12)<1})()`), 'widgets start one card gap under the Activity tabs, like the Log');
+    assert.ok(await evaluate(`(()=>{const p=document.querySelector('#log-card').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect(),s=document.querySelector('#act-debug-enabled').getBoundingClientRect(),g=document.querySelector('#run-debug').getBoundingClientRect(),h=document.querySelector('#activity-debug-tab').getBoundingClientRect(),d=document.querySelector('#log-card .xrb-tab-toolbar').getBoundingClientRect();return Math.abs((b.top-p.top-1)-(d.bottom-b.bottom))<1.5&&Math.abs((s.top+s.bottom-b.top-b.bottom)/2)<1&&Math.abs((h.top+h.bottom-b.top-b.bottom)/2)<1})()`), 'switch, dropdown and title share a vertical center, centred in the divided header');
     await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.dropdown-list .xrb-option-label')).every(s=>s.getBoundingClientRect().height<25)`), 'normal profile labels do not wrap into multiple lines');
     assert.ok(await evaluate(`Math.abs(document.querySelector('.dropdown-list').getBoundingClientRect().right-document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect().right)<1`), 'profile popup aligns to the right edge of its button');
@@ -480,13 +488,13 @@ test('app Debug profile width and switch position remain stable and compact acro
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
       // Apps intentionally retains a desktop-width shell; constrain this component independently.
       await sleep(160);
-      await evaluate(`document.querySelector('#run-card').style.width='${width-64}px'`);
+      await evaluate(`document.querySelector('#log-card').style.width='${width-64}px'`);
       await sleep(160);
       await evaluate(`import('/design-system.js').then(m=>{m.closeDropdown();document.querySelector('#run-debug-profile .dropdown-btn').click()})`);
-      assert.ok(await evaluate(`(()=>{const h=document.querySelector('.run-debug-heading').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();return b.left>=h.left&&b.right<=h.right+1})()`), `profile stays inside its narrow card at ${width}px`);
+      assert.ok(await evaluate(`(()=>{const h=document.querySelector('#log-card .xrb-tab-toolbar').getBoundingClientRect(),b=document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect();return b.left>=h.left&&b.right<=h.right+1})()`), `profile stays inside its narrow card at ${width}px`);
       assert.ok(await evaluate(`(()=>{const r=document.querySelector('.dropdown-list').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()`), `menu stays inside ${width}px viewport`);
     }
-    await evaluate(`import('/design-system.js').then(m=>{m.closeDropdown();document.querySelector('#run-card').style.removeProperty('width');document.querySelector('#act-debug').append(new Option('W'.repeat(60),'fixture-long'))})`);
+    await evaluate(`import('/design-system.js').then(m=>{m.closeDropdown();document.querySelector('#log-card').style.removeProperty('width');document.querySelector('#act-debug').append(new Option('W'.repeat(60),'fixture-long'))})`);
     await sleep(160);
     assert.ok(await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').getBoundingClientRect().width>innerWidth-16`), 'the desktop shell can contain a field wider than the viewport');
     await evaluate(`document.querySelector('#run-debug-profile .dropdown-btn').click()`);
@@ -892,7 +900,7 @@ for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden whe
     server.hub.send('run', run);
     for (let i = 0; i < 100 && await evaluate(`document.querySelector('#run-warning').hidden`); i++) await sleep(20);
     assert.equal(await evaluate(`document.querySelector('#run-card').hidden`), false);
-    assert.equal(await evaluate(`document.querySelector('.run-debug-heading').hidden`), true);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-profile').childElementCount`), 0, 'no profile controls without the module');
     assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), true);
     assert.match(await evaluate(`document.querySelector('#run-warning').textContent`), /Host needs attention/);
   });

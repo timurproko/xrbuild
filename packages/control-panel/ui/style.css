@@ -360,10 +360,15 @@ dialog.ask .log { max-height: 200px; }
 
 /* Persistent app Debug card with profile selection at the header's right edge. */
 .run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
-/* Settings and Debug cards share the Plugins card header: a full-width divider under the title. */
-.card > .settings-owner-heading.run-debug-heading { height: 43px; min-height: 43px !important; margin-top: -16px; }
+/* The Settings card shares the Plugins card header: a full-width divider under the title. */
 /* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
-#run-card > .settings-owner-heading, .component-settings-card > .settings-owner-heading { margin-bottom: 4px; }
+.component-settings-card > .settings-owner-heading { margin-bottom: 4px; }
+/* Debug, as an Activity tab: its widgets stack like the card's other panels; its profile controls sit in the tab toolbar. */
+#activity-debug, #run-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#run-debug:empty { display: none; }
+#activity-debug .empty-note { margin: 0; }
+/* The switch's edge lines up 19px from the card edge, like the other card header controls. */
+#activity-debug-actions { display: inline-flex; align-items: center; margin-inline-end: 8px; }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: -10px; }
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
