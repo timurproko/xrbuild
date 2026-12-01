@@ -15,6 +15,13 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-log-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.deepEqual(await evaluate(order), ['Debug', 'Log', 'Jobs']);
+    // Dragging far past the strip (no "not allowed" area) drops at the end; far before it, at the start.
+    const dragTo = (id: string, x: string) => evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#${id}'),card=document.querySelector('#log-card').getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:${x},clientY:card.bottom-10};
+      from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));const over=new DragEvent('dragover',at);document.body.dispatchEvent(over);document.body.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));return over.defaultPrevented})()`);
+    assert.equal(await dragTo('activity-debug-tab', 'card.right-10'), true, 'a drop is allowed anywhere while a tab is dragged');
+    assert.deepEqual(await evaluate(order), ['Log', 'Jobs', 'Debug']);
+    await dragTo('activity-debug-tab', '0');
+    assert.deepEqual(await evaluate(order), ['Debug', 'Log', 'Jobs']);
     // Arrow keys follow the visible order.
     await evaluate(`document.querySelector('#activity-log-tab').click();document.querySelector('#activity-log-tab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')`), 'true');

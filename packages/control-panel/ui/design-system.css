@@ -678,7 +678,7 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 [role="tab"][draggable="true"] { -webkit-user-drag: element; }
 [role="tab"].xrb-tab-dragging { opacity: .45; }
 /* The chip under the pointer while a tab is dragged: a raised pill with the tab's label or icon. */
-.xrb-tab-drag-ghost { position: fixed; top: -1000px; left: -1000px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--fg); font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / .35); pointer-events: none; }
+.xrb-tab-drag-ghost { position: fixed; z-index: 2147483647; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--fg); font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / .35); pointer-events: none; }
 .xrb-tab-drag-ghost::after, .xrb-tab-drag-ghost .xrb-tab-indicator { display: none; }
 /* One drop line, centred in the gap where the dragged tab will land (placed by tab-reorder.js). */
 .xrb-tab-drop-line { position: absolute; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 2; }

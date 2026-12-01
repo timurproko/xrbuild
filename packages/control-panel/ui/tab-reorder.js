@@ -62,8 +62,26 @@ export function installTabReorder(root = document) {
     const parent = node.parentElement;
     if (node.getAttribute('role') === 'tab' && parent?.matches('[role="tablist"]')) prepare(parent);
   };
-  const side = (tab, event) => { const r = tab.getBoundingClientRect(); return event.clientX < r.left + r.width / 2 ? 'before' : 'after'; };
-  const tabAt = (event) => { const tab = event.target.closest?.('[role="tab"]'); return tab && dragged && tab.parentElement === dragged.parentElement ? tab : null; };
+  /**
+   * Where a drop lands, from the pointer's x alone: anywhere on the page counts, so dragging past the last tab
+   * puts it last and past the first puts it first; there is no "not allowed" area while a tab is dragged.
+   */
+  const slotAt = (event) => {
+    const tabs = tabsOf(dragged.parentElement), x = event.clientX;
+    const rects = tabs.map((tab) => tab.getBoundingClientRect());
+    if (x <= rects[0].left) return { tab: tabs[0], where: 'before' };
+    for (let i = 0; i < tabs.length; i++) {
+      const r = rects[i];
+      if (x <= r.right) return { tab: tabs[i], where: x < r.left + r.width / 2 ? 'before' : 'after' };
+      if (i + 1 < tabs.length && x < rects[i + 1].left) return { tab: tabs[i], where: 'after' };
+    }
+    return { tab: tabs.at(-1), where: 'after' };
+  };
+  /** Dropping right beside itself (or on itself) leaves the tab where it is. */
+  const unchanged = ({ tab, where }) => {
+    const tabs = tabsOf(tab.parentElement), at = tabs.indexOf(tab);
+    return tab === dragged || tabs[where === 'before' ? at - 1 : at + 1] === dragged;
+  };
   const start = (event) => {
     const tab = event.target.closest?.('[role="tab"]');
     if (!tab || !tab.parentElement?.matches('[role="tablist"]') || tabsOf(tab.parentElement).length < 2) return;
@@ -75,6 +93,9 @@ export function installTabReorder(root = document) {
     ghost.className = 'xrb-tab-drag-ghost';
     for (const child of tab.childNodes) ghost.append(child.cloneNode(true));
     ghost.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+    // Rendered on screen at the pointer for the snapshot (an off-screen element is not always captured); removed at once.
+    ghost.style.left = `${event.clientX}px`;
+    ghost.style.top = `${event.clientY}px`;
     document.body.append(ghost);
     const box = ghost.getBoundingClientRect();
     event.dataTransfer.setDragImage?.(ghost, box.width / 2, box.height / 2);
@@ -82,22 +103,19 @@ export function installTabReorder(root = document) {
     requestAnimationFrame(() => tab.classList.add('xrb-tab-dragging'));
   };
   const over = (event) => {
-    const tab = tabAt(event);
-    if (!tab) return;
+    if (!dragged) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    const where = side(tab, event), tabs = tabsOf(tab.parentElement), at = tabs.indexOf(tab);
+    const slot = slotAt(event);
     // No line where dropping would leave the tab in place: on itself, or in the gap right beside it.
-    const unchanged = tab === dragged || tabs[where === 'before' ? at - 1 : at + 1] === dragged;
-    if (unchanged) clear(); else showLine(tab, where);
+    if (unchanged(slot)) clear(); else showLine(slot.tab, slot.where);
   };
   const drop = (event) => {
-    const tab = tabAt(event);
-    if (!tab) return;
+    if (!dragged) return;
     event.preventDefault();
-    const list = tab.parentElement;
-    if (tab !== dragged) {
-      list.insertBefore(dragged, side(tab, event) === 'before' ? tab : tab.nextSibling);
+    const slot = slotAt(event), { tab } = slot, list = tab.parentElement;
+    if (!unchanged(slot)) {
+      list.insertBefore(dragged, slot.where === 'before' ? tab : tab.nextSibling);
       saveOrder(list);
       list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
       resyncSelection(list);
