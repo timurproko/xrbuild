@@ -25,6 +25,14 @@ const joints = forwardHandKinematics(neutralRefinerPose(), defaultHandAnatomy(),
 
 Coordinates and lengths are panel metres; angles are radians. Palm quaternions are `[x,y,z,w]`.
 The canonical right hand has fingers along +Y and thumb toward -X; left hands reflect local X before palm rotation.
+Positive flexion bends toward local **-Z (palmward)** on both sides, not +Z (dorsal). This intentionally corrects
+older opt-in FK output; discard in-memory refiner state when switching implementations. The native ABI labels
+0 left / 1 right in panel +X right, +Y up, +Z toward the viewer. The synthetic provider authors left thumb/index
+at +X and reflects only X for right; the WebXR adapter preserves labels through proper rotation/translation,
+not reflection. These agree with the existing mirror, not a label swap. The synthetic provider's poses are
+planar, so they establish chirality/mirroring, not measured curl direction. Independent bilateral tests copy
+its authored points and add anatomical palmward curls without using refiner FK; both recordings contain only
+right-labelled hands and are not evidence of measured left-hand tracking accuracy.
 The wrist plus palm rotation plus four angles per finger give 26 degrees of freedom. Thumb CMC opposition has
 its own broad range; non-thumb angles are spread/MCP/PIP/DIP. Fixed base offsets and three finger segments
 make all 20 output bones exact to floating-point precision. Limits are operational, not clinical anatomy.
@@ -56,12 +64,57 @@ They do not integrate velocity; stored unsupported velocity decays with an 80 ms
 capture cadence. Positive-score rejected measurements cannot refresh support. Each parameter forgets expired
 articulation at its original grace deadline; later palm loss cannot renew it.
 
-Anatomy uses one robust bounded scale seed from long palm dimensions and finger-chain ratios; shifts below their
-robust dimension disagreement keep unit-scale defaults rather than freezing single-frame noise. It then requires
-at least 12 fully supported stable samples
-spanning 500 ms, at most 1.5% relative median absolute dimension deviation, to personalize all 20 lengths.
-Accepted anatomy is frozen until reset; unsupported/noisy samples never relearn it. Calibration may introduce a
-one-time geometry change. High native scores cannot reveal inaccessible camera truth or hidden provider prediction.
+Anatomy starts from a bounded robust scale fallback, then learns measured palm offsets and individual segment
+proportions independently from raw observations, not the fitted small template. Each dimension needs finite
+endpoints scoring at least 0.35 and a finite length in the broad garbage-safety range 3..400 mm; palm offsets
+also need a non-collinear wrist plus at least three finger bases. There is no template-proportion/anthropometric
+ratio gate. Zero-score/held coordinates never contribute. Independent raw-to-raw robust rigid palm alignment
+rejects isolated jumps and translated digits before calibration admission; a model-length disagreement alone
+cannot veto learning the larger dimension needed to escape an undersized model. `admittedDimensions` is separate
+from fitted observation support. Rejected coordinates are never stored as calibration measurements.
+Evidence is bounded to 64 samples over 600 ms, at most one every 8 ms; missing fingers do not clear other progress.
+An early seed needs four samples spanning 50 ms, MAD at most max(2 mm, 8%); final acceptance needs eight spanning
+150 ms, MAD at most max(1 mm, 3%). At least 75% of samples and the current sample must be within three MAD-gate
+widths of the median. Palm-vector dispersion is checked too. A single outlier neither freezes size nor clears
+unrelated evidence. Unseen dimensions continue learning; finalized dimensions can be re-estimated only through
+sustained acceptance. A scalar **median** or sustained palm-base **direction** discrepancy of at least max(2 mm, 8%) needs eight consistent admitted samples
+spanning 250 ms, gaps at most 150 ms, a current inlier within 75 ms and a 1-s per-dimension cooldown. The median
+trigger prevents noise's upper tail alone from causing growth. Palm direction compares vectors at the active
+radius, independent of length; at least 75% of inliers must project beyond the discrepancy threshold toward the
+median direction. Thus equal-length wrong-direction bases can recover without turning radial noise into a
+vector trigger. Samples favor the best endpoint-support band
+(top-quartile quality minus 0.1); the target is its consistent length upper quartile, not a single maximum.
+Re-estimation changes length/base displacement at most 25% of the active length per event. Initial seed/final
+refinement allows at most 50% per event and a separate 100-ms cooldown, so varied hands can seed early without
+an arbitrary one-window jump. Residual differences below the 2-mm/8% initial trigger can remain, except that
+an already-authorized multi-step shrink may finish its target inside this trigger deadband.
+
+A robust good-support final window (quality at least 0.65) protects its measured high-water length. Shrink cannot
+cross that high-water value, and re-estimated shrink additionally needs twelve consistent samples spanning
+500 ms, quality at least 0.65 and an initial 0.1 quality improvement over the pre-correction acceptance.
+An accepted shrink target retains that baseline across bounded steps; every continuation still needs fresh
+sustained evidence consistent with the same target, quality within 0.05 of its accepted evidence, cooldown and
+high-water protection. Updating the current quality cannot demand an impossible further confidence increase
+at each step. The pending authorization retires on completion or a superseding accepted radial correction. This can correct an
+unprotected lower-quality overestimate but cannot shrink a longer good-support measurement merely because a
+later view looks shorter. Best support and robust upper length are only **foreshortening proxies**: panel joints
+supply no optical-view/occlusion truth, and a confidently biased measurement can still protect a wrong length.
+
+A radial-shrink veto (protected length or insufficient shrink evidence/quality) does not veto an independently
+admitted palm direction. All five bases, including thumb, can rotate through bounded direction-only steps at
+their unchanged active radius. Such an event preserves radial quality, high-water and pending shrink
+authorization; it cannot promote directional confidence into a new radial baseline. Direction consistency,
+sustained evidence, cooldown and velocity/prior resets still apply. Later genuinely stronger radial evidence
+can therefore authorize shrink where no protected longer measurement forbids it.
+`state.calibrated` means all 20 dimensions finalized, not that a partial hand has learned nothing.
+`calibrationDiagnostics` exposes revision, accepted update capture time (null otherwise), seeded/finalized/changed
+dimension indices, stages, admission and sample counts. Each accepted event's `updates` includes kind, dimension,
+old/new length and base vector, measured versus accepted target length, direction-only decision, shrink authorization baseline, evidence count, inlier span and quality. Dimensions use bone order (joint index
+minus one). Every active anatomy change increments revision; active lengths stay fixed between accepted events.
+Stage-only acceptance can retain the same revision and old/new value; it still has explicit evidence diagnostics.
+Updates refit the current geometry, omit old-anatomy priors, clear affected velocities and restart noise innovations
+without changing provider scores or refreshing unsupported observations. Calibration transitions can cause jumps;
+whole-track CV includes them. High scores cannot reveal inaccessible camera truth or hidden provider prediction.
 
 `limits:false` disables angle clipping in the transition, `constrainRefinerPose(pose, false)`, and
 `forwardHandKinematics(pose, anatomy, side, {limits:false})`. Mode changes reset state. Default wide bounds are
@@ -113,7 +166,7 @@ to disable it or `temporalPrior:false` to disable prediction regularization inde
 grace expiry. No typical/mean-pose penalty is added in either mode. Expired unsupported finger parameters forget
 old articulation whether the palm is supported or held; a later palm dropout never restarts their older deadlines.
 Whole-palm fallback does not extrapolate motion or refresh support, and expires on the original palm deadline.
-Calibration skips the shape penalty for its one-time anatomy transition. Palm cupping, axial skin twist and contact
+An accepted anatomy change skips old-anatomy shape and prediction penalties for that capture. Palm cupping, axial skin twist and contact
 are not observable/recoverable from this compact skeleton; residuals expose model mismatch instead of inventing support.
 
 ```ts

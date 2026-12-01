@@ -9,7 +9,7 @@ From the repository root, with Node 22+ (no app/native build):
 ```sh
 node packages/sdk/test/stability-bench.ts --json results.json
 node packages/sdk/test/stability-bench.ts packages/sdk/test/data/touch-2026-10-09.hands --seed 9 --lead 0 --drops 2,5 --json -
-node --test packages/sdk/test/stability.test.ts packages/sdk/test/stability-faults.test.ts packages/sdk/test/stability-bench.test.ts packages/sdk/test/hand-signal.test.ts
+node --test packages/sdk/test/stability.test.ts packages/sdk/test/stability-faults.test.ts packages/sdk/test/stability-bench.test.ts packages/sdk/test/hand-signal.test.ts packages/sdk/test/provider-distances.test.ts
 ```
 
 The first command prints tables and writes JSON to the requested disposable path. Use an external scratch folder for results; do not commit generated output. `--json -` emits only JSON on stdout, while errors go to stderr and exit nonzero. Without `--json`, the CLI only prints tables. It defaults to exactly the two named existing fixtures. `--help` lists options; invalid/duplicate flags fail. JSON carries a schema version, fixture basename/SHA-256/frame count, seed, effective SDK options, thresholds, units, sample coverage, per-track/per-bone values and every fault schedule/result. Distances in JSON are metres; readable tables convert them to millimetres and CV to percent. Missing/unsupported and degenerate counts remain in JSON.
@@ -18,10 +18,34 @@ The first command prints tables and writes JSON to the requested disposable path
 
 - Still jitter follows `packages/sdk/test/replay.ts`: index-tip second-difference RMS, `|c - 2b + a|`, over triples spanning at most 50 ms whose newest recorded tip speed is below 0.03 m/s. It is not a standard deviation or frame-rate-independent acceleration metric.
 - Display-time lag error follows that replay definition too: shown index tip versus the interpolated recorded tip at capture time plus a 30 ms default lead. There is no interpolation outside the track or across gaps over 50 ms. Raw holds the capture coordinates; SDK filters and predicts. RMS/P95 are distances, not latency estimates in milliseconds.
+- Capture-reference distance additionally samples each variant at the **same capture time** (zero display lead),
+  independently from the 30-ms-lead display run. All/still RMS, P95 and six joint-group distances use untouched
+  provider support and finite coordinates, not fitted support: a displaced or held output cannot hide itself.
+  Still capture distances use the same newest index-tip speed and <=50-ms triple gate, within continuous tracks.
+  Missing outputs increment explicit eligible/missing denominators; empty measured sets stay null. These provider
+  coordinates are not physical ground truth. The SDK's capture sample retains its actual smoothing behavior.
+- Refiner anatomy diagnostics travel separately from acquisition evidence. JSON reports fallback/partial/finalized
+  hand-frame counts, accepted update times/revisions/dimensions, and bone CV after splitting tracks at active
+  anatomy revisions. Whole-track bone CV still includes calibration transitions. SDK-composed output can vary
+  bone lengths even with an unchanged anatomy revision; neither CV proves physical accuracy.
 - Bone variation is population standard deviation divided by mean length, computed separately for every continuous hand track and each of the canonical 20 edges (wrist to base plus three finger segments). Only finite, supported, nonzero bones enter CV; unsupported/degenerate counts are explicit. A new ID, handedness change, disappearance, clock reversal or gap over 50 ms splits tracks, so different anatomies cannot inflate one CV. Median/worst summaries do not replace the per-bone results.
 - Joint-angle discontinuities cover the 15 internal finger bends. A jump exceeds `20 degrees + speed * dt / min adjacent bone length` (radians), capped at pi. Speed is the median displacement speed of supported wrist/finger bases, with at least three anchors. This deliberately cannot explain a fingertip spike by that fingertip's own speed. Counts, eligible transitions, magnitude P95/max, excess, unsupported/degenerate counts and speed statistics are reported. This is a heuristic, not an anatomical angle limit: fast articulation can still be flagged.
 
 All sample counts/coverage are explicit. Empty measured sets are null, never convincing zeroes. Bone/angle histories do not cross identity/gap boundaries. Legacy fingertip metrics retain the existing replay's exact track-by-ID semantics for comparability.
+
+Provider-convention and causal recording regressions can be run separately:
+
+```sh
+node --test packages/runtime/test/hand-refiner-convention.test.ts packages/runtime/test/hand-refiner-calibration.test.ts packages/runtime/test/hand-refiner-recordings.test.ts
+```
+
+The recording tests preserve clocks/identities/scores, omit invalid refiner score-domain frames without clamping,
+assert meaningful measured-seed coverage and check clean still group RMS against explicit bounds. They are
+acceptance tests, not proof that arbitrary provider joints are anatomical truth; a failing bound remains visible.
+The unchanged post-seed still-group RMS bounds are wrist 10, MCP 8, thumb/PIP/DIP 12 and tips 15 mm. With kernel
+`04fdead`, touch passes but rig fails: wrist 12.078, MCP 8.862, thumb 15.107, PIP 15.521, DIP 5.834 and tips
+9.390 mm. The maintainer explicitly accepted publication of measured failures instead of loosening this test.
+This remains an unresolved model/calibration quality gap, not a successful recording-accuracy acceptance.
 
 ## Adding a comparison variant
 
