@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handDrawing, type HandDrawing } from '../../runtime/src/hand-profile-control.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
+import { correctionChoice } from './hand-correction-state.ts';
 import { HttpError } from './http.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 import type { HandsState } from './hands-state.ts';
@@ -17,17 +18,17 @@ export class HandsRunOverrides {
   drawing: HandDrawing = { skeleton: true, mesh: true, meshStyle: null };
   readonly live: LiveHands;
   readonly context: HandsRunContext;
-  constructor(live: LiveHands, provider: HandProviderKey | null, postprocessing: unknown, context: HandsRunContext) {
+  constructor(live: LiveHands, provider: HandProviderKey | null, postprocessing: unknown, context: HandsRunContext, correction?: unknown) {
     this.live = live; this.context = structuredClone(context);
     this.id = `run:${live.envelope.runId}`;
     const profile = structuredClone(live.envelope.profile);
     this.state = { exists: true, provider: structuredClone(provider), revision: live.envelope.revision,
-      profile, raw: { ...profile, postprocessing: structuredClone(meshChoice(postprocessing)) } };
+      profile, raw: { ...profile, postprocessing: structuredClone(meshChoice(postprocessing)), correction: structuredClone(correctionChoice(correction)) } };
   }
   read() {
     const state = structuredClone(this.state);
     return { id: this.id, name: this.context.presetName, provider: state.provider, profile: state.profile,
-      postprocessing: state.raw.postprocessing as MeshChoice, missing: false, state };
+      postprocessing: state.raw.postprocessing as MeshChoice, correction: correctionChoice(state.raw.correction), missing: false, state };
   }
   write(revision: unknown, update: (state: HandsState) => Record<string, unknown>): HandsState {
     if (revision !== this.state.revision) throw new HttpError(409, 'Running Hands changed; reload before applying');

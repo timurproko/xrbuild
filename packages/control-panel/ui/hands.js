@@ -99,7 +99,7 @@ async function load(discard = false) {
       // A run boundary always retires its drafts. They must never leak into an idle preset or another app.
       if (snapshot.runtime || data.runtime) { await reloadPreset(data); return; }
       // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
-      if (!sourceEdit && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
+      if (!sourceEdit && $('hands-correction-root').dataset.dirty !== 'true' && $('hands-correction-root').dataset.saving !== 'true' && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
       return;
     }
     const drawingChanged = data.runtime && JSON.stringify(snapshot?.drawing) !== JSON.stringify(data.drawing);
@@ -245,9 +245,9 @@ const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setVi
 // Display (viewer toolbar): show or hide the skeleton and the active mesh layer in the view only; remembered per browser.
 const displayValue = () => { try { return JSON.parse($('hands-display-options').value); } catch { return ['skeleton', 'mesh']; } };
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
-const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); };
+const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw') }); };
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
-let displayLayer, displayActivity = null, displayTracking = null;
+let displayLayer, displayCorrection = null, displayActivity = null, displayTracking = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
@@ -257,7 +257,7 @@ const renderDisplayChoices = () => {
   // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
   const value = displayValue();
-  const groups = [['Skeleton', [['skeleton', skeletonName(), true]]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
+  const groups = [['Skeleton', [['skeleton', skeletonName(), true], ...(displayCorrection ? [['raw', 'Raw skeleton', true]] : [])]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
   const root = $('hands-display-choices'); root.replaceChildren();
   let shown = 0, on = 0;
   for (const [heading, choices] of groups) {
@@ -275,7 +275,7 @@ const renderDisplayChoices = () => {
       pill.append(box, name);
       // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
       // keeps one width as states come and go.
-      const badge = choice === 'mesh' ? displayActivity : displayTracking;
+      const badge = choice === 'mesh' ? displayActivity : choice === 'raw' ? null : displayTracking;
       { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
       root.append(pill);
     }
@@ -292,6 +292,18 @@ const showLayer = layer => {
   renderDisplayChoices();
 };
 renderDisplayChoices();
+const correctionRequest = async (method, body, suffix = '') => {
+  const result = await request(method, body, `/api/hands/correction${suffix}`);
+  if (method !== 'GET' && session.active) await session.refreshProfile();
+  return result;
+};
+const correction = mountHandsPostprocessing($('hands-correction-root'), {
+  correction: true,
+  onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(displayCorrection)) return; displayCorrection = layer; renderDisplayChoices(); },
+  load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
+  save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
+  serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
+});
 const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
   load: presetId => request('GET', null, presetId ? `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}` : '/api/hands/postprocessing'),
   save: body => request('PUT', body, '/api/hands/postprocessing'),
@@ -307,6 +319,8 @@ const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), 
 async function reloadPreset(data = null) {
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
+  const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
+  correction.refresh(correctionData, { discard: true });
   snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
   renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
   closeColorPopover(); refreshDrawing(next);
@@ -318,11 +332,12 @@ async function reloadPreset(data = null) {
   if (tabBar) presetsMenu = mountHandsPresets(tabBar, [
     { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
     { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
+    { id: 'correction', get: () => correction?.presetReady ? correction : null },
   ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
     onSelected: () => reloadPreset(), beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
-    if (sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
+    if ($('hands-correction-root').dataset.dirty === 'true' || $('hands-correction-root').dataset.saving === 'true' || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
   } }); }
 // The viewer's own side of the mesh stream: whether it got the stream address and whether its connection works.
 { let lastMesh = '';
@@ -333,7 +348,8 @@ async function reloadPreset(data = null) {
     if (text !== lastMesh) { lastMesh = text; handsLog(text, { source: 'mesh', level: /fallback|unavailable|refused|failed/i.test(text) ? 'warn' : '' }); }
   }, 1000); }
 // The Post-process tab stays in place; with no post-processing plugin it shows a short empty note.
-const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden; };
+const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden || !$('hands-correction-root').hidden; };
+new MutationObserver(showPostEmpty).observe($('hands-correction-root'), { attributes: true, attributeFilter: ['hidden'] });
 new MutationObserver(showPostEmpty).observe($('hands-postprocessing-root'), { attributes: true, attributeFilter: ['hidden'] }); showPostEmpty();
 /** good / warn / bad colouring shared with the Apps stats dock; a dash is neutral. */
 function rateTone(value, text, good, warn) {
@@ -378,6 +394,6 @@ events.addEventListener('plugins-changed', () => { void load(); });
 events.addEventListener('run', () => { void load(); });
 const deliveryTimer = setInterval(() => { if (!writes) void load(); }, 1000);
 addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { event.preventDefault(); event.returnValue = ''; } });
-addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
+addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 await load();
 void pageLoading.finish();

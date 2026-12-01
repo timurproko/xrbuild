@@ -15,22 +15,26 @@ async function request(method, body, suffix = '') {
   return data;
 }
 /** Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation() } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false } = {}) {
   root.hidden = true;
-  root.innerHTML = `<form class="xrb-stack hands-postprocessing" aria-label="Hand post-processing">
+  const toastId = correction ? 'hands-correction' : 'hands-postprocessing';
+  root.innerHTML = `<form class="xrb-stack hands-postprocessing" aria-label="${correction ? 'Hand correction' : 'Hand post-processing'}">
     <select data-mesh-selector aria-label="Hand mesh" hidden></select>
     <div class="dropdown" data-mesh-layers data-default="Add layer" data-options="" data-labels="{}"><input type="hidden" data-mesh-layer-value value=""><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Add post-processing layer">Add layer</button></div>
     <section class="hands-mesh-layer xrb-stack" data-mesh-layer hidden><div class="row hands-mesh-layer-header"><strong data-mesh-layer-title></strong><span class="spacer"></span><button type="button" class="xrb-setup-install" data-mesh-install hidden><span>Install</span></button><span class="state ok" data-mesh-ready hidden>Ready</span><button type="button" class="xrb-setup-install" data-mesh-delivery-retry hidden><span>Retry</span></button><label class="xrb-switch hands-mesh-layer-switch"><input type="checkbox" data-mesh-layer-enabled aria-label="Layer on"></label><button type="button" class="xrb-icon-button" data-mesh-layer-remove aria-label="Remove layer" data-no-tooltip>${iconSvg('close')}</button></div>
     <div class="xrb-stack" data-mesh-fields></div>
-    <div class="xrb-field-label">Mesh color<span class="hands-number-row"><input type="number" id="hands-mesh-brightness" aria-label="Mesh brightness" min="0" max="2" step="0.01"><input class="xrb-range" type="range" id="hands-mesh-brightness-range" aria-label="Mesh brightness slider" min="0" max="2" step="0.01"><span class="xrb-inline-icons"><button type="button" id="hands-mesh-color" class="xrb-swatch" aria-label="Choose mesh color" aria-haspopup="dialog"></button></span></span></div>
+    ${correction ? '' : '<div class="xrb-field-label">Mesh color<span class="hands-number-row"><input type="number" id="hands-mesh-brightness" aria-label="Mesh brightness" min="0" max="2" step="0.01"><input class="xrb-range" type="range" id="hands-mesh-brightness-range" aria-label="Mesh brightness slider" min="0" max="2" step="0.01"><span class="xrb-inline-icons"><button type="button" id="hands-mesh-color" class="xrb-swatch" aria-label="Choose mesh color" aria-haspopup="dialog"></button></span></span></div>'}
     <p class="xrb-help" data-mesh-readiness hidden></p></section>
     <p data-mesh-runtime role="status" hidden></p>
     <div data-mesh-recovery hidden><p class="field-error" data-mesh-message role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-mesh-retry>Retry</button><button type="button" class="small" data-mesh-discard hidden>Use saved</button></div></div></form>`;
-  const form = root.querySelector('form'), select = root.querySelector('[data-mesh-selector]'), fields = root.querySelector('[data-mesh-fields]');
-  const message = root.querySelector('[data-mesh-message]'), recovery = root.querySelector('[data-mesh-recovery]');
-  const retryButton = root.querySelector('[data-mesh-retry]'), discard = root.querySelector('[data-mesh-discard]');
-  const layers = root.querySelector('[data-mesh-layers]'), layerValue = root.querySelector('[data-mesh-layer-value]'), layer = root.querySelector('[data-mesh-layer]');
-  const ready = root.querySelector('[data-mesh-ready]'), install = root.querySelector('[data-mesh-install]'), layerOn = root.querySelector('[data-mesh-layer-enabled]');
+  // Independent instances share controls and styling, not DOM identities.
+  if (correction) root.innerHTML = root.innerHTML.replaceAll('data-mesh-', 'data-correction-');
+  const find = (selector, within = root) => within.querySelector(correction ? selector.replaceAll('data-mesh-', 'data-correction-') : selector);
+  const form = find('form'), select = find('[data-mesh-selector]'), fields = find('[data-mesh-fields]');
+  const message = find('[data-mesh-message]'), recovery = find('[data-mesh-recovery]');
+  const retryButton = find('[data-mesh-retry]'), discard = find('[data-mesh-discard]');
+  const layers = find('[data-mesh-layers]'), layerValue = find('[data-mesh-layer-value]'), layer = find('[data-mesh-layer]');
+  const ready = find('[data-mesh-ready]'), install = find('[data-mesh-install]'), layerOn = find('[data-mesh-layer-enabled]');
   let shownProblem = '';
   // The layer switch moves and locks on click, the badge follows the request, and it unlocks once the saved state matches.
   const layerSwitch = pendingSwitch(layerOn, {
@@ -55,7 +59,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   let snapshot = null, selected = '', disposed = false, busy = false, reading = false, epoch = 0, version = 0, installing = false;
   let failure = null, conflict = null, rendered = '', stepperDispose = () => {};
   let delivery = null, observedRun = null, highestGeneration = -1, retrying = false, deliveryFailure = null;
-  const retiredRuns = new Set(), deliveryRetry = root.querySelector('[data-mesh-delivery-retry]');
+  const retiredRuns = new Set(), deliveryRetry = find('[data-mesh-delivery-retry]');
   const plugin = (data = snapshot, id = selected) => data?.plugins.find(p => key(p) === id);
   const schema = (data, id) => { const p = plugin(data, id); return p ? JSON.stringify([p.declaration.settingsVersion, p.declaration.settings]) : null; };
   const valueAt = (data, id, field) => {
@@ -73,8 +77,8 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     const problem = message.textContent, key = `${problem}|${!!conflict}`;
     if (key !== shownProblem) {
       shownProblem = key;
-      if (!problem) closeToast('hands-postprocessing');
-      else toast({ title: plugin()?.label ?? 'Mesh', message: problem, tone: 'err', id: 'hands-postprocessing', actions: [
+      if (!problem) closeToast(toastId);
+      else toast({ title: plugin()?.label ?? 'Mesh', message: problem, tone: 'err', id: toastId, actions: [
         { label: 'Retry', onClick: () => retryButton.click() }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
     }
     discard.hidden = !conflict; discard.disabled = busy;
@@ -102,7 +106,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     if (select.dataset.options !== optionsKey) {
       select.replaceChildren(); select.dataset.options = optionsKey;
       for (const p of options) {
-        const option = document.createElement('option'); option.value = key(p); option.textContent = p ? `${p.label}${p.available ? '' : ' (unavailable)'}` : 'None';
+        const option = document.createElement('option'); option.value = key(p); option.textContent = p ? `${p.label}${p.available ? '' : ' (unavailable)'}` : correction ? 'Off' : 'None';
         option.disabled = !!p && !p.available && !p.needsSetup && key(p) !== selected; select.append(option);
       }
     }
@@ -112,7 +116,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     layers.dataset.labels = JSON.stringify(Object.fromEntries(snapshot.plugins.map(p => [key(p), p.label])));
     layerValue.value = selected ?? '';
     layer.hidden = !selected;
-    layer.querySelector('[data-mesh-layer-title]').textContent = p?.label ?? (selected ? `${selected} (missing)` : '');
+    find('[data-mesh-layer-title]', layer).textContent = p?.label ?? (selected ? `${selected} (missing)` : '');
     // Like Build prerequisites: a small Install while setup is missing, Ready once the plugin can run.
     // Install shows while the runtime is missing, or while the current settings need another declared runtime (GPU).
     // While a prerequisite is missing only Install acts; the setting that asks for it stays editable, so it can be switched back.
@@ -138,7 +142,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       if (range) { if (Number.isFinite(value)) range.value = value; range.disabled = field.disabled; }
       setFieldError(field, edit?.invalid ? field.validationMessage : '');
     }
-    const readiness = root.querySelector('[data-mesh-readiness]');
+    const readiness = find('[data-mesh-readiness]');
     const stored = snapshot.choice?.settings?.[selected];
     readiness.textContent = selected && !p?.available && !p?.needsSetup ? p?.reason ?? 'Selected plugin is missing.'
       : stored && stored.version !== p?.declaration.settingsVersion ? 'Saved settings schema changed. Review defaults with Reset to defaults.' : '';
@@ -162,13 +166,13 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     highestGeneration = next.requestedGeneration; delivery = next;
   }
   function renderRuntime() {
-    const status = root.querySelector('[data-mesh-runtime]'), d = delivery;
+    const status = find('[data-mesh-runtime]'), d = delivery;
     let text = '', state = 'saved';
     const pending = [...edits.values()].some(edit => edit.committed);
     const chosen = snapshot?.choice?.selected;
     const matches = d && d.runId === observedRun && d.savedRevision === snapshot?.revision
       && d.owner === (chosen?.owner ?? null) && d.id === (chosen?.id ?? null);
-    const legacy = !!selected && (plugin()?.declaration.version !== 2 || !plugin()?.declaration.capabilities?.includes('live-configure-v1'));
+    const legacy = !correction && !!selected && (plugin()?.declaration.version !== 2 || !plugin()?.declaration.capabilities?.includes('live-configure-v1'));
     if (snapshot?.problem) { state = 'unknown'; }
     else if (busy || pending) { text = busy ? 'Saving…' : 'Not yet saved.'; state = 'saving'; }
     else if (retrying) { text = 'Applying…'; state = 'applying'; }
@@ -184,7 +188,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     // While the layer only waits for Install, the header says so; no extra status line.
     if (plugin()?.needsSetup && state !== 'saving') text = '';
     // The layer badge carries the live state; the line below only explains a failure or an unsupported change.
-    const p = plugin(), badge = root.querySelector('[data-mesh-ready]');
+    const p = plugin(), badge = find('[data-mesh-ready]');
     const percent = /(\d+)%/.exec(text)?.[1];
     // Shown from the first render, also while a layer choice saves, so Install never appears before its badge.
     const prerequisite = !!(p?.setup && (p.needsSetup || p.setupNeeded));
@@ -193,13 +197,13 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     const [label, tone] = prerequisite ? ['Prerequisite', 'busy'] : !p?.available ? ['', ''] : !on ? ['Off', 'neutral'] : requested === true ? ['Starting', 'busy'] : state === 'preparing' ? [percent ? `Preparing ${percent}%` : 'Preparing', 'busy']
       : state === 'applying' ? ['Starting', 'busy'] : state === 'applied' ? ['Running', 'ok'] : state === 'failed' ? ['Failed', 'err']
       : state === 'saving' ? ['Saving', 'neutral'] : ['Ready', 'neutral'];
-    badge.textContent = label; badge.className = `state ${tone}`; badge.hidden = !label || root.querySelector('[data-mesh-layer]').hidden;
+    badge.textContent = label; badge.className = `state ${tone}`; badge.hidden = !label || layer.hidden;
     // The layer's state (Ready, Preparing, Running, Failed…) shows after its name in the viewport's Display box.
-    const shown = !root.querySelector('[data-mesh-layer]').hidden && p && label;
+    const shown = !layer.hidden && p && label;
     onActivity(shown ? { text: label, tone } : null);
     // Details go to the Log tab under the plugin's name; the card only shows the badge.
     const logged = state === 'preparing' ? 'Preparing' : state === 'applied' ? 'Running' : state === 'applying' ? 'Starting' : ['failed', 'unsupported'].includes(state) ? text : '';
-    if (p && logged && !root.querySelector('[data-mesh-layer]').hidden) handsLog(logged, { source: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : '' });
+    if (p && logged && !layer.hidden) handsLog(logged, { source: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : '' });
     status.textContent = text; status.hidden = true; root.dataset.meshState = state;
     deliveryRetry.hidden = !d || state !== 'failed' || prerequisite; // Install, not Retry, while a runtime is missing
     deliveryRetry.disabled = busy || retrying || pending || !!snapshot?.problem;
@@ -388,7 +392,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     // A single choice: the picked layer replaces the running one (only one hand-mesh layer can run).
     select.value = layerValue.value || ''; choose();
   });
-  on(root.querySelector('[data-mesh-layer-remove]'), 'click', () => { select.value = ''; choose(); });
+  on(find('[data-mesh-layer-remove]'), 'click', () => { select.value = ''; choose(); });
   on(install, 'click', async () => {
     const p = plugin(); if (!p || installing) return;
     installing = true; buttons(); render();

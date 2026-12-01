@@ -33,7 +33,9 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
   let presets = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'App hands', revision: (await readHandPresetsState(core, workspace)).revision });
   const appPreset = presets.selected;
-  await writeHandPresetState(core, workspace, appPreset, (await readHandPreset(core, workspace, appPreset)).state.revision, () => ({ provider: { owner: 'core', id: 'simulated' }, sizeFactor: .8 }));
+  const corrector = { owner: 'core', id: 'experimental-refiner' };
+  await writeHandPresetState(core, workspace, appPreset, (await readHandPreset(core, workspace, appPreset)).state.revision, () => ({ provider: { owner: 'core', id: 'simulated' }, sizeFactor: .8,
+    correction: { version: 1, selected: corrector, enabled: true, settings: {} } }));
   presets = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Editor hands', revision: (await readHandPresetsState(core, workspace)).revision });
   await writeHandPresetState(core, workspace, presets.selected, presets.revision, () => ({ provider: { owner: 'core', id: 'simulated' }, sizeFactor: 1.3 }));
   await write(manifest, { name: 'Example', kind: 'app', inputs: ['hand'], entry: 'dist', handPreset: appPreset });
@@ -51,7 +53,11 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   class Socket {
     binaryType = ''; onopen: any; onmessage: any; onclose: any; onerror: any;
     constructor(_url: string) { queueMicrotask(() => this.onopen?.()); }
-    send(data: ArrayBuffer) { const envelope = decodeProfileControl(data, MSG_SET_HAND_PROFILE); sent.push(envelope); queueMicrotask(() => this.onmessage?.({ data: encodeProfileControl(MSG_HAND_PROFILE_ACK, envelope) })); }
+    send(data: ArrayBuffer) {
+      const envelope = decodeProfileControl(data, MSG_SET_HAND_PROFILE) as any; sent.push(envelope);
+      const ack = { ...envelope, ...(envelope.correction ? { correction: { version: 1, key: envelope.correction.key, generation: envelope.sequence, state: 'active', reason: '' } } : {}) };
+      queueMicrotask(() => this.onmessage?.({ data: encodeProfileControl(MSG_HAND_PROFILE_ACK, ack) }));
+    }
     close() {}
   }
   panel.nativeHandSocket = Socket;
@@ -88,6 +94,18 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   assert.equal(sent.at(-1).drawing.skeleton, true); assert.equal(sent.at(-1).drawing.mesh, true);
   await request('POST', { presetId: oldId, drawing: { skeleton: false } }, '/api/hands/drawing');
   assert.equal(sent.at(-1).drawing.mesh, true, 'skeleton and mesh switches are independent');
+  let correction = await request('GET', null, '/api/hands/correction');
+  assert.equal(correction.presetId, oldId); assert.deepEqual(correction.choice.selected, corrector, 'run editor includes launch correction snapshot');
+  assert.equal(correction.delivery.runId, panel.liveHands.envelope.runId);
+  await assert.rejects(() => request('PUT', { presetId: idle.presetId, selected: null, revision: idle.revision, registryRevision: correction.registryRevision }, '/api/hands/correction'), /controlling the running app/);
+  correction = { ...correction, ...await request('PUT', { presetId: oldId, selected: corrector, enabled: false, values: {}, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };
+  assert.equal(sent.at(-1).correction, null); assert.equal(sent.at(-1).drawing.skeleton, false, 'correction preserves drawing overrides');
+  correction = { ...correction, ...await request('PUT', { presetId: oldId, selected: corrector, enabled: true, values: {}, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction') };
+  assert.equal(sent.at(-1).correction.key, 'core/experimental-refiner'); assert.equal(panel.liveHands.deliveryState, 'applied', 'delivery consumes SDK correction evidence, not the request');
+  await request('POST', { presetId: oldId, revision: correction.revision, runId: correction.delivery.runId }, '/api/hands/correction/retry');
+  await request('POST', { presetId: oldId, drawing: { mesh: false } }, '/api/hands/drawing');
+  assert.equal(sent.at(-1).correction.key, 'core/experimental-refiner', 'drawing preserves correction descriptor');
+  assert.equal(panel.liveHands.deliveryState, 'applied');
   const beforeInvalid = (await request('GET', null)).revision;
   await assert.rejects(() => request('POST', { presetId: oldId, drawing: { meshStyle: { color: '#fff', brightness: 99 } } }, '/api/hands/drawing'), /Invalid mesh/);
   assert.equal((await request('GET', null)).revision, beforeInvalid, 'invalid drawing does not advance state');
@@ -110,6 +128,9 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   assert.equal(mesh.delivery.savedRevision, mesh.revision, 'drawing keeps mesh delivery bound to the same desired configuration');
   assert.equal(configurations.length, generation, 'visibility never reconfigures the processor');
   await putMesh({ selected: null }); assert.equal(configurations.at(-1).selected, null);
+  correction = await request('GET', null, '/api/hands/correction');
+  await request('PUT', { presetId: oldId, selected: null, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction');
+  assert.equal(panel.liveHands.envelope.correction, null, 'run-only removal differs from the saved launch snapshot');
   assert.deepEqual(await Promise.all(files.map(file => fs.readFile(file, 'utf8'))), original, 'all presets and project bytes stay unchanged');
   await stop();
   assert.equal((await request('GET', null)).profile.sizeFactor, 1.3, 'idle editor returns to its selected preset');
@@ -117,6 +138,9 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   await assert.rejects(() => request('GET', null, `/api/hands?presetId=${encodeURIComponent(oldId)}`), /changed or stopped/);
   await panel.run(project, 'built'); assert.equal(config.handProfile.sizeFactor, .8, 'next run starts from saved app preset');
   assert.equal(config.handProfileRun.drawing, undefined, 'runtime drawing does not leak into launch');
+  assert.equal(config.handProfileRun.correction.key, 'core/experimental-refiner', 'next run retains saved launch correction');
+  await assert.rejects(() => request('GET', null, `/api/hands/correction?presetId=${encodeURIComponent(oldId)}`), /changed or stopped/);
+  await assert.rejects(() => request('PUT', { presetId: oldId, selected: null, revision: correction.revision, registryRevision: correction.registryRevision }, '/api/hands/correction'), /changed or stopped/);
   assert.notEqual((await request('GET', null)).presetId, oldId);
   await assert.rejects(() => request('PUT', { presetId: oldId, selected: null, values: {}, revision: mesh.revision, registryRevision: mesh.registryRevision }, '/api/hands/postprocessing'), /changed or stopped/);
   assert.deepEqual(await Promise.all(files.map(file => fs.readFile(file, 'utf8'))), original);
@@ -129,6 +153,7 @@ test('runtime request routing discovers unbound reads but never retargets a boun
   });
   await request('GET', null); assert.match(calls.at(-1).endpoint, /presetId=run%3Afixture/);
   await request('GET', null, '/api/hands/postprocessing'); assert.match(calls.at(-1).endpoint, /postprocessing\?presetId=run%3Afixture/);
+  await request('GET', null, '/api/hands/correction'); assert.match(calls.at(-1).endpoint, /correction\?presetId=run%3Afixture/);
   const count = calls.length;
   await request('GET', null, '/api/hands?presetId=run%3Aretired'); assert.equal(calls.length, count + 1);
   assert.equal(calls.at(-1).endpoint, '/api/hands?presetId=run%3Aretired');

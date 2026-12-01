@@ -17,7 +17,7 @@ export function subscribeHandProfile(endpoint: URL, receive: (value: unknown) =>
   const controller = new AbortController();
   const poll = async () => {
     try {
-      const url = new URL(endpoint); if (ack) { url.searchParams.set('ack', String(ack.sequence)); url.searchParams.set('revision', ack.revision); }
+      const url = new URL(endpoint); if (ack) { url.searchParams.set('ack', String(ack.sequence)); url.searchParams.set('revision', ack.revision); if (ack.correction) url.searchParams.set('correction', JSON.stringify(ack.correction)); }
       const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
       if (!closed && response.ok) receive(await response.json());
     } catch { /* Retain the last validated snapshot; no identity fallback on disconnect. */ }

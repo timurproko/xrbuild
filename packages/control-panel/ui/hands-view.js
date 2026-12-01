@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { HandInput } from '/sdk/hands.js';
 import { HandFrameIngress } from '/sdk/hand-source.js';
+import { HandCorrectionLoader } from '/sdk/hand-correction-loader.js';
 import { HandVisual } from '/sdk/hand-visual.js';
 import { HandMeshClient, meshRuntime } from '/sdk/hand-mesh-client.js';
 import { PanelFrame } from '/sdk/stereo.js';
@@ -56,15 +57,22 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   const axes = createAxisGizmo(); axes.visible = false;
   const panel = new PanelFrame(), input = new HandInput(), ingress = new HandFrameIngress(input, 'native'), visual = new HandVisual(), interaction = new Interactor();
   scene.add(visual);
+  const rawVisual = new HandVisual({ opacity: .08, pinchDiameterM: 0 }); rawVisual.name = 'raw-provider-hands'; rawVisual.visible = false;
+  for (const child of rawVisual.children) child.renderOrder = 19;
+  scene.add(rawVisual);
+  let showRaw = false, rawComparison = null;
   const tests = createHandTestTargets(scene, interaction, onTestFeedback);
   let currentHands = [], sceneHands = [], profile = null, profileRequest = 0, recordedSession = false, pendingProfile = null;
   const legacy = new THREE.Group(); scene.add(legacy);
   let meshClient = null, meshDescriptor = null;
+  const correctionLoader = new HandCorrectionLoader(location.origin);
+  let correctionConfiguration = '', correctionRequest = 0;
   function closeMesh() { meshClient?.close(); meshClient = null; meshDescriptor = null; visual.disposeMeshes(); }
-  function clearHands() { currentHands = []; sceneHands = []; interaction.update([], 1); visual.update([], panel); meshClient?.observed([]); meshClient?.invalidate(); visual.updateMeshes([], panel); tests.reset(); }
+  function clearHands() { rawComparison = null; rawVisual.visible = false; rawVisual.update([], panel); currentHands = []; sceneHands = []; interaction.update([], 1); visual.update([], panel); meshClient?.observed([]); meshClient?.invalidate(); visual.updateMeshes([], panel); tests.reset(); }
+  ingress.onReset = clearHands;
   const stream = createHandStream({ ingress, clear: clearHands });
   function clearLegacy() { for (const object of [...legacy.children]) { object.geometry.dispose(); object.material.dispose(); legacy.remove(object); } }
-  async function setProfile(value, { isCurrent = () => true, mode = 'live' } = {}) {
+  async function setProfile(value, { isCurrent = () => true, mode = 'live', correction } = {}) {
     const allowed = () => mode === 'replay' ? !stream.active || recordedSession : !recordedSession;
     const guard = () => { if (!allowed()) throw new Error('Stop the current hand session before switching live/replay.'); };
     guard();
@@ -72,14 +80,20 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     // Reuse the delivered SDK contract; never duplicate an adjustment schema/transform in the panel.
     const api = await import('/sdk/hand-profile.js');
     const next = api.handProfile(value);
+    if (mode === 'replay') correction = null;
+    if (correction !== undefined) { const token = ++correctionRequest; await correctionLoader.load(correction); if (token !== correctionRequest) return false; }
     if (closed || request !== profileRequest || !isCurrent()) return false;
     guard();
     if (!('profile' in ingress) || typeof visual.applyAppearance !== 'function') throw new Error('Rebuild the SDK to apply hand adjustments.');
     pendingProfile?.resolve(false);
     return new Promise(resolve => { pendingProfile = { resolve, apply() {
       if (closed || request !== profileRequest || !isCurrent() || !allowed()) { resolve(false); return; }
-      if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(performance.now()); clearHands(); }
-      ingress.profile = next; visual.applyAppearance(next.appearance); profile = next; stream.setReady(true);
+      if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(performance.now(), 'geometry'); clearHands(); }
+      if (correction !== undefined && JSON.stringify(correction) !== correctionConfiguration) {
+        ingress.configureCorrection(correctionLoader.module, correction?.settings, undefined, correction?.settingsVersion);
+        ingress.providerIdentity = correction?.provider ?? null; correctionConfiguration = JSON.stringify(correction);
+      }
+      ingress.profile = next; visual.applyAppearance(next.appearance); rawVisual.applyAppearance({ ...next.appearance, opacity: .08, showPinchGrabIndicator: false }); profile = next; stream.setReady(true);
       // The grid and object stay centred; the hands are drawn without the Transform offset, i.e. where they
       // physically are relative to the screen (the offset only changes what apps receive).
       placeHands(); resolve(true);
@@ -113,10 +127,16 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     grid.material.uniforms.focus.value.copy(controls.target); grid.material.uniforms.fade.value = Math.max(1, camera.position.distanceTo(controls.target) * 2.5);
     if (!frozen) stream.tick();
     panel.update({ mode: 'world', center: panelCentre, scale: 1 }, camera);
-    if (!frozen) { currentHands = stream.active ? input.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
+    if (!frozen) { currentHands = stream.active ? ingress.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
     tests.setActive(stream.active && !recordedSession);
     if (!frozen) interaction.update(sceneHands, 1);
     visual.update(currentHands, panel);
+    rawComparison = showRaw && !recordedSession ? ingress.comparison(now) : null;
+    rawVisual.visible = !!rawComparison;
+    rawVisual.update(rawComparison ? currentHands.filter(h => h.lastSeen === rawComparison.capturePageMs).map(h => {
+      const pair = rawComparison.hands.find(p => p.id === h.id);
+      return pair ? { ...h, keypoints: pair.rawAdjustedKeypoints, pinching: false, grabbing: false } : h;
+    }) : [], panel);
     if (meshClient && !frozen) visual.updateMeshes(meshClient.update(currentHands, now, ingress.generation, visual.parent !== null && visual.visible), panel);
     if (!sized) fit();
     if (sized) { renderer.render(scene, camera); axes.render(renderer, camera); } ticks++;
@@ -136,6 +156,9 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
       if (descriptor) { meshDescriptor = descriptor; meshClient = new HandMeshClient(descriptor); }
       return !!descriptor;
     },
+    get rawComparison() { return rawComparison; },
+    get rawComparisonVisible() { return rawVisual.visible; },
+    get correctionState() { const state = ingress.correctionState; return correctionLoader.problem ? { state: 'failed', reason: correctionLoader.problem } : { ...state, state: state.state === 'off' && correctionLoader.module ? 'ready' : state.state }; },
     get meshState() { return meshClient?.state ?? null; },
     get meshStatus() { return meshClient?.status ?? 'None'; },
     get meshConnectError() { return meshClient?.connectError ?? null; },
@@ -143,7 +166,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     clearHands() { stream.clearHands(); },
     /** Holds the drawn hands while the session is paused. */
     setFrozen(value) { frozen = !!value && stream.active; },
-    clearSession() { frozen = false; pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.clearSession(); recordedSession = false; onStatus({ phase: 'idle', hands: null }); },
+    clearSession() { correctionRequest++; correctionLoader.close(); correctionConfiguration = ''; ingress.configureCorrection(null); frozen = false; pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.clearSession(); recordedSession = false; onStatus({ phase: 'idle', hands: null }); },
     get replaying() { return recordedSession; },
     get active() { return stream.active; },
     get profile() { return profile ? structuredClone(profile) : null; },
@@ -168,11 +191,11 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     setObject(kind) { return tests.setShape(kind); },
     setObjectPosition(x, y, z) { tests.setPosition(x, y, z); },
     /** Grid line color (hex) and opacity (0-1). */
-    setDisplay(options) { visual.setDisplay(options); },
+    setDisplay(options) { visual.setDisplay(options); if (options.raw !== undefined) showRaw = !!options.raw; if (!showRaw) { rawVisual.visible = false; rawComparison = null; } },
     setMeshStyle(style) { visual.setMeshStyle(style); },
     setGrid({ color, opacity }) { if (color) grid.material.uniforms.color.value.set(color); if (Number.isFinite(opacity)) grid.material.uniforms.opacity.value = opacity; },
     dispose() {
-      if (closed) return; closed = true; pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.dispose(); tests.dispose(); clearLegacy(); cancelAnimationFrame(frameId); resize.disconnect(); observer.disconnect(); system.removeEventListener('change', theme); controls.dispose();
+      if (closed) return; closed = true; correctionRequest++; correctionLoader.close(); pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.dispose(); tests.dispose(); clearLegacy(); cancelAnimationFrame(frameId); resize.disconnect(); observer.disconnect(); system.removeEventListener('change', theme); controls.dispose();
       scene.traverse(object => { object.geometry?.dispose(); for (const material of object.material ? Array.isArray(object.material) ? object.material : [object.material] : []) material.dispose(); });
       axes.dispose(); renderer.renderLists.dispose(); renderer.dispose();
     },
