@@ -634,7 +634,8 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-rebuild-dialog .xrb-progress-status, .xrb-job-progress-dialog .xrb-progress-status { min-height: 64px; }
 .xrb-rebuild-dialog > .log, .xrb-job-progress-dialog > .log { margin-top: 20px; height: min(33vh, 280px); max-height: none; }
 /* The job log keeps one fixed height while output streams in, so the dialog never grows with it. */
-.xrb-rebuild-dialog > .xrb-copy-block > .log, .xrb-job-progress-dialog > .xrb-copy-block > .log { height: min(33vh, 280px); max-height: none; }
+.xrb-rebuild-dialog > .xrb-copy-block { margin-top: 20px; }
+.xrb-rebuild-dialog > .xrb-copy-block > .log, .xrb-job-progress-dialog > .xrb-copy-block > .log { height: min(33vh, 280px); max-height: none; border: 0; outline: none; }
 .xrb-rebuild-dialog > .xrb-copy-block:has(> .log[hidden]) { min-height: 36px; }
 /* Centred on the title and description, raised slightly so it reads level with the title block. */
 .xrb-progress-status-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; margin-bottom: 8px; }

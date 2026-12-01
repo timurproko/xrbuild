@@ -2,8 +2,8 @@
 
 ## 1. Startup conflict dialog matches maintenance progress
 
-- [ ] 1.1 Replace startup path labels and external Copy log action with the shared borderless log/copy treatment and one right-aligned conflict action row; verify focused browser tests and before/after screenshots.
-- [ ] 1.2 Persist confirmed switch progress and hide its setup-continuation hint immediately and after reload; verify a held-switch browser test and update startup documentation.
+- [x] 1.1 Replace startup path labels and external Copy log action with the shared borderless log/copy treatment and one right-aligned conflict action row; verify focused browser tests and before/after screenshots.
+- [x] 1.2 Persist confirmed switch progress and hide its setup-continuation hint immediately and after reload; verify a held-switch browser test and update startup documentation.
 
 ## 2. Updating and Rebuilding stop owned work safely
 

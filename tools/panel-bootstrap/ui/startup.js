@@ -1,7 +1,10 @@
 import {iconSvg} from '/design-system.js';
+import {installJobLogCopy} from '/job-log.js';
 const $ = selector => document.querySelector(selector);
 const dialog = $('dialog'), token = location.hash.slice(1);
-let snapshot, working = true, stopped = false;
+let snapshot, working = true, stopped = false, switching = false;
+$('#startup-copy').innerHTML = iconSvg('copy');
+installJobLogCopy($('#startup-copy'), () => `${snapshot?.message || ''}\n${snapshot?.logFile || ''}\n${snapshot?.output || ''}`);
 $('.xrb-progress-check').innerHTML = iconSvg('check-circle');
 $('.xrb-progress-error').innerHTML = iconSvg('error-circle');
 dialog.showModal();
@@ -15,14 +18,13 @@ function render(state) {
   $('.xrb-progress-status-icon').dataset.state = failed ? 'failed' : state.state === 'ready' ? 'done' : 'running';
   $('#startup-title').textContent = state.title || (failed ? 'XR Build could not start' : state.state === 'installing' ? 'Installing app dependencies' : state.state === 'starting' ? 'Starting XR Build' : state.state === 'ready' ? 'Opening XR Build' : 'Checking XR Build');
   $('#startup-message').textContent = state.message;
-  $('#startup-core').textContent = state.core ? `Core: ${state.core}` : '';
-  $('#startup-log').textContent = state.logFile ? `Startup log: ${state.logFile}` : '';
+  switching ||= !!state.switching;
   const output = $('#startup-output'), following = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
   output.textContent = state.output || 'Waiting for output…'; if (following) output.scrollTop = output.scrollHeight;
   $('#startup-retry').hidden = !failed; $('#startup-close').disabled = working; $('#startup-close').hidden = confirm;
   $('#startup-keep').hidden = !confirm; $('#startup-switch').hidden = !confirm;
-  $('.xrb-progress-status-icon').hidden = confirm;
-  $('#startup-hint').textContent = confirm ? 'Nothing will stop unless you choose Stop and switch.' : failed ? 'Fix the reported problem, then choose Retry.' : 'You can close this tab; setup keeps running. Reopen the shortcut to return.';
+  $('#startup-hint').hidden = confirm || (switching && !failed);
+  $('#startup-hint').textContent = failed ? 'Fix the reported problem, then choose Retry.' : 'You can close this tab; setup keeps running. Reopen the shortcut to return.';
 }
 function disconnected(error) {
   render({...snapshot, state:'failed', message:`Cannot reach setup: ${error.message}. Reopen the shortcut to reconnect.`, output:snapshot?.output || ''});
@@ -40,6 +42,7 @@ $('#startup-keep').addEventListener('click', async () => {
   catch (error) { disconnected(error); }
 });
 $('#startup-switch').addEventListener('click', async () => {
+  switching = true; $('#startup-hint').hidden = true;
   $('#startup-switch').disabled = true; $('#startup-keep').disabled = true;
   try { await api('/api/switch','POST'); }
   catch (error) { disconnected(error); }
@@ -49,11 +52,6 @@ $('#startup-retry').addEventListener('click', async () => {
   $('#startup-retry').disabled = true;
   try { await api('/api/retry','POST'); } catch (error) { disconnected(error); }
   finally { $('#startup-retry').disabled = false; }
-});
-$('#startup-copy').addEventListener('click', async () => {
-  const content = `${snapshot?.message || ''}\n${snapshot?.logFile || ''}\n${snapshot?.output || ''}`;
-  try { await navigator.clipboard.writeText(content); $('#startup-copy').textContent = 'Copied'; }
-  catch { $('#startup-output').focus(); const range = document.createRange(); range.selectNodeContents($('#startup-output')); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); $('#startup-hint').textContent = 'Output selected. Copy it with your keyboard.'; }
 });
 $('#startup-close').addEventListener('click', async () => {
   try { await api('/api/close','POST'); finish('Setup closed. You can close this tab or reopen the shortcut to try again.'); }
