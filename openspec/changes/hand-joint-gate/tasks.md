@@ -16,6 +16,6 @@
 
 ## 3. Pre-filter ownership and reproducible results document every target verdict and conditional ingress registration
 
-- [ ] 3.1 Check whether the reviewed shared ingress hook is merged; if available register through that hook with observed-to-unchanged and held-reference mapping plus focused contract/reset tests, otherwise deliver explicit benchmark-only metadata and a precise remaining-registration note without adding live machinery.
-- [ ] 3.2 Publish a concise measured-results document with pass/fail for every predeclared target, full rig gate audit, sequence 4802 disposition, SDK-relative pinch and quality, all fault peaks/recoveries, coherent-motion equivariance and P95 cost; cross-check tables against external evidence.
-- [ ] 3.3 State all failures and known gaps, distinguish plain SDK benchmark composition from any merged hook's final-length restoration, and keep defaults unchanged; focused documentation/contract checks and `delivery openspec validate hand-joint-gate --strict` confirm the delivered boundary.
+- [x] 3.1 Check whether the reviewed shared ingress hook is merged; if available register through that hook with observed-to-unchanged and held-reference mapping plus focused contract/reset tests, otherwise deliver explicit benchmark-only metadata and a precise remaining-registration note without adding live machinery.
+- [x] 3.2 Publish a concise measured-results document with pass/fail for every predeclared target, full rig gate audit, sequence 4802 disposition, SDK-relative pinch and quality, all fault peaks/recoveries, coherent-motion equivariance and P95 cost; cross-check tables against external evidence.
+- [x] 3.3 State all failures and known gaps, distinguish plain SDK benchmark composition from any merged hook's final-length restoration, and keep defaults unchanged; focused documentation/contract checks and `delivery openspec validate hand-joint-gate --strict` confirm the delivered boundary.

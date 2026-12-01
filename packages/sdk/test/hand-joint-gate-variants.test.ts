@@ -24,7 +24,8 @@ test('audit retains unsupported gates, unavailable coverage and exact capture-st
     const shown=replayVariant(frames,variant,0),m=jointGateMetrics(frames,shown);
     assert.equal(m.gatedJointFrames,1);assert.equal(m.gatedEligibleJointFrames,0);assert.equal(m.events[0].sequence,17);
     assert.equal(m.events[0].reason,'unsupported');assert.equal(m.exactnessFailures,0);assert.equal(m.exactObservedJointFrames,104);
-    const broken=structuredClone(shown);broken[0].gate![frames[0].hands[0].id]={...broken[0].gate![frames[0].hands[0].id],exactObserved:Array(21).fill(false)};
+    const broken=structuredClone(shown),id=frames[0].hands[0].id;
+    broken[0].gate={...broken[0].gate,[id]:{...broken[0].gate![id],exactObserved:Array(21).fill(false)}};
     assert.equal(jointGateMetrics(frames,broken).exactnessFailures,21,'audit cannot mask incorrect admitted output');
   }
   frames[0].hands[0].scores[0]=0;const cold=jointGateMetrics(frames,replayVariant(frames,variants[0]));

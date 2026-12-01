@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gateHandStep, type JointGateFrame } from '../src/hand-joint-gate.ts';
+import { gateHandStep, jointGateCaptureFrame, jointGateCaptureOutput, type JointGateFrame } from '../src/hand-joint-gate.ts';
+import { correctionCaptureInput } from '../src/hand-correction.ts';
 import { providerFrame } from './hand-provider-fixtures.ts';
 import { add, rotate, fromRotationVector, distance, type Point } from '../src/hand-refiner-math.ts';
 const frame=(t=0):JointGateFrame=>({...providerFrame(t),sequence:t+1});
@@ -8,9 +9,9 @@ function corrupt(t:number,j=8,score:number|null=0,offset:Point=[2,0,0]):JointGat
   const raw=frame(t);return {...raw,scores:raw.scores.map((s,k)=>k===j?score:s),joints:raw.joints.map((p,k)=>k===j?add(p,offset):p)};
 }
 function freeze<T>(v:T):T {if(v && typeof v==='object') {Object.values(v).forEach(freeze);Object.freeze(v);}return v;}
-function exact(a:readonly Point[],b:readonly Point[],mask=Array(21).fill(true)) {a.forEach((p,j)=>{if(mask[j]) p.forEach((v,k)=>assert.ok(Object.is(v,b[j][k]),`joint ${j}/${k}`));});}
+function exact(a:readonly Point[],b:readonly Point[],mask:readonly boolean[]=Array(21).fill(true)) {a.forEach((p,j)=>{if(mask[j]) p.forEach((v,k)=>assert.ok(Object.is(v,b[j][k]),`joint ${j}/${k}`));});}
 test('admitted coordinates and scores remain exact, including signed zero and non-anatomical lengths',()=>{
-  const raw=frame(),joints=raw.joints.map(p=>[...p] as Point);joints[0][0]=-0;joints[8]=[.8,.4,.7];
+  const raw=frame(),joints=raw.joints.map(p=>[...p] as Point);joints[0]=[-0,joints[0][1],joints[0][2]];joints[8]=[.8,.4,.7];
   const input=freeze({...raw,joints,scores:raw.scores.map((s,j)=>j===8?1.04:s)}),a=gateHandStep(input);assert.ok(a.available);
   exact(a.joints,input.joints);assert.ok(a.provenance.every(p=>p==='observed'));assert.deepEqual(a,gateHandStep(input));
   assert.equal(input.scores[8],1.04);freeze(a.state);const b=gateHandStep(freeze({...frame(16),joints}),a.state);assert.ok(b.available);exact(b.joints,joints);
@@ -60,4 +61,15 @@ test('context, original per-joint deadlines and stale sequence/time cannot borro
   const c=gateHandStep({...corrupt(240),scores:corrupt(240).scores.map((s,j)=>j===12?0:s)},b.state);assert.ok(c.available);
   assert.equal(gateHandStep(corrupt(250),c.state).available,false,'later losses must not restart joint 8 deadline');
   assert.throws(()=>gateHandStep(frame(),null,{graceMs:401}));assert.throws(()=>gateHandStep({...frame(),joints:[]}));
+});
+test('checked capture conversion preserves exact current descendants and authentic held sequence references',()=>{
+  const capture=(t:number,drop=false)=>correctionCaptureInput({version:1,token:{provider:'authored-provider',epoch:'1',sequence:t+1,ingressGeneration:1,geometryGeneration:1,configurationGeneration:1},
+    capturePageMs:t,arrivalPageMs:t+1,mappingUncertaintyMs:null,providerCaptureMs:t,providerPublicationMs:t,hands:[{id:2,handedness:1,keypoints:frame(t).joints,
+      observations:frame(t).scores.map((s,j)=>({score:drop && j===6?0:s,supported:!(drop && j===6),supportedCapturePageMs:drop && j===6?0:t}))}]});
+  const a=capture(0),first=gateHandStep(jointGateCaptureFrame(a,0));assert.ok(first.available);
+  const b=capture(16,true),second=gateHandStep(jointGateCaptureFrame(b,0),first.state);assert.ok(second.available);
+  const out=jointGateCaptureOutput(b,[second]);assert.equal(out.hands[0].provenance[6].kind,'held');
+  assert.deepEqual(out.hands[0].provenance[6].heldFrom,{sequence:1,capturePageMs:0});assert.equal(out.hands[0].provenance[7].kind,'unchanged');
+  assert.deepEqual(out.hands[0].keypoints[7],b.hands[0].keypoints[7]);assert.equal(b.hands[0].observations[6].score,0);
+  assert.throws(()=>jointGateCaptureOutput(b,[first]));assert.throws(()=>jointGateCaptureOutput(b,[]));assert.throws(()=>jointGateCaptureFrame(b,1));
 });

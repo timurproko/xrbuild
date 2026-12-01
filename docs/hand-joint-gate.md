@@ -14,6 +14,8 @@ Rejected joints hold their own last admitted palm-local point through current su
 
 Identity/context changes reset state. Repeated/backward capture time or source sequence is unavailable without advancing prior state. A capture gap beyond the selected grace retires old history. No module-level state, device or service is required.
 
+`jointGateCaptureFrame` maps an already checked correction capture to kernel context; `jointGateCaptureOutput` requires complete, matching results and passes them through the shared output validator. It maps `observed` to `unchanged` and retains real `held` sequence/time references. It does not normalize scores, replace unavailable hands or enable live processing.
+
 ## Filtering ownership
 
 The kernel declares `pre-filter`: subsequent One Euro filtering and prediction belong to today's SDK, not this corrector. Plain offline SDK composition is measured independently from the ingress hook's final capture-length restoration. Registration and measured results are documented with the delivered experiment; neither the kernel nor its metadata enables itself by default.

@@ -1,6 +1,7 @@
 /** Gate-only capture correction. No learned anatomy, reconstruction or temporal filtering. */
 import { admitGuides, type GateState, type GuideInput } from './hand-bone-gating.ts';
 import { distance, finitePoint, type Point } from './hand-refiner-math.ts';
+import { correctionCaptureOutput, type CorrectionCaptureInput, type CheckedCorrectionCapture } from './hand-correction.ts';
 export interface JointGateFrame extends GuideInput {
   readonly handId:number; readonly handedness:'left'|'right'|'unknown'; readonly sourceId:string; readonly epoch:string|number;
   readonly geometryRevision:string|number; readonly configurationRevision?:string|number; readonly ingressRevision?:string|number; readonly clockRevision?:string|number;
@@ -43,4 +44,26 @@ export function gateHandStep(raw:JointGateFrame,previous:JointGateState|null=nul
   if(!admission.complete) return {available:false,reason:'missing-history',state,evidence};
   return {available:true,joints,...evidence,provenance:accepted.map(ok=>ok?'observed':'held'),
     residualM:joints.map((p,j)=>finitePoint(raw.joints[j])?distance(p,raw.joints[j]):null),state};
+}
+
+/** Already-checked capture conversion; this does not schedule or activate live ingress. */
+export function jointGateCaptureFrame(input:CorrectionCaptureInput,index:number):JointGateFrame {
+  const hand=input.hands[index];if(!hand) throw new RangeError('Missing capture hand');
+  return {joints:hand.keypoints,scores:hand.observations.map(o=>o.score),supported:hand.observations.map(o=>o.supported),
+    captureTimeMs:input.capturePageMs,sequence:input.token.sequence,handId:hand.id,handedness:hand.handedness===0?'left':hand.handedness===1?'right':'unknown',
+    sourceId:input.token.provider,epoch:input.token.epoch,geometryRevision:input.token.geometryGeneration,
+    configurationRevision:input.token.configurationGeneration,ingressRevision:input.token.ingressGeneration};
+}
+/** An unavailable or mismatched hand cannot be omitted, substituted or supplied with invented references. */
+export function jointGateCaptureOutput(input:CorrectionCaptureInput,results:readonly JointGateResult[]):CheckedCorrectionCapture {
+  if(results.length!==input.hands.length) throw new Error('Incomplete joint gate capture');
+  const hands=results.map((r,i)=>{
+    const frame=jointGateCaptureFrame(input,i);
+    if(!r.available || r.state.context!==contextOf(frame,r.state.graceMs) || r.state.sequence!==input.token.sequence || r.state.captureTimeMs!==input.capturePageMs)
+      throw new Error('Unavailable or mismatched joint gate capture');
+    return {id:input.hands[i].id,handedness:input.hands[i].handedness,keypoints:r.joints,
+      provenance:r.provenance.map((p,j)=>({kind:p==='held'?'held':'unchanged',reason:r.reasons[j],residualM:r.residualM[j],
+        ...(p==='held'?{heldFrom:r.heldFrom[j]}:{})}))};
+  });
+  return correctionCaptureOutput(input,{version:1,token:input.token,hands});
 }

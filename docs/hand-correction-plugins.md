@@ -110,6 +110,12 @@ Exact current points are `unchanged`, supported length corrections are `constrai
 
 The module supplies no general smoothing, display prediction, ingress scheduling, budget enforcement or gesture policy. Existing SDK filtering/prediction remains untouched; its composition with this kernel is measured offline only.
 
+## Gate-only capture experiment
+
+`@app/runtime/hand-joint-gate` reuses shared raw-evidence gating without learning or replacing lengths. Its admitted provider XYZ coordinates and scores remain exact; only rejected joints use bounded palm-local holds, with observed/held provenance. Checked capture conversion maps observed to unchanged and retains genuine historical references. See [policy](hand-joint-gate.md) and [measured results](hand-joint-gate-results.md), including the explicit fault and cost failures.
+
+This kernel declares **pre-filter** intent: today's SDK owns subsequent One Euro filtering and prediction. It is not a complete plugin under this first-slice temporal-owner contract. Live registration must use the separately reviewed ingress hook once it reaches the default branch; until then the supplied variants are benchmark-only. No second ingress path, preset controls or default activation is added here. The hook's proposed final sample-time capture-length restoration is separate from the gate and from the plain SDK composition measured offline.
+
 ## Focused checks
 
 ```text
