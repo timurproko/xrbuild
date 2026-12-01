@@ -17,3 +17,8 @@
 
 - [x] 4.1 Cover the named mesh acceptance case, independent visibility, live settings, non-persistence and stop/relaunch fencing with focused tests.
 - [x] 4.2 Document runtime tuning and explicitly identify hardware acceptance still required.
+
+## 5. App preset consistency follow-up
+
+- [x] 5.1 Match app preset choices to the Hands menu's names/order without a separate Default entry; resolve legacy/unset references without rewriting saved settings.
+- [x] 5.2 Cover empty, legacy, missing and explicit choices for workspace/embedded apps, retaining launch-preset live lock/name behavior.

@@ -2049,9 +2049,9 @@ function renderDetail(force = false) {
   }).join('') : '';
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
-  const presets = p.handPresets ?? [{ id: 'default', name: 'Default' }];
-  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0].id;
-  const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, disabled: projectRunning(p) })}</div></div>`;
+  const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
+  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length })}</div></div>`;
   const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${componentFields}</form>` : publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}

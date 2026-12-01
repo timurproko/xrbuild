@@ -95,8 +95,8 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
 
 An app selects **Mouse**, **Keyboard** and **Hand** as input methods. **Hands** in the app menu edits workspace
 presets containing the skeleton provider, position, size, drawing and Mesh settings; opening it starts no capture.
-Every app's **Settings → Hands → Hand preset** chooses its launch/build snapshot, defaulting silently to the
-permanent editable Default. Named presets are shared across browsers. Panel-launched Launcher children inherit
+Every app's **Settings → Hands → Preset** chooses its launch/build snapshot from exactly the Hands menu's presets,
+in the same order, without a separate Default entry. Unset or legacy Default references use the first listed preset without rewriting saved settings; with none, the editable base profile remains the fallback. Named presets are shared across browsers. Panel-launched Launcher children inherit
 its running preset; offline packages use their own embedded skeleton snapshot. See [Hands](docs/hands.md). When no choice exists, exactly one installed enabled real source is the initial default; otherwise choose
 one explicitly. Synthetic/replay sources are testing choices, never automatic fallback. Existing provider input names
 read as Hand, and the next settings Save writes the new form without dropping `plugins.<provider>` settings.

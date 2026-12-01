@@ -8,11 +8,13 @@ Hands currently persists edits before delivering them and its viewport DISPLAY s
 - Deliver adjustment, mesh-layer and drawing changes through existing acknowledged runtime contracts; keep drawing overrides outside saved portable profiles.
 - Retire overrides and pending edits on run boundaries, restore the ordinary idle editor, and identify the launch preset inside its locked control without another header indicator.
 - Keep acquisition fixed to its launch source and viewport reference-scene controls local; no automatic device switching, capture or installation.
+- Align the app's preset choices with the Hands menu and resolve legacy Default/unset references to its first visible preset without rewriting saved settings.
 
 ## Capabilities
 
 ### Modified Capabilities
 - `hands-module`: runtime-only tuning of the current app, independent DISPLAY visibility and idle compatibility.
+- `control-panel`: matching app/Hands preset choices, order and legacy-reference fallback.
 
 ## Impact
 

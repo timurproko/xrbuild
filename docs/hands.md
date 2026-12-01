@@ -24,16 +24,19 @@ The right sidebar fits the active tab's content instead of filling the viewer's 
 
 ## Presets and app settings
 
-The sliders-style Presets icon appears on Setup, Transform, Display and Mesh, but not Log. It opens the shared preset menu used by Debug, with a compact inline name editor and Apply/Cancel icons. Presets can be dragged into order (or moved with Alt+Up/Down); the first is the implicit default. The built-in Default can move and remains editable, never renamed or deleted. Add preset copies the selected preset and selects the copy. Right-click a
-named preset to Rename, Duplicate or Delete; Default offers only Duplicate. A rename keeps its stable id.
+The sliders-style Presets icon appears on Setup, Transform, Display and Mesh, but not Log. It opens the shared preset menu used by Debug, with a compact inline name editor and Apply/Cancel icons. The menu lists added presets, not the permanent base settings. Presets can be dragged into order (or moved with Alt+Up/Down); the first listed preset is the implicit app default. The base settings remain editable and cannot be renamed or deleted. Add preset copies the selected values and selects the copy. Right-click a
+named preset to Rename, Duplicate or Delete. A rename keeps its stable id.
 Reset to defaults resets Transform, Display and the chosen Mesh layer's settings, retaining its provider and layer.
 Idle edits stay in the selected preset, which remains checked at the right edge, matching standard dropdowns. Preset management is unavailable while driving an app, so tuning cannot accidentally modify a preset. The empty Mesh tab reads “No plugins installed.” Presets saved by older versions in this browser are
 imported once into the workspace; successful import removes the browser copy, and duplicate names get a number.
 Other browsers connected to the same workspace see the same presets and selection.
 
-Every app has **Settings → Hands → Hand preset**, above any component settings. The choice is disabled while
-that app runs. Workspace apps save the id in `xrb-project.json`; read-only embedded apps use personal run settings.
-An absent or deleted choice silently uses the first preset without rewriting the app's reference; an explicit built-in Default choice still selects that preset.
+Every app has **Settings → Hands → Preset**, above any component settings. Its choices exactly match the names and
+order in the Hands preset menu, with no separate Default entry. The choice is disabled while that app runs. Workspace
+apps save the id in their project manifest; read-only embedded apps use personal run settings. An absent, deleted or legacy
+`default` reference silently shows and uses the first listed Hands preset for launch, publication and packaging, without rewriting
+the stored reference. Only an actual selection change saves a new id. With no added presets, the dropdown is disabled with
+“No presets”; the existing editable base profile remains the runtime fallback without becoming a selectable list entry.
 
 Run, Publish and Build package resolve the app's preset once when the operation starts. During a managed run,
 Hands shows that run's current values instead of editing the workspace's selected preset. Transform and drawing settings,
