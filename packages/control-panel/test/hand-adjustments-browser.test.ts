@@ -30,7 +30,7 @@ test('finished edits autosave, retain exact colors, reset together from the pres
       const input = (field: string, value: unknown, commit = false) => evaluate(`(()=>{const e=document.querySelector('[data-field="${field}"]');${typeof value === 'boolean' ? `e.checked=${value}` : `e.value=${JSON.stringify(String(value))}`};e.dispatchEvent(new Event('${commit ? 'change' : 'input'}',{bubbles:true}));})()`);
       const settled = () => until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.saving==='false' && document.querySelector('#hands-adjustments-root').dataset.dirty==='false'`);
       const set = async (field: string, value: unknown) => { await input(field, value, true); await settled(); };
-      assert.equal(await evaluate(`document.querySelectorAll('#hands-adjustments-root [data-field]').length`), 16, 'Skeleton shininess is the sixteenth field');
+      assert.equal(await evaluate(`document.querySelectorAll('#hands-adjustments-root [data-field]').length`), 18, 'sixteen visible fields plus the preset mesh colour and brightness (edited from the Mesh tab)');
       assert.equal(await evaluate(`!!document.querySelector('#hands-adjustments-root .card,[data-action="apply"],[data-action="reload"]')`), false);
       await input('offsetMm.x', 40); await sleep(1100);
       assert.equal(await fs.readFile(file, 'utf8'), bytes, 'unfinished fields never persist, even across a poll');

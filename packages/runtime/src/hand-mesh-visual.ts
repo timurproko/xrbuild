@@ -17,7 +17,7 @@ export class HandMeshVisual extends THREE.Group {
   private records = new Map<number, { surface: MeshSurface; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> }>();
   /** A viewer's own mesh color and brightness (1 = the color as chosen); without it the mesh uses the bone color. Skin is always opaque. */
   private viewStyle: { color: THREE.Color } | null = null;
-  setViewStyle(style: { color: string; brightness: number } | null): void {
+  setViewStyle(style: { color: string | THREE.Color; brightness: number } | null): void {
     this.viewStyle = style ? { color: new THREE.Color(style.color).multiplyScalar(Math.min(2, Math.max(0, style.brightness))) } : null;
   }
   constructor() { super(); this.name = 'app-hand-mesh'; this.matrixAutoUpdate = false; }

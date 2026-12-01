@@ -8,6 +8,8 @@ export interface HandAppearance {
   shininess: number;
   showPinchGrabIndicator: boolean; indicatorDiameterMm: number;
   indicatorColorLinear: [number, number, number]; indicatorOpacity: number;
+  /** Hand mesh (post-processing) skin colour and brightness, 1 = the colour as chosen, up to 2. Always opaque. */
+  meshColorLinear: [number, number, number]; meshBrightness: number;
 }
 export interface HandProfile {
   version: 1;
@@ -20,8 +22,10 @@ export const HAND_APPEARANCE_DEFAULTS: HandAppearance = {
   showJoints: true, showBones: true, jointDiameterMm: 15, boneDiameterMm: 15,
   jointColorLinear: [0, .541, 1], boneColorLinear: [0, .482, 1], opacity: .333, shininess: .9,
   showPinchGrabIndicator: true, indicatorDiameterMm: 30, indicatorColorLinear: [1, 1, 1], indicatorOpacity: .9,
+  // #e8b796, the Hands page's default skin.
+  meshColorLinear: [.807, .473, .305], meshBrightness: 1,
 };
-export const HAND_APPEARANCE_RANGES = { jointDiameterMm: [1, 40], boneDiameterMm: [1, 30], opacity: [0, 1], shininess: [0, 1], indicatorDiameterMm: [1, 60], indicatorOpacity: [0, 1] } as const;
+export const HAND_APPEARANCE_RANGES = { jointDiameterMm: [1, 40], boneDiameterMm: [1, 30], opacity: [0, 1], shininess: [0, 1], indicatorDiameterMm: [1, 60], indicatorOpacity: [0, 1], meshBrightness: [0, 2] } as const;
 export const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 function number(v: unknown, field: string, min: number, max: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error(`${field}: expected a finite number in ${min}..${max}`);

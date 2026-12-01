@@ -59,6 +59,8 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       ${number('appearance.shininess', 'Skeleton shininess', 0, 1, .01)}
       ${number('appearance.indicatorDiameterMm', 'Indicator diameter (mm)', 1, 60, 1, '', color('indicatorColorLinear', 'Indicator color'))}
       ${number('appearance.indicatorOpacity', 'Indicator opacity', 0, 1, .01)}
+      <!-- The preset's mesh colour and brightness: edited from the Mesh tab's layer card, saved and delivered like the rest. -->
+      <span class="hands-mesh-appearance" hidden><input type="color" data-field="appearance.meshColorLinear" aria-label="Mesh color" hidden><span data-color="appearance.meshColorLinear"></span><input type="number" data-field="appearance.meshBrightness" aria-label="Mesh brightness" min="0" max="2" step="any" required hidden></span>
     </section>
     <div class="xrb-stack hands-adjustments-recovery" data-recovery hidden><p class="field-error" data-status role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-action="retry">Retry</button><button type="button" class="small" data-action="discard" hidden>Use saved</button></div></div>
   </form>`;

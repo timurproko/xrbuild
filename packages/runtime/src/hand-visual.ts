@@ -96,8 +96,11 @@ export class HandVisual extends THREE.Group {
   private displaySkeleton = true;
   private displayMesh = true;
   private meshViewStyle: { color: string; brightness: number } | null = null;
-  /** View-only mesh color and brightness (null returns to the bone color). */
-  setMeshStyle(style: { color: string; brightness: number } | null): void { this.meshViewStyle = style; this.meshVisual?.setViewStyle(style); }
+  /** The preset's mesh colour and brightness (its appearance), once a profile has been applied. */
+  private profileMeshStyle: { color: THREE.Color; brightness: number } | null = null;
+  private meshStyle(): { color: string | THREE.Color; brightness: number } | null { return this.meshViewStyle ?? this.profileMeshStyle; }
+  /** A viewer's live mesh color and brightness; null returns to the preset's (or, without a preset, the bone color). */
+  setMeshStyle(style: { color: string; brightness: number } | null): void { this.meshViewStyle = style; this.meshVisual?.setViewStyle(this.meshStyle()); }
   /** Apply run-only rendering state without altering skeleton input, mesh generation or gestures. */
   applyDrawing(drawing?: { skeleton: boolean; mesh: boolean; meshStyle: { color: string; brightness: number } | null }): void {
     if (!drawing) return;
@@ -112,7 +115,7 @@ export class HandVisual extends THREE.Group {
   }
   updateMeshes(surfaces: MeshDrawSurface[], panel: PanelFrame): void {
     if (!this.meshVisual && !surfaces.length) return;
-    if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshViewStyle); this.add(this.meshVisual); }
+    if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshStyle()); this.add(this.meshVisual); }
     this.meshVisual.update(surfaces, panel, this.style);
     // The mesh shows itself when it has surfaces; a viewer's Display choice still hides it.
     if (!this.displayMesh) this.meshVisual.visible = false;
@@ -168,6 +171,9 @@ export class HandVisual extends THREE.Group {
       material.color.setRGB(...a.indicatorColorLinear); material.opacity = a.indicatorOpacity;
       if (!this.showIndicator) pin.visible = false;
     }
+    // The mesh wears the preset's skin colour unless a viewer is tuning it live.
+    this.profileMeshStyle = { color: new THREE.Color().setRGB(...a.meshColorLinear), brightness: a.meshBrightness };
+    this.meshVisual?.setViewStyle(this.meshStyle());
   }
 
   update(hands: Hand[], panel: PanelFrame): void {

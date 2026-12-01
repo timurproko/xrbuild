@@ -151,9 +151,11 @@ let refreshMeshStyle = () => {};
 function refreshDrawing(data) {
   const drawing = data.runtime ? data.drawing : null;
   $('hands-display-options').value = drawing ? JSON.stringify(['skeleton', 'mesh'].filter(k => drawing[k])) : stored('xrb.hands.display') || '["skeleton","mesh"]';
-  const linear = data.profile?.appearance?.boneColorLinear ?? [0, .482, 1];
+  // The mesh colour belongs to the preset (its appearance), so a running app shows the same skin as this page.
+  const appearance = { ...data.appearanceDefaults, ...data.profile?.appearance };
+  const linear = appearance.meshColorLinear ?? [.807, .473, .305];
   const color = '#' + linear.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
-  applyDisplay(); renderDisplayChoices(); refreshMeshStyle(drawing?.meshStyle ?? (data.runtime ? { color, brightness: 1 } : null));
+  applyDisplay(); renderDisplayChoices(); refreshMeshStyle(drawing?.meshStyle ?? { color, brightness: appearance.meshBrightness ?? 1 });
 }
 let pendingDrawing = null, drawingFlush = null;
 function tuneDrawing(drawing) {
@@ -208,28 +210,31 @@ function mountViewPreferences() {
   }
   applyPosition();
   installNumberSteppers($('hands-setup'));
-  // Mesh color (Post-process layer card): a view-only color and brightness (1 = as chosen, up to 2) remembered in this browser.
+  // Mesh color (Post-process layer card): the preset's mesh colour and brightness (1 = as chosen, up to 2). Edits go
+  // through the adjustments form, so they are saved with the preset and reach a running app like any other appearance.
   const meshSwatch = $('hands-mesh-color'), meshBrightness = $('hands-mesh-brightness'), meshRange = $('hands-mesh-brightness-range');
   if (meshSwatch) {
-    const savedMesh = Number.parseFloat(stored('xrb.hands.meshBrightness'));
-    let meshColor = /^#[0-9a-f]{6}$/i.test(stored('xrb.hands.meshColor')) ? stored('xrb.hands.meshColor') : '#e8b796';
-    let meshLight = Number.isFinite(savedMesh) ? Math.min(2, Math.max(0, savedMesh)) : 1;
-    const applyMesh = (tune = true) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
-    refreshMeshStyle = style => {
-      meshColor = style?.color ?? (/^#[0-9a-f]{6}$/i.test(stored('xrb.hands.meshColor')) ? stored('xrb.hands.meshColor') : '#e8b796');
-      const saved = Number.parseFloat(stored('xrb.hands.meshBrightness'));
-      meshLight = style?.brightness ?? (Number.isFinite(saved) ? Math.min(2, Math.max(0, saved)) : 1);
-      applyMesh(false);
+    let meshColor = '#e8b796', meshLight = 1;
+    const meshField = key => $('hands-adjustments-root').querySelector(`[data-field="appearance.${key}"]`);
+    const commitMesh = (commit) => {
+      const colorField = meshField('meshColorLinear'), lightField = meshField('meshBrightness');
+      if (!colorField || !lightField) return;
+      colorField.value = meshColor; lightField.value = String(meshLight);
+      for (const field of [colorField, lightField]) { field.dispatchEvent(new Event('input', { bubbles: true })); if (commit) field.dispatchEvent(new Event('change', { bubbles: true })); }
     };
-    const setMeshLight = (value, save) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(); if (save) store('xrb.hands.meshBrightness', String(meshLight)); };
-    meshRange.addEventListener('input', () => setMeshLight(meshRange.value, true));
+    // While an app runs, a live drawing update previews every step at once; the preset is saved when the edit ends.
+    const applyMesh = (tune = false) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
+    refreshMeshStyle = style => { meshColor = style?.color ?? meshColor; meshLight = style?.brightness ?? meshLight; applyMesh(); };
+    const setMeshLight = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
+    meshRange.addEventListener('input', () => setMeshLight(meshRange.value, false));
+    meshRange.addEventListener('change', () => setMeshLight(meshRange.value, true));
     meshBrightness.addEventListener('input', () => setMeshLight(meshBrightness.value, false));
     meshBrightness.addEventListener('change', () => setMeshLight(meshBrightness.value, true));
     meshSwatch.addEventListener('click', () => {
       const owner = snapshot?.presetId;
       openColorPopover(meshSwatch, { value: meshColor,
-        onInput: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(); },
-        onClose: color => { if (snapshot?.presetId !== owner) return; meshColor = color; store('xrb.hands.meshColor', color); applyMesh(); } });
+        onInput: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
+        onClose: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
