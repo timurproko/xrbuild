@@ -70,6 +70,15 @@ export function installTabReorder(root = document) {
     dragged = tab;
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', tabKey(tab));
+    // The pointer carries a small floating chip of the tab (its label or icon), not a snapshot of the strip.
+    const ghost = document.createElement('div');
+    ghost.className = 'xrb-tab-drag-ghost';
+    for (const child of tab.childNodes) ghost.append(child.cloneNode(true));
+    ghost.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+    document.body.append(ghost);
+    const box = ghost.getBoundingClientRect();
+    event.dataTransfer.setDragImage?.(ghost, box.width / 2, box.height / 2);
+    setTimeout(() => ghost.remove(), 0);
     requestAnimationFrame(() => tab.classList.add('xrb-tab-dragging'));
   };
   const over = (event) => {
