@@ -5,6 +5,11 @@ import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { readHandsState, saveHandsState } from '../src/hands-state.ts';
+
+/** Hands' choice of the built-in synthetic provider, which runs on Desktop only. */
+const chooseSynthetic = async (core: string, workspace: string) =>
+  saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
 
 test('Apps Input shows Hands in option and summary, persists hand and retains its unavailable label', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
@@ -18,6 +23,7 @@ test('Apps Input shows Hands in option and summary, persists hand and retains it
     { name: 'desktop', role: 'display', builtin: true, path: null, version: '1', description: 'fixture' },
     ...(available ? [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fixture' }] : []),
   ], error: null, rejected: [] });
+  await chooseSynthetic(core, workspace);
   await new Promise<void>(resolve => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
@@ -37,6 +43,36 @@ test('Apps Input shows Hands in option and summary, persists hand and retains it
       assert.equal(await summary(), '2 selected · Hands (unavailable)', 'an unavailable choice stays named in the count');
       assert.equal(await evaluate(`JSON.parse(document.querySelector('#settings [name="inputs"]').value).includes('hand')`), true);
       assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'hand']);
+    });
+  } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('Apps Input offers Hands per platform: a Desktop-only provider is unavailable on Browser and the saved Hand input returns on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+  const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, 'apps-hands-platform-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
+  const file = path.join(dir, 'xrb-project.json');
+  const write = (target?: 'webxr') => fs.writeFile(file, JSON.stringify({ name: 'Example', kind: 'app', entry: 'dist', display: 'desktop', ...(target ? { target } : {}), inputs: ['mouse', 'hand'] }));
+  await write('webxr');
+  const app = createServer({ repo: core, workspace, port: await freePort() });
+  app.panel.nativeProviders = async () => ({ providers: [
+    { name: 'desktop', role: 'display', builtin: true, path: null, version: '1', description: 'fixture' },
+    { name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fixture' },
+  ], error: null, rejected: [] });
+  await chooseSynthetic(core, workspace);
+  await new Promise<void>(resolve => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const button = `document.querySelector('#settings [name="inputs"]')?.closest('.dropdown').querySelector('.dropdown-btn').textContent`;
+      const hint = `document.querySelector('#settings [name="inputs"]').closest('.xrb-field-label')?.textContent ?? ''`;
+      await navigate(app.url, `(${button} ?? '').includes('Hands (unavailable)')`);
+      assert.match(await evaluate(hint), /Browser: Synthetic hands does not run in the browser\. The app runs here without hand input\./);
+      assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'hand'], 'the saved Hand input is kept on Browser');
+      await write();
+      await navigate(app.url, `(${button} ?? '') === '2 selected'`);
+      assert.doesNotMatch(await evaluate(hint), /does not run in the browser/);
+      await evaluate(`document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+      assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>e.textContent.trim()==='Hands')`), true, 'Desktop offers Hands again');
     });
   } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
 });
