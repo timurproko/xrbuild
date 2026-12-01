@@ -86,3 +86,19 @@ test('colour parameters hold #rrggbb values and show only while their when sibli
   assert.equal(fallback[0].values.accentColor, '#4a7dff');
   assert.deepEqual(componentSceneProps(kit, { 'bundled:ui-kit': { theme: 'accent', accentColor: '#ff6a3d' } }), { theme: 'accent', accentColor: '#ff6a3d' });
 });
+
+test('an app using a component library gets every library setting per app, and its scene receives them', () => {
+  const library = { name: 'UI Kit', componentLibrary: { parameters: {
+    theme: { type: 'choice', label: 'Theme', options: [{ value: 'accent', label: 'Default' }, { value: 'default', label: 'Classic' }], default: 'accent' },
+    accentColor: { type: 'color', label: 'Color', default: '#4a7dff', when: { theme: 'accent' } },
+  } } } as const;
+  const libraries = new Map([['bundled:ui-kit', library as any]]);
+  // The consumer maps only `theme`; Color is still offered and stored for this app.
+  const app: ComponentMetadata = { componentLibraries: { 'bundled:ui-kit': { props: { theme: 'theme' }, defaults: { theme: 'accent' } } }, componentSettings: { 'bundled:ui-kit': { accentColor: '#ff8800' } } };
+  const [group] = resolveComponentGroups(app, libraries);
+  assert.deepEqual(Object.keys(group.parameters), ['theme', 'accentColor']);
+  assert.deepEqual(group.values, { theme: 'accent', accentColor: '#ff8800' });
+  assert.deepEqual(componentSceneProps(app, app.componentSettings!), { theme: 'accent', accentColor: '#ff8800' }, 'an unmapped setting keeps its own prop name');
+  const other: ComponentMetadata = { componentLibraries: app.componentLibraries };
+  assert.equal(resolveComponentGroups(other, libraries)[0].values.accentColor, '#4a7dff', 'another app keeps its own (default) colour');
+});

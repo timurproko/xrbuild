@@ -117,9 +117,9 @@ function EmptyState({error}:{error:boolean}) {
 }
 
 /** Pure exported scene. Polling/input ownership begins on mount, never on import. */
-export interface LauncherSceneProps { theme?: UiKitThemeSelection }
-export function LauncherScene({ theme }: LauncherSceneProps = {}) {
-  return <UiKitThemeProvider theme={theme} defaultTheme={uiKitTheme.defaultTheme}><LauncherContent /></UiKitThemeProvider>;
+export interface LauncherSceneProps { theme?: UiKitThemeSelection; accentColor?: string }
+export function LauncherScene({ theme, accentColor }: LauncherSceneProps = {}) {
+  return <UiKitThemeProvider theme={theme} defaultTheme={uiKitTheme.defaultTheme} accentColor={accentColor}><LauncherContent /></UiKitThemeProvider>;
 }
 function LauncherContent() {
   const app=useRuntime(),{runtime,renderer,camera}=app;
