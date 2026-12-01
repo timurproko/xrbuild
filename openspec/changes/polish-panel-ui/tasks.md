@@ -9,7 +9,12 @@
 - [x] 2.1 Omit Settings when no renderable controls exist, retaining populated settings and save behavior.
 - [x] 2.2 Cover empty, shortcut-only, conditional and populated settings and capture before/after evidence.
 
-## 3. Debug chart icon
+## 3. Debug chart emoji
 
-- [x] 3.1 Use the shared chart SVG in the plugin list, header and navigation, with a chart fallback glyph.
-- [x] 3.2 Cover identical chart rendering and capture before/after evidence.
+- [ ] 3.1 Use the manifest chart emoji through the same glyph path as Hands, removing the unused custom SVG.
+- [ ] 3.2 Compare Bar Chart and Chart Increasing at list, header and menu sizes, save both candidates, and cover the delivered glyph.
+
+## 4. Hands without Monitor
+
+- [x] 4.1 Remove Monitor/resolution controls and their unused overlay code with localized Hands page edits.
+- [x] 4.2 Cover legacy preference/file compatibility and remaining View controls, and capture before/after evidence.

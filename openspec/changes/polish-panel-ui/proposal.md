@@ -6,13 +6,15 @@ Browser preview status bars obscure app content, plugins can show Settings with 
 
 - Browser preview runtime status notices reuse shared dismissible bottom-right toasts without changing app styles or standalone runtime dependencies.
 - Plugins omit Settings when every field is hidden or no controls exist.
-- Debug uses a shared line-chart icon in the Plugins list, plugin header and navigation.
+- Debug uses a chart emoji through the shared manifest-glyph rendering in the Plugins list, plugin header and navigation.
+- Hands removes Monitor from View, the Monitor resolution controls and the unused overlay, while retaining saved-settings compatibility.
 
 ## Capabilities
 
 ### Modified Capabilities
 
 - `control-panel`: preview notifications and plugin presentation.
+- `hands-module`: a smaller reference scene without monitor controls.
 
 ## Impact
 

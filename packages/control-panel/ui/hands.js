@@ -135,29 +135,6 @@ $('hands-form').addEventListener('submit', event => event.preventDefault());
 $('hands-source-retry').addEventListener('click', () => { if (sourceEdit) void saveSource(true); else { message(); void load(); } });
 $('hands-source-discard').addEventListener('click', () => { sourceEdit = sourceConflict = null; message(); void load(); });
 const navigation = mountToolNavigation($('hands-menu-button'), $('hands-menu'), { origin: location.origin, current: 'hands' });
-// Screen frame from the resolution the tracking treats the screen as: 4K (default), 2K or a custom size, drawn at one
-// fixed pixel size (a 27-inch 4K panel, 0.1554 mm per pixel) so 4K is 597 x 336 mm. Remembered in this browser only.
-const PIXEL_MM = 597 / 3840, RESOLUTIONS = { '4k': [3840, 2160], '2k': [2560, 1440] };
-function mountResolution() {
-  const select = $('hands-resolution'), custom = $('hands-custom-resolution'), width = $('hands-resolution-width'), height = $('hands-resolution-height');
-  let size = [1920, 1080];
-  try { const saved = JSON.parse(localStorage.getItem('xrb.hands.customResolution') || 'null'); if (Number.isFinite(saved?.[0]) && Number.isFinite(saved?.[1])) size = saved; } catch { /* Defaults stay. */ }
-  let choice = ''; try { choice = localStorage.getItem('xrb.hands.resolution') ?? ''; } catch { /* Storage may be blocked. */ }
-  select.value = RESOLUTIONS[choice] || choice === 'custom' ? choice : '4k';
-  width.value = String(size[0]); height.value = String(size[1]);
-  const apply = (options = {}) => {
-    custom.hidden = select.value !== 'custom';
-    const [w, h] = select.value === 'custom' ? size : RESOLUTIONS[select.value];
-    view?.setMonitor({ widthMm: w * PIXEL_MM, heightMm: h * PIXEL_MM }, options);
-  };
-  const save = () => { try { localStorage.setItem('xrb.hands.resolution', select.value); localStorage.setItem('xrb.hands.customResolution', JSON.stringify(size)); } catch { /* Storage may be blocked. */ } };
-  select.addEventListener('change', () => { save(); apply({ keepView: true }); });
-  for (const [field, index, min, max] of [[width, 0, 320, 15360], [height, 1, 240, 8640]]) {
-    const update = commit => { const value = Number.parseFloat(field.value); if (!Number.isFinite(value)) return; size[index] = Math.round(Math.min(max, Math.max(min, value))); if (commit) { field.value = String(size[index]); save(); } apply({ keepView: true }); };
-    field.addEventListener('input', () => update(false)); field.addEventListener('change', () => update(true));
-  }
-  apply();
-}
 // Object shape and grid color are viewer preferences, remembered in this browser only.
 const stored = key => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Storage may be blocked. */ } };
@@ -315,10 +292,9 @@ try {
       if (status.phase === 'idle') { profileKey = ''; $('hands-tracking-fps').textContent = '—'; }
     },
   });
-  // Grid, axes and the monitor frame follow the View menu from the first frame (all on by default).
+  // Grid and axes follow the View menu from the first frame; the object starts hidden.
   view.setViewOptions(JSON.parse($('hands-view-options').value));
   applyDisplay();
-  mountResolution();
   mountViewPreferences();
 } catch (error) { $('hands-view-error').hidden = false; $('hands-view-error').textContent = `3D view unavailable: ${error.message}`; }
 // Retained integration API only: no recorder nodes or legacy tools enter the simplified page.
