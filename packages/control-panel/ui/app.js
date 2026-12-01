@@ -8,7 +8,7 @@ import { mountNameEditor } from './name-editor.js';
 import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
-import { packageEmbedded, withPackageEmbed } from './package-embed.js';
+import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
 import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -2058,6 +2058,10 @@ function packageAction(p) {
   // A pending component rebuild locks Build; the notice above the content offers the rebuild itself.
   if (componentsPending(p)) return { button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>', details: '' };
   if (!pk?.available) return { button: '', details: '' };
+  if (!packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
+    button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>',
+    details: '<span class="field-error" data-package-publication>Publish the app first</span>',
+  };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');

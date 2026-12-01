@@ -6,7 +6,7 @@
 
 ## 2. Unembedded packages require a published app and say so before building
 
-- [ ] 2.1 Pass `project.embed` and a computed `launchUrl` to every packager; show "Publish the app first" and disable Build when needed; verify with pipeline and UI tests.
+- [x] 2.1 Pass `project.embed` and a computed `launchUrl` to every packager; show "Publish the app first" and disable Build when needed; verify with pipeline and UI tests.
 
 ## 3. Desktop packages open the published address when not embedded
 

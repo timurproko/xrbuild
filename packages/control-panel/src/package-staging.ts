@@ -102,6 +102,6 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   ]));
   return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
-    handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig, launchUrl: options.launchUrl,
+    handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig, embed: options.embed !== false, launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
 }

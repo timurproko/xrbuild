@@ -24,6 +24,20 @@ async function fixture(t: TestContext) {
   return { root, options, log, write };
 }
 
+test('both target contracts receive Embed and the published address', async t => {
+  const f = await fixture(t), launchUrl = 'https://example.test/apps/sample/';
+  for (const embed of [true, false]) {
+    await buildDelivery({ name: 'new', needs: { built: true }, async build(o) {
+      assert.equal(o.project.embed, embed); assert.equal(o.project.launchUrl, launchUrl);
+      assert.equal(Object.isFrozen(o.project), true); return { file: '', sizeBytes: 0 };
+    } }, { ...f.options, embed, launchUrl }, path.join(f.root, `new-${embed}`));
+    await buildDelivery({ name: 'legacy', async build(o) {
+      assert.equal(o.embed, embed); assert.equal(o.launchUrl, launchUrl); return { file: '', sizeBytes: 0 };
+    } }, { ...f.options, embed, launchUrl }, path.join(f.root, `legacy-${embed}`));
+  }
+  await assert.rejects(buildDelivery({ name: 'never', async build() { assert.fail(); } }, { ...f.options, embed: false }, path.join(f.root, 'missing')), /Publish the app first/);
+});
+
 test('resolve, stage, verify precede the target and provide the neutral selected closure only', async t => {
   const f = await fixture(t);
   await buildDelivery({ name: 'fixture', async build(o) {

@@ -66,7 +66,7 @@ export interface StagedTree {
 export interface TargetBuildOptions {
   readonly built: StagedTree;
   readonly source?: StagedTree;
-  readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'launchUrl' | 'iconColor'>>;
+  readonly project: Readonly<Pick<PackagerBuildOptions, 'projectName' | 'identity' | 'selection' | 'config' | 'embed' | 'launchUrl' | 'iconColor'>>;
   readonly out: string;
   readonly tools?: import('./target-access.ts').TargetTools;
   log(msg: string): void;
@@ -120,7 +120,9 @@ export interface PackagerBuildOptions {
   identity: Record<string, string>;
   /** Complete effective host configuration; unset for a `webxr` package. */
   config?: RoleSelection & { plugins: Record<string, unknown>; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
-  /** Canonical published app route for a configured WebXR app; a launcher package should open this URL. */
+  /** Include and run the built app; omitted by older callers means true. */
+  embed?: boolean;
+  /** Canonical published app route, required when embed is false. */
   launchUrl?: string;
   /** PNG icon; a default one when absent */
   icon?: string;
