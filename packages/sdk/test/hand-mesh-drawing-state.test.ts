@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { HandMeshClient } from '../src/hand-mesh-client.ts';
+import { MESH_RETENTION_POLICY } from '../src/hand-mesh-retention.ts';
 import { MESH_CAPABILITIES, encodeMeshResult, readMeshPacket, meshPacket, type MeshState } from '../src/hand-mesh-protocol.ts';
 import { HandInput } from '../src/hands.ts';
 import { decodeMessage, type HandsMessage } from '../src/protocol.ts';
@@ -44,7 +45,7 @@ for (const field of ['protocolVersion', 'capabilities', 'runId', 'settingsGenera
   assert.deepEqual(client.update([], 0), []); assert.equal(requests, 1, 'failed handshake cannot borrow request fields and dispatch frames');
 });
 test('SDK drawing diagnostics expire on its injected clock even without another response or render', async t => {
-  const f = await fixture(t); f.now(101); assert.equal(f.client.state?.drawingGeneration, null);
+  const f = await fixture(t); f.now(MESH_RETENTION_POLICY.maxAgeMs + 1); assert.equal(f.client.state?.drawingGeneration, null);
   f.now(10000); assert.equal(f.client.update(f.hands, 10000).length, 0); assert.equal(f.client.state?.drawingGeneration, null);
   assert.match(f.client.status, /fallback/);
 });
@@ -52,7 +53,7 @@ for (const action of ['articulation-residual', 'no-hands', 'visual-opt-out', 'in
   test(`${action} clears local drawing evidence, not just drawable geometry`, async t => {
     const f = await fixture(t);
     if (action === 'articulation-residual') {
-      const moved = f.hands.map(h => ({ ...h, keypoints: h.keypoints.map((p, i) => [p[0] + (i === 8 ? .02 : 0), p[1], p[2]] as [number, number, number]) }));
+      const moved = f.hands.map(h => ({ ...h, keypoints: h.keypoints.map((p, i) => [p[0] + (i === 8 ? .04 : 0), p[1], p[2]] as [number, number, number]) }));
       assert.equal(f.client.update(moved, 0).length, 0);
     } else if (action === 'no-hands') assert.equal(f.client.update([], 0).length, 0);
     else if (action === 'visual-opt-out') assert.equal(f.client.update(f.hands, 0, 0, false).length, 1);

@@ -8,6 +8,7 @@ import { freePort } from '../../src/host-runner.ts';
 import { HandMeshRun } from '../../src/hand-mesh-run.ts';
 import { handMeshDeclaration } from '../../src/hand-mesh-contract.ts';
 import { MESH_CAPABILITIES } from '../../../sdk/src/hand-mesh-protocol.ts';
+import { MESH_RETENTION_POLICY } from '../../../sdk/src/hand-mesh-retention.ts';
 import { decodeMessage } from '../../../sdk/src/protocol.ts';
 import { handsMessage, openHand } from '../../../sdk/test/fixtures.ts';
 import { poseAt } from '../../../sdk/test/mesh-motion-bench.ts';
@@ -46,7 +47,7 @@ try {
       window.THREE=await import('three'); window.openHand=${openHand.toString()}; window.poseAt=${poseAt.toString()};
       window.rejectionReason=${rejectionReason.toString()}; window.meshMotion=(await import('/sdk/hand-mesh-motion.js')).meshMotion;
       window.rows=[];window.httpRows=[];window.motion='still';window.recording=false;window.seq=0;window.trace=[];
-      const labels=['app-before','hands-before','current-hands'], descriptors=${JSON.stringify(descriptors)};
+      const labels=['app-before','hands-before','current-hands'], descriptors=${JSON.stringify(descriptors)}, limits=[{maxAgeMs:100,maxResidualM:.01},{maxAgeMs:500,maxResidualM:.02},${JSON.stringify(MESH_RETENTION_POLICY)}];
       window.supply=Object.fromEntries(labels.map(k=>[k,{latest:new Map(),omitted:new Map(),history:new Map()}]));
       const decode=(await import('/sdk/hand-mesh-protocol.js')).decodeMeshResult, realFetch=fetch;
       window.fetch=async(...args)=>{
@@ -77,7 +78,7 @@ try {
           if(s&&!drawn.has(s.positions)){const age=s.sourceAgeMs??0,history=state.history.get(h.id)||[];let best=null,error=Infinity;for(const item of history){const e=Math.abs((at-item.at)-age);if(e<error){best=item;error=e;}}if(best)drawn.set(s.positions,best);}
           const source=s?drawn.get(s.positions):latest,ageMs=source?at-source.at:null,residualM=source?meshMotion(source.pose,h)?.residualM??null:null;
           const attachmentErrorM=s&&source?new THREE.Vector3(...source.pose.keypoints[0]).applyMatrix4(new THREE.Matrix4().fromArray(s.transform)).distanceTo(new THREE.Vector3(...h.keypoints[0])):null;
-          rows.push({at,motion,policy:label,id:h.id,shown:!!s,ageMs,residualM,attachmentErrorM,workerOmitted:state.omitted.get(h.id)??false,reason:s?null:rejectionReason(ageMs,residualM,i===0?100:500,i===0?.01:.02)});
+          rows.push({at,motion,policy:label,id:h.id,shown:!!s,ageMs,residualM,attachmentErrorM,workerOmitted:state.omitted.get(h.id)??false,reason:s?null:rejectionReason(ageMs,residualM,limits[i].maxAgeMs,limits[i].maxResidualM)});
         }
         draw.call(this,lists[labels.indexOf(picture)],panel);
       };

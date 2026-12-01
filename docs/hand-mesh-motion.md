@@ -2,7 +2,7 @@
 
 ## Retention drift: paired baseline measurement
 
-The app path currently uses 100 ms / 10 mm / zero carry; Hands overrides to 500 ms / 20 mm / 250 ms carry.
+Before this change the app path used 100 ms / 10 mm / zero carry; Hands overrode to 500 ms / 20 mm / 250 ms carry.
 The following baseline isolates both actual client policies before unifying them. The updated explicit benches
 record per-hand render rows and independently record processor omissions. Age-only, residual-only and both are
 mutually exclusive client-loss categories; omission supply is a separate axis, not another additive loss category.
@@ -48,19 +48,39 @@ also transforms normals. Original geometry is uploaded only on a new result; the
 between results, without cumulative vertex deformation or a second global size/offset. Interaction still uses
 only skeleton joints.
 
-`MESH_MAX_SOURCE_AGE_MS` in `packages/sdk/src/hand-mesh-protocol.ts` is **100 ms**, shared with the service's
-bounded dispatch/drawing policy. This is a maximum reuse allowance, not a latency target. The client measures
-age from original local snapshot creation, not refreshed dispatch time, future predicted sample time, last
-render or response receipt. A paused renderer's drawing evidence still expires. The two-second stuck-work
-watchdog and one executing/one newest pending frame remain separate.
+## One runtime retention policy
 
-After removing wrist motion, `MESH_MAX_RESIDUAL_M` is **10 mm maximum joint residual**. Degenerate/nonfinite
-palm frames, changed identity/handedness, explicitly unsupported anchor joints, coasting/lost input and retired
-pose/settings generations reject skin. Unknown observation evidence stays unknown. This residual checks pose
-change, not anatomical model fit or confidence. No per-finger correction is enabled: without a rig/weights,
-nearest-finger displacement risks seams and swimming. Large articulation correctly remains unavailable.
+`MESH_RETENTION_POLICY` in `packages/runtime/src/hand-mesh-retention.ts` is the single source of standard app
+and Hands limits. SDK modules reexport runtime; the app constructor and Hands use the same client defaults,
+without a viewport override. Protocol/service age and the exported motion residual ceiling derive from that policy.
 
-## Why 100 rather than 33 or 66 ms
+- Hard source-age ceiling: **500 ms**; recovery/soft age: **400 ms**.
+- Hard post-rigid joint residual: **20 mm**; recovery/soft residual: **15 mm**.
+- Bounded grace for a visible hand outside the soft limits: **75 ms**, not frozen 250-ms carry.
+
+The client measures age from original local snapshot creation, not refreshed dispatch time, future predicted
+sample time, last render or response receipt. It sends its hard age allowance explicitly so an older service's
+100-ms default cannot silently defeat the shared policy. The existing protocol still accepts explicit legacy
+100-ms limits; protocol upper bounds and the two-second stuck-work watchdog are not drawing defaults.
+
+Every retained render rechecks the current skeleton and recomputes rigid placement. A single slightly-over-soft
+frame starts elapsed-time grace; recovery clears it, repeated bad frames do not restart it, and persistent
+excursions drop at 75 ms. Hidden skin reappears only inside recovery limits. Hard age/residual limits always win,
+and drawing-generation evidence expires on the local clock even if rendering pauses. Valid replies omitting a
+hand preserve its source but renew neither age nor grace. No second global size/offset or finger warping is added.
+
+Degenerate/nonfinite palm frames, changed identity/handedness, explicitly unsupported anchor joints,
+coasting/lost input and retired epoch/revision/pose/settings generations clear retained geometry and hysteresis
+immediately; in-flight pre-invalidation replies cannot revive them. Malformed/failed exchanges and disposal also
+clear retention, topology and drawing evidence. Unknown observations remain unknown. Residual measures skeleton
+pose change, not anatomical fit/confidence. Large articulation correctly remains unavailable rather than showing
+a detached surface. Explicit nonstandard `setDrawLimits` callers remain supported, but its legacy `carryMs`
+parameter now means pose-checked bounded grace; it can never retain a frozen transform or bypass safety.
+
+## Historical 100-ms comparison (not the current policy)
+
+The following measurements predate shared retention. Their old client/scheduler and benchmark revision must be
+used to reproduce them; the current explicit benches instead compare app-before, Hands-before and shared policy.
 
 The explicit benchmark `packages/sdk/test/mesh-motion-bench.ts` exercises the actual SDK client, codec and mesh
 visual with a virtual-clock fake processor: two authored 2,720-vertex tube skins, 18/20/23/26/29/33/22-ms latency
@@ -89,7 +109,7 @@ of fast renders at 60 Hz in this schedule. Wrist attachment error after compensa
 synthetic rigid tests. Modest-articulation visible residual P99 is about 4.6 mm. Severe-articulation unavailability
 remains **85.58% at 60 Hz / 82.17% at 30 Hz**; rigid anchoring is not finger retargeting.
 
-## Actual transport and rendering limits
+## Historical transport and rendering limits
 
 `packages/control-panel/test/fixtures/mesh-motion-wall-bench.ts` adds a separately contained fake processor,
 private binary pipes, authenticated loopback HTTP, both real SDK clients, source filtering and the Hands WebGL

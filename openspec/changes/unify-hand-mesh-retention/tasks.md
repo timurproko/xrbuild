@@ -8,10 +8,10 @@
 
 ## 2. Apps and Hands share bounded pose-checked mesh retention with hysteresis and immediate safety fallback
 
-- [ ] 2.1 Add one runtime-owned policy and align client/protocol dispatch allowance with measured candidate limits; remove Hands-local overrides and exercise both production construction paths with focused parity tests that fail on renewed policy divergence.
-- [ ] 2.2 Replace frozen-transform carry with per-hand elapsed-time hysteresis, current-pose revalidation, bounded soft-limit grace and clean recovery; verify isolated excursions do not flicker, persistent excursions expire and repeated omissions never refresh age or grace.
-- [ ] 2.3 Clear held/visibility/drawing state on wrong hand or handedness, epoch/revision/generation changes, unsupported or degenerate palms, coasting/loss, failed/malformed exchange and disposal; verify targeted mesh client, motion, generation and drawing-state regressions including in-flight late replies and far-residual rejection.
-- [ ] 2.4 Document the shared runtime policy and safety/hysteresis semantics in `docs/hand-mesh-motion.md`; verify there is no second standard-consumer policy or documentation claiming frozen carried geometry is current.
+- [x] 2.1 Add one runtime-owned policy and align client/protocol dispatch allowance with measured candidate limits; remove Hands-local overrides and exercise both production construction paths with focused parity tests that fail on renewed policy divergence.
+- [x] 2.2 Replace frozen-transform carry with per-hand elapsed-time hysteresis, current-pose revalidation, bounded soft-limit grace and clean recovery; verify isolated excursions do not flicker, persistent excursions expire and repeated omissions never refresh age or grace.
+- [x] 2.3 Clear held/visibility/drawing state on wrong hand or handedness, epoch/revision/generation changes, unsupported or degenerate palms, coasting/loss, failed/malformed exchange and disposal; verify targeted mesh client, motion, generation and drawing-state regressions including in-flight late replies and far-residual rejection.
+- [x] 2.4 Document the shared runtime policy and safety/hysteresis semantics in `docs/hand-mesh-motion.md`; verify there is no second standard-consumer policy or documentation claiming frozen carried geometry is current.
 
 ## 3. Shared-policy limits and motion documentation match measured visibility and attachment bounds
 

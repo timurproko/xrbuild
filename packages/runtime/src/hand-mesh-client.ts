@@ -1,6 +1,7 @@
 import type { Hand } from './hands.ts';
-import { meshMotion, MESH_MAX_RESIDUAL_M } from './hand-mesh-motion.ts';
-import { decodeMeshResult, MESH_MAX_SOURCE_AGE_MS, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
+import { meshMotion } from './hand-mesh-motion.ts';
+import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
+import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
 
 export function meshRuntime(value: string | undefined): MeshRuntime | null {
   if (!value) return null;
@@ -13,17 +14,25 @@ export function meshRuntime(value: string | undefined): MeshRuntime | null {
 /** Optional drawing transport, deliberately independent of HandInput/filter/gesture state. */
 export class HandMeshClient {
   status = 'Starting';
-  /** How old a mesh result may be and how far the hand may have moved before it is hidden (defaults: 100 ms, 10 mm). */
-  private maxAgeMs = MESH_MAX_SOURCE_AGE_MS;
-  private maxResidualM = MESH_MAX_RESIDUAL_M;
-  /** How long the last drawn mesh of a still-present hand survives a frame that yields none (0 = never). */
-  private carryMs = 0;
-  private carried = new Map<number, { surface: MeshDrawSurface; at: number }>();
-  private handsSeenAt = -Infinity;
+  private maxAgeMs: number = MESH_RETENTION_POLICY.maxAgeMs;
+  private maxResidualM: number = MESH_RETENTION_POLICY.maxResidualM;
+  private recoverAgeMs: number = MESH_RETENTION_POLICY.recoverAgeMs;
+  private recoverResidualM: number = MESH_RETENTION_POLICY.recoverResidualM;
+  private graceMs: number = MESH_RETENTION_POLICY.graceMs;
+  private visibility = new Map<number, { visible: boolean; excursionAt: number | null }>();
+  private association = '';
+  /** Explicit nonstandard consumers only. carryMs now means pose-checked grace, never frozen-transform carry. */
   setDrawLimits({ maxAgeMs, maxResidualM, carryMs }: { maxAgeMs?: number; maxResidualM?: number; carryMs?: number }): void {
-    if (Number.isFinite(carryMs)) this.carryMs = Math.min(1000, Math.max(0, carryMs!));
-    if (Number.isFinite(maxAgeMs)) this.maxAgeMs = Math.round(Math.min(MESH_HOLD_LIMIT_MS, Math.max(MESH_MAX_SOURCE_AGE_MS, maxAgeMs!)));
-    if (Number.isFinite(maxResidualM)) this.maxResidualM = Math.min(.1, Math.max(.001, maxResidualM!));
+    if (Number.isFinite(carryMs)) this.graceMs = Math.min(1000, Math.max(0, carryMs!));
+    if (Number.isFinite(maxAgeMs)) {
+      this.maxAgeMs = Math.round(Math.min(MESH_HOLD_LIMIT_MS, Math.max(100, maxAgeMs!)));
+      this.recoverAgeMs = Math.min(MESH_RETENTION_POLICY.recoverAgeMs, this.maxAgeMs * .8);
+    }
+    if (Number.isFinite(maxResidualM)) {
+      this.maxResidualM = Math.min(.1, Math.max(.001, maxResidualM!));
+      this.recoverResidualM = Math.min(MESH_RETENTION_POLICY.recoverResidualM, this.maxResidualM * .75);
+    }
+    this.invalidate();
   }
   /** Why the first connection failed, for diagnostics (null while connecting or once connected). */
   connectError: string | null = null;
@@ -36,11 +45,11 @@ export class HandMeshClient {
   private runId = '';
   private settingsGeneration = 1;
   private configuration: MeshState | null = null;
-  private drawing: { generation: number; frame: MeshFrame } | null = null;
+  private drawing: { generation: number; frame: MeshFrame; expiresAt: number } | null = null;
   get state(): MeshState | null {
     if (!this.configuration) return null;
     const c = this.configuration, d = this.drawing, age = d ? this.sourceAge(d.frame) : Infinity;
-    const current = !this.closed && d && age >= 0 && age <= this.maxAgeMs && d.frame.revision === this.revision && c.phase === 'Ready'
+    const current = !this.closed && d && this.now() < d.expiresAt && age >= 0 && age <= this.maxAgeMs && d.frame.revision === this.revision && c.phase === 'Ready'
       && c.drawingGeneration === d.generation && c.appliedGeneration === d.generation && c.requestedGeneration === d.generation;
     return { ...c, drawingGeneration: current ? d.generation : null };
   }
@@ -90,12 +99,13 @@ export class HandMeshClient {
     if (value.requestedGeneration < this.settingsGeneration) return;
     if (value.requestedGeneration !== this.settingsGeneration) { this.settingsGeneration = value.requestedGeneration; this.invalidate(); }
     this.configuration = { ...value };
-    if (value.phase !== 'Ready' || value.appliedGeneration !== value.requestedGeneration) { this.accepted = null; this.held.clear(); this.drawing = null; this.topologies.clear(); }
+    if (value.phase !== 'Ready' || value.appliedGeneration !== value.requestedGeneration) this.invalidate();
   }
   private frame(hands: Hand[], sampleMs: number): MeshFrame {
     const frame: MeshFrame = { type: 'frame', epoch: this.epoch, sequence: this.sequence++, revision: this.revision, sentMs: this.now(), sampleMs,
       ...(this.protocol === 2 ? { version: 2, runId: this.runId, settingsGeneration: this.settingsGeneration } : {}),
-      ...(this.maxAgeMs !== MESH_MAX_SOURCE_AGE_MS ? { maxAgeMs: this.maxAgeMs } : {}),
+      // Explicit even at the default: an older service may still default to 100 ms.
+      maxAgeMs: this.maxAgeMs,
       hands: hands.slice(0, 2).map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints.map(p => [...p]),
         ...(this.protocol === 2 ? { observations: h.observations ? structuredClone(h.observations) : unknownMeshObservations() } : {}) })) };
     this.sampledAt.set(frame, this.now()); return frame;
@@ -105,42 +115,40 @@ export class HandMeshClient {
     const key = [...ids].sort((a, b) => a - b).join(',');
     if (key !== this.ids) { this.ids = key; this.invalidate(); }
   }
-  invalidate(): void { this.revision++; this.pending = null; this.accepted = null; this.held.clear(); this.drawing = null; this.topologies.clear(); }
-  /** Drops carried meshes too (a new session or settings), unlike a routine hand-set change. */
-  private reset(): void { this.carried.clear(); this.invalidate(); }
+  invalidate(): void { this.revision++; this.pending = null; this.accepted = null; this.held.clear(); this.visibility.clear(); this.drawing = null; this.topologies.clear(); }
   update(hands: Hand[], sampleMs: number, generation = 0, drawingEnabled = true): MeshDrawSurface[] {
     if (this.closed) return [];
-    if (generation !== this.generation) { this.generation = generation; this.reset(); }
-    const shown = hands.filter(h => !h.coasting).slice(0, 2);
-    let meshes: MeshDrawSurface[] = [];
-    let drawnFrame: MeshFrame | null = null;
+    if (generation !== this.generation) { this.generation = generation; this.invalidate(); }
+    // Fence in-flight geometry too: a coasting/unsafe hand returning with the same id is a new association.
+    const shown = hands.filter(h => !h.coasting && meshMotion(h, h) !== null).slice(0, 2);
+    const association = shown.map(h => `${h.id}:${h.handedness}`).sort().join(',');
+    if (association !== this.association) { this.association = association; this.invalidate(); }
+    const now = this.now(), meshes: MeshDrawSurface[] = [];
+    let drawnFrame: MeshFrame | null = null, expiresAt = -Infinity;
     for (const [id, held] of this.held) {
       const age = this.sourceAge(held.frame);
       // Age comes only from the source sample, never from render or dispatch activity.
-      if (age < 0 || age > this.maxAgeMs || held.frame.revision !== this.revision) { this.held.delete(id); continue; }
+      if (age < 0 || age > this.maxAgeMs || held.frame.revision !== this.revision) { this.held.delete(id); this.visibility.delete(id); continue; }
       const hand = shown.find(h => h.id === id), input = held.frame.hands.find(h => h.id === id);
       const motion = hand && input ? meshMotion(input, hand) : null;
-      if (motion && motion.residualM <= this.maxResidualM) {
-        meshes.push({ ...held.surface, ...motion, sourceAgeMs: age });
-        if (!drawnFrame || this.sourceAge(held.frame) < this.sourceAge(drawnFrame)) drawnFrame = held.frame;
+      if (!motion || motion.residualM > this.maxResidualM) { this.held.delete(id); this.visibility.delete(id); continue; }
+      const inside = age <= this.recoverAgeMs && motion.residualM <= this.recoverResidualM;
+      const visibility = this.visibility.get(id) ?? { visible: false, excursionAt: null };
+      this.visibility.set(id, visibility);
+      if (inside) { visibility.visible = true; visibility.excursionAt = null; }
+      else if (visibility.visible) {
+        visibility.excursionAt ??= now;
+        if (now - visibility.excursionAt >= this.graceMs) visibility.visible = false;
       }
+      if (!visibility.visible) continue;
+      meshes.push({ ...held.surface, ...motion, sourceAgeMs: age });
+      const until = Math.min(now - age + this.maxAgeMs, visibility.excursionAt === null ? Infinity : visibility.excursionAt + this.graceMs);
+      if (until > expiresAt) { drawnFrame = held.frame; expiresAt = until; }
     }
-    // Bridge single bad frames (a coasting hand, pose noise, a late result) with the last drawn mesh of a hand that is still there.
-    const now = this.now(), present = new Set(hands.map(h => h.id));
-    if (this.carryMs > 0) {
-      for (const mesh of meshes) this.carried.set(mesh.id, { surface: mesh, at: now });
-      for (const [id, last] of this.carried) {
-        if (meshes.some(m => m.id === id)) continue;
-        if (!present.has(id) || now - last.at > this.carryMs) { this.carried.delete(id); continue; }
-        meshes.push(last.surface);
-      }
-    }
-    if (shown.length) this.handsSeenAt = now;
-    if (!shown.length && now - this.handsSeenAt > this.carryMs) { this.accepted = null; this.held.clear(); this.topologies.clear(); this.carried.clear(); }
     this.status = meshes.length ? 'Running' : this.configuration?.phase === 'Preparing' ? 'Preparing'
       : this.configuration?.reason ? `Skeleton fallback: ${this.configuration.reason}` : 'Skeleton fallback: mesh not ready or current';
     this.drawing = this.protocol === 2 && meshes.length && drawingEnabled && drawnFrame
-      ? { generation: this.settingsGeneration, frame: drawnFrame } : null;
+      ? { generation: this.settingsGeneration, frame: drawnFrame, expiresAt } : null;
     this.pending = this.frame(shown, sampleMs);
     if (this.protocol === 2) this.pending.drawingGeneration = this.drawing?.generation ?? null;
     this.pump();
@@ -186,9 +194,9 @@ export class HandMeshClient {
       for (const mesh of result.meshes) this.held.set(mesh.id, { frame, surface: mesh });
       this.accepted = { frame, meshes: result.meshes };
     // A failed or malformed exchange stops drawing at once; only a valid result that leaves a hand out keeps its held surface.
-    })().catch(() => { if (!this.closed) { this.accepted = null; this.held.clear(); this.drawing = null; this.status = 'Skeleton fallback: mesh unavailable or invalid'; } }).finally(() => {
+    })().catch(() => { if (!this.closed) { this.invalidate(); this.status = 'Skeleton fallback: mesh unavailable or invalid'; } }).finally(() => {
       clearTimeout(timer); if (this.inFlight === frame) this.inFlight = null; if (!this.closed) this.pump();
     });
   }
-  close(): void { this.closed = true; this.controller?.abort(); this.pending = null; this.accepted = null; this.held.clear(); this.drawing = null; this.topologies.clear(); }
+  close(): void { this.closed = true; this.controller?.abort(); this.invalidate(); }
 }
