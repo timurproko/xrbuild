@@ -58,7 +58,8 @@ import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets } from './hands-presets-state.ts';
+import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets } from './hands-presets-state.ts';
+import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
@@ -229,6 +230,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
 export interface RuntimeSettings { componentSettings?: Record<string, Record<string, string>> }
+
+/** One log line for a run or publication that goes without Hand input on this platform. */
+const handSkippedNotice = (reason: string) => `Hands: ${reason}; running without hand input.`;
 
 export class Panel {
   readonly handSessions: HandSessions;
@@ -867,7 +871,7 @@ export class Panel {
   }
 
   /** Disabled display/platform legacy fallbacks; Hand always resolves its one selected source without substitution. */
-  private async effectiveSelection(m: Manifest, context: HandContext): Promise<RoleSelection & { handPresetId: string; handPresetName: string; handRevision: string; handPostprocessing: ReturnType<typeof meshChoice>; handCorrection: unknown; handPolicy: 'off' | 'native' | 'webxr'; handSource: HandProviderKey | null }> {
+  private async effectiveSelection(m: Manifest, context: HandContext): Promise<RoleSelection & { handPresetId: string; handPresetName: string; handRevision: string; handPostprocessing: ReturnType<typeof meshChoice>; handCorrection: unknown; handPolicy: 'off' | 'native' | 'webxr'; handSource: HandProviderKey | null; handSkipped?: string }> {
     const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), prefs = catalog.prefs;
     const disabled = new Set(prefs.disabled);
     const all = await this.nativeProviders(this.repo, this.workspace, true);
@@ -888,7 +892,7 @@ export class Panel {
       const saved = await saveHandsState(this.repo, this.workspace, { owner: hands.source.owner, id: hands.source.id }, revision, this.presetWriter(preset.presetId));
       revision = saved.revision;
     }
-    return { ...selected, handPresetId: preset.presetId, handPresetName: preset.presetName, handRevision: revision, handPostprocessing: preset.postprocessing, handCorrection: preset.correction, handProfile: preset.profile, input: hands.input, inputs: hands.inputs, handPolicy: hands.policy, handSource: hands.source ? { owner: hands.source.owner, id: hands.source.id } : null,
+    return { ...selected, handPresetId: preset.presetId, handPresetName: preset.presetName, handRevision: revision, handPostprocessing: preset.postprocessing, handCorrection: preset.correction, handProfile: preset.profile, input: hands.input, inputs: hands.inputs, handPolicy: hands.policy, ...(hands.skipped ? { handSkipped: handSkippedNotice(hands.skipped) } : {}), handSource: hands.source ? { owner: hands.source.owner, id: hands.source.id } : null,
       display: disabled.has(selected.display) ? 'desktop' : selected.display,
       platform: disabled.has(selected.platform) ? '' : selected.platform };
   }
@@ -1454,6 +1458,7 @@ export class Panel {
     if (errors.length) throw new HttpError(400, errors.map((e) => e.message).join('; '), { errors });
     const selection = await this.effectiveSelection(m, 'webxr');
     const build = async (ctx: JobContext) => {
+      if (selection.handSkipped) ctx.line(selection.handSkipped);
       if (m.scripts?.build) {
         ctx.line('Building current source before publishing.');
         await this.rebuildBrowserOutput(p, m, ctx);
@@ -1929,7 +1934,7 @@ export class Panel {
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     try {
-      await this.runner.startPreview({ projectId: p.id, projectName: m.name, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
+      await this.runner.startPreview({ projectId: p.id, projectName: m.name, ...(selection.handSkipped ? { notices: [selection.handSkipped] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -2685,7 +2690,14 @@ export class Panel {
         }
         const available = await this.nativeProviders(this.repo, this.workspace, false);
         const providers = available.providers.map(presentProvider);
-        sendJson(res, 200, { ...available, providers, handProviders: handRegistry(catalog, available, all).providers,
+        const handProviders = handRegistry(catalog, available, all).providers;
+        // Per Hands preset, where Hand input can run: the same shared rule the runs and packages resolve with.
+        const presetIds = ['default', ...(await readHandPresetsState(this.repo, this.workspace).then(appHandPresetsList, () => [])).map(preset => preset.id)];
+        const handAvailability = Object.fromEntries((await Promise.all(presetIds.map(async id => {
+          const preset = await readHandPreset(this.repo, this.workspace, id).catch(() => null);
+          return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];
+        }))).flat());
+        sendJson(res, 200, { ...available, providers, handProviders, handAvailability,
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
           packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,

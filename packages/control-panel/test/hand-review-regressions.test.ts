@@ -79,8 +79,11 @@ test('publication always resolves browser context even when the selected package
     panel.publishers = { found: [{ dir: plugin, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [],
       async publish(input) { published = await fs.readFile(path.join(input.app, 'index.html'), 'utf8'); return {}; }, async unpublish() { return {}; } } }], problems: [] };
     await f.choose({ owner: 'workspace:input-example', id: 'live' });
-    await assert.rejects(panel.publish(p), /incompatible with browser preview\/publication/);
-    assert.equal(published, ''); assert.equal(panel.jobs.list().length, 0);
+    // A Desktop-only provider never fails a browser publication: it publishes without Hand and says why once.
+    const skipped = await panel.jobs.wait(await panel.publish(p));
+    assert.equal(skipped.state, 'done', skipped.error ?? '');
+    assert.match(published, /__APP_HAND_POLICY__="off"/);
+    assert.equal(skipped.lines.filter((line: string) => /Hands: Native source does not run in the browser; running without hand input\./.test(line)).length, 1);
     await f.choose({ owner: 'core', id: 'webxr' });
     await saveHandAdjustments(f.core, f.workspace, { sizeFactor: 1.1 }, (await readHandsState(f.core, f.workspace)).revision);
     const job = await panel.publish(p), done = await panel.jobs.wait(job);

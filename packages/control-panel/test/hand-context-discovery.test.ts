@@ -46,9 +46,10 @@ test('native Launcher destinations and returns reuse native hands, not browser r
     const link = (id: string, parent: string) => appLaunchUrl(`${f.base}/preview/${id}/`, { returnUrl: parent });
     // The review's metadata-only HTTP reproduction works without starting a host/device.
     assert.match(await document(link('demo', root)), /__APP_HAND_POLICY__="native"/);
-    assert.equal((await fetch(`${f.base}/preview/demo/?app-hand=native`)).status, 409, 'a bare hint cannot claim a native Launcher context');
+    // Without a native Launcher context the page resolves for the browser, where the Desktop-only provider is skipped.
+    assert.match(await document(`${f.base}/preview/demo/?app-hand=native`), /__APP_HAND_POLICY__="off"/, 'a bare hint cannot claim a native Launcher context');
     const foreign = `https://app.local/?app-panel=${encodeURIComponent('http://127.0.0.1:1/')}&app-hand=native`;
-    assert.equal((await fetch(link('demo', foreign))).status, 409, 'native return context must belong to this panel');
+    assert.match(await document(link('demo', foreign)), /__APP_HAND_POLICY__="off"/, 'native return context must belong to this panel');
 
     let nativeRoot = '';
     const runner = f.app.panel.runner;
@@ -103,6 +104,9 @@ test('disabled duplicate runtime names affect presentation only, never usable di
     assert.match(registry.providers.find(p => p.owner === 'workspace:b')!.reason, /disabled/);
     const menu = await fetch(f.base + '/api/plugins').then(r => r.json());
     assert.equal(menu.handProviders.find((p: { owner: string }) => p.owner === 'workspace:a').available, true);
+    // The inventory answers per Hands preset and platform with the shared rule: the plugin on Desktop, WebXR hands in the browser.
+    assert.equal(menu.handAvailability.default.native.available, true); assert.equal(menu.handAvailability.default.native.provider.owner, 'workspace:a');
+    assert.equal(menu.handAvailability.default.webxr.available, true); assert.equal(menu.handAvailability.default.webxr.provider.id, 'webxr');
     const managed = await f.app.panel.managedPlugins();
     assert.equal(managed.find(p => p?.key === 'workspace:a')?.problem, null, 'enabled manager row must not inherit disabled-binary conflicts');
     assert.deepEqual(registry.problems, [], 'disabled-only collisions do not become active discovery errors');

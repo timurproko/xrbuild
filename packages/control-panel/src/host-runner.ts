@@ -73,6 +73,8 @@ export interface RunState {
 
 export interface PreviewRequest {
   projectId: string;
+  /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
+  notices?: string[];
   projectName?: string;
   projectDir: string;
   devScript?: string;
@@ -406,6 +408,7 @@ export class HostRunner extends EventEmitter {
     // Preview replacement also retires any native startup still awaiting handoff.
     this.startEpoch++;
     this.log = [];
+    for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     this.set({ projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugPreset: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;

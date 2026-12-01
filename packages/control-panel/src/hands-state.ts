@@ -4,7 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
 import { HAND_APPEARANCE_DEFAULTS, handProfile, type HandProfile } from '../../runtime/src/hand-profile.ts';
-import { type HandProvider, type HandProviderKey, type HandRegistry, sameHandProvider } from './hand-providers.ts';
+import { type HandProvider, type HandProviderKey, type HandRegistry } from './hand-providers.ts';
+import { handAvailability } from '../ui/hand-availability.js';
 
 export type HandContext = 'native' | 'webxr';
 export interface HandsState { exists: boolean; provider: HandProviderKey | null; revision: string; raw: Record<string, unknown>; profile: HandProfile }
@@ -73,16 +74,19 @@ export function selectedHandProvider(state: HandsState, registry: HandRegistry, 
   const real = registry.providers.filter(p => p.available && p.purpose === 'tracked' && p.transport === context);
   return { key: real.length === 1 ? { owner: real[0].owner, id: real[0].id } : null, initial: real.length === 1 };
 }
-export interface HandResolution { inputs: string[]; input: string; source: HandProvider | null; policy: 'off' | 'native' | 'webxr' }
+/** `skipped`: Hand input was asked for but its provider does not run on this platform, so the run goes without it. */
+export interface HandResolution { inputs: string[]; input: string; source: HandProvider | null; policy: 'off' | 'native' | 'webxr'; skipped?: string }
 export function resolveHandInput(inputs: string[], state: HandsState, registry: HandRegistry, context: HandContext): HandResolution {
   const browser = inputs.filter(n => n === 'mouse' || n === 'keyboard');
   if (!inputs.some(n => !['mouse', 'keyboard', 'none', ''].includes(n))) return { inputs: browser, input: 'none', source: null, policy: 'off' };
-  const { key } = selectedHandProvider(state, registry, context);
-  if (!key) throw new HttpError(409, 'Hand requires a provider choice in Hands');
-  const source = registry.providers.find(p => sameHandProvider(p, key));
-  if (!source) throw new HttpError(409, `Selected hand provider ${key.owner}/${key.id} is missing; choose a provider in Hands`);
-  if (!source.available) throw new HttpError(409, `${source.label}: ${source.reason}`);
-  if (source.transport !== context) throw new HttpError(409, `${source.label} is incompatible with ${context === 'native' ? 'native apps' : 'browser preview/publication'}`);
+  // One shared rule (also used by the panel UI) decides availability from the provider's declared platform.
+  const availability = handAvailability(state, registry.providers, context);
+  if (!availability.available) {
+    // A Desktop-only provider never fails a browser run: the browser simply runs without Hand and says why.
+    if (context === 'webxr' && availability.mismatch) return { inputs: browser, input: 'none', source: null, policy: 'off', skipped: availability.reason };
+    throw new HttpError(409, availability.reason);
+  }
+  const source = availability.provider!;
   return { inputs: [...browser, ...(source.runtimeName ? [source.runtimeName] : [])], input: source.runtimeName ?? 'none', source, policy: source.transport };
 }
 /** Only explicit actions pin an inferred default. A concurrent choice must be re-read, never overwritten. */

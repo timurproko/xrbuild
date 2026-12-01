@@ -38,7 +38,7 @@ test('native/dev host config resolves every old input to the global source and r
     }
     const state = await readHandsState(core, workspace);
     assert.deepEqual(state.provider, { owner: 'workspace:input-example', id: 'live' });
-    await assert.rejects(panel.browserHandPolicy({ name: 'Browser', kind: 'app', target: 'webxr', input: 'historical' }), /incompatible/);
+    assert.equal(await panel.browserHandPolicy({ name: 'Browser', kind: 'app', target: 'webxr', input: 'historical' }), 'off', 'a Desktop-only provider is skipped in the browser');
     list.providers = [];
     await assert.rejects(panel.hostArgs({ id: 'missing', dir: root } as Parameters<Panel['hostArgs']>[0], { name: 'Missing', kind: 'app', inputs: ['hand'] }), /missing|rejected/);
     await saveHandsState(core, workspace, { owner: 'core', id: 'webxr' }, state.revision);

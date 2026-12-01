@@ -33,7 +33,7 @@ test('explicit preparation pins unique default; changing availability never repl
   const other = { ...real, id: 'other', runtimeName: 'other' };
   assert.throws(() => resolveHandInput(['hand'], state, registry([other]), 'native'), /is missing/);
   assert.throws(() => resolveHandInput(['hand'], state, registry([{ ...real, available: false, reason: 'failed' }, other]), 'native'), /failed/);
-  assert.throws(() => resolveHandInput(['hand'], state, registry(), 'webxr'), /incompatible/);
+  assert.equal(resolveHandInput(['hand'], state, registry(), 'webxr').skipped, 'Example does not run in the browser');
   assert.equal((await readHandsState(core, workspace)).revision, state.revision);
 }));
 
