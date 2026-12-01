@@ -25,11 +25,24 @@ Session frames SHALL pass through the same validated applied profile, canonical 
 
 ### Requirement: Viewer display menu
 
-The viewer toolbar SHALL offer a Display multi-select after Reset, separated from it, listing Skeleton and the active post-processing mesh layer by name. With correction enabled it SHALL also offer a Raw skeleton checkbox for a faint provider overlay. Choices SHALL only affect viewer drawing, remembered in the browser, without changing saved adjustments or stopping a layer. Mesh color/brightness SHALL remain view-only and mesh opaque.
+DISPLAY SHALL offer independent skeleton/mesh visibility and opaque mesh color/brightness. Managed apps SHALL receive acknowledged run-bound drawing overrides without changing profiles, browser preferences, acquisition, gestures or layer settings. Idle preferences and scene controls SHALL stay browser-local. Correction SHALL add a viewer-only Raw skeleton checkbox for a faint provider overlay, never affecting app drawing, adjustments or layer execution.
 
 #### Scenario: Hiding the skeleton
-- **WHEN** the person unchecks Skeleton while the mesh runs
-- **THEN** the viewer draws only the mesh, and the saved joint and bone settings stay unchanged
+- **WHEN** Skeleton is unchecked while a mesh runs
+- **THEN** only mesh drawing remains in the viewer, saved joint/bone settings stay unchanged, and an owning managed app receives the same independent runtime visibility override
+
+#### Scenario: Mesh hidden with skeleton visible
+- **WHEN** the active mesh is unchecked while skeleton stays checked during a desktop run
+- **THEN** the app hides mesh drawing while preserving skeleton drawing and input
+- **AND** rechecking restores valid mesh drawing independently of skeleton visibility
+
+#### Scenario: Fresh mesh after hiding
+- **WHEN** new valid geometry arrives while runtime mesh visibility is off
+- **THEN** it stays hidden and retired messages cannot undo current visibility
+
+#### Scenario: Drawing and saved profile independence
+- **WHEN** visibility, mesh color or brightness change while an app runs
+- **THEN** saved portable profiles and browser drawing preferences stay unchanged and the override disappears when that app stops
 
 #### Scenario: Raw comparison
 - **WHEN** correction is enabled and Raw skeleton is checked
@@ -60,7 +73,8 @@ Hands SHALL expose Off or an available correction using the existing single-choi
 
 #### Scenario: Add or disable a correction
 - **WHEN** the person picks a correction or switches its layer off
-- **THEN** only that preset's correction choice changes, its settings remain saved and unfinished source/adjustment edits remain untouched
+- **THEN** only the active editor's correction choice changes, persisted to its preset when idle or kept as a temporary override during a managed run
+- **AND** unfinished source/adjustment edits remain untouched
 
 #### Scenario: Experimental choice
 - **WHEN** the correction picker lists the built-in capture-only refiner
@@ -72,7 +86,7 @@ Hands SHALL expose Off or an available correction using the existing single-choi
 
 ### Requirement: Presets include independent correction state
 
-Preset add/duplicate/select/reset operations SHALL include correction selection, enabled state and per-module settings alongside existing values. Reset SHALL restore declared correction settings without changing its selected identity, the skeleton source or the independent mesh layer. A running app SHALL remain bound to its launch preset; the Hands session SHALL follow its editor's applied preset.
+Preset operations SHALL include correction selection, enabled state and module settings. Reset SHALL restore declared settings without changing correction, source or mesh identities. Managed apps SHALL start from their launch correction snapshot; subsequent edits SHALL remain run-only and be discarded on Stop without writing presets. Hands sessions SHALL follow their editor's applied preset.
 
 #### Scenario: Duplicate and edit
 - **WHEN** a preset with correction is duplicated and the copy is edited

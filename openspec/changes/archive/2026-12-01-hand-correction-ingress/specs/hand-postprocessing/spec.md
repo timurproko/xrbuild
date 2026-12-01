@@ -58,15 +58,20 @@ Only an explicitly selected, enabled trusted module SHALL activate through a bou
 
 ### Requirement: Shared live correction delivery
 
-Hands and compatible managed live apps SHALL use the same validated correction envelope and runtime pipeline. Edits SHALL target only consumers bound to that preset, preserve their acquisition source and apply at a frame boundary. Saved, preparing, applied and failed state SHALL remain distinct through existing configuration/status mechanisms. Older consumers SHALL receive rebuild/relaunch guidance, never false active acknowledgement.
+Hands and managed live apps SHALL share validated correction delivery and processing. Idle edits SHALL target their preset's Hands consumer; managed-run edits SHALL target only that run without writing presets. Source binding and frame-boundary application SHALL remain intact. Existing status SHALL distinguish saved, preparing, applied and failed; older consumers SHALL receive rebuild/relaunch guidance, never false active acknowledgement.
 
 #### Scenario: Hands and managed app use one preset
 - **WHEN** both admit equivalent provider captures with the same applied correction configuration, clocks and profile
 - **THEN** they produce equivalent corrected input, gestures and final sampled skeletons
 
-#### Scenario: Different preset is edited
-- **WHEN** a running app's preset differs from the edited preset
-- **THEN** that run is not retargeted and status does not claim delivery to it
+#### Scenario: Stale preset edit during a managed run
+- **WHEN** an editor tries to save correction to a workspace preset while Hands controls an app
+- **THEN** the write is rejected rather than retargeting the run or changing the preset
+
+#### Scenario: Managed correction overrides
+- **WHEN** correction is changed while Hands controls a managed app
+- **THEN** only that run receives the change and Stop discards it without saving presets
+- **AND** retired run reads, writes and Retry requests cannot modify the idle preset or a replacement run
 
 #### Scenario: Configuration saved before preparation
 - **WHEN** a choice saves while loading is pending or fails
