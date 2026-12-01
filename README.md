@@ -353,7 +353,11 @@ pnpm preview:readme
 Each task works in its own checkout under `.worktrees/`. The helper creates it on a new branch from
 `origin/main`, links only the untracked core `third_party/` entries into it and installs its dependencies. For
 private integration work, provision an independent `.xrbuild/` clone in that checkout; never junction the primary
-workspace into it. Private source, plugin builds, app output and packages stay local to the task.
+workspace into it. To preview this worktree's core with an existing workspace's installed plugins, native assets,
+hand-processing runtimes and projects, use the [isolated development launcher](docs/development.md#development-panel-with-an-existing-workspace):
+`XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --open`.
+It reuses a local snapshot with separate settings; `--refresh` explicitly adopts source changes and retains a backup.
+It never updates the original workspace or switches another running panel. Private source, plugin builds, app output and packages stay local to the task.
 
 ```text
 pnpm worktree add fix/hand-jitter      # .worktrees/hand-jitter on a new branch from origin/main

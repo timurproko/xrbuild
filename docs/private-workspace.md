@@ -31,6 +31,9 @@ never leave it.
   clone, these commands use the main checkout's `.xrbuild/` instead, so every private plugin is available; the panel
   log says so. A worktree with its own clone, and absolute `--workspace=` paths, keep their selection. One panel
   serves a workspace at a time: quit the main checkout's panel, or give the worktree panel its own `XRB_PANEL_PORT`.
+  This fallback shares writable settings/build output: for independent worktree previews alongside a live panel,
+  prefer the [isolated development launcher](development.md#development-panel-with-an-existing-workspace), which
+  copies installed integrations and settings and never updates the original workspace.
   `pnpm panel`, `start.vbs` and plain `pnpm fetch-deps --workspace` retain `XRB_HOME`, else
   `%USERPROFILE%\.xrbuild`. The old `%USERPROFILE%\.xr-build` is not migrated; set `XRB_HOME` to keep using it.
   Never set a permanent `XRB_HOME` to the primary checkout: every other checkout would then use its workspace.

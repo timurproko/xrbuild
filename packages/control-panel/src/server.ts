@@ -94,6 +94,8 @@ export interface ServerOptions {
   workspaceKind?: WorkspaceKind;
   /** Expose developer-only navigation for this process's explicit launch mode. */
   developerMode?: boolean;
+  /** Isolated development launch: refuse repository advancement (also inherited across restart). */
+  devSnapshot?: boolean;
   /** Re-evaluate the Start-menu auto route on browser document refreshes. */
   autoRoute?: AutoRouteOptions;
   /** override for tests: the panel's services */
@@ -542,6 +544,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const api = parts.slice(1).map(decodeURIComponent);
     const is = (m: string, ...segs: string[]) => method === m && api.length === segs.length && segs.every((s, i) => s === '*' || s === api[i]);
 
+    if (method === 'POST' && api[0] === 'update' && (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT))
+      throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
     // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery.
     if (!['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0]))) await panel.synchronizePluginServices(method !== 'GET');
@@ -1061,6 +1065,12 @@ async function main(): Promise<void> {
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
   if (r.server) {
     const s = r.server;
+    if (process.env.XRB_DEV_SNAPSHOT) {
+      // A console Ctrl+C can reach both wrapper and child; both must drain owned runs cleanly.
+      const stop = () => { void s.close().then(() => process.exit(0)); };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+    }
     s.panel.onQuit = () => {
       void s.close().then(() => {
         log('[panel] stopped');
@@ -1070,6 +1080,8 @@ async function main(): Promise<void> {
     s.panel.onRestart = () => {
       void s.close().then(() => {
         log('[panel] restarting');
+        // The development wrapper restarts the child while retaining its snapshot lease.
+        if (process.env.XRB_DEV_SNAPSHOT) process.exit(75);
         const restart = silentRestartInvocation();
         spawn(restart.command, restart.args, restart.options).unref();
         process.exit(0);

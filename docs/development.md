@@ -112,6 +112,66 @@ start.vbs                                         # user workspace control panel
 start-repo.vbs                                    # this checkout's .xrbuild workspace
 ```
 
+### Development panel with an existing workspace
+
+For a worktree preview with **all installed workspace integrations**, use the isolated development launcher,
+not `--workspace=<your-live-workspace>` or a junction to that workspace:
+
+```bash
+XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --open
+```
+
+Run from the development checkout (equivalently `pnpm panel:dev --from=... --open`). `--from` selects the
+existing workspace **read-only**. The server/core always come from this checkout. Port 5192 is the default;
+choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupied port is refused: this command
+never stops or switches another panel. Device/host capture still has the normal single-owner limits.
+
+The first launch copies plugins (including `bin/`), dependencies, project sources/built `dist/`, settings and
+configuration into `.artifacts/dev-panel/workspace`. Declared installed hand-processing runtimes are verified,
+copied from `~/.xrbuild`, and bound to the copied source without bypassing content checks. Companion installed
+device generations in the same runtime namespace are copied too, without download/build caches; their own
+plugin-owned installation checks still apply. A separate local
+home under `.artifacts/dev-panel/home` isolates runtime/setup state and logs, including plugin code that uses
+`os.homedir()`. Use `--source-user-root=<path>` only when the installed runtime home differs from `~/.xrbuild`.
+Missing, stale or invalid runtimes are reported rather than installed/downloaded or silently accepted.
+The current core still needs its own host build when running native apps; workspace plugin binaries are reused
+only with valid existing ownership/compatibility. Rebuilds run against the copied workspace, never the source.
+
+**Settings are isolated copies**, including `xrb-plugins.json`, panel/Hands configuration and project settings.
+Development changes survive relaunch; there is no automatic write-back. Ordinary relaunch does **not recopy**
+workspace/runtime payloads. It checks source plugin file stamps (including native binaries and plugin preferences)
+and prints a warning with `--refresh` if the snapshot is older/different. Edits made while the panel is already
+running are checked at the next launch, not synchronized live.
+
+To adopt current source plugins/settings/projects, quit this development panel, then add one flag:
+
+```bash
+XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --refresh --open
+```
+
+`--refresh` deliberately replaces development settings with the source copy, preparing a fresh snapshot first.
+The previous snapshot is retained in a reported `.artifacts/dev-panel.backup-*` sibling for recovery; backups
+are not deleted automatically. `--workspace=<snapshot-storage>` selects a different storage root for an
+independent preview; it is **not** a live workspace selector here. Each root records its source and refuses
+reuse with another source. Preparation/running panels hold a sibling `.lock`; refresh refuses while in use.
+After a crash, inspect the PID recorded in that lock and remove it only once its panel is stopped.
+
+The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
+then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
+Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
+
+Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
+paths. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
+Dangling links inside `node_modules` are reported and omitted without repairing the source; required missing
+packages still fail through their normal diagnostics. pnpm's absolute virtual-store metadata is rebased to the
+copy, and package-manager caches live under its isolated home, so later builds do not write through old store paths.
+Saved JSON paths into the source workspace/runtime home are rebased only in the copy. This is **storage isolation,
+not a sandbox for arbitrary trusted plugin/project code**: review explicitly configured external paths and services
+before running hardware, publishing or scripts. No dependencies are implicitly installed during snapshot preparation.
+Private copies/binaries stay ignored and must never be committed or exported as public core content.
+
+Focused regression command: `node --test packages/control-panel/test/dev-workspace.test.ts`.
+
 Public production TypeScript is checked with `pnpm check:types` (exact pinned compiler/type packages, strict no-emit,
 Node-compatible erasable syntax). Root `pnpm test` runs it before suites; private/embedded package workspaces remain separate.
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
