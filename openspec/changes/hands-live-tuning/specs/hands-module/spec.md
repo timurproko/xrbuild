@@ -39,6 +39,18 @@ Committed valid adjustments SHALL persist into the selected preset when idle, or
 - **WHEN** a delayed acknowledgement or transport failure belongs to an older envelope or retired run
 - **THEN** it cannot replace newer delivery feedback or affect a subsequent run
 
+### Requirement: Next-run selection and context notice
+
+The mesh selector SHALL change only mesh selection/settings under the active editor's revision discipline, independently of source and adjustment drafts. Idle edits SHALL retain preset persistence; edits while driving an app SHALL remain runtime-only. Supported processing contexts SHALL remain unchanged, but the Mesh tab SHALL NOT render a static supported-context description, empty paragraph or reserved footer gap. Opening the tab SHALL start no capture, processing or installation.
+
+#### Scenario: Footer omitted
+- **WHEN** the person opens Mesh with an installed layer
+- **THEN** only the layer controls and any actual status/recovery UI occupy layout space, without the static supported-context footer or a placeholder for it
+
+#### Scenario: Save independently
+- **WHEN** the person changes mesh selection/settings while source or adjustment drafts are unfinished
+- **THEN** those drafts remain unchanged and only the active editor's mesh change and supported delivery are attempted
+
 ### Requirement: Viewer display menu
 
 The viewer DISPLAY menu SHALL retain independent skeleton and active mesh visibility controls. During a managed run those controls SHALL also reach the app's standard drawing immediately through run-bound runtime control, without altering saved appearance, acquisition, gestures or mesh-layer settings. Mesh color and brightness SHALL likewise be runtime drawing overrides while driving the app. The active launch preset SHALL remain visible inside its locked control; no additional running-app indicator SHALL appear in the header. Viewport reference-scene controls SHALL remain local.

@@ -24,7 +24,6 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     <div class="xrb-stack" data-mesh-fields></div>
     <div class="xrb-field-label">Mesh color<span class="hands-number-row"><input type="number" id="hands-mesh-brightness" aria-label="Mesh brightness" min="0" max="2" step="0.01"><input class="xrb-range" type="range" id="hands-mesh-brightness-range" aria-label="Mesh brightness slider" min="0" max="2" step="0.01"><span class="xrb-inline-icons"><button type="button" id="hands-mesh-color" class="xrb-swatch" aria-label="Choose mesh color" aria-haspopup="dialog"></button></span></span></div>
     <p class="xrb-help" data-mesh-readiness hidden></p></section>
-    <p class="xrb-help" data-mesh-context>Hands sessions, panel desktop runs and offline packages support post-processing; browser previews and published web builds stay skeleton-only.</p>
     <p data-mesh-runtime role="status" hidden></p>
     <div data-mesh-recovery hidden><p class="field-error" data-mesh-message role="alert"></p><div class="xrb-button-row"><button type="button" class="small" data-mesh-retry>Retry</button><button type="button" class="small" data-mesh-discard hidden>Use saved</button></div></div></form>`;
   const form = root.querySelector('form'), select = root.querySelector('[data-mesh-selector]'), fields = root.querySelector('[data-mesh-fields]');

@@ -22,3 +22,7 @@
 
 - [x] 5.1 Match app preset choices to the Hands menu's names/order without a separate Default entry; resolve legacy/unset references without rewriting saved settings.
 - [x] 5.2 Cover empty, legacy, missing and explicit choices for workspace/embedded apps, retaining launch-preset live lock/name behavior.
+
+## 6. Mesh footer follow-up
+
+- [x] 6.1 Remove the static supported-context description element without an empty layout slot and cover its absence in the browser regression.
