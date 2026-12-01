@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for the reported symptom. The trace below was recorded before implementation, without claiming a measured root cause at planning time. The approved implementation subsequently added diagnostics and measured both real processors before changing retention; see acceptance.md for the observed branches and before/after results.
+See proposal.md for the reported symptom. The trace below was recorded before implementation, without claiming a measured root cause at planning time. The approved implementation subsequently added diagnostics and measured both real processors before changing retention; see implementation-evidence.md for the observed branches and before/after results.
 
 ### Earlier change and why not repeat it
 
