@@ -11,16 +11,25 @@ before user wrist-relative size/offset and SDK input. A **soft 2 ms** callback-p
 latched bypass to current raw input on returned overruns/failures. It cannot interrupt an infinite loop, module
 evaluation or other same-thread hang. The exported allowance constant is not active runtime enforcement.
 
-When correction is on, the SDK's independent XYZ One Euro smoothing and prediction must be skipped. The
-**correction plugin owns constraint-preserving smoothing and display-time prediction**; computed pinch/grab use
-corrected capture joints with existing capture-count debounce, and sampling does not advance that debounce.
-Off retains today's complete processing/native-gesture policy exactly.
+A module declares `filteringPolicy`, never a user smoothing option:
+
+- `owns-smoothing`: the plugin owns constraint-preserving capture smoothing and display-time prediction;
+  SDK independent XYZ One Euro and prediction are skipped.
+- `pre-filter`: the module cleans capture-time joints; the SDK retains its existing filters/prediction,
+  then restores accepted capture bone lengths along the filtered directions, preserving the sampled wrist.
+
+Computed gestures use corrected capture joints and capture-count debounce; sampling never advances debounce.
+Native provider gesture policy remains unchanged. Off retains today's complete processing exactly.
 
 **Required follow-up:** the independently developed `@app/runtime/hand-refiner` / `refineHandStep` currently
 returns corrected capture-time joints, provenance and residuals only. A temporal adapter supplying smoothing,
 constraint-preserving display prediction, sample validation and reset/evidence/budget tests is still required.
-It must not be advertised as supplied by capture-only refinement. Runtime integration follows the refiner and
-benchmark work, not this declaration change.
+It must not be advertised as supplied by capture-only refinement. The **Experimental refiner** adapter
+truthfully declares `pre-filter`, not plugin-owned prediction. It is not enabled by default or a quality claim.
+`handCorrectionModules()` lists lazy metadata/factories. `registerHandCorrection({owner,id,label,filteringPolicy,load})`
+adds a neutral module through the same hook; duplicate identities are refused. Registration never calls `load`.
+The experimental implementation loads only when explicitly selected. Another corrector can register without
+provider-specific ingress changes or a dependency on an in-flight algorithm branch.
 
 ## Manifest
 
@@ -37,6 +46,7 @@ One optional `handCorrection` in `xrb-plugin.json`, independent of `handProvider
     "label": "Skeleton correction",
     "module": "dist/correction.js",
     "settingsVersion": 1,
+    "filteringPolicy": "pre-filter",
     "settings": []
   }
 }
@@ -92,6 +102,11 @@ live ingress path by this slice.
   than the input. `unchanged` requires identical XYZ. Residual/displacement are diagnostics, not confidence.
   Live history must establish that a held reference really belonged to the same prior identity; a pure current
   capture validator cannot prove that history.
+- Optional capture `status` distinguishes `converged`, `stalled`, `budget-exhausted` and
+  `insufficient-measurements`. A valid best accepted budget result is not an execution failure.
+  Cold/expired insufficient measurements can instead return `{version:1,token,available:false,status:'insufficient-measurements'}`.
+  Neither form rewrites scores. `correctionProcessOutput` checks these forms, while `correctionSampleOutput`
+  validates separately time-labelled prediction (whose wrist may move).
 - `HandCorrectionModule.create({version:1, settingsVersion, settings})` returns a synchronous instance with
   `process(capture)`, `sample({token,samplePageMs})`, `reset(context)` and `dispose()`. `process` owns capture
   correction/smoothing; `sample` owns constraint-preserving prediction and returns its target sample time

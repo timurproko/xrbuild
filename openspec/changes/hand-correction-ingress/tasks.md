@@ -2,9 +2,9 @@
 
 ## 1. Correction modules declare filtering ownership and expose an experimental refiner through a shared registration hook
 
-- [ ] 1.1 Extend runtime and declaration contracts with validated filtering policies and distinct accepted, budget-exhausted, insufficient-measurement and unavailable outcomes; focused contract/catalog tests cover old v1 declarations, invalid policies and unchanged passive discovery.
-- [ ] 1.2 Add the provider-neutral registration/factory hook and thin per-identity Experimental refiner adapter using pre-filter, without depending on the parallel stabilizer; deterministic adapter tests preserve provider scores, solver outcomes, raw immutability and reset state.
-- [ ] 1.3 Document the two policies, registration API, capture-only experimental limitation and non-preemptive allowance in docs/hand-correction-plugins.md; examples match the focused contract fixtures and do not claim plugin-owned temporal behavior.
+- [x] 1.1 Extend runtime and declaration contracts with validated filtering policies and distinct accepted, budget-exhausted, insufficient-measurement and unavailable outcomes; focused contract/catalog tests cover old v1 declarations, invalid policies and unchanged passive discovery.
+- [x] 1.2 Add the provider-neutral registration/factory hook and thin per-identity Experimental refiner adapter using pre-filter, without depending on the parallel stabilizer; deterministic adapter tests preserve provider scores, solver outcomes, raw immutability and reset state.
+- [x] 1.3 Document the two policies, registration API, capture-only experimental limitation and non-preemptive allowance in docs/hand-correction-plugins.md; examples match the focused contract fixtures and do not claim plugin-owned temporal behavior.
 
 ## 2. Shared ingress runs correction once per capture with immutable raw input, reset fences and repeated-failure latched bypass
 

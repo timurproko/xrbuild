@@ -28,6 +28,9 @@ async function fixture(t: TestContext) {
 
 test('correction metadata shares bounded settings, but not mesh execution fields', () => {
   const parsed = handCorrectionDeclaration(declaration());
+  assert.equal(parsed.filteringPolicy, 'owns-smoothing');
+  assert.equal(handCorrectionDeclaration({ ...declaration(), filteringPolicy: 'pre-filter' }).filteringPolicy, 'pre-filter');
+  assert.throws(() => handCorrectionDeclaration({ ...declaration(), filteringPolicy: 'automatic' }), /handCorrection/);
   assert.deepEqual(handCorrectionSettings(parsed, {}), { strength: .5, enabled: true, mode: 'normal' });
   assert.deepEqual(handCorrectionSettings(parsed, { strength: 1, enabled: false }), { strength: 1, enabled: false, mode: 'normal' });
   for (const patch of [
