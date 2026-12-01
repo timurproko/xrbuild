@@ -63,3 +63,9 @@ test('hands are the top layer: every part sorts after the scene and a depth clea
     assert.equal((mesh.material as THREE.Material).transparent, true, 'in the last (transparent) pass');
   });
 });
+
+test('every appearance field a preset can carry is accepted by the native host (no "invalid managed Hands profile")', async () => {
+  const native = await import('node:fs/promises').then(fs => fs.readFile(new URL('../../../native/host/src/hand_profile.h', import.meta.url), 'utf8'));
+  const validator = native.slice(native.indexOf('inline bool validProfile'), native.indexOf('inline bool validEnvelope'));
+  for (const key of Object.keys(HAND_APPEARANCE_DEFAULTS)) assert.match(validator, new RegExp(`"${key}"`), `native host accepts appearance.${key}`);
+});
