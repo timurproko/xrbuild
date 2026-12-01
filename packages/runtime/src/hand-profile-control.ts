@@ -3,7 +3,7 @@ import { handProfile, object, sameHandGeometry, type HandProfile } from './hand-
 export const MSG_HAND_PROFILE = 7, MSG_HAND_PROFILE_ACK = 8, MSG_SET_HAND_PROFILE = 104, MSG_ACK_HAND_PROFILE = 105;
 export const PROFILE_MAX_BYTES = 8192;
 export interface HandProfileEnvelope { version: 1; runId: string; sequence: number; revision: string; profile: HandProfile; correction?: HandCorrectionDescriptor | null }
-export type HandProfileAck = Pick<HandProfileEnvelope, 'runId' | 'sequence' | 'revision'> & { correction?: { version: 1; key: string; generation: number; state: string; reason: string } };
+export type HandProfileAck = Pick<HandProfileEnvelope, 'runId' | 'sequence' | 'revision'> & { correction?: { version: 1; key: string; generation: number; state: string; reason: string; status?: string } };
 export function profileEnvelope(value: unknown): HandProfileEnvelope {
   if (!object(value) || value.version !== 1 || typeof value.runId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(value.runId)
     || !Number.isSafeInteger(value.sequence) || (value.sequence as number) < 0 || typeof value.revision !== 'string' || !/^[a-f0-9]{64}$/.test(value.revision)
@@ -25,7 +25,7 @@ export const matchesProfileAck = (v: unknown, e: HandProfileAck | HandProfileEnv
   if (!sameRevision(v, e)) return false;
   if (!('profile' in e) || !e.correction) return true;
   const proof = object(v) && v.correction;
-  return object(proof) && proof.version === 1 && proof.key === e.correction.key && proof.generation === e.sequence && ['off', 'ready', 'active', 'bypassed', 'failed'].includes(String(proof.state)) && typeof proof.reason === 'string' && proof.reason.length <= 256;
+  return object(proof) && proof.version === 1 && proof.key === e.correction.key && proof.generation === e.sequence && ['off', 'ready', 'active', 'bypassed', 'failed'].includes(String(proof.state)) && typeof proof.reason === 'string' && proof.reason.length <= 256 && (proof.status === undefined || ['converged', 'stalled', 'budget-exhausted', 'insufficient-measurements'].includes(String(proof.status)));
 };
 /** Run binding is supplied by trusted launch metadata, never adopted from an incoming message. */
 export class HandProfileReceiver {

@@ -207,6 +207,7 @@ export class Runtime {
   private correctionReported = '';
   private handProfileReceiver: HandProfileReceiver | null = null;
   private meshClient: HandMeshClient | null = null;
+  get handCorrectionState() { return this.handIngress.correctionState; }
   get handMeshStatus(): string { return this.meshClient?.status ?? 'None'; }
   get handMeshState() { return this.meshClient?.state ?? null; }
   private handProfileTransport: ReturnType<typeof subscribeHandProfile> | null = null;
@@ -386,7 +387,7 @@ export class Runtime {
     if (!envelope?.correction) return ack;
     const state = this.handIngress.correctionState, problem = this.correctionLoader?.problem;
     return { ...ack, correction: { version: 1, key: envelope.correction.key, generation: envelope.sequence,
-      state: problem ? 'failed' : state.state === 'off' ? 'ready' : state.state, reason: problem || state.reason } };
+      state: problem ? 'failed' : state.state === 'off' ? 'ready' : state.state, reason: problem || state.reason, ...(state.status ? { status: state.status } : {}) } };
   }
   private reportCorrection(): void {
     const e = this.handProfileReceiver?.applied;

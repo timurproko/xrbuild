@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HandFrameIngress, prepareHandFrame } from '../src/hand-source.ts';
 import { HandInput, restoreHandBoneLengths } from '../src/hands.ts';
+import { HandMeshClient } from '../src/hand-mesh-client.ts';
 import { decodeMessage, type HandsMessage } from '../src/protocol.ts';
-import type { HandCorrectionModule, CorrectionCaptureInput, CorrectionCaptureOutput, CorrectionReset } from '../src/hand-correction.ts';
+import type { HandCorrectionModule, CorrectionCaptureInput, CorrectionCaptureOutput, CorrectionReset, CorrectionUnavailable } from '../src/hand-correction.ts';
 import { handsMessage } from './fixtures.ts';
 
 const wire = (seq = 1, ids = [1]) => decodeMessage(handsMessage(ids.map(id => ({ id })), seq * 16, seq)) as HandsMessage;
 const output = (c: CorrectionCaptureInput): CorrectionCaptureOutput => ({ version: 1, token: c.token, hands: c.hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints,
   provenance: h.keypoints.map(() => ({ kind: 'unchanged', reason: 'observed', residualM: null })) })) });
-function fixture(process = output, policy: 'pre-filter' | 'owns-smoothing' = 'pre-filter') {
+function fixture(process: (c: CorrectionCaptureInput) => CorrectionCaptureOutput | CorrectionUnavailable = output, policy: 'pre-filter' | 'owns-smoothing' = 'pre-filter') {
   const calls: CorrectionCaptureInput[] = [], resets: CorrectionReset[] = []; let disposed = 0;
   const module: HandCorrectionModule = { filteringPolicy: policy, create: () => ({ process(c) { calls.push(c); return process(c); },
     sample() { throw Error('not implemented'); }, reset(c) { resets.push(c); }, dispose() { disposed++; } }) };
@@ -49,6 +50,12 @@ test('source, epoch, clock, identity, geometry and Stop fence state; appearance 
   f.ingress.reset(70, 'geometry'); assert.equal(f.resets.at(-1)?.reason, 'geometry');
   f.ingress.close(80); assert.equal(f.resets.at(-1)?.reason, 'stop'); assert.equal(f.disposed, 1); assert.equal(f.input.count, 0);
 });
+test('reacquisition during SDK grace does not inherit the retired numeric identity track', () => {
+  const f = fixture(); f.ingress.push('native', wire(1), 16);
+  f.ingress.push('native', wire(2, []), 32); assert.equal(f.input.count, 1, 'existing app grace is retained');
+  const replacement = wire(3); replacement.hands[0].keypoints = replacement.hands[0].keypoints.map(p => [p[0] + 1, p[1], p[2]]);
+  f.ingress.push('native', replacement, 48); assert.equal(f.ingress.sample(48)[0].keypoints[0][0], 1);
+});
 test('throws, async results, invalid output and returned overruns bypass whole current raw frame and latch after three failures', () => {
   for (const mode of ['throw', 'promise', 'invalid', 'overrun']) {
     let at = 0;
@@ -69,6 +76,10 @@ test('budget exhaustion and insufficient measurements are outcomes, not callback
     const f = fixture(c => ({ ...output(c), status })); f.ingress.push('native', wire(), 16);
     assert.equal(f.ingress.correctionState.status, status); assert.equal(f.ingress.correctionState.failures, 0);
   }
+  const cold = fixture(c => ({ version: 1, token: c.token, available: false, status: 'insufficient-measurements' }));
+  for (let seq = 1; seq <= 4; seq++) cold.ingress.push('native', wire(seq), seq * 16);
+  assert.equal(cold.ingress.correctionState.failures, 0); assert.equal(cold.ingress.correctionState.status, 'insufficient-measurements');
+  assert.equal(cold.calls.length, 4); assert.equal(cold.ingress.correctionStage?.output, null);
   const f = fixture(c => { const result = output(c); return { ...result, hands: result.hands.map(h => ({ ...h, provenance: h.provenance.map((p, j) => j === 8 ? { ...p, kind: 'held', heldFrom: { sequence: 0, capturePageMs: 0 } } : p) })) }; });
   f.ingress.push('native', wire(), 16); assert.equal(f.ingress.correctionState.state, 'bypassed');
 });
@@ -135,4 +146,36 @@ test('pre-filter retains SDK smoothing/prediction and restores every final lengt
   assert.notDeepEqual(f.ingress.sample(136)[0].keypoints[0], prepareHandFrame(last, f.ingress.profile).hands[0].keypoints[0]);
   const reference = last.hands[0].keypoints, restored = restoreHandBoneLengths(reference.map(() => [0, 0, 0]), reference);
   assert.ok(restored.flat().every(Number.isFinite)); assert.deepEqual(restored[0], [0, 0, 0]);
+});
+test('comparison snapshots are immutable capture pairs with the same transform and retire on bypass, staleness and reset', () => {
+  let fail = false;
+  const f = fixture(c => { if (fail) throw Error('failed'); const out = output(c); return { ...out, hands: out.hands.map(h => ({ ...h,
+    keypoints: h.keypoints.map((p, j) => j === 8 ? [p[0] + .01, p[1], p[2]] : p), provenance: h.provenance.map((p, j) => j === 8 ? { ...p, kind: 'constrained' as const } : p) })) } as CorrectionCaptureOutput; });
+  f.ingress.profile.sizeFactor = .8; f.ingress.profile.offsetMm.x = 20;
+  f.ingress.push('native', wire(), 16); const before = f.ingress.sample(16), pair = f.ingress.comparison(16)!;
+  assert.ok(Object.isFrozen(pair.hands[0].rawAdjustedKeypoints[0])); assert.equal(pair.token.sequence, 1);
+  assert.equal(pair.hands[0].providerKeypoints[8][0], wire().hands[0].keypoints[8][0]);
+  assert.ok(Math.abs(pair.hands[0].correctedAdjustedKeypoints[8][0] - pair.hands[0].rawAdjustedKeypoints[8][0] - .008) < 1e-12);
+  assert.deepEqual(f.ingress.sample(16), before, 'reading a pair cannot change input or gestures');
+  assert.equal(f.ingress.comparison(500), null);
+  fail = true; f.ingress.push('native', wire(2), 32); assert.equal(f.ingress.comparison(32), null);
+  fail = false; f.ingress.push('native', wire(3), 48); assert.equal(f.ingress.comparison(48)!.token.sequence, 3);
+  f.ingress.reset(50, 'geometry'); assert.equal(f.ingress.comparison(50), null);
+  f.ingress.configureCorrection(null); assert.equal(f.ingress.comparison(50), null);
+});
+test('optional mesh receives the final corrected sample, never the raw comparison branch', async () => {
+  const f = fixture(c => ({ ...output(c), hands: output(c).hands.map(h => ({ ...h, keypoints: h.keypoints.map((p, j) => j === 8 ? [p[0] + .02, p[1], p[2]] : p),
+    provenance: h.provenance.map((p, j) => j === 8 ? { ...p, kind: 'constrained' as const } : p) })) } as CorrectionCaptureOutput));
+  f.ingress.push('native', wire(), 16); const frames: any[] = [];
+  const client = new HandMeshClient({ version: 1, url: 'http://127.0.0.1:1', token: 'a'.repeat(64) }, (async (url, init) => {
+    if (String(url).endsWith('/frame')) frames.push(JSON.parse(String(init?.body)));
+    return new Response(null, { status: 204 });
+  }) as typeof fetch, () => 16);
+  try {
+    await new Promise(setImmediate); const hands = f.ingress.sample(16); client.update(hands, 16, f.ingress.generation); await new Promise(setImmediate);
+    const pair = f.ingress.comparison(16)!; client.update(f.ingress.sample(16), 16, f.ingress.generation); await new Promise(setImmediate);
+    assert.equal(frames.length, 2);
+    assert.deepEqual(frames[0].hands[0].keypoints, hands[0].keypoints); assert.deepEqual(frames[1].hands[0].keypoints, hands[0].keypoints);
+    assert.notDeepEqual(frames[0].hands[0].keypoints, pair.hands[0].rawAdjustedKeypoints);
+  } finally { client.close(); f.ingress.close(16); }
 });

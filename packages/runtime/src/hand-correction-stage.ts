@@ -21,8 +21,9 @@ export class HandCorrectionStage {
   private token: CorrectionToken = { provider: 'unstarted', epoch: 'unstarted', sequence: 0, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 0 };
   private readonly boundary: () => void;
   private readonly now: () => number;
-  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now(), settingsVersion = 1) {
-    this.boundary = boundary; this.now = now;
+  private readonly hasTrack: (id: number) => boolean;
+  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now(), settingsVersion = 1, hasTrack: (id: number) => boolean = () => false) {
+    this.boundary = boundary; this.now = now; this.hasTrack = hasTrack;
     this.policy = correctionFilteringPolicy(privateModule.filteringPolicy);
     try {
       const instance = privateModule.create({ version: 1, settingsVersion, settings: Object.freeze({ ...settings }) });
@@ -48,6 +49,8 @@ export class HandCorrectionStage {
       this.references.delete(id); this.invokeReset('identity', id);
       if (present.has(id)) this.boundary();
     }
+    // A numeric ID returning during SDK grace must not inherit its retired filter/gesture track.
+    if ([...present.keys()].some(id => !this.sides.has(id) && this.hasTrack(id))) this.boundary();
     this.sides = present;
     this.output = null; this.input = null;
     this.raw = structuredClone(frame);
@@ -105,7 +108,7 @@ export class HandCorrectionStage {
   }
   private fail(): void {
     this.transition(false); this.output = null; this.failures++;
-    this.invokeReset('failure');
+    this.invokeReset('failure'); this.references.clear();
     this.state = { state: this.failures >= 3 ? 'failed' : 'bypassed', reason: this.failures >= 3 ? 'Correction failed; using raw skeleton' : 'Correction bypassed; using raw skeleton', failures: this.failures };
   }
   private invokeReset(reason: CorrectionReset['reason'], handId?: number): void {

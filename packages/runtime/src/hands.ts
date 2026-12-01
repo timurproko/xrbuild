@@ -262,6 +262,12 @@ export class HandInput {
   get count(): number {
     return this.tracks.size;
   }
+  /** Includes grace-held tracks, so ingress can retire a reacquired identity safely. */
+  hasIdentity(id: number): boolean { return this.tracks.has(id); }
+  /** Read-only freshness check for a drawing-only capture comparison. */
+  hasCapture(capturePageMs: number, samplePageMs: number): boolean {
+    return [...this.tracks.values()].some(t => t.lastSeen === capturePageMs && samplePageMs - t.lastSeen <= this.opts.graceMs);
+  }
 
   /** End a source/session immediately, without coasting retired hands through the dropout grace. */
   reset(now: number): void {

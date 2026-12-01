@@ -44,7 +44,7 @@ export class HandFrameIngress {
     if (this.closed || !module && !this.correction) return;
     this.correction?.close(); this.correction = null; this.configuration++;
     this.boundary();
-    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion);
+    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id));
   }
   private boundary(): void { this.onReset?.(); this.generation++; this.input.reset(performance.now()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
@@ -66,6 +66,18 @@ export class HandFrameIngress {
       held: new Map(corrected.hands.map(h => [h.id, h.provenance.map(p => p.kind === 'held')])) });
     else this.input.push(prepared, capturePageMs);
     return true;
+  }
+  /** Only the current accepted pair; original provider coordinates stay distinct from SDK rawKeypoints. */
+  comparison(samplePageMs = performance.now()) {
+    const stage = this.correction, input = stage?.captureInput, output = stage?.output;
+    if (!input || !output || !stage?.raw || !this.input.hasCapture(input.capturePageMs, samplePageMs)) return null;
+    const rawAdjusted = prepareHandFrame(stage.raw, this.profile), correctedAdjusted = prepareHandFrame(stage.poseFrame(output.hands), this.profile);
+    const points = (values: readonly Vec3[]) => Object.freeze(values.map(p => Object.freeze([...p] as Vec3)));
+    return Object.freeze({ token: input.token, capturePageMs: input.capturePageMs, hands: Object.freeze(input.hands.map((h, i) => Object.freeze({
+      id: h.id, handedness: h.handedness, providerKeypoints: h.keypoints, correctedKeypoints: output.hands[i].keypoints,
+      rawAdjustedKeypoints: points(rawAdjusted.hands[i].keypoints), correctedAdjustedKeypoints: points(correctedAdjusted.hands[i].keypoints),
+      provenance: output.hands[i].provenance,
+    }))) });
   }
   sample(samplePageMs: number): Hand[] {
     const hands = this.input.sample(samplePageMs), stage = this.correction;

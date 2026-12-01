@@ -30,6 +30,12 @@ A selected plugin adds only a mesh from the final processed skeleton, never chan
 
 The right sidebar fits the active tab's content instead of filling the viewer's height, retaining bounded scrolling for long tabs. Missing-provider app launch validation appears as a non-blocking toast with an Open Hands action; launch stays blocked until a provider is selected.
 
+When a correction layer is on, the existing viewport Display box additionally offers **Raw skeleton** (off by
+default). It draws the matched provider capture faintly behind the corrected hand with the same size/offset and
+scene mapping. This is a capture-reference overlay, not physical ground truth or a second predicted pose. It is
+browser-local and drawing-only: it does not change gestures, interaction, mesh input or saved appearance. It clears
+on bypass, stale/empty input, reset and Stop; it is not shown for retained replay.
+
 ## Presets and app settings
 
 The sliders-style Presets icon appears on Setup, Transform, Display and Mesh, but not Log. It opens the shared preset menu used by Debug, with a compact inline name editor and Apply/Cancel icons. Presets can be dragged into order (or moved with Alt+Up/Down); the first is the implicit default. The built-in Default can move and remains editable, never renamed or deleted. Add preset copies the selected preset and selects the copy. Right-click a

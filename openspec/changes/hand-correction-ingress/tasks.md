@@ -31,9 +31,9 @@
 
 ## 5. Hands offers a faint paired raw skeleton through its existing Display checkbox without changing interaction or mesh
 
-- [ ] 5.1 Expose only the current immutable raw/corrected pair with source/epoch/sequence/identity/configuration association; ingress snapshot tests cover bounded retention, matching transforms and invalidation on bypass, resets, stale/empty input and disposal.
-- [ ] 5.2 Add Raw skeleton to the existing browser-local Display checkbox list while correction is enabled and reuse standard drawing faintly behind the corrected hand; targeted browser tests cover visibility, same scene mapping, unchanged interaction/mesh and no added control type.
-- [ ] 5.3 Document that the overlay is a capture-reference drawing rather than ground truth or a recording feature; matched app/Hands fixtures and a fake final-pose mesh confirm the selected correction remains the only effective input branch.
+- [x] 5.1 Expose only the current immutable raw/corrected pair with source/epoch/sequence/identity/configuration association; ingress snapshot tests cover bounded retention, matching transforms and invalidation on bypass, resets, stale/empty input and disposal.
+- [x] 5.2 Add Raw skeleton to the existing browser-local Display checkbox list while correction is enabled and reuse standard drawing faintly behind the corrected hand; targeted browser tests cover visibility, same scene mapping, unchanged interaction/mesh and no added control type.
+- [x] 5.3 Document that the overlay is a capture-reference drawing rather than ground truth or a recording feature; matched app/Hands fixtures and a fake final-pose mesh confirm the selected correction remains the only effective input branch.
 
 ## Deferred Roadmap Work
 

@@ -92,7 +92,7 @@ async function load(discard = false) {
     if (data.presetProblem) toast({ title: 'Hand presets', message: data.presetProblem, tone: 'err', id: 'hands-presets-state' }); else closeToast('hands-presets-state');
     if (snapshot?.presetId && data.presetId !== snapshot.presetId) {
       // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
-      if (!sourceEdit && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
+      if (!sourceEdit && $('hands-correction-root').dataset.dirty !== 'true' && $('hands-correction-root').dataset.saving !== 'true' && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
       return;
     }
     snapshot = data;
@@ -213,9 +213,9 @@ const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setVi
 // Display (viewer toolbar): show or hide the skeleton and the active mesh layer in the view only; remembered per browser.
 const displayValue = () => { try { return JSON.parse($('hands-display-options').value); } catch { return ['skeleton', 'mesh']; } };
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
-const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); };
+const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw') }); };
 $('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); });
-let displayLayer, displayActivity = null, displayTracking = null;
+let displayLayer, displayCorrection = null, displayActivity = null, displayTracking = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
@@ -225,7 +225,7 @@ const renderDisplayChoices = () => {
   // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
   const value = displayValue();
-  const groups = [['Skeleton', [['skeleton', skeletonName(), true]]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
+  const groups = [['Skeleton', [['skeleton', skeletonName(), true], ...(displayCorrection ? [['raw', 'Raw skeleton', true]] : [])]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
   const root = $('hands-display-choices'); root.replaceChildren();
   let shown = 0, on = 0;
   for (const [heading, choices] of groups) {
@@ -243,7 +243,7 @@ const renderDisplayChoices = () => {
       pill.append(box, name);
       // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
       // keeps one width as states come and go.
-      const badge = choice === 'mesh' ? displayActivity : displayTracking;
+      const badge = choice === 'mesh' ? displayActivity : choice === 'raw' ? null : displayTracking;
       { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
       root.append(pill);
     }
@@ -267,6 +267,7 @@ const correctionRequest = async (method, body, suffix = '') => {
 };
 const correction = mountHandsPostprocessing($('hands-correction-root'), {
   correction: true,
+  onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(displayCorrection)) return; displayCorrection = layer; renderDisplayChoices(); },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
   serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),

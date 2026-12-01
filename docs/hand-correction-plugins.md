@@ -151,6 +151,15 @@ node --test packages/runtime/test/hand-correction-contract.test.ts packages/cont
 Contract/catalog fixtures are passive. Ingress/loader and isolated local API/browser fixtures additionally cover
 live composition without devices or private sources; the explicit adapter fixture runs the experimental refiner.
 
+## Raw capture comparison
+
+Hands reuses its Display checkbox pattern for **Raw skeleton** while a correction layer is enabled. It is off
+by default and browser-local. Ingress exposes only the current immutable capture pair with provider and corrected
+physical coordinates kept separate from their identically transformed adjusted coordinates, plus identity/token
+and provenance. Stale/retired/bypassed pairs are unavailable. The faint overlay uses the same scene mapping but
+never feeds input, gestures, pointers or mesh; those continue to use the final sampled corrected skeleton.
+The comparison is against capture-time provider data, not independent truth or matched display-time prediction.
+
 ## Live-only boundary
 
 Recording/replay of corrected frames and frozen correction snapshots in Desktop/headset packages, source exports

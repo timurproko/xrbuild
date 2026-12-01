@@ -144,9 +144,9 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   const [html, js, post, visual] = await Promise.all([fs.readFile(path.join(ui, 'hands.html'), 'utf8'), fs.readFile(path.join(ui, 'hands.js'), 'utf8'), fs.readFile(path.join(ui, 'hands-postprocessing.js'), 'utf8'), fs.readFile(path.resolve(import.meta.dirname, '../../runtime/src/hand-visual.ts'), 'utf8')]);
   assert.doesNotMatch(html, /hands-view-activity/, 'no separate viewport label');
   // Every Display row keeps a badge slot: the mesh row shows the layer's state, the skeleton row the tracking state.
-  assert.match(js, /const badge = choice === 'mesh' \? displayActivity : displayTracking;/);
+  assert.match(js, /const badge = choice === 'mesh' \? displayActivity : choice === 'raw' \? null : displayTracking;/, 'raw reference is drawing-only, while mesh and provider retain their own states');
   assert.match(js, /\{ const slot = document\.createElement\('span'\); slot\.className = 'hands-display-slot';[^\n]*state\.toggleAttribute\('data-empty', !badge\); slot\.append\(state\)/);
-  assert.match(post, /const shown = !root\.querySelector\('\[data-mesh-layer\]'\)\.hidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
+  assert.match(post, /const shown = !layer\.hidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
   assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
   assert.match(js, /onActivity: activity =>/);
   const css = await fs.readFile(path.join(ui, 'hands.css'), 'utf8');
@@ -158,7 +158,7 @@ test('a post-processing layer at work shows after its name in Display, and Displ
 
 test('the Display box groups the skeleton provider and the short mesh layer name', async () => {
   const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands.js'), 'utf8');
-  assert.match(js, /\[\['Skeleton', \[\['skeleton', skeletonName\(\), true\]\]\], \.\.\.\(displayLayer \? \[\['Hand mesh',/);
+  assert.match(js, /\[\['Skeleton', \[\['skeleton', skeletonName\(\), true\], \.\.\.\(displayCorrection \? \[\['raw', 'Raw skeleton', true\]\] : \[\]\)\]\], \.\.\.\(displayLayer \? \[\['Hand mesh',/, 'provider and mesh groups are preserved, with a raw checkbox only when correction is on');
   const short = (label: string) => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
   assert.ok(js.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
   assert.deepEqual(['SOMA hand mesh', 'MANO hand mesh', 'Surface'].map(short), ['SOMA', 'MANO', 'Surface']);

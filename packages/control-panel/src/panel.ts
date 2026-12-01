@@ -432,7 +432,7 @@ export class Panel {
     if (!live) return null;
     const e = live.envelope, selected = e.correction?.key, slash = selected?.lastIndexOf('/') ?? -1;
     return { runId: e.runId, savedRevision: e.revision, owner: selected?.slice(0, slash) ?? null, id: selected?.slice(slash + 1) ?? null,
-      requestedGeneration: e.sequence + 1, appliedGeneration: live.deliveryState === 'applied' ? e.sequence + 1 : 0,
+      outcome: live.correctionState?.status ?? null, requestedGeneration: e.sequence + 1, appliedGeneration: live.deliveryState === 'applied' ? e.sequence + 1 : 0,
       phase: live.deliveryState === 'failed' ? 'Failed' : live.deliveryState === 'pending' ? 'Preparing' : 'Ready', reason: live.deliveryState === 'failed' ? live.delivery : '' };
   }
   private async deliverCorrection(presetId: string, state: import('./hands-state.ts').HandsState): Promise<void> {

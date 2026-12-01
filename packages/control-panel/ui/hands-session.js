@@ -107,7 +107,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
         }
         if (expected.sequence === s.profileSequence) {
           const state = view.correctionState ?? { state: 'failed', reason: 'Rebuild the SDK to use correction' };
-          const profile = expected.correction ? { ...expected, correction: { version: 1, key: expected.correction.key, generation: expected.sequence, state: state.state, reason: state.reason ?? '' } } : expected;
+          const profile = expected.correction ? { ...expected, correction: { version: 1, key: expected.correction.key, generation: expected.sequence, state: state.state, reason: state.reason ?? '', ...(state.status ? { status: state.status } : {}) } } : expected;
           await request('/ack', { sessionId: s.sessionId, profile });
         }
       }

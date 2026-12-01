@@ -4,7 +4,7 @@ import { type HandProfileEnvelope, MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, e
 export const HAND_PROFILE_ACK_TIMEOUT_MS = 3000;
 export class LiveHands {
   envelope: HandProfileEnvelope;
-  correctionState: { state: string; reason: string } | null = null;
+  correctionState: { state: string; reason: string; status?: string } | null = null;
   delivery = 'Applying';
   deliveryState: 'pending' | 'applied' | 'failed' = 'pending';
   private deadline: ReturnType<typeof setTimeout> | null = null;
@@ -30,7 +30,7 @@ export class LiveHands {
   }
   acknowledge(value: unknown): boolean {
     if (this.closed || !matchesProfileAck(value, this.envelope)) return false;
-    const proof = (value as { correction?: { state: string; reason: string } }).correction;
+    const proof = (value as { correction?: { state: string; reason: string; status?: string } }).correction;
     this.correctionState = proof ?? null;
     this.clearDeadline();
     if (proof?.state === 'failed' || proof?.state === 'bypassed') { this.delivery = proof.reason || 'Correction bypassed'; this.deliveryState = 'failed'; }
