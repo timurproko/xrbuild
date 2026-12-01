@@ -81,6 +81,19 @@ Create that external folder first. Additive JSON contains all/still provider dis
 
 Per-frame optional `stabilizer` evidence is test-side only. It never rewrites scores or labels held coordinates as new evidence. Revision CV uses every available finite corrected segment, including holds; acquisition support stays separate. Cost includes complete correction/state/evidence/output assembly plus optional SDK processing, with cold/provisional/mature phase coverage alongside existing source-window phases. It excludes capture-contract validation and is not proof of correction-plugin budget compliance.
 
+### Gate-only correction
+
+`packages/sdk/test/hand-joint-gate-variants.ts` adds **joint gate** and **joint gate + SDK**, retaining admitted provider coordinates exactly and recording capture-stage observed/held evidence independently of subsequent SDK filtering. It never uses learned lengths. See [kernel semantics](hand-joint-gate.md) and [measured acceptance](hand-joint-gate-results.md).
+
+```sh
+node packages/sdk/test/stability-bench.ts --variants packages/sdk/test/hand-joint-gate-variants.ts --json ../gate-evidence/quality.json
+node packages/sdk/test/hand-refiner-cost.ts --variants packages/sdk/test/hand-joint-gate-variants.ts --json ../gate-evidence/cost.json
+```
+
+Create the external output folder first. Additive `metrics.gate` includes exact observed/input comparisons, rejected/eligible/all joint-frame denominators, unavailable/unclassified coverage and every rejected joint-frame with original packet sequence, capture time, hand/side/joint, reason, held support sequence/time, age and displacement. `gatedFraction` counts all classified rejections over input joint-frames; `gatedEligibleFraction` separately counts positive-finite rejections over eligible provider joint-frames. Unknown/unavailable classification is explicit, never an apparent zero-error sample. The evidence describes capture correction even in the composed column, not whether SDK-filtered coordinates equal raw input.
+
+The approved experiment predeclares: exact admitted scalars/scores; clean eligible rejection fraction at most 0.1%; composed capture/group/display RMS no worse than SDK +0.1 mm and P95 +0.25 mm; jitter +0.01 mm; no higher matched angle count/rate; aperture P95 at most SDK +0.5 mm; P95 complete callback/output cost below 0.1 ms/input hand on every stream. Tip/garbage peaks must each beat SDK, halve each family's worst SDK peak and stay within the same-run stabilizer +2 mm. Recovery maxima must be at most 50 ms and half SDK for tip/garbage, with every schedule within SDK and stabilizer plus one capture interval and recovered within 500 ms. Drop/digit peaks allow SDK +5 mm and stabilizer +2 mm. Whole-hand displacement is deliberately followed and checked for capture equivariance, not suppressed. Every failed cell remains a failure.
+
 ### Multiple configurations as separate columns
 
 Give each configuration a unique `name` and serializable `configuration` metadata. Reuse the same pure function, closing over the selected settings; initial state is independent for every configuration and scenario. Pass the descriptors to `benchmarkRecording(frames, options, variants)` or `benchmarkFiles(files, options, variants)`. For the CLI, `--variants path/to/local-variants.ts` explicitly imports a **trusted local module** exporting a `variants` array and appends it to the two built-ins. Module code runs with normal Node permissions, not in a sandbox; it is not plugin discovery, installation or activation.

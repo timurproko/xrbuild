@@ -11,6 +11,9 @@ export interface GuideInput { readonly joints:readonly Point[]; readonly scores:
 export interface GuideResult { readonly complete:boolean; readonly guides:readonly Point[]; readonly accepted:readonly boolean[]; readonly reasons:readonly string[];
   readonly directions:readonly (Point|null)[]; readonly directionSupported:readonly boolean[]; readonly palmSupported:boolean; readonly state:GateState }
 export const PALM_ANCHORS:readonly number[]=Object.freeze([0,5,9,13,17]);
+// Topology never changes. Avoid rebuilding 21 adjacency lists on every capture.
+const NEIGHBORS=HAND_PARENTS.map((_,j)=>HAND_PARENTS.flatMap((p,k)=>p===j?[k]:[]).concat(j?[HAND_PARENTS[j]]:[]));
+const INCIDENT_EDGES=HAND_PARENTS.map((_,j)=>HAND_PARENTS.flatMap((p,k)=>p===j?[k]:[]).concat(HAND_PARENTS[j]>0?[j]:[]));
 export const localPoint=(p:PalmFrame,v:Point):Point=>rotate(conjugate(p.rotation),sub(v,p.origin));
 export const worldPoint=(p:PalmFrame,v:Point):Point=>add(p.origin,rotate(p.rotation,v));
 const unit=(v:Point)=>mul(v,1/norm(v));
@@ -61,7 +64,7 @@ export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:numbe
   const reasons:string[]=eligible.map(ok=>ok?'observed':'unsupported'), rejected=eligible.map(()=>false);
   if(fit) {
     for(let j=0;j<21;j++) {
-      const neighbors=HAND_PARENTS.flatMap((p,k)=>p===j?[k]:[]).concat(j?[HAND_PARENTS[j]]:[]);
+      const neighbors=NEIGHBORS[j];
       const near=neighbors.flatMap(k=>motion[k]===null?[]:[motion[k]!]);
       if(motion[j]!==null && motion[j]!>threshold && near.some(r=>r<threshold/2) && median(near)<motion[j]!/2) {rejected[j]=true;reasons[j]='isolated-jump';}
     }
@@ -74,7 +77,7 @@ export function admitGuides(raw:GuideInput,previous:GateState|null,graceMs:numbe
   // Persistent candidates compare to each other, not to the possibly wrong held position.
   const candidates:(Candidate|null)[]=Array(21).fill(null);
   for(let j=1;j<21;j++) if(eligible[j] && rejected[j]) {
-    const edges=HAND_PARENTS.flatMap((p,k)=>p===j?[k]:[]).concat(HAND_PARENTS[j]>0?[j]:[]);
+    const edges=INCIDENT_EDGES[j];
     const valid=edges.length>0 && edges.every(k=>eligible[k] && eligible[HAND_PARENTS[k]] && validLength(distance(raw.joints[k],raw.joints[HAND_PARENTS[k]])));
     if(!valid) continue;
     const lengths=edges.map(k=>distance(raw.joints[k],raw.joints[HAND_PARENTS[k]]));

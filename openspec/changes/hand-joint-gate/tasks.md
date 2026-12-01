@@ -9,10 +9,10 @@
 
 ## 2. Offline gate-only and SDK-composed columns expose exactness, clean gate events and every fault schedule
 
-- [ ] 2.1 Add separate gate-only and gate-only + SDK variants with pre-filter metadata and generic gate evidence; adapter tests assert original packet sequence, timestamps, identity, score preservation, resets and independent state.
-- [ ] 2.2 Extend additive benchmark reporting for exact admitted-joint checks, clean gated fraction, unavailable denominators and every rig rejection with original sequence/time/hand/joint/reason; targeted recording tests inspect sequence 4802 and surrounding ring-finger motion without counter substitution.
-- [ ] 2.3 Reuse existing capture/group/still/display, matched-angle, pinch, fault and cost metrics; focused adapter/metric/CLI tests retain raw and SDK columns, all thirteen identical schedules and explicit missing-output handling on both recordings.
-- [ ] 2.4 Document benchmark commands and predeclared targets, then generate quality and warmed cost evidence outside the checkout for both recordings, both new columns and the same-run stabilizer comparator; retain fixture hashes, counts and environment.
+- [x] 2.1 Add separate gate-only and gate-only + SDK variants with pre-filter metadata and generic gate evidence; adapter tests assert original packet sequence, timestamps, identity, score preservation, resets and independent state.
+- [x] 2.2 Extend additive benchmark reporting for exact admitted-joint checks, clean gated fraction, unavailable denominators and every rig rejection with original sequence/time/hand/joint/reason; targeted recording tests inspect sequence 4802 and surrounding ring-finger motion without counter substitution.
+- [x] 2.3 Reuse existing capture/group/still/display, matched-angle, pinch, fault and cost metrics; focused adapter/metric/CLI tests retain raw and SDK columns, all thirteen identical schedules and explicit missing-output handling on both recordings.
+- [x] 2.4 Document benchmark commands and predeclared targets, then generate quality and warmed cost evidence outside the checkout for both recordings, both new columns and the same-run stabilizer comparator; retain fixture hashes, counts and environment.
 
 ## 3. Pre-filter ownership and reproducible results document every target verdict and conditional ingress registration
 
