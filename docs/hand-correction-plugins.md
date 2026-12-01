@@ -113,7 +113,17 @@ live ingress path by this slice.
   separately from source/capture identity. Repeated sampling cannot refresh evidence. Runtime call scheduling,
   output sample validation, soft-budget enforcement, latched bypass and safe no-click mode resets are later work.
 
-The planned reset boundaries include source/epoch/clock/hand identity, geometry/configuration, failure and Stop.
+The shared ingress now owns source/epoch/clock/hand-identity, geometry/configuration, failure and Stop
+reset fences. It admits a capture once, deeply freezes its provider skeleton/evidence, and runs one callback
+before user size/offset. Off is the original prepare/push path with no capture copy or callback.
+A returned callback-plus-validation overrun (2 ms), throw, asynchronous result, invalid output or false held
+reference bypasses the **entire current frame** to raw, not a mixture or an old corrected pose. Three consecutive
+execution failures latch correction off; explicit Retry/configuration or a new run is required. Reset/dispose
+errors retire the instance. Valid solver budget exhaustion and bounded insufficient-measurement holding are
+separate labelled outcomes, not execution failures. Mode boundaries clear downstream holds without click;
+appearance edits preserve state. Empty/stale source rules take precedence; correction cannot extend grace.
+
+Reset boundaries include source/epoch/clock/hand identity, geometry/configuration, failure and Stop.
 Sampled joints still need the single user transform and common scene mapping. No provider ABI, HANDS packet,
 raw recording format or mesh protocol is changed by publishing this contract.
 

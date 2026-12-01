@@ -141,7 +141,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
       Object.assign(s, { sessionId: result.sessionId, epoch: result.epoch, source: result.source });
       if (!await applyProfile(s, result.profile) && !s.retired) throw new Error('Initial hand profile was not applied');
       if (s.retired || disposed) return;
-      if (!view.beginSession({ epoch: s.epoch })) throw new Error('Hand viewport did not accept its session');
+      if (!view.beginSession({ epoch: s.epoch, source: s.source })) throw new Error('Hand viewport did not accept its session');
       if (Object.hasOwn(result, 'handMeshRuntime')) view.setMeshRuntime?.(result.handMeshRuntime);
       const socket = new Socket(result.url); s.socket = socket; s.consumerStarted = now(); socket.binaryType = 'arraybuffer';
       const ping = () => { if (!s.retired && socket.readyState === 1) { const p0 = now(); s.pings.add(p0); if (s.pings.size > 8) s.pings.delete(s.pings.values().next().value); const data = new ArrayBuffer(9), v = new DataView(data); v.setUint8(0, 111); v.setFloat64(1, p0, true); socket.send(data); } };
@@ -172,7 +172,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
             // Each subscriber gets its own packet/frame, before shared profile ingress mutates nothing.
             const sample = { epoch: s.epoch, sequence: event.sequence, captureTimeMs: event.frame.captureTimeMs, publishTimeMs: event.frame.hostTimeMs, packet: event.packet, frame: event.frame };
             if (!event.filtered) for (const listener of raw) listener({ ...sample, packet: sample.packet.slice(), frame: structuredClone(sample.frame) });
-            if (view.pushFrame({ epoch: s.epoch, sequence: event.sequence, frame: event.frame, capturePageMs: mapped })) {
+            if (view.pushFrame({ epoch: s.epoch, sequence: event.sequence, frame: event.frame, capturePageMs: mapped, mappingUncertaintyMs: s.clock.mapping?.uncertainty ?? null })) {
               s.dropped += Math.max(0, event.sequence - (s.lastSequence ?? event.sequence) - 1); s.lastSequence = event.sequence; if (!event.filtered) s.accepted++; s.lastFresh = now(); s.capture = mapped; s.hands = event.frame.hands.length; s.reportedHz = event.frame.trackingHz; if (!event.filtered || s.hands > 0) s.times.push(now()); s.filtered = event.filtered; s.stale = false;
               clearTimeout(s.freshness); s.freshness = setTimeout(() => { if (!s.retired && current === s) { s.stale = true; view.clearHands(); notify({ phase: 'stalled', epoch: s.epoch, sessionId: s.sessionId, trackingFps: null, frameAgeMs: null }); } }, SESSION_BOUNDS.age);
             } else s.rejected++;

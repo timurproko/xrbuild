@@ -77,6 +77,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   let meshClient = null, meshDescriptor = null;
   function closeMesh() { meshClient?.close(); meshClient = null; meshDescriptor = null; visual.disposeMeshes(); }
   function clearHands() { currentHands = []; sceneHands = []; interaction.update([], 1); visual.update([], panel); meshClient?.observed([]); meshClient?.invalidate(); visual.updateMeshes([], panel); tests.reset(); }
+  ingress.onReset = clearHands;
   const stream = createHandStream({ ingress, clear: clearHands });
   function clearLegacy() { for (const object of [...legacy.children]) { object.geometry.dispose(); object.material.dispose(); legacy.remove(object); } }
   async function setProfile(value, { isCurrent = () => true, mode = 'live' } = {}) {
@@ -93,7 +94,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     pendingProfile?.resolve(false);
     return new Promise(resolve => { pendingProfile = { resolve, apply() {
       if (closed || request !== profileRequest || !isCurrent() || !allowed()) { resolve(false); return; }
-      if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(performance.now()); clearHands(); }
+      if (profile && !api.sameHandGeometry(profile, next)) { ingress.reset(performance.now(), 'geometry'); clearHands(); }
       ingress.profile = next; visual.applyAppearance(next.appearance); profile = next; stream.setReady(true);
       // The frame, grid and object stay centred; the hands are drawn without the Transform offset, i.e. where they
       // physically are relative to the screen (the offset only changes what apps receive).

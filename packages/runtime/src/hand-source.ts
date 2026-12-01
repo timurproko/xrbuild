@@ -1,5 +1,7 @@
 import { launchParameters } from './launch-parameters.ts';
 import { HandInput } from './hands.ts';
+import { HandCorrectionStage, type CorrectionContext, type CorrectionState } from './hand-correction-stage.ts';
+import type { HandCorrectionModule, CorrectionReset } from './hand-correction.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
 import { ALL_CAPABILITIES, type Vec3, type HandCapabilities, type HandsMessage } from './protocol.ts';
 
@@ -30,16 +32,36 @@ export class HandFrameIngress {
   profile: HandProfile = handProfile();
   ready = true;
   private closed = false;
+  private correction: HandCorrectionStage | null = null;
+  private configuration = 0;
+  private epoch = 0;
+  onReset: (() => void) | null = null;
+  get correctionState(): CorrectionState { return this.correction?.state ?? { state: 'off', reason: '', failures: 0 }; }
+  get correctionStage() { return this.correction; }
+  configureCorrection(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number): void {
+    if (this.closed) return;
+    this.correction?.close(); this.correction = null; this.configuration++;
+    this.boundary();
+    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now);
+  }
+  private boundary(): void { this.onReset?.(); this.generation++; this.input.reset(performance.now()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
   readonly policy: HandSourcePolicy;
   constructor(input: HandInput, policy: HandSourcePolicy) { this.input = input; this.policy = policy; }
-  push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation): boolean {
+  push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation, context?: CorrectionContext): boolean {
     if (this.closed || !this.ready || source !== this.policy || generation !== this.generation) return false;
-    const prepared = prepareHandFrame(frame, this.profile);
+    // Off deliberately remains the original path: no correction capture copy or callback.
+    let effective = frame;
+    if (this.correction) {
+      const processed = this.correction.process(frame, capturePageMs, context ?? { provider: source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration);
+      if (processed === false) return false;
+      effective = processed;
+    }
+    const prepared = prepareHandFrame(effective, this.profile);
     this.capabilities = prepared.capabilities ?? ALL_CAPABILITIES;
     this.input.push(prepared, capturePageMs);
     return true;
   }
-  reset(now = performance.now()): void { this.generation++; this.input.reset(now); this.capabilities = ALL_CAPABILITIES; }
-  close(now = performance.now()): void { this.closed = true; this.reset(now); }
+  reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.input.reset(now); this.capabilities = ALL_CAPABILITIES; }
+  close(now = performance.now()): void { this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
 }

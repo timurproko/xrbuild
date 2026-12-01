@@ -253,10 +253,15 @@ export class Runtime {
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.interaction = new Interactor(options.interaction);
+    this.handIngress.onReset = () => {
+      this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
+      this.interaction.update([], this.metre); this.meshClient?.invalidate();
+      if (this.view) { this.handsObject.update([], this.view.panel); this.handsObject.updateMeshes([], this.view.panel); }
+    };
     const mesh = !this.icon && this.handIngress.policy === 'native' ? meshRuntime(this.host?.handMeshRuntimeJson) : null;
     if (mesh) this.meshClient = new HandMeshClient(mesh);
     this.channel?.onHands((m) => {
-      if (this.disposed || !this.handIngress.push('native', m, this.channel!.hostToPage(m.captureTimeMs))) return;
+      if (this.disposed || !this.handIngress.push('native', m, this.channel!.hostToPage(m.captureTimeMs), this.handIngress.generation, { provider: 'native', epoch: this.host?.handProfileRunId ?? this.host?.channel.url ?? 'native', sequence: m.seq })) return;
       if (this.meshClient) {
         const ids = m.hands.filter(isValidHand).map(h => h.id);
         this.meshClient.observed(ids);
@@ -336,7 +341,7 @@ export class Runtime {
       if (geometryChanged) {
         this.meshClient?.invalidate(); this.handsObject.updateMeshes([], this.view.panel);
         this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
-        this.interaction.update([], this.metre); this.handIngress.reset();
+        this.interaction.update([], this.metre); this.handIngress.reset(performance.now(), 'geometry');
         this.handsObject.update([], this.view.panel);
       }
       this.handIngress.profile = p; this.handIngress.ready = true;

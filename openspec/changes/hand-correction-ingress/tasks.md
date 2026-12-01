@@ -8,11 +8,11 @@
 
 ## 2. Shared ingress runs correction once per capture with immutable raw input, reset fences and repeated-failure latched bypass
 
-- [ ] 2.1 Add the optional correction controller at HandFrameIngress before prepareHandFrame and HandInput.push, retaining an explicit unchanged Off branch; ingress tests assert strict trace equality, complete hand sets, source admission and exactly one process call per accepted capture.
-- [ ] 2.2 Pass real provider/epoch/sequence/clock context from managed apps and hands-stream, retain bounded support history and validate held references; ingress tests reject duplicate/stale/foreign captures and history from retired/reused identities without changing raw buffers or scores.
-- [ ] 2.3 Implement source, epoch, clock, identity/handedness, geometry, correction configuration, failure, Stop and disposal resets with safe no-click interaction release and old mesh-generation retirement; targeted lifecycle tests include appearance-only non-reset and empty/stale precedence.
-- [ ] 2.4 Implement whole-frame raw bypass, three-consecutive-execution-failure latch and explicit recovery, keeping budget exhaustion and insufficient measurements distinct; fake-module tests cover throws, Promise returns, malformed output, returned overruns, reset/dispose errors and successful recovery.
-- [ ] 2.5 Document active/raw transition and latch behavior beside the existing correction contract; targeted ingress fixtures demonstrate unchanged provider clocks, native fields and observation evidence.
+- [x] 2.1 Add the optional correction controller at HandFrameIngress before prepareHandFrame and HandInput.push, retaining an explicit unchanged Off branch; ingress tests assert strict trace equality, complete hand sets, source admission and exactly one process call per accepted capture.
+- [x] 2.2 Pass real provider/epoch/sequence/clock context from managed apps and hands-stream, retain bounded support history and validate held references; ingress tests reject duplicate/stale/foreign captures and history from retired/reused identities without changing raw buffers or scores.
+- [x] 2.3 Implement source, epoch, clock, identity/handedness, geometry, correction configuration, failure, Stop and disposal resets with safe no-click interaction release and old mesh-generation retirement; targeted lifecycle tests include appearance-only non-reset and empty/stale precedence.
+- [x] 2.4 Implement whole-frame raw bypass, three-consecutive-execution-failure latch and explicit recovery, keeping budget exhaustion and insufficient measurements distinct; fake-module tests cover throws, Promise returns, malformed output, returned overruns, reset/dispose errors and successful recovery.
+- [x] 2.5 Document active/raw transition and latch behavior beside the existing correction contract; targeted ingress fixtures demonstrate unchanged provider clocks, native fields and observation evidence.
 
 ## 3. Corrected gestures and both filtering policies preserve held-start safety and final sampled bone lengths
 
