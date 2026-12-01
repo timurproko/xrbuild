@@ -102,6 +102,12 @@ export function installTabReorder(root = document) {
     setTimeout(() => ghost.remove(), 0);
     requestAnimationFrame(() => tab.classList.add('xrb-tab-dragging'));
   };
+  // Entering any element must accept the drag too, or the cursor flashes "not allowed" between dragover events.
+  const enter = (event) => {
+    if (!dragged) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  };
   const over = (event) => {
     if (!dragged) return;
     event.preventDefault();
@@ -113,6 +119,7 @@ export function installTabReorder(root = document) {
   const drop = (event) => {
     if (!dragged) return;
     event.preventDefault();
+    event.stopPropagation();  // a tab drop belongs to its strip, never to another drop area under the pointer
     const slot = slotAt(event), { tab } = slot, list = tab.parentElement;
     if (!unchanged(slot)) {
       list.insertBefore(dragged, slot.where === 'before' ? tab : tab.nextSibling);
@@ -126,9 +133,11 @@ export function installTabReorder(root = document) {
   scan(root === document ? document.documentElement : root);
   const observer = new MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) scan(node); });
   observer.observe(root === document ? document.documentElement : root, { childList: true, subtree: true });
+  // Capture phase: other drag areas on the page (sidebar sections, platform tabs) cannot swallow a tab drag.
   root.addEventListener('dragstart', start);
-  root.addEventListener('dragover', over);
-  root.addEventListener('drop', drop);
+  root.addEventListener('dragenter', enter, true);
+  root.addEventListener('dragover', over, true);
+  root.addEventListener('drop', drop, true);
   root.addEventListener('dragend', end);
-  return () => { observer.disconnect(); root.removeEventListener('dragstart', start); root.removeEventListener('dragover', over); root.removeEventListener('drop', drop); root.removeEventListener('dragend', end); };
+  return () => { observer.disconnect(); root.removeEventListener('dragstart', start); root.removeEventListener('dragenter', enter, true); root.removeEventListener('dragover', over, true); root.removeEventListener('drop', drop, true); root.removeEventListener('dragend', end); };
 }
