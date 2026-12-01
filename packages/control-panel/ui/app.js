@@ -2889,17 +2889,23 @@ async function loadDebug() {
   renderRun();
   renderDetail();
 }
-/** { id, preset, fallback } for an app, or null without the Debug module (and for headset apps). */
-function resolvedDebug(p) {
-  if (!p || isHeadset(p.manifest) || !debugView.status?.available || !debugView.presets || !debugView.presetsModule) return null;
+/** The app's Debug profile choice, { id, preset, fallback }, on any platform; null without the Debug module. */
+function debugProfileOf(p) {
+  if (!p || !debugView.status?.available || !debugView.presets || !debugView.presetsModule) return null;
   return debugView.presetsModule.resolveAppPreset(debugView.presets, debugChoice(p));
+}
+/** The Debug a run or package carries: none on Browser (WebXR), which has no host debug channel. */
+function resolvedDebug(p) {
+  return p && !isHeadset(p.manifest) ? debugProfileOf(p) : null;
 }
 function renderDebugCard(p, running) {
   const box = $('#run-debug'), r = state.run;
-  const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
+  // Every app shows its Debug profile and switch; the live widgets need a Desktop run (Browser has no debug channel).
+  const chosen = debugProfileOf(p), browser = !!chosen && isHeadset(p.manifest);
+  const resolved = browser ? null : chosen, preset = resolved?.preset ?? null;
   debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
   debugView.client?.setPaused?.(!!r?.paused);
-  const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
+  const profile = $('#run-debug-profile'), markup = chosen ? debugSelect(p) : '';
   // Status events arrive frequently: do not replace a focused/open dropdown on each update.
   if (profile.dataset.markup !== markup) {
     debugView.selectDispose?.(); profile.innerHTML = markup; profile.dataset.markup = markup;
@@ -2914,14 +2920,15 @@ function renderDebugCard(p, running) {
     if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client, cameraSettings: preset.camera });
   }
   const message = $('#run-debug-empty');
-  message.hidden = !resolved || !!preset?.cards.length;
-  message.textContent = !resolved ? '' : !preset ? 'Debug is off.'
-    : 'No widgets added.';
-  return !!resolved;
+  const off = chosen && !chosen.preset;
+  message.hidden = !chosen || (!browser && !!preset?.cards.length);
+  message.textContent = !chosen ? '' : off ? 'Debug is off.' : browser ? 'Debug widgets show while the app runs on Desktop.'
+    : !preset ? 'Debug is off.' : 'No widgets added.';
+  return !!chosen;
 }
 /** Match the editor's named profile list; the separate switch retains the compatible None launch choice. */
 function debugSelect(p) {
-  if (!resolvedDebug(p)) return '';
+  if (!debugProfileOf(p)) return '';
   const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
   const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
   const options = doc.presets.map((x) => [x.id, `${x.name}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);

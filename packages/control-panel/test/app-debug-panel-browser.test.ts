@@ -149,9 +149,12 @@ test('app Debug header persists across tabs, profiles, reloads and selected-app 
     await choose('empty');
     assert.equal(await evaluate(`document.querySelector('#run-debug-empty').textContent`), 'No widgets added.');
     await evaluate(`document.querySelector('#projects [data-id="headset"]').click()`);
-    await wait(`document.querySelector('#run-card').hidden`);
-    assert.equal(await evaluate(`document.querySelector('#act-debug')`), null);
-    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), true);
+    // A Browser (WebXR) app keeps its Debug profile and switch like any app; with no host debug channel it mounts no
+    // widgets and says why instead.
+    await wait(`!document.querySelector('#run-card').hidden && !!document.querySelector('#act-debug')`);
+    assert.equal(await evaluate(`document.querySelectorAll('#run-debug .app-debug-card').length`), 0);
+    assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), false);
+    assert.match(await evaluate(`document.querySelector('#run-debug-empty').textContent`), /^(Debug is off\.|Debug widgets show while the app runs on Desktop\.)$/);
     await evaluate(`document.querySelector('#projects [data-id="sample"]').click()`);
     await wait(`!!document.querySelector('#act-debug') && !document.querySelector('#run-card').hidden`);
     assert.equal(await evaluate(`document.querySelector('#act-debug').value`), 'empty', 'supported apps restore their saved profile');
