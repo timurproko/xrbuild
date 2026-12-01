@@ -200,7 +200,7 @@ test('slider: pinch-drag gives grab (pinch), change values, release (pinch)', ()
   frame([hand(1, { pinch: [0.01, 0.0, z] })]);
   frame([hand(1, { pinch: [0.01, 0.0, z], pinching: true })]);
   frame([hand(1, { pinch: [0.04, 0.0, z], pinching: true })]);
-  frame([hand(1, { pinch: [0.04, 0.0, z], pinching: false })]);
+  for (let i = 0; i < 12; i++) frame([hand(1, { pinch: [0.04, 0.0, z], pinching: false })]);  // open past the release grace
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
   assert.equal(got[0].detail.mode, 'pinch');
   assert.equal(got[2].detail.mode, 'pinch');
@@ -510,4 +510,32 @@ test('dial: a pinch engages a few centimetres in front of the knob, before the f
   frame([screwHand(1, 0, at, false)]);
   frame([screwHand(1, 0, at, true)]);
   assert.deepEqual(got.map((e) => e.type), ['grab']);
+});
+
+test('slider: a pinch at the handle takes it even while the index tip hovers the handle surface', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  // Index tip just above the handle face, pinch point a little in front: the fingertip is nearer the touch target.
+  const tip: V = [0, 0, 0.0185], pinch: V = [0, 0, 0.03];
+  frame([hand(1, { tip, pinch })]);
+  frame([hand(1, { tip, pinch, pinching: true })]);
+  frame([hand(1, { tip: [0.03, 0, 0.0185], pinch: [0.03, 0, 0.03], pinching: true })]);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change']);
+  assert.equal(got[0].detail.mode, 'pinch');
+});
+
+test('slider: a pinch from a few centimetres in front drags the handle anywhere, with the ring on the handle', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  const front = 0.018 + 0.06;
+  frame([hand(1, { pinch: [0, 0, front] })]);
+  frame([hand(1, { pinch: [0, 0, front], pinching: true })]);
+  frame([hand(1, { pinch: [0.03, 0.2, 0.3], pinching: true })]);  // the hand wanders far off: x still drives the value
+  const ring = s.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  assert.ok(ring.visible, 'the ring shows on the pinched handle');
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change']);
+  assert.equal(got[0].detail.mode, 'pinch');
+  assert.ok(Math.abs((got[1].detail.value as number) - (0.5 + 0.03 / 0.13)) < 1e-9);
 });

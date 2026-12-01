@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { KP } from '../hands.ts';
 import { PinchTarget, PokeTarget, type TargetEvent } from '../index.ts';
 import type { SceneHand } from '../scene-hands.ts';
-import { Control, placeCursor, touchCursor } from './control.ts';
+import { Control, PINCH_RADIUS, PINCH_REACH_AHEAD, PINCH_RELEASE_GRACE, placeCursor, touchCursor } from './control.ts';
 import { SLIDER_HOLD_LIFT } from './slider.ts';
 import { pitchOf, play } from './sound.ts';
 import { dialVisual } from './default-visuals.ts';
@@ -22,10 +22,6 @@ const DETENTS = 20;
 const TICKS = 28;
 const MOUSE_RANGE = 0.1;  // metres of straight mouse drag for the whole 0..1 range
 const TOUCH_TRAVEL = 0.005;
-/** A held pinch survives this long reading as open (tracking drops a far or turned pinch for a moment). */
-export const PINCH_RELEASE_GRACE = 0.15;
-/** the pinch engages around a point this far in front of the knob face, within this radius (metres) */
-const PINCH_REACH_AHEAD = 0.02, PINCH_RADIUS = 0.08;
 /** Pinch twist: this much hand roll covers the whole 0..1 range (a wrist turns only so far, so it is geared up). */
 export const SCREW_RANGE = THREE.MathUtils.degToRad(45);
 

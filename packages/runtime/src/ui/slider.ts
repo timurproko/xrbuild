@@ -1,14 +1,15 @@
 // Slider and stepped slider. Three ways to hold the handle:
 //  - touch-drag: push the fingertip onto the handle and slide; a touch ring shows the contact and the handle stays
 //    with the finger, even off the handle or slightly lifted, until the finger clearly lifts (poke target on the handle);
-//  - pinch: pinch near the handle, move, release the pinch (pinch target at the handle);
+//  - pinch: pinch at the handle (from a little in front of it), move, open the fingers; the hold follows the pinch
+//    wherever it goes and survives a brief tracking drop; the touch ring sits on the handle meanwhile;
 //  - the track: a poke (or mouse press) on the track jumps the handle there and drags on.
 // A stepped slider snaps to its steps with a tick per step, pitched by position (higher toward the end);
 // the handle eases onto each step. A smooth slider ticks softly every 5 % of travel (like the dial's
 // detents) and clicks at each end.
 import * as THREE from 'three';
 import { PinchTarget, PokeTarget, type TargetEvent } from '../index.ts';
-import { Control, placeCursor, sourceOf, touchCursor } from './control.ts';
+import { Control, PINCH_RADIUS, PINCH_REACH_AHEAD, PINCH_RELEASE_GRACE, placeCursor, sourceOf, touchCursor } from './control.ts';
 import { pitchOf, play } from './sound.ts';
 import { sliderVisual } from './default-visuals.ts';
 import { approach } from './theme.ts';
@@ -67,7 +68,8 @@ export class Slider extends Control {
 
     // Targets in the slider's frame; the handle ones follow the value.
     const hx = () => this.xOf(this.value);
-    this.pinch = this.target(new PinchTarget(this, { position: new THREE.Vector3(hx(), 0, HANDLE_Z + HANDLE_D / 2) }));
+    this.pinch = this.target(new PinchTarget(this, { position: new THREE.Vector3(hx(), 0, HANDLE_TOP + PINCH_REACH_AHEAD), radius: PINCH_RADIUS }));
+    this.pinch.tuning = { pinchReleaseGrace: PINCH_RELEASE_GRACE };
     this.touch = this.target(new PokeTarget(this, {
       inside: (x, y) => Math.abs(x - hx()) < HANDLE_W / 2 && Math.abs(y) < HANDLE_H / 2,
       centre: new THREE.Vector2(hx(), 0), top: HANDLE_TOP, travel: TOUCH_TRAVEL,
@@ -149,7 +151,13 @@ export class Slider extends Control {
     const heldPoke = [this.touch, this.track].find(t => t.state.held && t.state.holder !== -1);
     const poke = heldPoke ?? (this.track.state.proximity > this.touch.state.proximity ? this.track : this.touch);
     placeCursor(this.cursor, poke, poke === this.track ? TRACK_D : HANDLE_TOP, this.enabled);
-    if (heldPoke) this.cursor.position.set(this.shownX, 0, this.handle.position.z + HANDLE_D + 0.0016);
+    const pinched = this.pinch.state.held && this.pinch.state.holder !== -1;
+    if (this.enabled && (heldPoke || pinched)) {
+      this.cursor.visible = true;
+      this.cursor.position.set(this.shownX, 0, this.handle.position.z + HANDLE_D + 0.0016);
+      this.cursor.scale.setScalar(1);
+      this.cursor.material.opacity = 1;
+    }
     this.refreshTheme();
     if (!this.steps) {
       // Fully round ends, from the track's left end to under the handle; rebuilt every 0.5 mm of change.

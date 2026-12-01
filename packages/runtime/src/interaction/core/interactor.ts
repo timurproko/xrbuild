@@ -155,13 +155,17 @@ export class Interactor {
       mem.pinching = h.hand.pinching;
       mem.grabbing = h.hand.grabbing;
       if (this.captures.has(id) || h.hand.coasting) continue;
-      let best: Candidate | null = null;
+      let best: Candidate | null = null, engaging: Candidate | null = null;
       for (const t of this.targets) {
         if (!t.enabled || this.holderOf(t) !== null) continue;
         const c = this.candidate(t, h, mem, pinchEdge, grabEdge);
         if (!c) continue;
         if (!best || c.distance < best.distance) best = c;
+        if (c.engage && (!engaging || c.distance < engaging.distance)) engaging = c;
       }
+      // A target the hand is taking right now (a pinch closing at a slider handle) beats a nearer one it only hovers
+      // (the index tip over the same handle's touch surface).
+      if (engaging) best = engaging;
       // Hover hysteresis: a target hovered last frame keeps hover a little further out.
       const keep = new Set<AnyTarget>();
       if (best) {
