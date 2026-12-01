@@ -190,3 +190,22 @@ test('snapshot storage cannot write into the separate source core checkout', asy
   await assert.rejects(prepareDevSnapshot({ ...f.options, source, root: path.join(sourceCore, 'preview') }), /source core checkout/);
   await assert.rejects(fs.access(path.join(sourceCore, 'preview')));
 });
+
+test('pnpm metadata and inherited cache overrides cannot target the live workspace after copying or reuse', async t => {
+  const f = await fixture(t);
+  const raw = `virtualStoreDir: ${JSON.stringify(path.join(f.source, 'node_modules/.pnpm'))}\nstoreDir: ${JSON.stringify(path.join(f.source, 'store/v3'))}\nlayoutVersion: 5\n`;
+  await f.write('node_modules/.modules.yaml', raw);
+  const snapshot = await prepareDevSnapshot(f.options), metadata = path.join(snapshot.workspace, 'node_modules/.modules.yaml');
+  const copied = await fs.readFile(metadata, 'utf8');
+  assert.ok(copied.includes(JSON.stringify(path.join(snapshot.workspace, 'node_modules/.pnpm'))));
+  assert.ok(copied.includes(JSON.stringify(path.join(snapshot.home, '.pnpm-store/v3'))));
+  assert.equal(await fs.readFile(path.join(f.source, 'node_modules/.modules.yaml'), 'utf8'), raw);
+  const receiptFile = path.join(snapshot.root, 'snapshot.json'), receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8'));
+  delete receipt.packageMetadata; await fs.writeFile(receiptFile, JSON.stringify(receipt)); await fs.writeFile(metadata, raw);
+  const reuse = await prepareDevSnapshot(f.options);
+  assert.equal(reuse.reused, true); assert.equal(await fs.readFile(metadata, 'utf8'), copied);
+  const env = devSnapshotEnv(snapshot, { NPM_CONFIG_STORE_DIR: f.source, npm_config_cache: f.source, NPM_CONFIG_VIRTUAL_STORE_DIR: f.source });
+  assert.equal(env.NPM_CONFIG_STORE_DIR, undefined); assert.equal(env.NPM_CONFIG_VIRTUAL_STORE_DIR, undefined);
+  assert.equal(env.npm_config_store_dir, path.join(snapshot.home, '.pnpm-store'));
+  assert.equal(env.COREPACK_HOME, path.join(snapshot.home, '.cache/corepack'));
+});

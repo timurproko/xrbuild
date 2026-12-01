@@ -114,6 +114,26 @@ async function rebaseSavedPaths(workspace: string, mappings: Array<[string, stri
   for (const name of ['xrb-plugins.json', 'xrb-panel.json', 'config', 'projects']) await visit(path.join(workspace, name));
 }
 
+// pnpm records absolute virtual-store paths even when all package links are relative.
+// Leaving those in a copy can make a later install target the original workspace.
+async function rebasePackageMetadata(physical: string, final: string, source: string, home: string): Promise<void> {
+  for (const relative of await fs.readdir(physical, { recursive: true })) {
+    if (path.basename(relative) !== '.modules.yaml' || !relative.split(path.sep).includes('node_modules')) continue;
+    const file = path.join(physical, relative), raw = await fs.readFile(file, 'utf8');
+    const content = raw.replace(/^(virtualStoreDir|storeDir):\s*(.+)$/gm, (_line, key: string, scalar: string) => {
+      let value = scalar.trim();
+      if (value.startsWith('"')) value = JSON.parse(value);
+      else if (value.startsWith("'")) value = value.slice(1, -1).replaceAll("''", "'");
+      const target = key === 'storeDir' ? path.join(home, '.pnpm-store', 'v3')
+        : path.isAbsolute(value) && inside(source, value) ? path.join(final, path.relative(source, value))
+        : path.isAbsolute(value) && inside(final, value) ? value
+        : path.join(final, path.dirname(relative), '.pnpm');
+      return `${key}: ${JSON.stringify(target)}`;
+    });
+    if (content !== raw) await fs.writeFile(file, content);
+  }
+}
+
 export interface DevSnapshotOptions {
   core: string;
   source: string;
@@ -125,7 +145,7 @@ export interface DevSnapshotOptions {
 export interface DevSnapshot {
   root: string; workspace: string; home: string; stale: boolean; reused: boolean; backup?: string;
 }
-interface SnapshotReceipt { version: 1; source: string; sourceUserRoot: string; plugins: string; created: string }
+interface SnapshotReceipt { version: 1; source: string; sourceUserRoot: string; plugins: string; created: string; packageMetadata?: 1 }
 const locations = (root: string) => ({ root, workspace: path.join(root, 'workspace'), home: path.join(root, 'home') });
 
 export async function devSnapshotPaths(options: DevSnapshotOptions) {
@@ -158,6 +178,11 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     if (!options.refresh) {
       await plainParents(path.join(root, 'workspace'));
       await plainParents(path.join(root, 'home'));
+      if (receipt.packageMetadata !== 1) {
+        log('[dev-panel] Isolating copied package-manager metadata (no asset copies).');
+        await rebasePackageMetadata(path.join(root, 'workspace'), path.join(root, 'workspace'), source, path.join(root, 'home'));
+        await fs.writeFile(receiptFile, JSON.stringify({ ...receipt, packageMetadata: 1 }, null, 2));
+      }
       const stale = receipt.plugins !== plugins;
       log(stale ? '[dev-panel] WARNING: snapshot is older than/different from the source plugins; rerun with --refresh to adopt them.' : '[dev-panel] Source plugins unchanged.');
       log(`[dev-panel] Reusing ${root}; no asset copies. Development settings kept.`);
@@ -221,8 +246,9 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
       }
     }
     await rebaseSavedPaths(staged.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
+    await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');
-    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString() };
+    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1 };
     await fs.writeFile(path.join(stage, RECEIPT), JSON.stringify(receipt, null, 2));
     if (existing) { backup = `${root}.backup-${Date.now()}-${randomUUID().slice(0, 8)}`; await fs.rename(root, backup); }
     try { await fs.rename(stage, root); }
@@ -235,7 +261,11 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
 
 /** New process required: plugins also use os.homedir(), not just core's runtime resolver. */
 export function devSnapshotEnv(snapshot: Pick<DevSnapshot, 'root' | 'workspace' | 'home'>, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...env, HOME: snapshot.home, USERPROFILE: snapshot.home, LOCALAPPDATA: path.join(snapshot.home, 'AppData', 'Local'),
+  const inherited = { ...env };
+  for (const key of Object.keys(inherited)) if (['npm_config_store_dir', 'npm_config_cache', 'npm_config_virtual_store_dir'].includes(key.toLowerCase())) delete inherited[key];
+  return { ...inherited, HOME: snapshot.home, USERPROFILE: snapshot.home, LOCALAPPDATA: path.join(snapshot.home, 'AppData', 'Local'),
     XRB_HOME: snapshot.workspace, XRB_PROJECTS_HOME: snapshot.workspace, XRB_CORE: undefined,
-    XRB_DEV_SNAPSHOT: snapshot.root };
+    XRB_DEV_SNAPSHOT: snapshot.root, COREPACK_HOME: path.join(snapshot.home, '.cache', 'corepack'),
+    PNPM_HOME: path.join(snapshot.home, '.local', 'pnpm'), npm_config_store_dir: path.join(snapshot.home, '.pnpm-store'),
+    npm_config_cache: path.join(snapshot.home, '.cache', 'npm') };
 }
