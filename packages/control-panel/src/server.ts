@@ -1064,6 +1064,12 @@ async function main(): Promise<void> {
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
   if (r.server) {
     const s = r.server;
+    if (process.env.XRB_DEV_SNAPSHOT) {
+      // A console Ctrl+C can reach both wrapper and child; both must drain owned runs cleanly.
+      const stop = () => { void s.close().then(() => process.exit(0)); };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+    }
     s.panel.onQuit = () => {
       void s.close().then(() => {
         log('[panel] stopped');
