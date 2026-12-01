@@ -10,10 +10,11 @@ const esc = (value: unknown) => String(value ?? '').replace(/[&<>"]/g, c => ({ '
 const renderField = (label: string, control: string) => `<label>${label}${control}</label>`;
 const field = () => '<select></select>';
 const drafts = new Map<string, Record<string, unknown>>();
-const configSource = [constant('debugShortcutField'), fn('function shownConfigFields'), fn('function configGroupFields'), constant('configFormId'), constant('configDisabled'),
+const configSource = [constant('debugShortcutField'), fn('function shownConfigFields'), fn('function hasPluginSettings'), fn('function configGroupFields'), constant('configFormId'), constant('configDisabled'),
   fn('function configControlValue'), fn('function pluginSettingControl'), fn('function configControl'), fn('function configBody'),
   fn('function destinationRow'), fn('function generalConfigBlock'), fn('function configForms'), fn('function pluginSettingsForm')].join('\n');
-const ui = new Function('esc', 'renderField', 'field', 'pluginConfigDrafts', `${configSource}\nreturn { pluginSettingsForm, generalConfigBlock, configForms };`)(esc, renderField, field, drafts) as {
+const ui = new Function('esc', 'renderField', 'field', 'pluginConfigDrafts', `${configSource}\nreturn { pluginSettingsForm, generalConfigBlock, configForms, hasPluginSettings };`)(esc, renderField, field, drafts) as {
+  hasPluginSettings(plugin: unknown): boolean;
   pluginSettingsForm(plugin: unknown, scope: string, fields: unknown[], values: Record<string, unknown>): string;
   generalConfigBlock(plugin: unknown): string;
   configForms(plugin: unknown): string;
@@ -131,6 +132,20 @@ test('save preserves newer edits and unrelated destination drafts', async () => 
 test('qualified Debug shortcut configuration stays out of ordinary Settings fields', () => {
   const html = card(plugin({ id: 'bundled:debug', settings: [], values: {}, config: [{ key: 'shortcut', label: 'Shortcut', type: 'text', default: 'Ctrl+KeyD' }] }));
   assert.doesNotMatch(html, /name="shortcut"|plugin-config-bundled:debug/);
+});
+
+test('Settings sections require renderable controls, not hidden Debug shortcut metadata', () => {
+  for (const id of ['debug', 'bundled:debug', 'workspace:debug']) {
+    assert.equal(ui.hasPluginSettings({ id, config: [{ key: 'shortcut' }] }), false);
+  }
+  assert.equal(ui.hasPluginSettings({ id: 'empty' }), false);
+  assert.equal(ui.hasPluginSettings({ id: 'conditional', config: [{ key: 'host', shownWhen: 'production' }], values: { production: false } }), false);
+  for (const controls of [{ settings: [{}] }, { panelSettings: [{}] }, { config: [{ key: 'host' }] }]) {
+    assert.equal(ui.hasPluginSettings({ id: 'configured', ...controls }), true);
+  }
+  assert.equal(ui.hasPluginSettings({ id: 'bundled:debug', config: [{ key: 'shortcut' }, { key: 'host' }] }), true);
+  assert.match(fn('function renderManagedPlugins'), /const hasSettings = hasPluginSettings\(p\)/);
+  assert.match(fn('function renderGlobalSettings'), /!plugin\.problem && hasPluginSettings\(plugin\)/);
 });
 
 test('the Localhost row saves only Localhost, so other destinations keep their stored values', async () => {

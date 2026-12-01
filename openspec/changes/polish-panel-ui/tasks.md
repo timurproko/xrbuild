@@ -6,8 +6,8 @@
 
 ## 2. Empty plugin Settings
 
-- [ ] 2.1 Omit Settings when no renderable controls exist, retaining populated settings and save behavior.
-- [ ] 2.2 Cover empty, shortcut-only, conditional and populated settings and capture before/after evidence.
+- [x] 2.1 Omit Settings when no renderable controls exist, retaining populated settings and save behavior.
+- [x] 2.2 Cover empty, shortcut-only, conditional and populated settings and capture before/after evidence.
 
 ## 3. Debug chart icon
 
