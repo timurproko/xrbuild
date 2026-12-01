@@ -26,7 +26,7 @@ The maintainer integration decision accepts these scenarios:
     "A pending component rebuild shows Locked until rebuild on Publish and Build instead of an error.",
     "Headset packages and source exports no longer fail on test files or bundled dependency READMEs."
   ],
-  "archiveDigest": "dfbfcb2ed79dd3fa5775bb958ede14a18fba51206106c98555ae501bb6a6025a",
+  "archiveDigest": "7cad439be86672c363ff59227f758a796f2831a8acc403dd83f06b6dbf6328b0",
   "specDigest": "72c3adae906a6b25a2d378fe8de94e80bd26c609bbedfe26ae43ced9359d7518",
   "tasksDigest": "9c05b4d05fd265040bd7b96bd50e77581cc375c62f405a6436f7964ba98be7ff",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
