@@ -7,7 +7,7 @@ While a managed app runs, Hands SHALL edit a volatile override initialized from 
 #### Scenario: Editor preset differs from the app
 - **WHEN** an app runs with one preset while another preset was selected in Hands
 - **THEN** Hands shows and controls the running app's hands without changing either preset
-- **AND** all tabs reflect the launch profile and its runtime edits, the preset selector shows the launch preset as active and locked, and a visible label identifies the running app and launch preset
+- **AND** all tabs reflect the launch profile and its runtime edits, the locked preset control visibly names the active launch preset, has tooltip "Locked while app runs" and an accessible name identifying the preset and app, without an extra header indicator
 
 #### Scenario: Run stops or changes
 - **WHEN** the current app stops or a later app starts
@@ -39,9 +39,21 @@ Committed valid adjustments SHALL persist into the selected preset when idle, or
 - **WHEN** a delayed acknowledgement or transport failure belongs to an older envelope or retired run
 - **THEN** it cannot replace newer delivery feedback or affect a subsequent run
 
+### Requirement: Next-run selection and context notice
+
+The mesh selector SHALL change only mesh selection/settings under the active editor's revision discipline, independently of source and adjustment drafts. Idle edits SHALL retain preset persistence; edits while driving an app SHALL remain runtime-only. Supported processing contexts SHALL remain unchanged, but the Mesh tab SHALL NOT render a static supported-context description, empty paragraph or reserved footer gap. Opening the tab SHALL start no capture, processing or installation.
+
+#### Scenario: Footer omitted
+- **WHEN** the person opens Mesh with an installed layer
+- **THEN** only the layer controls and any actual status/recovery UI occupy layout space, without the static supported-context footer or a placeholder for it
+
+#### Scenario: Save independently
+- **WHEN** the person changes mesh selection/settings while source or adjustment drafts are unfinished
+- **THEN** those drafts remain unchanged and only the active editor's mesh change and supported delivery are attempted
+
 ### Requirement: Viewer display menu
 
-The viewer DISPLAY menu SHALL retain independent skeleton and active mesh visibility controls. During a managed run those controls SHALL also reach the app's standard drawing immediately through run-bound runtime control, without altering saved appearance, acquisition, gestures or mesh-layer settings. Mesh color and brightness SHALL likewise be runtime drawing overrides while driving the app. A small Hands indicator SHALL identify that it is controlling the running app. Viewport reference-scene controls SHALL remain local.
+The viewer DISPLAY menu SHALL retain independent skeleton and active mesh visibility controls. During a managed run those controls SHALL also reach the app's standard drawing immediately through run-bound runtime control, without altering saved appearance, acquisition, gestures or mesh-layer settings. Mesh color and brightness SHALL likewise be runtime drawing overrides while driving the app. The active launch preset SHALL remain visible inside its locked control; no additional running-app indicator SHALL appear in the header. Viewport reference-scene controls SHALL remain local.
 
 #### Scenario: Mesh hidden with skeleton visible
 - **WHEN** the person unchecks the active hand mesh while the skeleton remains checked during a desktop run

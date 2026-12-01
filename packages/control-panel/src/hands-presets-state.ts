@@ -83,9 +83,10 @@ export async function readHandPreset(core: string, workspace: string, id: unknow
 }
 export async function resolveAppHandPreset(core: string, workspace: string, manifest: Pick<Manifest, 'handPreset'>) {
   let first = 'default';
-  try { first = handPresetsList(await readHandPresetsState(core, workspace)).presets[0].id; }
+  try { first = appHandPresetsList(await readHandPresetsState(core, workspace))[0]?.id ?? 'default'; }
   catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
-  let preset = await readHandPreset(core, workspace, manifest.handPreset ?? first);
+  // Legacy Default and absent references follow the same visible Hands order, without rewriting the app.
+  let preset = await readHandPreset(core, workspace, !manifest.handPreset || manifest.handPreset === 'default' ? first : manifest.handPreset);
   if (preset.missing && first !== 'default') preset = { ...await readHandPreset(core, workspace, first), missing: true };
   return { presetId: preset.id, presetName: preset.name, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), missing: preset.missing,
     state: { ...preset.state, exists: preset.provider !== null } };
@@ -117,6 +118,8 @@ export const handPresetsList = (state: HandPresetsState) => {
   const order = state.order ?? presets.map(p => p.id);
   return { presets: order.map(id => byId.get(id)!), selected: state.selected, revision: state.revision };
 };
+/** Match the Hands menu: base settings are not a separate selectable app preset. */
+export const appHandPresetsList = (state: HandPresetsState) => handPresetsList(state).presets.filter(p => p.id !== 'default');
 function uniqueName(state: HandPresetsState, base: string) {
   let name = base, n = 2;
   while (name === 'Default' || state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, 40 - suffix.length) + suffix; }

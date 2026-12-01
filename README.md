@@ -95,12 +95,12 @@ Everything else is a plugin in the selected workspace's or product `embedded/` w
 
 An app selects **Mouse**, **Keyboard** and **Hand** as input methods. **Hands** in the app menu edits workspace
 presets containing the skeleton provider, position, size, drawing and Mesh settings; opening it starts no capture.
-Every app's **Settings → Hands → Hand preset** chooses its launch/build snapshot, defaulting silently to the
-permanent editable Default. Named presets are shared across browsers. Panel-launched Launcher children inherit
+Every app's **Settings → Hands → Preset** chooses its launch/build snapshot from exactly the Hands menu's presets,
+in the same order, without a separate Default entry. Unset or legacy Default references use the first listed preset without rewriting saved settings; with none, the editable base profile remains the fallback. Named presets are shared across browsers. Panel-launched Launcher children inherit
 its running preset; offline packages use their own embedded skeleton snapshot. See [Hands](docs/hands.md). When no choice exists, exactly one installed enabled real source is the initial default; otherwise choose
 one explicitly. Synthetic/replay sources are testing choices, never automatic fallback. Existing provider input names
 read as Hand, and the next settings Save writes the new form without dropping `plugins.<provider>` settings.
-While an app runs, Hands tunes its adjustments, drawing and mesh live with temporary overrides and a small active-target indicator; Stop discards them without changing presets. Idle Hands still edits presets; provider changes require stopping acquisition.
+While an app runs, Hands tunes its adjustments, drawing and mesh live with temporary overrides and the launch preset visible in its locked control; Stop discards them without changing presets. Idle Hands still edits presets; provider changes require stopping acquisition.
 A project still picks display/platform in `xrb-project.json`; launches resolve Hand to a concrete provider, and a package
 freezes that provider in `xrb-app.json` next to the exe. Hosted Hand packages also freeze a selected post-processing layer's declared redistributable runtime and settings; the host owns its mesh supervisor offline, using package-relative paths. Browser previews and published web builds remain skeleton-only. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
 

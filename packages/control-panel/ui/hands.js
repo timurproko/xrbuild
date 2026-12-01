@@ -62,11 +62,6 @@ function renderSource() {
   select.value = selected; select.disabled = sourceBusy || snapshot.runtime;
   select.title = snapshot.runtime ? 'The running source is fixed. Stop the app before choosing another provider.' : '';
   document.body.toggleAttribute('data-hands-runtime', !!snapshot.runtime);
-  const indicator = $('hands-runtime-indicator');
-  if (indicator) {
-    indicator.hidden = !snapshot.runtime;
-    if (snapshot.runningApp) indicator.textContent = `Running app: ${snapshot.runningApp.projectName} — preset ${snapshot.runningApp.presetName}`;
-  }
   presetsMenu?.setRuntime(snapshot.runtime ? snapshot.runningApp : null);
   $('hands-source-recovery').hidden = true; // Recovery actions live in the toast.
   $('hands-source-discard').hidden = !sourceConflict;

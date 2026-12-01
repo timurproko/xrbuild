@@ -14,7 +14,8 @@ async function until(evaluate: (s: string) => Promise<any>, expression: string) 
   for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(25); }
   assert.fail(expression);
 }
-test('Hands drives run controls, preserves browser/preset values and returns to idle on Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const presetName of ['Default', 'Mesh preset']) test(`Hands drives run controls with visible locked preset ${presetName} and restores idle on Stop`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const presetId = presetName === 'Default' ? 'default' : 'p-launch-fixture';
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(parent, 'hands-tuning-ui-')), core = path.resolve(import.meta.dirname, '../../..');
   const plugin = path.join(workspace, 'plugins/example'); await fs.mkdir(plugin, { recursive: true });
@@ -37,7 +38,7 @@ test('Hands drives run controls, preserves browser/preset values and returns to 
   panel.activeHandSource = { owner: 'core', id: 'simulated' }; panel.nativeHandPolicy = 'native';
   const selected = { owner: 'workspace:example', id: 'surface' }, choice = { version: 1, selected, enabled: true, settings: { 'workspace:example/surface': { version: 1, values: { quality: 2 } } } };
   panel.setLiveHands(new LiveHands(handProfile({ sizeFactor: .8, offsetMm: { x: 11 }, appearance: { opacity: .4 } }), 'a'.repeat(64)), choice,
-    { projectId: 'fixture', projectName: 'Example app', presetId: 'p-launch-fixture', presetName: 'Mesh preset' });
+    { projectId: 'fixture', projectName: 'Example app', presetId, presetName });
   let meshRevision = 'a'.repeat(64), generation = 1;
   panel.meshRun = { status: 'Ready', bindRevision: (revision: string) => { meshRevision = revision; }, configure: (_plugin: any, _values: any, revision: string) => { meshRevision = revision; generation++; }, stop: async () => {},
     state: () => ({ runId: 'fixture-mesh', phase: 'Ready', requestedGeneration: generation, appliedGeneration: generation, savedRevision: meshRevision, owner: selected.owner, id: selected.id, drawingGeneration: generation, reason: null, progress: null }) };
@@ -47,16 +48,19 @@ test('Hands drives run controls, preserves browser/preset values and returns to 
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('xrb.hands.display','["skeleton","mesh"]');localStorage.setItem('xrb.hands.meshBrightness','1');localStorage.setItem('xrb.hands.presets.v2',JSON.stringify([{name:'Legacy hands',values:{adjust:{sizeFactor:1.1}}}]));` });
     await navigate(`${app.url}hands/`, `document.body?.dataset.handsView==='ready' && document.querySelector('[data-field="sizeFactor"]')?.value==='0.8' && document.querySelectorAll('#hands-display-choices input').length===2`);
-    assert.equal(await evaluate(`document.querySelector('#hands-runtime-indicator').hidden`), false);
+    assert.equal(await evaluate(`document.querySelector('#hands-runtime-indicator')`), null);
+    assert.equal(await evaluate(`document.querySelector('header').textContent.includes('Running app:')`), false);
     assert.equal(await evaluate(`document.querySelector('#hands-provider').disabled`), true);
     assert.equal(await evaluate(`document.querySelector('[data-field="offsetMm.x"]').value`), '11');
     assert.equal(await evaluate(`document.querySelector('[data-field="appearance.opacity"]').value`), '0.4');
     assert.equal(await evaluate(`document.querySelector('[data-mesh-field="quality"]').value`), '2', 'Mesh tab reflects the launch layer settings');
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').disabled`), true);
-    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.presetId`), 'p-launch-fixture');
-    assert.equal(await evaluate(`document.querySelector('.hands-presets [aria-checked="true"]').textContent.trim()`), 'Mesh preset');
-    assert.equal(await evaluate(`document.querySelector('#hands-runtime-indicator').textContent`), 'Running app: Example app — preset Mesh preset');
-    assert.match(await evaluate(`document.querySelector('[data-presets-button]').getAttribute('aria-label')`), /Mesh preset.*locked.*Example app/);
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.presetId`), presetId);
+    assert.equal(await evaluate(`document.querySelector('.hands-presets [aria-checked="true"]').textContent.trim()`), presetName);
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button] [data-running-preset-name]').textContent`), presetName);
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.tooltip`), 'Locked while app runs');
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').getAttribute('aria-label')`), `Preset: ${presetName} — locked while Example app runs`);
+    await until(evaluate, `(()=>{const name=document.querySelector('[data-running-preset-name]'),label=name.getBoundingClientRect(),button=name.parentElement.getBoundingClientRect(),panel=document.querySelector('.hands-panel').getBoundingClientRect();return label.width>0&&label.height>0&&button.right<=panel.right&&button.left>=panel.left})()`);
     await assert.rejects(fs.stat(path.join(workspace, 'config/hands/presets.json')), /ENOENT/, 'opening runtime Hands does not import or mutate presets');
     const toggle = async (index: number, expected: boolean) => {
       await evaluate(`document.querySelectorAll('#hands-display-choices input')[${index}].click()`);
@@ -80,11 +84,13 @@ test('Hands drives run controls, preserves browser/preset values and returns to 
     // Leave an unfinished runtime adjustment and an open color popover across Stop: neither may save into idle state.
     await evaluate(`(()=>{const e=document.querySelector('[data-field="offsetMm.y"]');e.value='77';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#hands-mesh-color').click();})()`);
     panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await panel.stopMesh();
-    await until(evaluate, `document.querySelector('#hands-runtime-indicator').hidden && document.querySelector('[data-field="sizeFactor"]').value==='1' && document.querySelector('[data-field="offsetMm.y"]').value==='0'`);
+    await until(evaluate, `!document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]').value==='1' && document.querySelector('[data-field="offsetMm.y"]').value==='0'`);
     assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true, 'preview remains working');
     assert.equal(await evaluate(`document.querySelector('#hands-provider').disabled`), false);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').disabled`), false);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').getAttribute('aria-label')`), 'Presets');
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.tooltip`), 'Presets');
+    assert.equal(await evaluate(`document.querySelector('[data-running-preset-name]')`), null);
     assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), original);
     await evaluate(`(()=>{const e=document.querySelector('[data-field="offsetMm.y"]');e.value='5';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.dirty==='false' && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
