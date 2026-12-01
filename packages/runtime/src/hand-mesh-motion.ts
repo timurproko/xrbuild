@@ -35,6 +35,14 @@ export function retainedMeshMotion(source: MeshPose, current: MeshPose, previous
   return { transform: delta.elements, anchorHeld: true };
 }
 
+/** Preserve the current world palm orientation when a newer fit changes the geometry's source frame. */
+export function rebaseRetainedMeshTransform(previousSource: MeshPose, nextSource: MeshPose, previousTransform?: number[]): number[] | undefined {
+  if (!previousTransform) return undefined; // No rendered orientation has been established yet.
+  const nextToPrevious = meshMotion(nextSource, previousSource);
+  if (!nextToPrevious) return undefined;
+  return new Matrix4().fromArray(previousTransform).multiply(new Matrix4().fromArray(nextToPrevious.transform)).elements;
+}
+
 /** Pure source-to-current transform. Always operate on original geometry, never the previous render. */
 export function meshMotion(source: MeshPose, current: MeshPose): { transform: number[]; residualM: number } | null {
   if (source.id !== current.id || source.handedness !== current.handedness || current.handedness === 'unknown') return null;

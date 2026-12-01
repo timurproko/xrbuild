@@ -1,7 +1,7 @@
 import type { Hand } from './hands.ts';
 import { meshDiagnostics, meshDiagnostic, meshDiagnosticClient, tagMeshDiagnostic } from './hand-mesh-diagnostics.ts';
 export { meshDiagnostics } from './hand-mesh-diagnostics.ts';
-import { meshMotion, retainedMeshMotion } from './hand-mesh-motion.ts';
+import { meshMotion, retainedMeshMotion, rebaseRetainedMeshTransform } from './hand-mesh-motion.ts';
 import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
 import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
 
@@ -181,13 +181,19 @@ export class HandMeshClient {
     }
     return meshes;
   }
+  /** A dropped reply may have carried the only full indices. Resync the wire without retiring drawing. */
+  private resynchronize(sequence: number, reason: string): void {
+    this.revision++;
+    if (this.pending) this.pending.revision = this.revision;
+    this.trace('response', `topology-resync-${reason}`, undefined, sequence);
+  }
   private send(route: string, frame: MeshFrame, signal: AbortSignal) {
     return this.fetcher(this.runtime.url + route, { method: 'POST', headers: { authorization: `Bearer ${this.runtime.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ ...frame, drawingStatus: this.status }), cache: 'no-store', signal });
   }
   private pump(): void {
     if (!this.connected || this.closed || this.inFlight || !this.pending) return;
-    const frame = this.pending; this.pending = null; frame.sentMs = this.now(); this.inFlight = frame;
+    const frame = this.pending; this.pending = null; frame.revision = this.revision; frame.sentMs = this.now(); this.inFlight = frame;
     const controller = new AbortController(); this.controller = controller;
     const timer = setTimeout(() => controller.abort(), 1000);
     let failureReason = 'transport';
@@ -197,7 +203,11 @@ export class HandMeshClient {
       failureReason = 'state-header';
       const state = response.headers.get('x-app-mesh-state');
       if (this.protocol === 2 && state) { if (state.length > 4096) throw new Error('Oversized mesh state'); this.applyState(JSON.parse(state)); }
-      if (response.status === 204) { this.trace('response', 'empty-http', undefined, frame.sequence); this.status = response.headers.get('x-app-mesh-status') ?? 'Skeleton fallback: mesh is late'; return; }
+      if (response.status === 204) {
+        this.trace('response', 'empty-http', undefined, frame.sequence);
+        this.resynchronize(frame.sequence, 'empty-http'); // The gateway may have discarded a processor's full-topology reply.
+        this.status = response.headers.get('x-app-mesh-status') ?? 'Skeleton fallback: mesh is late'; return;
+      }
       failureReason = 'http-error';
       if (!response.ok || !response.body) throw new Error('mesh unavailable');
       failureReason = 'body-or-size';
@@ -208,7 +218,9 @@ export class HandMeshClient {
       }
       if (this.closed || this.sourceAge(frame) < 0 || this.sourceAge(frame) > this.maxAgeMs
         || this.protocol === 2 && (frame.settingsGeneration !== this.settingsGeneration || this.configuration && (this.configuration.phase !== 'Ready' || this.configuration.appliedGeneration !== this.settingsGeneration))) {
-        this.trace('response', this.closed ? 'closed' : this.sourceAge(frame) < 0 ? 'negative-age' : this.sourceAge(frame) > this.maxAgeMs ? 'late-result' : 'retired-configuration', undefined, frame.sequence); return;
+        this.trace('response', this.closed ? 'closed' : this.sourceAge(frame) < 0 ? 'negative-age' : this.sourceAge(frame) > this.maxAgeMs ? 'late-result' : 'retired-configuration', undefined, frame.sequence);
+        if (!this.closed) this.resynchronize(frame.sequence, 'discarded-result');
+        return;
       }
       const bytes = new Uint8Array(length); let offset = 0; for (const p of parts) { bytes.set(p, offset); offset += p.length; }
       failureReason = 'decode';
@@ -229,11 +241,23 @@ export class HandMeshClient {
       }
       // Topology stays cached per hand, so a result that skips a hand does not force the next one to resend indices.
       for (const mesh of meshes) this.topologies.set(mesh.id, mesh);
-      for (const mesh of meshes) this.held.set(mesh.id, { frame, surface: mesh });
+      for (const mesh of meshes) {
+        const previous = this.held.get(mesh.id), previousSource = previous?.frame.hands.find(h => h.id === mesh.id);
+        const nextSource = frame.hands.find(h => h.id === mesh.id)!;
+        const transform = previousSource ? rebaseRetainedMeshTransform(previousSource, nextSource, previous?.transform) : undefined;
+        this.held.set(mesh.id, { frame, surface: mesh, transform });
+      }
       this.accepted = { frame, meshes };
       for (const hand of frame.hands) this.trace('response', meshes.some(m => m.id === hand.id) ? 'accepted' : 'omitted-or-retired', hand.id, frame.sequence);
     // Reject a failed exchange atomically. Only lifecycle retirement can erase the last validated skin.
-    })().catch(() => { if (!this.closed) { this.trace('response', controller.signal.aborted ? 'timeout' : failureReason, undefined, frame.sequence); this.status = 'Mesh result unavailable or invalid; holding last fit'; } }).finally(() => {
+    })().catch(() => {
+      if (!this.closed) {
+        const reason = controller.signal.aborted ? 'timeout' : failureReason;
+        this.trace('response', reason, undefined, frame.sequence);
+        this.resynchronize(frame.sequence, reason);
+        this.status = 'Mesh result unavailable or invalid; holding last fit';
+      }
+    }).finally(() => {
       clearTimeout(timer); if (this.inFlight === frame) this.inFlight = null; if (!this.closed) this.pump();
     });
   }

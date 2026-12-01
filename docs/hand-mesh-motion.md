@@ -16,6 +16,20 @@ Focused regression command:
 node --test packages/sdk/test/hand-mesh-continuity.test.ts packages/sdk/test/hand-mesh-retention.test.ts packages/sdk/test/hand-mesh-isolation.test.ts packages/sdk/test/hand-mesh-drawing-state.test.ts packages/control-panel/test/hand-mesh-policy.test.ts
 ```
 
+## Recovery without losing retained drawing
+
+A transport/parse/topology failure, HTTP 204 or local late-result discard can lose the processor's only full index buffer. The client therefore advances its wire resynchronization marker and sends already-pending work with the new revision, without refreshing its original sample time or retiring validated surfaces, topology caches or hand-lifetime tokens. Conforming processors resend full indices for that revision; holding an old visual must not strand first-use or replacement topology forever.
+
+When a newer fit arrives while current palm support is weak, its geometry has a different source frame. The runtime rebases the last rendered current orientation from the old source frame to the new one. Merely copying the old relative matrix, or dropping it and falling back to identity, would snap the skin. Current wrist translation still updates normally, and observations remain unchanged.
+
+Focused recovery/arrival-order checks cover both negotiated client versions, loss before first topology and during replacement, queued-frame resynchronization, and old/new source orientations:
+
+```sh
+node --test packages/sdk/test/hand-mesh-recovery.test.ts
+```
+
+The recovery follow-up adds 20 regression cases that failed before the correction and pass afterward; the combined focused mesh/consumer checks total 95 passing tests. Four repeated 25-second real-processor CPU replays retain zero missing post-first-fit draws: Hands A 0/688, Hands B 0/690, native app A 0/1443 and native app B 0/1437. These 4,258 hand-renders use the same recorded rig segment and actual draw callbacks as the earlier evidence, not live capture. They prove render continuity in those runs, not fresh articulation or anatomical quality.
+
 ## Historical retention drift: paired baseline measurement
 
 The remaining measurements describe PR #99 and older policies, **not the current tracked-hand visual lifetime**. They are retained to explain why unifying thresholds and bridging omissions did not resolve all real-processor flicker.
