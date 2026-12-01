@@ -3296,7 +3296,7 @@ $('#studio-take').addEventListener('click', action(async () => {
 // ---- plugin manager -----------------------------------------------------------------------
 
 const pluginGlyph = '<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted">🧩</span></span>';
-const managerIcon = (p) => p.id?.split(':').at(-1) === 'debug' ? `<span class="plugin-symbol" aria-hidden="true">${iconSvg('activity')}</span>` : p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.glyph ? `<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted">${esc(p.glyph)}</span></span>` : pluginGlyph;
+const managerIcon = (p) => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.glyph ? `<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted">${esc(p.glyph)}</span></span>` : pluginGlyph;
 const titleCasePluginName = (value) => String(value).replace(/^publisher-/, '').split(/[-_\s]+/).filter(Boolean).map((word) => word.toLowerCase() === 'webxr' ? 'WebXR' : word[0].toUpperCase() + word.slice(1)).join(' ');
 const managerName = (p) => p.title || titleCasePluginName(p.packager && p.name === p.id ? p.id.replace(/^platform-/, '') : p.name);
 const managerType = (p) => p.type || [...new Set([...p.providers.map((v) => v.role), ...(p.packager ? ['platform'] : [])])].join(', ') || 'plugin';

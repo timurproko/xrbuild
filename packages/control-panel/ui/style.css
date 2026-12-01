@@ -221,15 +221,11 @@ dialog.ask .log { max-height: 200px; }
 /* exactly the window below the top bar minus main's padding (20 top, 40 bottom): the page itself */
 /* never scrolls because of this column, and the list scrolls on its own */
 .plugin-symbol { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 6px; background: var(--surface-2); color: var(--accent); }
-.plugin-symbol > svg { width: 24px; height: 24px; }
-.plugin-symbol-emoji { font: 23px/1 "Segoe UI Emoji", "Apple Color Emoji", sans-serif; transform: translateY(-1px); }
-.plugin-symbol-tinted { filter: var(--xrb-glyph-filter); }
 .plugin-hero-card .plugin-hero-top { grid-template-columns: 72px minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 8px 14px; }
 .plugin-hero-icon { grid-column: 1; grid-row: 1 / 3; align-self: start; width: 72px; height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: var(--surface-2); }
 .plugin-hero-icon img, .plugin-hero-icon .plugin-symbol { width: 72px; height: 72px; object-fit: contain; }
 .plugin-hero-icon .plugin-symbol { background: transparent; }
 .plugin-hero-icon .plugin-symbol-emoji { font-size: 38px; }
-.plugin-hero-icon .plugin-symbol > svg { width: 38px; height: 38px; }
 .plugin-identity { grid-column: 2; grid-row: 1; min-width: 0; }
 .plugin-hero-links { grid-column: 3; grid-row: 1; align-self: start; display: flex; align-items: center; gap: 4px; }
 .plugin-hero-settings svg { transform: translateY(1px); }
