@@ -89,6 +89,15 @@ async function mountAdjustments(data) {
       snapshot = { ...snapshot, ...result }; renderSource(); await applyViewProfile(result); return result;
     },
   });
+  // The Display tab starts with what is drawn at all (the skeleton and the hand mesh), the same switches as the
+  // viewport's Display widget and kept in step with it.
+  const appearance = $('hands-adjustments-root').querySelector('[id$="-panel-appearance"]');
+  if (appearance && !$('hands-display-show')) {
+    const field = document.createElement('div'); field.className = 'xrb-field-label';
+    field.innerHTML = '<span>Show</span><div id="hands-display-show" class="hands-display-toggles" role="group" aria-label="Show"></div>';
+    appearance.prepend(field);
+  }
+  renderDisplayChoices();
 }
 async function load(discard = false) {
   const read = ++readGeneration, generation = profileGeneration, epoch = adjustments?.deliveryEpoch;
@@ -286,6 +295,23 @@ const renderDisplayChoices = () => {
     }
   }
   $('hands-display-count').textContent = `${on} of ${shown}`;
+  // Display tab: the same choices as plain checkboxes (skeleton by provider name, mesh by layer name).
+  const show = $('hands-display-show');
+  if (show) {
+    show.replaceChildren();
+    for (const [, choices] of groups) for (const [choice, label, ready, fullName = label] of choices) {
+      const toggle = document.createElement('label'); toggle.className = 'toggle';
+      if (!ready) toggle.dataset.tooltip = `Install ${fullName}'s prerequisites in the Mesh tab first`;
+      const box = document.createElement('input'); box.type = 'checkbox'; box.dataset.showChoice = choice;
+      box.checked = ready && value.includes(choice); box.disabled = !ready;
+      box.addEventListener('change', () => {
+        const next = displayValue().filter(item => item !== choice); if (box.checked) next.push(choice);
+        $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
+      });
+      toggle.append(box, ` ${label}`);
+      show.append(toggle);
+    }
+  }
 };
 // Collapsing the Display card is remembered per browser.
 { const widget = $('hands-display'), head = widget.querySelector('.hands-display-head');

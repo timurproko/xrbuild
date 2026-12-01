@@ -1297,6 +1297,51 @@ document.addEventListener('click', (event) => {
     button.dataset.tooltip = next ? 'Expand' : 'Collapse';
   });
 });
+/**
+ * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
+ * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
+ */
+async function openHandsAdjust(presetId, presetName) {
+  if (!document.querySelector('link[data-hands-css]')) {
+    const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
+  }
+  const dialog = document.createElement('dialog');
+  dialog.className = 'xrb-dialog hands-adjust-dialog';
+  dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
+  dialog.innerHTML = `<div class="xrb-dialog-header"><h3 id="hands-adjust-title">Hands · ${esc(presetName)}</h3><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body"><div id="hands-adjust-root"></div></div>`;
+  document.body.append(dialog);
+  installIcons(dialog);
+  dialog.showModal();
+  let editor = null;
+  const close = () => { editor?.dispose(); dialog.remove(); };
+  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', close, { once: true });
+  const [{ mountHandAdjustments }, { handsRuntimeRequests }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js')]);
+  const send = async (method, body, endpoint) => {
+    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; } return data;
+  };
+  const request = handsRuntimeRequests(send);
+  // While its app runs, the running copy (the runtime target) is edited; otherwise the app's own preset.
+  const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
+  let queue = Promise.resolve();
+  if (!dialog.isConnected) return;
+  editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
+    load,
+    serialize: operation => (queue = queue.then(operation, operation)),
+    apply: body => send('POST', body, '/api/hands/apply'),
+  });
+  try { editor.refresh(await load(), { discard: true }); }
+  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); }
+}
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-hands-adjust]');
+  if (!button || button.disabled) return;
+  const select = document.querySelector('[name="handPreset"]')?.closest('.dropdown');
+  const labels = (() => { try { return JSON.parse(select?.dataset.labels ?? '{}'); } catch { return {}; } })();
+  void openHandsAdjust(button.dataset.handsAdjust, labels[button.dataset.handsAdjust] ?? 'Preset');
+});
+
 const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
 
 /** Readiness of one Hands preset, as its mesh layer reports it on the Hands page (Ready, Prerequisite, Unavailable). */
@@ -2098,8 +2143,8 @@ function renderDetail(force = false) {
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice.
   const usesHands = appInputs(m).includes('hand');
   if (usesHands) refreshHandPresetStatus(presetId);
-  // The gear opens the Hands module in a new tab on this preset, to adjust it.
-  const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><a class="xrb-icon-button" href="/hands/${presetId ? `?preset=${encodeURIComponent(presetId)}` : ''}" target="_blank" rel="noopener" aria-label="Adjust this preset in Hands (new tab)" data-tooltip="Open in Hands">${iconSvg('settings')}</a></div>`;
+  // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
+  const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
   const appSettings = handsField || componentFields;
   const collapsed = settingsCollapsed();

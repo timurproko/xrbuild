@@ -120,11 +120,13 @@ test('the preset badge follows the live mesh state and the log names the tracker
   assert.match(app, /label\.textContent = logSourceLabel\(source\);/);
 });
 
-test('the Hands heading in an app Settings opens the Hands module on that preset in a new tab', async () => {
+test('the Hands gear in an app Settings opens the preset Transform and Display adjustments in a dialog', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  assert.match(app, /<h2>Hands<\/h2><button type="button" class="xrb-icon-button" data-hands-adjust="\$\{esc\(presetId\)\}"/);
+  assert.match(app, /async function openHandsAdjust\(presetId, presetName\)/);
+  assert.match(app, /mountHandAdjustments\(dialog\.querySelector\('#hands-adjust-root'\)/);
+  // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.
+  assert.match(app, /projectRunning\(selected\(\)\) \? request\('GET', null, '\/api\/hands'\)/);
   const hands = await fs.readFile(new URL('../ui/hands.js', import.meta.url), 'utf8');
-  assert.match(app, /<h2>Hands<\/h2><a class="xrb-icon-button" href="\/hands\/\$\{presetId \? `\?preset=\$\{encodeURIComponent\(presetId\)\}` : ''\}" target="_blank" rel="noopener"/);
-  assert.match(hands, /new URLSearchParams\(location\.search\)\.get\('preset'\)/);
-  assert.match(hands, /\/api\/hands\/presets\/selected', \{ method: 'PUT'/);
-  assert.match(hands, /url\.searchParams\.delete\('preset'\); history\.replaceState/);
+  assert.match(hands, /id="hands-display-show"/, 'the Hands Display tab mirrors the viewport Display switches');
 });

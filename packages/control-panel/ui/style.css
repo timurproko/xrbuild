@@ -398,3 +398,9 @@ dialog.ask .log { max-height: 200px; }
 /* The row keeps the heading's own height (and so the standard spacing above it); the icon overhangs vertically. */
 .component-settings-heading > h2 { margin: 0; }
 .component-settings-heading > .xrb-icon-button { margin: -8px -6px -8px auto; }
+
+/* Hands adjustments dialog: the Hands sidebar editor at its usual width, scrolling inside the dialog. */
+.hands-adjust-dialog { width: min(420px, calc(100vw - 32px)); }
+.hands-adjust-dialog .hands-adjust-body { max-height: min(70vh, 720px); overflow: hidden auto; margin-top: 8px; }
+/* In the dialog the tab bar spans the body only (in a card it bleeds to the card edges). */
+.hands-adjust-dialog .hands-adjustment-tabs { margin-inline: 0; padding-inline: 0; }
