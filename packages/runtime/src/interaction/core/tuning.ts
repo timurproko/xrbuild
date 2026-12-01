@@ -18,6 +18,11 @@ export interface InteractionTuning {
    * surface, wherever it slides, so an unsteady finger keeps dragging until it clearly lifts. 0: release at `releaseAt`.
    */
   holdLift: number;
+  /**
+   * Seconds a held pinch may read as open before it lets go: tracking briefly loses a pinch (a far or turned hand),
+   * so a short drop keeps the hold. 0: release on the first open frame.
+   */
+  pinchReleaseGrace: number;
   /** a pinch starting within this distance of a pinch target takes it */
   pinchRadius: number;
   /** a pinch or fist within this distance of a grab target takes it */
@@ -35,6 +40,7 @@ export const DEFAULT_TUNING: InteractionTuning = {
   pressAt: 0.6,
   releaseAt: 0.3,
   holdLift: 0,
+  pinchReleaseGrace: 0,
   pinchRadius: 0.05,
   grabRadius: 0.05,
   volumeEngage: 6,

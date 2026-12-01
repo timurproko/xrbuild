@@ -19,6 +19,8 @@ interface Capture {
   local: THREE.Vector3;
   world: THREE.Vector3;
   points: THREE.Vector3[];
+  /** pinch: when the fingers first read as open during this hold (ms), for the release grace */
+  openSince?: number;
 }
 
 interface HandMemory {
@@ -54,6 +56,8 @@ export type MouseObserver = (type: 'pointermove' | 'pointerdown' | 'pointerup' |
 
 export interface InteractorOptions {
   tuning?: Partial<InteractionTuning>;
+  /** clock in milliseconds for time-based rules (the pinch release grace); default performance.now */
+  now?: () => number;
 }
 
 export class Interactor {
@@ -68,9 +72,11 @@ export class Interactor {
   private mouseHit: THREE.Vector3 | null = null;
   /** scene units per metre of the last update */
   private unitsPerMetre = 1;
+  private readonly now: () => number;
 
   constructor(options: InteractorOptions = {}) {
     this.tuning = { ...DEFAULT_TUNING, ...options.tuning };
+    this.now = options.now ?? (() => performance.now());
   }
 
   add<T extends AnyTarget>(target: T): T {
@@ -411,7 +417,14 @@ export class Interactor {
       if (lifted) { this.end(id, c, 'release'); return; }
     } else if (t.kind === 'pinch' || t.kind === 'grab') {
       const held = t.kind === 'pinch' ? h.hand.pinching : h.hand.pinching || h.hand.grabbing;
-      if (!held) { this.end(id, c, 'release'); return; }
+      if (!held) {
+        // Release grace: a pinch that reads open only briefly keeps its hold, without moving the target meanwhile.
+        const now = this.now();
+        c.openSince ??= now;
+        if (now - c.openSince >= tune.pinchReleaseGrace * 1000) { this.end(id, c, 'release'); return; }
+        return;
+      }
+      c.openSince = undefined;
       c.local.copy(this.toLocal(f, h.pinchPoint));
       c.world.copy(h.pinchPoint);
     } else {

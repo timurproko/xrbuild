@@ -1,7 +1,8 @@
 // Dial (rotary knob), 270 degrees of travel, clockwise = up, a detent tick every 1/20 and stops at the ends. Three ways to turn it:
 //  - touch: press the knob with a fingertip (a touch ring shows the contact) and move the finger around it in an arc;
 //    the finger stays on the knob, even slightly lifted, until it clearly lifts;
-//  - pinch: pinch the knob and twist the hand like a screwdriver; 30 degrees of roll covers the whole range;
+//  - pinch: pinch the knob and twist the hand like a screwdriver; 30 degrees of roll covers the whole range; the hold
+//    lasts wherever the hand goes until the fingers open for 0.15 s (a brief tracking drop does not let go);
 //  - mouse: a straight drag, up or right turns it up, down or left turns it down.
 import * as THREE from 'three';
 import { KP } from '../hands.ts';
@@ -21,6 +22,8 @@ const DETENTS = 20;
 const TICKS = 28;
 const MOUSE_RANGE = 0.1;  // metres of straight mouse drag for the whole 0..1 range
 const TOUCH_TRAVEL = 0.005;
+/** A held pinch survives this long reading as open (tracking drops a far or turned pinch for a moment). */
+export const PINCH_RELEASE_GRACE = 0.15;
 /** Pinch twist: this much hand roll covers the whole 0..1 range (a wrist turns only so far, so it is geared up). */
 export const SCREW_RANGE = THREE.MathUtils.degToRad(30);
 
@@ -51,6 +54,7 @@ export class Dial extends Control {
     this.pinch = this.target(new PinchTarget(this, { position: new THREE.Vector3(0, 0, KNOB_Z + KNOB_D) }));
     this.touch = this.target(new PokeTarget(this, { inside: (x, y) => Math.hypot(x, y) < R, top: KNOB_Z + KNOB_D, travel: TOUCH_TRAVEL }));
     this.touch.tuning = { holdLift: SLIDER_HOLD_LIFT };
+    this.pinch.tuning = { pinchReleaseGrace: PINCH_RELEASE_GRACE };
     this.listen(this.pinch, (e) => (e.source === 'mouse' ? this.onMouse(e) : this.onScrew(e)));
     this.listen(this.touch, (e) => (e.source === 'mouse' ? this.onMouse(e) : this.onArc(e)));
     this.showStatus();
