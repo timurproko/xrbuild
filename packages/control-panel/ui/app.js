@@ -1348,6 +1348,8 @@ async function openHandsAdjust(presetId, presetName) {
   panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
   panel.innerHTML = '<div class="hands-adjust-mesh"></div>';
   root.append(panel);
+  // Opens on the first tab as the strip is ordered (tabs can be reordered by drag), not on the one first in markup.
+  requestAnimationFrame(() => tabs.querySelector(':scope > [role="tab"]')?.click());
   const meshLoad = id => id ? send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/postprocessing') : send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
   mesh = mountHandsPostprocessing(panel.firstElementChild, {
     load: meshLoad,
