@@ -7,6 +7,7 @@ import { SettingsWriter } from './settings-writer.js';
 import { mountNameEditor } from './name-editor.js';
 import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
+import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
@@ -1489,12 +1490,26 @@ setInterval(() => {
   for (const badge of document.querySelectorAll('[data-hands-preset-status]')) refreshHandPresetStatus(badge.dataset.handsPresetStatus);
 }, 2000);
 
-function inputField(m) {
-  const values = appInputs(m);
-  const context = isHeadset(m) ? 'webxr' : 'native';
-  const available = (state.plugins?.handProviders ?? []).some(p => p.available && p.transport === context);
-  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(available || values.includes('hand') ? ['hand'] : [])],
-    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: available ? 'Hands' : 'Hands (unavailable)' }, multiple: true, raw: true,
+/** The app's Hands preset as runs resolve it: its own while it exists, else the first named one, else Default. */
+function appHandPresetId(p, m) {
+  const presets = (p.handPresets ?? []).filter(preset => preset.id !== 'default');
+  return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
+}
+/** Whether Hand input runs on the app's platform: the server's shared per-platform answer for the app's preset. */
+function appHandAvailability(p, m) {
+  const platform = isHeadset(m) ? 'webxr' : 'native';
+  const answer = state.plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
+  return { platform, available: !!answer?.available, reason: answer?.reason ?? '' };
+}
+/** Why a saved Hand input is skipped on this platform; the saved choice stays for the platform that supports it. */
+const handUnavailableHint = hands => hands.available || !hands.reason ? undefined
+  : `${HAND_PLATFORM_LABELS[hands.platform]}: ${hands.reason}. The app runs here without hand input.`;
+
+function inputField(p, m) {
+  const values = appInputs(m), hands = appHandAvailability(p, m);
+  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(hands.available || values.includes('hand') ? ['hand'] : [])],
+    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: hands.available ? 'Hands' : 'Hands (unavailable)' }, multiple: true, raw: true,
+    hint: values.includes('hand') && state.pluginsLoaded ? handUnavailableHint(hands) : undefined,
     busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
 }
 
@@ -2220,7 +2235,7 @@ function renderDetail(force = false) {
   }
   const pkg = p.packaging?.available ? (m.plugins?.[p.packaging.platform] ?? {}) : identity(m);
   const runtimeSettings = displaySurface
-    ? `${displayField(m, { monitorsOnly: headset })}${inputField(m)}`
+    ? `${displayField(m, { monitorsOnly: headset })}${inputField(p, m)}`
     : '';
   // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
   const live = runOverrides(p)?.componentSettings;
@@ -2242,7 +2257,7 @@ function renderDetail(force = false) {
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '', hint: state.pluginsLoaded && !displaySurface ? handUnavailableHint(appHandAvailability(p, m)) : undefined })}</div></div>` : '';
   const appSettings = handsField || componentFields;
   const collapsed = settingsCollapsed();
   const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
@@ -4315,6 +4330,8 @@ function connect() {
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
   on('remote-update', status => { state.remoteUpdates = status;renderUpdate(); });
+  // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
+  on('hands-changed', () => loadPlugins().catch(report));
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
     state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear(); state.publicationEffects.clear();

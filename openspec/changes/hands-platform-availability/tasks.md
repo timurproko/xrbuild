@@ -12,4 +12,4 @@
 
 ## 3. The panel offers Hands only on platforms where it is available
 
-- [ ] 3.1 Drive the Input field and the Settings Hands section from `handAvailability` for the app's platform, keeping the saved `hand` input; browser test switches Desktop to Browser and back with a native-only provider selected without an error.
+- [x] 3.1 Drive the Input field and the Settings Hands section from `handAvailability` for the app's platform, keeping the saved `hand` input; browser test switches Desktop to Browser and back with a native-only provider selected without an error.
