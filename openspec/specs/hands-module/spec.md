@@ -195,7 +195,7 @@ Committed valid adjustments SHALL persist and reach the current managed run with
 
 ### Requirement: No generated or laboratory modes
 
-Hands SHALL NOT expose fixtures, browser hand-landmark acquisition, general surface inspection, two-view fusion or benchmarks. Fixture and benchmark/comparison code and tests SHALL be removed. Browser landmark/fusion source SHALL remain unwired for a future provider, with calibration and recording dependencies preserved. Synthetic SHALL remain only an ordinary installed provider choice, never a preview/fallback.
+Hands SHALL NOT expose fixtures, browser hand-landmark acquisition, general surface inspection, two-view fusion or benchmarks. Fixture and laboratory benchmark/comparison code/tests SHALL remain removed; the live raw/corrected overlay SHALL NOT create a laboratory mode. Browser landmark/fusion source SHALL stay unwired for a future provider, preserving calibration/recording dependencies. Synthetic SHALL remain an ordinary installed provider choice, never a preview/fallback.
 
 #### Scenario: Hands opened idle
 - **WHEN** Hands opens without a live provider session
@@ -333,7 +333,7 @@ Hands SHALL distinguish Not started, Starting, Running, Running but no hands det
 
 ### Requirement: Live viewport shares applied app semantics
 
-Session frames SHALL pass through the same validated applied global profile, canonical ingress, default filtering, gestures, scene mapping and standard drawing as managed apps. Geometry SHALL be applied exactly once. Committed immediate adjustment edits SHALL distinguish persistence from actual session application and retain the running source. There SHALL be no Apply button, and unfinished or invalid edits SHALL NOT change live input.
+Session frames SHALL pass through the same validated applied profile, canonical ingress, selected correction policy, gestures, scene mapping and standard drawing as managed apps. Off SHALL retain default filtering exactly. Geometry SHALL apply once. Committed edits SHALL distinguish persistence from session application and retain the running source. There SHALL be no Apply button; unfinished or invalid edits SHALL NOT change live input.
 
 #### Scenario: Same frame and profile
 - **WHEN** Hands and an app process equivalent source frames, clocks and applied profiles
@@ -347,6 +347,10 @@ Session frames SHALL pass through the same validated applied global profile, can
 #### Scenario: Delivery fails after save
 - **WHEN** profile persistence succeeds but the viewport does not acknowledge application
 - **THEN** Hands says saved but live delivery failed rather than Applied, and retains the last valid applied snapshot
+
+#### Scenario: Correction mode agrees
+- **WHEN** Hands and an app use the same preset and correction policy
+- **THEN** neither consumer introduces a private smoothing, prediction or correction override
 
 ### Requirement: Real-session interaction checks
 
@@ -569,11 +573,20 @@ Hands and Debug SHALL share a 340-pixel default sidebar width independent of ini
 
 ### Requirement: Viewer display menu
 
-The viewer toolbar SHALL offer a Display multi-select after Reset, separated from it, listing Skeleton and the active post-processing mesh layer by name. Each choice SHALL only show or hide that drawing in the viewer, remembered in the browser, without changing saved adjustments or stopping the layer. The mesh layer card SHALL offer a view-only mesh color and brightness, keeping the mesh opaque.
+The viewer toolbar SHALL offer a Display multi-select after Reset, separated from it, listing Skeleton and the active post-processing mesh layer by name. With correction enabled it SHALL also offer a Raw skeleton checkbox for a faint provider overlay. Choices SHALL only affect viewer drawing, remembered in the browser, without changing saved adjustments or stopping a layer. Mesh color/brightness SHALL remain view-only and mesh opaque.
 
 #### Scenario: Hiding the skeleton
 - **WHEN** the person unchecks Skeleton while the mesh runs
 - **THEN** the viewer draws only the mesh, and the saved joint and bone settings stay unchanged
+
+#### Scenario: Raw comparison
+- **WHEN** correction is enabled and Raw skeleton is checked
+- **THEN** Hands draws the matched raw provider capture faintly behind the corrected skeleton with the same user transform and scene mapping
+- **AND** raw overlay joints never feed interaction, gestures or mesh
+
+#### Scenario: Raw comparison unavailable
+- **WHEN** correction is Off, a frame is bypassed or its identity/configuration pairing is retired
+- **THEN** no stale raw/corrected pair is drawn and the raw comparison does not imply correction succeeded
 
 ### Requirement: Start explains why it cannot run
 
@@ -782,3 +795,31 @@ Collapsing the Display box SHALL keep its title row and its checkboxes with thei
 #### Scenario: Collapsed Display
 - **WHEN** the person collapses Display
 - **THEN** it shows the skeleton and mesh checkboxes with their names only, and expanding restores the headings and badges
+
+### Requirement: Existing-style correction layer controls
+
+Hands SHALL expose Off or an available correction using the existing single-choice layer picker, layer card, on/off switch, remove action and declared setting controls before mesh. Saves SHALL be quiet and immediate on finished edits. Failure SHALL use existing inline state and Retry, not a new message/control type. No timeout, smoothing-mode, stage-order or fallback tuning controls SHALL be added.
+
+#### Scenario: Add or disable a correction
+- **WHEN** the person picks a correction or switches its layer off
+- **THEN** only that preset's correction choice changes, its settings remain saved and unfinished source/adjustment edits remain untouched
+
+#### Scenario: Experimental choice
+- **WHEN** the correction picker lists the built-in capture-only refiner
+- **THEN** the label clearly identifies it as experimental and it is not automatically enabled
+
+#### Scenario: Failed corrector
+- **WHEN** repeated execution failures latch a correction off
+- **THEN** the existing-style layer state identifies failure and offers explicit Retry while raw skeleton input continues
+
+### Requirement: Presets include independent correction state
+
+Preset add/duplicate/select/reset operations SHALL include correction selection, enabled state and per-module settings alongside existing values. Reset SHALL restore declared correction settings without changing its selected identity, the skeleton source or the independent mesh layer. A running app SHALL remain bound to its launch preset; the Hands session SHALL follow its editor's applied preset.
+
+#### Scenario: Duplicate and edit
+- **WHEN** a preset with correction is duplicated and the copy is edited
+- **THEN** the original preset and consumers bound to it retain their own correction values
+
+#### Scenario: Reset current preset
+- **WHEN** Reset to defaults is chosen
+- **THEN** declared correction settings return to defaults while selected correction, source and mesh identities remain intact
