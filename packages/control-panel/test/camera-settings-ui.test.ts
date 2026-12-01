@@ -65,7 +65,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /signalPreviewProjection\(p, e\.target\.checked\)/);
   assert.match(app, /sessionStorage\.getItem\(previewTokenKey\(p\)\)[\s\S]*api\('POST', '\/api\/preview\/projection', \{ route, token, projection \}\)/);
   assert.match(app, /function headsetButtons\(p, busy\)[\s\S]*id="act-dev"[\s\S]*id="act-fullscreen"[\s\S]*id="act-flat"/);
-  assert.match(app, /const runtimeSettings = displaySurface[\s\S]*displayField\(m, \{ monitorsOnly: headset \}\)[\s\S]*inputField\(m\)[\s\S]*runtimeSettings \? `<div class="settings-grid runtime-settings">/);
+  assert.match(app, /const runtimeSettings = displaySurface[\s\S]*displayField\(m, \{ monitorsOnly: headset \}\)[\s\S]*inputField\(p, m\)[\s\S]*runtimeSettings \? `<div class="settings-grid runtime-settings">/);
   assert.match(app, /packagedHeadset \? null : headset \? headsetButtons\(p, busy\)/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
