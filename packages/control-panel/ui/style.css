@@ -389,5 +389,6 @@ dialog.ask .log { max-height: 200px; }
 .field-with-status > .dropdown { min-width: 0; }
 .component-color-row { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .component-color-row button.xrb-swatch.component-color { width: 24px; height: 24px; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; transform: none; }
-.component-color-row button.xrb-swatch.component-color:hover:not(:disabled) { transform: none; outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
+/* Hover like a dropdown: its hover fill (surface-2) around the colour and the same hover line at the edge. */
+.component-color-row button.xrb-swatch.component-color:hover:not(:disabled) { transform: none; border-color: var(--surface-2); outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
 .component-color-row button.xrb-swatch.component-color:focus-visible { transform: none; outline: 2px solid var(--accent); outline-offset: -2px; }

@@ -111,3 +111,11 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
   assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);
   assert.match(app, /\['Prerequisite'|label: 'Prerequisite', tone: 'busy'/);
 });
+
+test('the preset badge follows the live mesh state and the log names the tracker Hands', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  for (const label of ['Preparing', 'Starting', 'Running', 'Failed', 'Prerequisite', 'Ready']) assert.match(app, new RegExp(`label: \`?'?${label}`));
+  assert.match(app, /setInterval\(\(\) => \{\n  if \(document\.hidden\) return;\n  for \(const badge of document\.querySelectorAll\('\[data-hands-preset-status\]'\)\)/);
+  assert.match(app, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands' \};/);
+  assert.match(app, /label\.textContent = logSourceLabel\(source\);/);
+});

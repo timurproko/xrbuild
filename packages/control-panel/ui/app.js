@@ -1324,6 +1324,18 @@ function handPresetReadiness(snapshot) {
   const plugin = snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
   if (plugin?.setup && (plugin.needsSetup || plugin.setupNeeded)) return { label: 'Prerequisite', tone: 'busy', tip: `Install ${plugin.label}'s prerequisites on the Hands page (Mesh tab)` };
   if (!plugin?.available) return { label: 'Unavailable', tone: 'err', tip: `${plugin?.label ?? selected.id} is not installed or enabled` };
+  // While the preset runs, the badge follows its mesh layer like the Hands page: Preparing, Starting, Running, Failed.
+  const d = snapshot.delivery;
+  if (d && d.owner === selected.owner && d.id === selected.id && d.phase !== 'Stopped') {
+    if (d.phase === 'Failed') return { label: 'Failed', tone: 'err', tip: d.reason || `${plugin.label} could not be applied` };
+    if (d.phase === 'Preparing') {
+      const percent = Number.isFinite(d.progress) && d.progress >= 0 && d.progress <= 1 ? ` ${Math.round(d.progress * 100)}%` : '';
+      return { label: `Preparing${percent}`, tone: 'busy', tip: `${plugin.label} is preparing` };
+    }
+    if (d.phase === 'Ready' && Number.isSafeInteger(d.appliedGeneration) && d.requestedGeneration > 0 && d.appliedGeneration === d.requestedGeneration) return { label: 'Running', tone: 'ok', tip: `${plugin.label} is running` };
+    return { label: 'Starting', tone: 'busy', tip: `${plugin.label} is starting` };
+  }
+  if (snapshot.running) return { label: 'Starting', tone: 'busy', tip: `${plugin.label} is starting` };
   return { label: 'Ready', tone: 'neutral', tip: `${plugin.label} is ready for this preset` };
 }
 const handPresetStatus = new Map();
@@ -1334,7 +1346,7 @@ const presetStatusHtml = id => {
 /** Reads a preset's readiness at most every few seconds; renders reuse the last value so the badge never flickers. */
 function refreshHandPresetStatus(id) {
   const entry = handPresetStatus.get(id);
-  if (!id || entry?.pending || entry && Date.now() - entry.at < 4000) return;
+  if (!id || entry?.pending || entry && Date.now() - entry.at < 1500) return;
   handPresetStatus.set(id, { ...entry, pending: true });
   void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(snapshot => handPresetReadiness(snapshot), () => entry?.value ?? null).then(value => {
     handPresetStatus.set(id, { value, at: Date.now(), pending: false });
@@ -1345,6 +1357,12 @@ function refreshHandPresetStatus(id) {
     }
   });
 }
+
+// The preset badge follows the live mesh state (Preparing, Running ...): re-read it while it is on screen.
+setInterval(() => {
+  if (document.hidden) return;
+  for (const badge of document.querySelectorAll('[data-hands-preset-status]')) refreshHandPresetStatus(badge.dataset.handsPresetStatus);
+}, 2000);
 
 function inputField(m) {
   const values = appInputs(m);
@@ -2878,10 +2896,14 @@ function logEntries(lines) {
     e.level = /\b(error|crash|failed|fail:)\b/i.test(s) ? 'err' : /\b(warn|warning)\b/i.test(s) ? 'warn' : 'info';
     e.debug = / debug$/.test(e.src);
     // short source badge: "tracker debug" -> "tracker", "display-runtime 2" -> "display-runtime"
-    e.badge = e.src.replace(/ debug$/, '').replace(/\.dll\b.*/, '').replace(/ \d+$/, '');
+    e.badge = logSourceLabel(e.src.replace(/ debug$/, '').replace(/\.dll\b.*/, '').replace(/ \d+$/, ''));
   }
   return entries;
 }
+
+/** Log source names shown to people: the hand tracking plugin logs as "tracker" but is Hands everywhere else. */
+const LOG_SOURCE_LABELS = { tracker: 'Hands' };
+const logSourceLabel = (source) => LOG_SOURCE_LABELS[source] ?? source;
 
 function renderRunLog() {
   const el = $('#run-log');
@@ -2907,7 +2929,7 @@ function renderRunLog() {
       button.dataset.source = source;
       const label = document.createElement('span');
       label.className = 'n xrb-filter-count';
-      label.textContent = source;
+      label.textContent = logSourceLabel(source);
       button.append(label);
       button.addEventListener('click', () => {
         state.logDebugSources[source] = !state.logDebugSources[source];

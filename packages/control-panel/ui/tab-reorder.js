@@ -8,6 +8,8 @@ const stripKey = (list) => `${location.pathname}|${list.dataset.xrbTabsOrder ?? 
 /** A tab's stable identity within its strip. */
 const tabKey = (tab) => tab.dataset.surface ?? tab.dataset.view ?? tab.dataset.tab ?? (tab.id || tab.getAttribute('aria-controls') || tab.textContent.trim());
 const tabsOf = (list) => Array.from(list.children).filter((child) => child.getAttribute?.('role') === 'tab');
+/** The selection underline follows its tab to the new place: re-announcing the selection makes the strip re-measure. */
+const resyncSelection = (list) => { const selected = list.querySelector(':scope > [role="tab"][aria-selected="true"]'); selected?.setAttribute('aria-selected', 'true'); };
 
 function readOrder(list) {
   try { const value = JSON.parse(localStorage.getItem(STORAGE_PREFIX + stripKey(list)) ?? 'null'); return Array.isArray(value) ? value : null; }
@@ -35,7 +37,7 @@ export function installTabReorder(root = document) {
   const clear = () => root.querySelectorAll?.('.xrb-tab-drop-before, .xrb-tab-drop-after').forEach((t) => t.classList.remove('xrb-tab-drop-before', 'xrb-tab-drop-after'));
   const prepare = (list) => {
     for (const tab of tabsOf(list)) if (!tab.draggable) tab.draggable = true;
-    if (applyTabOrder(list)) dispatchEvent(new Event('resize'));  // the selection underline re-measures
+    if (applyTabOrder(list)) resyncSelection(list);
   };
   const scan = (node) => {
     if (!(node instanceof Element)) return;
@@ -71,7 +73,7 @@ export function installTabReorder(root = document) {
       list.insertBefore(dragged, side(tab, event) === 'before' ? tab : tab.nextSibling);
       saveOrder(list);
       list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
-      dispatchEvent(new Event('resize'));
+      resyncSelection(list);
     }
     clear();
   };
