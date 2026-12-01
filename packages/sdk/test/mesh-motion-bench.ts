@@ -10,6 +10,8 @@ import { encodeMeshResult, type MeshFrame, type MeshPose, type MeshSurface } fro
 import type { Hand } from '../src/hands.ts';
 import type { Vec3 } from '../src/protocol.ts';
 import { openHand } from './fixtures.ts';
+import { meshMotion } from '../src/hand-mesh-motion.ts';
+import { summarizeMotion, rejectionReason, percentiles, omitHand, workerDelay, type TimingProfile, type MotionRow } from './mesh-motion-metrics.ts';
 
 export type Motion = 'still' | 'normal' | 'fast' | 'articulation-stress';
 export function poseAt(ms: number, motion: Motion, id = 1): MeshPose {
@@ -39,59 +41,74 @@ export function surfaceFor(pose: MeshPose): MeshSurface {
   for (let f = 0; f < 5; f++) for (let j = 0; j < 4; j++) { const n = 1 + f * 4 + j; addSegment(pose.keypoints[j ? n - 1 : 0], pose.keypoints[n], j ? .005 : .009); }
   return { id: pose.id, topology: 'tube-skin-v1', positions: new Float32Array(positions), indices: new Uint32Array(indices) };
 }
-const percentiles = (samples: number[]) => { const s = [...samples].sort((a, b) => a - b); return [50, 95, 99].map(p => s[Math.min(s.length - 1, Math.floor(s.length * p / 100))] ?? null); };
+export interface BenchPolicy { label: string; maxAgeMs: number; maxResidualM: number; carryMs?: number }
+export const legacyPolicies: BenchPolicy[] = [
+  { label: 'app-before', maxAgeMs: 100, maxResidualM: .01, carryMs: 0 },
+  { label: 'hands-before', maxAgeMs: 500, maxResidualM: .02, carryMs: 250 },
+];
 const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
-async function measure(Client: typeof HandMeshClient, motion: Motion, hz: number, before: boolean) {
+export async function measureRetention(Client: typeof HandMeshClient, motion: Motion, hz: number, policy: BenchPolicy, profile: TimingProfile = 'heavy', omissions = 'none', latencyMs?: number[], seconds = 20) {
   let now = 0, closed = false;
-  const scheduled: { at: number; callback: () => void }[] = [], rows: any[] = [], visual = new HandVisual(), panel = new PanelFrame();
+  const scheduled: { at: number; callback: () => void }[] = [], rows: MotionRow[] = [], visual = new HandVisual(), panel = new PanelFrame();
+  const supplied = new Map<number, { pose: MeshPose; at: number }>(), omitted = new Map<number, boolean>();
+  const drawn = new WeakMap<Float32Array, MeshFrame>();
+  const roundTrips: number[] = []; let workerHands = 0, workerOmissions = 0;
   const fetcher = (async (url: string, init: RequestInit) => {
     if (url.endsWith('/connect')) return new Response(null, { status: 204 });
     const frame: MeshFrame = JSON.parse(init.body as string), sequence = frame.sequence;
-    // Typical measured transport-scale latency, deterministic jitter plus 1% 80-ms tails.
-    const delay = sequence % 100 === 0 ? 80 : [18, 20, 23, 26, 29, 33, 22][sequence % 7];
+    // Replay measured complete HTTP body latency when supplied. Otherwise add a labelled 12-ms transport assumption.
+    const delay = latencyMs?.length ? latencyMs[sequence % latencyMs.length] : workerDelay(sequence, profile) + 12;
     return new Promise<Response>(resolve => scheduled.push({ at: now + delay, callback: () => {
-      if (closed || before && delay > 33) resolve(new Response(null, { status: 204 }));
-      else resolve(new Response(encodeMeshResult({ type: 'result', epoch: frame.epoch, sequence: frame.sequence, revision: frame.revision, meshes: frame.hands.map(surfaceFor) }) as BodyInit));
+      if (closed) { resolve(new Response(null, { status: 204 })); return; }
+      const meshes = frame.hands.filter(p => !omitHand(sequence, p.id, omissions));
+      if (now >= 2000) { roundTrips.push(delay); workerHands += frame.hands.length; workerOmissions += frame.hands.length - meshes.length; }
+      for (const p of frame.hands) omitted.set(p.id, !meshes.some(m => m.id === p.id));
+      for (const pose of meshes) supplied.set(pose.id, { pose, at: frame.sampleMs });
+      resolve(new Response(encodeMeshResult({ type: 'result', epoch: frame.epoch, sequence: frame.sequence, revision: frame.revision, meshes: meshes.map(surfaceFor) }) as BodyInit));
     } }));
   }) as typeof fetch;
   const client = new Client({ version: 1, url: 'http://127.0.0.1:1234', token: 'a'.repeat(64) }, fetcher, () => now);
+  if (policy.label !== 'shared') client.setDrawLimits(policy);
   await flush(); client.observed([1, 2]);
   const advance = async (to: number) => { while (true) { scheduled.sort((a, b) => a.at - b.at); if (!scheduled[0] || scheduled[0].at > to) break; const e = scheduled.shift()!; now = e.at; e.callback(); await flush(); } now = to; };
-  for (let i = 0; i < hz * 22; i++) {
+  for (let i = 0; i < hz * (seconds + 2); i++) {
     await advance(i * 1000 / hz);
     const poses = [poseAt(now, motion, 1), poseAt(now, motion, 2)];
     const hands = poses.map(p => ({ ...p, coasting: false, lastSeen: now, rawKeypoints: p.keypoints, tip: p.keypoints[8], pinchPoint: p.keypoints[8], pinching: false, pinchStrength: 0, grabbing: false } as Hand));
-    const started = performance.now(), surfaces = client.update(hands, now); visual.updateMeshes(surfaces, panel); visual.updateMatrixWorld(true);
-    const costMs = performance.now() - started, accepted = (client as any).accepted;
+    const surfaces = client.update(hands, now); visual.updateMeshes(surfaces, panel); visual.updateMatrixWorld(true);
     if (i >= hz * 2) {
       for (const p of poses) {
-        const s = surfaces.find(s => s.id === p.id), ageMs = s ? (s as any).sourceAgeMs ?? now - accepted.frame.sampleMs : null;
-        let attachmentErrorM: number | null = null;
-        if (s && accepted) {
-          const source = accepted.frame.hands.find((h: any) => h.id === p.id), matrix = (s as any).transform ? new THREE.Matrix4().fromArray((s as any).transform) : new THREE.Matrix4();
-          attachmentErrorM = new THREE.Vector3(...source.keypoints[0]).applyMatrix4(matrix).distanceTo(new THREE.Vector3(...p.keypoints[0]));
-        }
-        rows.push({ at: now, id: p.id, shown: !!s, ageMs, residualM: (s as any)?.residualM ?? null, attachmentErrorM, costMs });
+        const s = surfaces.find(s => s.id === p.id), latest = supplied.get(p.id);
+        const held = (client as any).held.get(p.id);
+        if (s && held?.surface.positions === s.positions) drawn.set(s.positions, held.frame);
+        const source = s ? drawn.get(s.positions) : null;
+        const pose = source?.hands.find(h => h.id === p.id) ?? latest?.pose;
+        const ageMs = source ? now - source.sampleMs : latest ? now - latest.at : null;
+        const residualM = pose ? meshMotion(pose, p)?.residualM ?? null : null;
+        const attachmentErrorM = s && pose ? new THREE.Vector3(...pose.keypoints[0]).applyMatrix4(new THREE.Matrix4().fromArray(s.transform!)).distanceTo(new THREE.Vector3(...p.keypoints[0])) : null;
+        rows.push({ at: now, id: p.id, shown: !!s, ageMs, residualM, attachmentErrorM, workerOmitted: omitted.get(p.id) ?? false,
+          reason: s ? null : rejectionReason(ageMs, residualM, policy.maxAgeMs, policy.maxResidualM) });
       }
     }
   }
   closed = true; client.close(); for (const e of scheduled) e.callback(); await flush(); visual.disposeMeshes();
-  return { motion, hz, before, renderFrames: rows.length / 2, samples: rows.length, warmupSeconds: 2, measuredSeconds: 20, virtualClock: true,
-    fallbackFraction: 1 - rows.filter(r => r.shown).length / rows.length, visibleSourceAgeMs: percentiles(rows.flatMap(r => r.ageMs === null ? [] : [r.ageMs])),
-    fractions: [33, 66, 100].map(capMs => { const shown = rows.filter(r => r.shown && r.ageMs <= capMs); return { capMs, fallbackFraction: 1 - shown.length / rows.length, visibleSourceAgeMs: percentiles(shown.map(r => r.ageMs)) }; }),
-    maxWristAttachmentErrorM: Math.max(0, ...rows.map(r => r.attachmentErrorM ?? 0)), residualM: percentiles(rows.flatMap(r => r.residualM === null ? [] : [r.residualM])), cpuUpdateAndVisualMs: percentiles(rows.map(r => r.costMs)), rows };
+  return { motion, hz, policy, profile, omissions, warmupSeconds: 2, measuredSeconds: seconds, virtualClock: true,
+    ...summarizeMotion(rows), workerOmissionFraction: workerOmissions / workerHands, roundTripMs: percentiles(roundTrips), rows };
 }
 async function main() {
   const arg = (name: string) => process.argv.find(a => a.startsWith(name + '='))?.slice(name.length + 1);
   const output = arg('--out'); if (!output) throw new Error('Explicit --out=<owned task path> required');
   const baseline = arg('--baseline-client');
-  const Before = baseline ? (await import(pathToFileURL(path.resolve(baseline)).href)).HandMeshClient : null;
+  const Before = baseline ? (await import(pathToFileURL(path.resolve(baseline)).href)).HandMeshClient : HandMeshClient;
+  const measured = arg('--transport') ? JSON.parse(await fs.readFile(arg('--transport')!, 'utf8')) : null;
   const results = [];
   for (const hz of [60, 30]) for (const motion of ['still', 'normal', 'fast', 'articulation-stress'] as Motion[]) {
-    if (Before) results.push(await measure(Before, motion, hz, true));
-    results.push(await measure(HandMeshClient, motion, hz, false));
+    const profile = (arg('--profile') ?? 'heavy') as TimingProfile, omissions = arg('--omissions') ?? 'none';
+    const latency = measured?.httpRows?.filter((r: any) => r.policy === 'app-before' && r.motion === motion).map((r: any) => r.bodyMs);
+    for (const policy of legacyPolicies) results.push(await measureRetention(Before, motion, hz, policy, profile, omissions, latency));
+    if (baseline) results.push(await measureRetention(HandMeshClient, motion, hz, { label: 'shared', maxAgeMs: Number(arg('--age') ?? 500), maxResidualM: Number(arg('--residual') ?? .02) }, profile, omissions, latency));
   }
-  await fs.writeFile(output, JSON.stringify({ method: 'actual SDK client/codec/visual, virtual-clock fake HTTP processor; not wall-clock GPU/scanout', verticesPerHand: surfaceFor(poseAt(0, 'still')).positions.length / 3, results }, null, 2));
+  await fs.writeFile(output, JSON.stringify({ method: 'actual client/codec/visual; virtual clock with measured HTTP body replay or explicitly assumed transport; no scanout/anatomical fit claim', verticesPerHand: surfaceFor(poseAt(0, 'still')).positions.length / 3, results }, null, 2));
   console.log(JSON.stringify(results.map(({ rows, ...summary }) => summary), null, 2));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) void main();

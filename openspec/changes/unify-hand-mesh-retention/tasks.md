@@ -2,9 +2,9 @@
 
 ## 1. Mesh benches attribute unavailable geometry to worker omissions and client rejection rules
 
-- [ ] 1.1 Extend `packages/sdk/test/mesh-motion-bench.ts` with paired app/Hands/candidate policies, realistic neutral heavy/light timing profiles, per-hand omission fixtures and deterministic attribution; verify age-only, residual-only, overlap and omission cases against known schedules with focused tests.
-- [ ] 1.2 Adapt `packages/control-panel/test/fixtures/mesh-motion-wall-bench.ts` and its worker fixture to compare the actual app defaults and Hands policy with real transport, capture source-to-render timing and omission/drop reasons, and close every owned process in cleanup; verify with an explicit disposable run and keep raw output in the task folder.
-- [ ] 1.3 Record the before-policy comparison and timing methodology in `docs/hand-mesh-motion.md`, including visible residual/source-age distributions and the difference between processor omission and client rejection; verify the tables are reproducible from bench rows and do not double-count transport costs.
+- [x] 1.1 Extend `packages/sdk/test/mesh-motion-bench.ts` with paired app/Hands/candidate policies, realistic neutral heavy/light timing profiles, per-hand omission fixtures and deterministic attribution; verify age-only, residual-only, overlap and omission cases against known schedules with focused tests.
+- [x] 1.2 Adapt `packages/control-panel/test/fixtures/mesh-motion-wall-bench.ts` and its worker fixture to compare the actual app defaults and Hands policy with real transport, capture source-to-render timing and omission/drop reasons, and close every owned process in cleanup; verify with an explicit disposable run and keep raw output in the task folder.
+- [x] 1.3 Record the before-policy comparison and timing methodology in `docs/hand-mesh-motion.md`, including visible residual/source-age distributions and the difference between processor omission and client rejection; verify the tables are reproducible from bench rows and do not double-count transport costs.
 
 ## 2. Apps and Hands share bounded pose-checked mesh retention with hysteresis and immediate safety fallback
 

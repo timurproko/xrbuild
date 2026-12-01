@@ -1,6 +1,7 @@
 /** Synthetic geometry and realistic latency only. No provider, model, device or installation. */
 import { meshPacket, readMeshPacket, encodeMeshResult } from '../../../sdk/src/hand-mesh-protocol.ts';
 import { surfaceFor } from '../../../sdk/test/mesh-motion-bench.ts';
+import { workerDelay, omitHand, type TimingProfile } from '../../../sdk/test/mesh-motion-metrics.ts';
 let bytes = Buffer.alloc(0), configuration: any = null;
 process.stdin.on('data', chunk => {
   bytes = Buffer.concat([bytes, chunk]);
@@ -13,9 +14,9 @@ process.stdin.on('data', chunk => {
       process.stdout.write(meshPacket({ type: meta.type === 'start' ? 'ready' : 'configured', version: 2, runId: meta.runId, owner: meta.owner, id: meta.id, settingsVersion: meta.settingsVersion, settingsGeneration: meta.settingsGeneration, settings: meta.settings, ...(meta.type === 'start' ? { capabilities: meta.capabilities } : {}) }));
     }
     if (meta.type === 'frame' && configuration) {
-      // Worker compute-scale latency; IPC/HTTP/decoding are real additional costs, not injected twice.
-      const delay = meta.sequence % 100 === 0 ? 45 : [3, 4, 5, 6, 7, 10, 5][meta.sequence % 7];
-      setTimeout(() => process.stdout.write(encodeMeshResult({ type: 'result', version: 2, runId: meta.runId, settingsGeneration: meta.settingsGeneration, epoch: meta.epoch, sequence: meta.sequence, revision: meta.revision, meshes: meta.hands.map(surfaceFor) })), delay);
+      // Compute-scale injection only; report measured round trip separately, never add it again as solver delay.
+      const delay = workerDelay(meta.sequence, (process.argv[2] ?? 'heavy') as TimingProfile);
+      setTimeout(() => process.stdout.write(encodeMeshResult({ type: 'result', version: 2, runId: meta.runId, settingsGeneration: meta.settingsGeneration, epoch: meta.epoch, sequence: meta.sequence, revision: meta.revision, meshes: meta.hands.filter((p: any) => !omitHand(meta.sequence, p.id, process.argv[3] ?? 'none')).map(surfaceFor) })), delay);
     }
   }
 });
