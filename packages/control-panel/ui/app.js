@@ -1200,7 +1200,7 @@ async function applyRuntimeSettings(p, values) {
 const LIVE_SETTINGS = /^componentSettings\./;
 function lockSavedSettingsWhileRunning(p) {
   if (!projectRunning(p)) return;
-  for (const input of document.querySelectorAll('#settings [name], #build-settings [name]')) {
+  for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
     if (LIVE_SETTINGS.test(input.name)) continue;
     input.disabled = true; input.closest('label, .field, .dropdown')?.setAttribute('data-tooltip', 'Stop the app to change this');
   }
@@ -1855,7 +1855,6 @@ const choicesForSurface = (p, surface) => platformChoices(p.manifest, state.plug
 function projectSurface(p) {
   const current = platformChoiceOf(p.manifest);
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
-  if (stored === 'components') return 'components';
   if (stored === 'publish' && p.manifest?.kind === 'app' && hasProjectPublishers(p)) return 'publish';
   const saved = stored;
   if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
@@ -1864,11 +1863,6 @@ function projectSurface(p) {
   return 'display';
 }
 async function selectProjectSurface(p, surface) {
-  if (surface === 'components') {
-    localStorage.setItem(surfaceKey(), surface);
-    animateDetailHeights(() => renderDetail(true));
-    return;
-  }
   if (surface === 'publish') {
     if (!hasProjectPublishers(p)) return;
     localStorage.setItem(surfaceKey(), surface);
@@ -2015,20 +2009,18 @@ function renderDetail(force = false) {
   const surface = m ? projectSurface(p) : 'display';
   const displaySurface = surface === 'display';
   const publishSurface = surface === 'publish';
-  const componentsSurface = surface === 'components';
   const headset = isHeadset(m);
   const packagedHeadset = headset && !!m?.platform;
   const controls = m && displaySurface ? (packagedHeadset ? null : headset ? headsetButtons(p, busy) : runButtons(p, busy)) : null;
   const packageControl = m && surface === 'build' ? packageAction(p) : { button: '', details: '' };
   const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
   // Develop's Run/Stop lives only in the header (#run-dock), which mirrors the selected app on every tab.
-  const heroButton = componentsSurface || displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
+  const heroButton = displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
   const displayChoices = m ? choicesForSurface(p, 'display') : [];
   const buildChoices = m ? choicesForSurface(p, 'build') : [];
   const publicationLink = m ? publicationHeroLink(p) : '';
   const workflowTabs = m ? `<div class="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id="project-workflow-${p.id}">
       <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Develop</button>
-      <button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>
       ${hasProjectPublishers(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
       <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length ? '' : 'disabled'}>Build</button>
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
@@ -2070,8 +2062,9 @@ function renderDetail(force = false) {
   const runtimeSettings = displaySurface
     ? `${displayField(m, { monitorsOnly: headset })}${inputField(m)}`
     : '';
-  const live = componentsSurface ? runOverrides(p)?.componentSettings : null;
-  const componentFields = componentsSurface ? (p.componentGroups ?? []).map(group => {
+  // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
+  const live = runOverrides(p)?.componentSettings;
+  const componentFields = (p.componentGroups ?? []).map(group => {
     const value = name => live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name];
     const values = Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)]));
     // A parameter with `when` shows only while its sibling parameters have those values (Accent colour for Accent).
@@ -2079,16 +2072,18 @@ function renderDetail(force = false) {
     return `<div class="xrb-stack component-settings-group xrb-section-divider"><h2>${esc(group.label)}</h2><div class="settings-grid">${shown.map(([name, parameter]) => parameter.type === 'color'
       ? colorField(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name])
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
-  }).join('') : '';
+  }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice.
   const usesHands = appInputs(m).includes('hand');
-  if (componentsSurface && usesHands) refreshHandPresetStatus(presetId);
+  if (usesHands) refreshHandPresetStatus(presetId);
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
-  const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form>` : publishSurface ? '' : `<form id="settings">
+  const appSettings = handsField || componentFields;
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title"><div class="row xrb-card-heading"><h2 id="component-settings-title">Settings</h2></div><form id="component-settings" class="xrb-stack">${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
@@ -2109,6 +2104,8 @@ function renderDetail(force = false) {
   // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
   const lockedByRun = busy && (publishSurface || surface === 'build');
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lockedByRun ? 'inert data-locked-by-run title="Stop the running app to publish or build"' : ''}>${settings}${buildSettings}${actionRow}</div></section>`, p.id);
+  el.querySelector(':scope > .component-settings-card')?.remove();
+  if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   // The project card's height animates on tab switches: re-fit the Activity card once it settles so the page never overflows.
   requestAnimationFrame(fitActivity); setTimeout(fitActivity, 300);
@@ -2255,7 +2252,7 @@ function renderDetail(force = false) {
   renderSettingsStatus();
   // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
   // A title saves on Enter or blur, never while half typed.
-  for (const form of [$('#settings'), $('#build-settings')].filter(Boolean)) {
+  for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
     form.addEventListener('input', (event) => { if (event.target.name) state.dirty = true; });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
@@ -2586,7 +2583,7 @@ async function saveSettings(p, form, changedName) {
 function showFieldErrors(errors) {
   if (errors) state.fieldErrors = errors;
   // The Publish surface has no #settings form: only the forms that exist carry field errors.
-  const forms = [$('#settings'), $('#build-settings')].filter(Boolean);
+  const forms = [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean);
   for (const form of forms) for (const input of form.querySelectorAll('[name]')) setFieldError(input);
   for (const [name, message] of Object.entries(state.fieldErrors)) {
     const input = forms.map((form) => form.querySelector(`[name="${CSS.escape(name)}"]`)).find(Boolean);

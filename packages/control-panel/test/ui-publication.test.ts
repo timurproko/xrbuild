@@ -126,7 +126,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /`<a class="publication-hero-link" href=/, 'the publication URL is the hero link');
   assert.match(app, /id="out-path" data-tooltip="Open package folder"/, 'the Build hero exposes the package folder action');
   assert.doesNotMatch(index, /id="packages"/, 'package history is not a permanent standalone card');
-  assert.match(app, /\[\$\('#settings'\), \$\('#build-settings'\)\]\.filter\(Boolean\)/, 'the Build form is optional');
+  assert.match(app, /\[\$\('#settings'\), \$\('#component-settings'\), \$\('#build-settings'\)\]\.filter\(Boolean\)/, 'the Build form is optional');
   assert.match(app, /showProgressDialog\('package', job\)/, 'package builds use the progress modal');
   assert.match(app, /Package built/);
   assert.doesNotMatch(app, /built \$\{ago\(p\.webBuildMs\)\}/, 'project and Publish cards omit build-age labels');
