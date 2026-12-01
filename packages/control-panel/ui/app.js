@@ -8,6 +8,7 @@ import { mountNameEditor } from './name-editor.js';
 import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
+import { packageEmbedded, withPackageEmbed } from './package-embed.js';
 import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -2299,7 +2300,8 @@ function renderDetail(force = false) {
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
-  const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
+  const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${packageEmbedded(m, p.packaging.platform) ? 'checked' : ''}> Embed</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice.
@@ -2477,6 +2479,16 @@ function renderDetail(force = false) {
   }));
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
+  $('#act-embed')?.addEventListener('change', action(async (event) => {
+    const previous = p.manifest;
+    const next = withPackageEmbed(previous, p.packaging.platform, event.target.checked);
+    const saving = settingsWriter.enqueue(p.id, previous, next);
+    p.manifest = settingsWriter.overlay(p.id, previous);
+    state.dirty = false;
+    renderDetail(true);
+    await saving;
+    await loadProjects();
+  }));
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);

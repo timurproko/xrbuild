@@ -2,7 +2,7 @@
 
 ## 1. Build tab offers an Embed checkbox per platform, checked by default
 
-- [ ] 1.1 Add the Embed pill after the platform tabs on Build, saved as `plugins.<platform>.embed`; verify with UI tests for default, toggle and persistence.
+- [x] 1.1 Add the Embed pill after the platform tabs on Build, saved as `plugins.<platform>.embed`; verify with UI tests for default, toggle and persistence.
 
 ## 2. Unembedded packages require a published app and say so before building
 
