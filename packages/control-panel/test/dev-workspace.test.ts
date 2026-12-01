@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { devPluginStamp, devSnapshotEnv, lockDevSnapshot, prepareDevSnapshot } from '../src/dev-workspace.ts';
+import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT, resolveMeshRuntime } from '../src/hand-mesh-runtime.ts';
+import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
+import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
+import { nativeArtifacts, writeNativeReceipt } from '../src/plugin-artifacts.ts';
+import { handMeshRegistry } from '../src/hand-mesh-plugins.ts';
+import { resolvePluginCatalog } from '../src/extension-catalog.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
+
+async function fixture(t: TestContext) {
+  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
+  const base = await fs.mkdtemp(path.join(REPO, '.artifacts/dev-workspace-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const source = path.join(base, 'source'), core = path.join(base, 'core'), root = path.join(base, 'snapshot'), sourceUserRoot = path.join(base, 'runtimes');
+  const write = async (relative: string, value: unknown) => { const file = path.join(source, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+  await fs.mkdir(core); await fs.mkdir(sourceUserRoot);
+  await write('plugins/tracker/xrb-plugin.json', { title: 'Tracker', type: 'input', version: '0.1.0' });
+  await write('plugins/tracker/bin/provider.dll', 'fixture, never executed');
+  await write('plugins/tracker/build/CMakeCache.txt', 'must not copy absolute build paths');
+  await write('.git/config', 'must not copy Git state');
+  await write('xrb-plugins.json', { disabled: [], settings: { tracker: { quality: 4 } } });
+  await write('projects/unsorted/sample/app.json', { name: 'Sample', kind: 'app', entry: 'dist' });
+  await write('projects/unsorted/sample/dist/index.html', 'built app');
+  return { base, source, core, root, sourceUserRoot, write, options: { source, core, root, sourceUserRoot } };
+}
+
+test('snapshot copies plugins, native output, settings and projects without Git/build caches or hard links', async t => {
+  const f = await fixture(t), stamp = await devPluginStamp(f.source);
+  const snapshot = await prepareDevSnapshot(f.options);
+  assert.equal(await fs.readFile(path.join(snapshot.workspace, 'plugins/tracker/bin/provider.dll'), 'utf8'), 'fixture, never executed');
+  assert.equal(await fs.readFile(path.join(snapshot.workspace, 'projects/unsorted/sample/dist/index.html'), 'utf8'), 'built app');
+  await assert.rejects(fs.access(path.join(snapshot.workspace, '.git')));
+  await assert.rejects(fs.access(path.join(snapshot.workspace, 'plugins/tracker/build')));
+  await fs.writeFile(path.join(snapshot.workspace, 'xrb-plugins.json'), 'development settings');
+  assert.match(await fs.readFile(path.join(f.source, 'xrb-plugins.json'), 'utf8'), /quality/);
+  assert.equal((await fs.stat(path.join(snapshot.workspace, 'plugins/tracker/bin/provider.dll'))).nlink, 1);
+  assert.equal(await devPluginStamp(f.source), stamp);
+});
+
+test('relaunch reuses unchanged asset files and settings; changed/added/deleted plugins warn without copying', async t => {
+  const f = await fixture(t), lines: string[] = [];
+  const first = await prepareDevSnapshot(f.options), binary = path.join(first.workspace, 'plugins/tracker/bin/provider.dll');
+  await fs.writeFile(path.join(first.workspace, 'xrb-plugins.json'), 'local edit');
+  const before = await fs.stat(binary);
+  let reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  assert.equal(reuse.reused, true); assert.equal(reuse.stale, false);
+  for (const change of [() => f.write('plugins/tracker/new.txt', 'new source'), () => fs.rm(path.join(f.source, 'plugins/tracker/new.txt')),
+    () => f.write('plugins/tracker/bin/provider.dll', 'changed binary')]) {
+    await change(); reuse = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+    // Deleting the newly-added file restores the original inventory; changed existing binary is stale again.
+    if (await fs.readFile(path.join(f.source, 'plugins/tracker/bin/provider.dll'), 'utf8') === 'changed binary') assert.equal(reuse.stale, true);
+  }
+  assert.ok(lines.some(line => /WARNING.*--refresh/.test(line)));
+  const after = await fs.stat(binary);
+  assert.equal(after.ino, before.ino); assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.equal(await fs.readFile(path.join(first.workspace, 'xrb-plugins.json'), 'utf8'), 'local edit');
+});
+
+test('explicit refresh adopts source while retaining previous development settings in a backup', async t => {
+  const f = await fixture(t), first = await prepareDevSnapshot(f.options);
+  await fs.writeFile(path.join(first.workspace, 'xrb-plugins.json'), 'recoverable edit');
+  await f.write('plugins/tracker/revision.txt', 'new revision');
+  const refreshed = await prepareDevSnapshot({ ...f.options, refresh: true });
+  assert.ok(refreshed.backup);
+  assert.equal(await fs.readFile(path.join(refreshed.backup!, 'workspace/xrb-plugins.json'), 'utf8'), 'recoverable edit');
+  assert.equal(await fs.readFile(path.join(refreshed.workspace, 'plugins/tracker/revision.txt'), 'utf8'), 'new revision');
+  assert.match(await fs.readFile(path.join(refreshed.workspace, 'xrb-plugins.json'), 'utf8'), /quality/);
+});
+
+test('overlap, foreign snapshots, external links and cycles refuse without replacing existing state', async t => {
+  const f = await fixture(t);
+  for (const root of [f.source, path.join(f.source, 'nested'), f.base, f.core, f.sourceUserRoot])
+    await assert.rejects(prepareDevSnapshot({ ...f.options, root }), /overlap/);
+  const first = await prepareDevSnapshot(f.options);
+  await assert.rejects(prepareDevSnapshot({ ...f.options, source: f.core }), /another source/);
+  const outside = path.join(f.base, 'outside'); await fs.mkdir(outside);
+  await fs.symlink(outside, path.join(f.source, 'escape'), 'junction');
+  await assert.rejects(prepareDevSnapshot({ ...f.options, refresh: true }), /outside its source/);
+  await fs.unlink(path.join(f.source, 'escape'));
+  await fs.symlink(f.source, path.join(f.source, 'cycle'), 'junction');
+  await assert.rejects(prepareDevSnapshot({ ...f.options, refresh: true }), /cyclic/);
+  assert.match(await fs.readFile(path.join(first.workspace, 'xrb-plugins.json'), 'utf8'), /quality/);
+});
+
+test('package-manager links inside source are materialized as independent copies', async t => {
+  const f = await fixture(t);
+  await f.write('node_modules/.pnpm/dependency/index.js', 'export const value = 1;');
+  await fs.symlink(path.join(f.source, 'node_modules/.pnpm/dependency'), path.join(f.source, 'node_modules/dependency'), 'junction');
+  const gone = path.join(f.source, 'node_modules/gone'); await fs.mkdir(gone);
+  await fs.symlink(gone, path.join(f.source, 'node_modules/dangling'), 'junction'); await fs.rmdir(gone);
+  const lines: string[] = [];
+  const snapshot = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) }), copy = path.join(snapshot.workspace, 'node_modules/dependency');
+  assert.ok(lines.some(line => /omitted dangling package-manager link/.test(line)));
+  await assert.rejects(fs.access(path.join(snapshot.workspace, 'node_modules/dangling')));
+  assert.equal((await fs.lstat(copy)).isSymbolicLink(), false);
+  await fs.writeFile(path.join(copy, 'index.js'), 'local');
+  assert.equal(await fs.readFile(path.join(f.source, 'node_modules/.pnpm/dependency/index.js'), 'utf8'), 'export const value = 1;');
+});
+
+test('validated native build and installed mesh runtime are rebound only in copies, with content checks retained', async t => {
+  const f = await fixture(t), plugin = path.join(f.source, 'plugins/surface');
+  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', args: [], settingsVersion: 1, settings: [], capabilities: MESH_CAPABILITIES,
+    runtime: { id: 'surface-runtime', generation: 'g1' } });
+  await f.write('plugins/surface/xrb-plugin.json', { title: 'Surface', type: 'post-processing', version: '0.1.0', handMesh: declaration });
+  const runtime = path.join(f.sourceUserRoot, 'plugins/surface-runtime/g1'); await fs.mkdir(runtime, { recursive: true });
+  await fs.writeFile(path.join(runtime, 'worker.exe'), 'fixture-not-executed');
+  const companion = path.join(path.dirname(runtime), 'gpu-g2'); await fs.mkdir(companion);
+  await fs.writeFile(path.join(companion, 'installation.json'), '{"status":"complete"}');
+  const owner = { owner: 'workspace:surface', sourceRoot: plugin, declaration };
+  const receipt = JSON.stringify(await meshRuntimeReceipt(owner, runtime));
+  await fs.writeFile(path.join(runtime, MESH_RUNTIME_RECEIPT), receipt);
+  const sourceNative = await nativeArtifacts(f.core, f.source, path.join(f.source, 'plugins/tracker'), 'workspace');
+  await writeNativeReceipt(f.core, f.source, path.join(f.source, 'plugins/tracker'), sourceNative.nativeStateRoot, 'complete');
+  const snapshot = await prepareDevSnapshot(f.options), catalog = await resolvePluginCatalog(snapshot.workspace, f.core, true);
+  const tracker = catalog.plugins.find(p => p.id === 'tracker')!;
+  assert.equal(tracker.nativeRebuilt, true); assert.equal(tracker.nativeProblem, null);
+  const userRoot = path.join(snapshot.home, '.xrbuild'), registry = await handMeshRegistry(catalog, { userRoot });
+  assert.equal(await fs.readFile(path.join(userRoot, 'plugins/surface-runtime/gpu-g2/installation.json'), 'utf8'), '{"status":"complete"}');
+  assert.equal(registry.plugins[0].available, true);
+  await registry.plugins[0].launch!();
+  assert.equal(await fs.readFile(path.join(runtime, MESH_RUNTIME_RECEIPT), 'utf8'), receipt);
+  await fs.writeFile(path.join(userRoot, 'plugins/surface-runtime/g1/worker.exe'), 'changed');
+  await assert.rejects(resolveMeshRuntime({ ...owner, sourceRoot: path.join(snapshot.workspace, 'plugins/surface') }, { userRoot, verify: true }), /changed/);
+});
+
+test('isolated child environment redirects plugin home/runtime state and ignores ambient core/project selection', async t => {
+  const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options);
+  const env = devSnapshotEnv(snapshot, { XRB_HOME: f.source, XRB_PROJECTS_HOME: f.source, XRB_CORE: f.source, LOCALAPPDATA: f.source });
+  assert.equal(env.XRB_HOME, snapshot.workspace); assert.equal(env.XRB_PROJECTS_HOME, snapshot.workspace);
+  assert.equal(env.XRB_CORE, undefined); assert.equal(env.LOCALAPPDATA, path.join(snapshot.home, 'AppData/Local'));
+  const child = spawnSync(process.execPath, ['-e', 'console.log(require("os").homedir())'], { env, encoding: 'utf8' });
+  assert.equal(child.status, 0); assert.equal(child.stdout.trim(), snapshot.home);
+});
+
+test('exclusive launch lease refuses refresh/concurrent launch until released', async t => {
+  const f = await fixture(t), unlock = await lockDevSnapshot(f.root);
+  await assert.rejects(lockDevSnapshot(f.root), /in use/); await unlock();
+  const again = await lockDevSnapshot(f.root); await again();
+});
+
+test('snapshot Update is refused before plugin services/Git; another panel remains reachable', async t => {
+  const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options);
+  const own = createServer({ repo: f.core, workspace: snapshot.workspace, port: await freePort(), devSnapshot: true });
+  const other = createServer({ repo: f.core, workspace: f.source, port: await freePort() });
+  t.after(async () => { await own.close(); await other.close(); });
+  for (const panel of [own, other]) await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  own.panel.synchronizePluginServices = async () => { throw Error('Must not reach services'); };
+  const response = await fetch(own.url + 'api/update', { method: 'POST', headers: { origin: new URL(own.url).origin, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(response.status, 409); assert.match(await response.text(), /disabled.*--refresh/);
+  assert.equal((await fetch(other.url + 'api/ping')).status, 200);
+  assert.equal(own.panel.jobs.active().length, 0);
+  const child = spawn(process.execPath, [path.join(REPO, 'tools/dev-panel/dev-panel.mjs'), `--from=${f.source}`, `--workspace=${f.root}`, '--refresh'],
+    { env: { ...process.env, XRB_PANEL_PORT: String(other.port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; });
+  const code = await new Promise(resolve => child.once('exit', resolve));
+  assert.equal(code, 1); assert.match(output, /occupied.*No panel was stopped/);
+  assert.equal((await fetch(other.url + 'api/ping')).status, 200);
+  assert.equal((await fs.readdir(f.base)).some(name => name.includes('.backup-')), false);
+});
+
+test('saved absolute workspace/runtime paths are rebased only in the copied state', async t => {
+  const f = await fixture(t);
+  await f.write('config/plugins/tracker/preferences.json', { output: path.join(f.source, 'projects/output'), model: path.join(f.sourceUserRoot, 'plugins/surface/model.bin'), external: 'not a path' });
+  const source = await fs.readFile(path.join(f.source, 'config/plugins/tracker/preferences.json'), 'utf8');
+  const snapshot = await prepareDevSnapshot(f.options);
+  const copied = JSON.parse(await fs.readFile(path.join(snapshot.workspace, 'config/plugins/tracker/preferences.json'), 'utf8'));
+  assert.equal(copied.output, path.join(snapshot.workspace, 'projects/output'));
+  assert.equal(copied.model, path.join(snapshot.home, '.xrbuild/plugins/surface/model.bin'));
+  assert.equal(copied.external, 'not a path');
+  assert.equal(await fs.readFile(path.join(f.source, 'config/plugins/tracker/preferences.json'), 'utf8'), source);
+});
