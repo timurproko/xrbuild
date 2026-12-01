@@ -5,6 +5,7 @@ import {redacting} from './signing.mjs';
 import {plain,read} from './ownership.mjs';
 import {createHash} from 'node:crypto';
 import {verifyApkAssets} from './apk-assets.mjs';
+import {createEmbeddedProject} from './embedded-webview.mjs';
 
 // Nonempty so the Gradle asset merger does not restore its default dot/underscore filters.
 // This pattern matches only '.', which cannot be an inventoried filename.
@@ -61,9 +62,13 @@ export async function buildApk(o,toolchain,runGradle=gradle){
   const jdk=new c.JdkHelper(proc,config),sdk=await c.AndroidSdkTools.create(proc,config,jdk,log);
   if(!await sdk.checkBuildTools())throw Error('Required mobile build tools are missing; provision them explicitly (no automatic downloads)');
   await plain(o.projectDir,true);await fs.mkdir(o.projectDir); // exclusive generation, never rm/reset a caller directory
-  const manifest=new c.TwaManifest(twaManifestData(o,toolchain.manifestOptions));
-  await fs.writeFile(path.join(o.projectDir,'twa-manifest.json'),JSON.stringify(manifest.toJson(),null,2)+'\n',{flag:'wx'});
-  await new c.TwaGenerator().createTwaProject(o.projectDir,manifest,log);
+  if(o.embed){
+   await createEmbeddedProject(o.projectDir,o);
+  }else{
+   const manifest=new c.TwaManifest(twaManifestData(o,toolchain.manifestOptions));
+   await fs.writeFile(path.join(o.projectDir,'twa-manifest.json'),JSON.stringify(manifest.toJson(),null,2)+'\n',{flag:'wx'});
+   await new c.TwaGenerator().createTwaProject(o.projectDir,manifest,log);
+  }
   await embedAssets(o.projectDir,o.assets);
   await configureAssetPackaging(o.projectDir);
   await runGradle(toolchain.gradleCommand,o.projectDir,env,m=>log.info(m));

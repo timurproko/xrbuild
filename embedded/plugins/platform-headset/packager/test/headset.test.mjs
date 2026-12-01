@@ -31,6 +31,20 @@ async function fixture(t){
 // Unit tests invoke the prepared operation directly; core integration tests exercise its access broker.
 async function build(p,o){const definitions=await p.prepare(o);return p.build({...o,tools:Object.fromEntries(Object.entries(definitions).map(([key,value])=>[key,()=>value.run()]))});}
 
+test('embedded default needs no publisher; published mode omits built assets and keeps its canonical route',async t=>{
+ const f=await fixture(t);const modes=[];
+ const p=await createPackager(f.context,{loadToolchain:async()=>({}),buildApk:async o=>{
+  modes.push(o.embed);
+  if(o.embed){assert.equal(o.host,'appassets.androidplatform.net');assert.ok(o.assets.built.files['app/index.html']);}
+  else{assert.equal(o.host,'example.test');assert.equal(o.scopePath,'/apps/test/');assert.deepEqual(o.assets.built.files,{});}
+  return f.fake(o);
+ }});
+ await build(p,{...f.options,project:{...f.options.project,launchUrl:undefined}});
+ await build(p,{...f.options,project:{...f.options.project,embed:false,identity:{...f.options.project.identity,version:'0.1.1'}}});
+ assert.deepEqual(modes,[true,false]);
+ await assert.rejects(build(p,{...f.options,project:{...f.options.project,embed:false,launchUrl:undefined}}),/Publish/);
+});
+
 test('canonical routes require clean HTTPS and do not adopt another site',()=>{
  assert.deepEqual(launcherRoute('https://example.test/apps/test'),{url:'https://example.test/apps/test/',host:'example.test',scopePath:'/apps/test/'});
  for(const url of [undefined,'http://example.test/','https://name:secret@example.test/','https://example.test/?x=1','https://example.test/#x','https://example.test/%2e/'])assert.throws(()=>launcherRoute(url));

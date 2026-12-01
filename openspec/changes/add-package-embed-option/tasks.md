@@ -15,3 +15,5 @@
 ## 4. Headset packages embed the built app in a WebView app when Embed is checked
 
 - [ ] 4.1 Add the embedded Android template, asset serving and build path beside today's published app; verify with Headset plugin tests and one real build.
+
+Implementation and synthetic pipeline/signing tests are written and passing. The required real Android build remains unverified: this task has no explicitly provisioned JDK, Android SDK, Gradle cache or existing signing identity. No tools/licenses/keys were adopted implicitly. Real-headset WebXR also remains unverified. Keep this task and the last PR outcome open until the real-build requirement is satisfied.
