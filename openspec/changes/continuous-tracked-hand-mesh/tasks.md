@@ -2,9 +2,9 @@
 
 ## 1. SDK mesh visibility diagnostics identify exact per-frame drop and retirement branches
 
-- [ ] 1.1 Complete the source trace in design.md through actual served app, ingress, processor adapter, result decode and draw callbacks; identify runtime revisions and match each potential clear/hide branch to an event identifier.
-- [ ] 1.2 Add opt-in bounded runtime decision and visual diagnostics with no secrets or joint coordinates; cover disabled recording, capacity, explicit reason attribution and actual draw correlation with focused SDK tests and document capture/export usage.
-- [ ] 1.3 Before changing visibility behavior, record each installed real processor in Hands and a managed app; save raw per-frame logs and four branch-count summaries in task proof storage, state the observed cause, and report any unavailable hardware/runtime cell without substituting a fixture.
+- [x] 1.1 Complete the source trace in design.md through actual served app, ingress, processor adapter, result decode and draw callbacks; identify runtime revisions and match each potential clear/hide branch to an event identifier.
+- [x] 1.2 Add opt-in bounded runtime decision and visual diagnostics with no secrets or joint coordinates; cover disabled recording, capacity, explicit reason attribution and actual draw correlation with focused SDK tests and document capture/export usage.
+- [x] 1.3 Before changing visibility behavior, record each installed real processor in Hands and a managed app; save raw per-frame logs and four branch-count summaries in task proof storage, state the observed cause, and report any unavailable hardware/runtime cell without substituting a fixture.
 
 ## 2. Shared SDK retention keeps validated mesh visible for the sampled hand lifetime
 

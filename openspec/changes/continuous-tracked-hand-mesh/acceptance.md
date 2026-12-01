@@ -1,0 +1,13 @@
+# Tracked-hand mesh continuity acceptance
+
+## Diagnostic baseline
+
+The approved implementation began with diagnostics only; retention was unchanged. Source baseline is plan commit `eee6381953458b0be9ce4843fa06010fbc4d0d8d` plus opt-in instrumentation. The SDK/browser closure regression and bounded diagnostic-storage tests passed before behavior edits.
+
+Replay uses the existing `rig-2026-10-08.hands` recording, preserving recorded joint coordinates and scores. No live camera or live hand is claimed. Both installed production mesh processors run through catalog discovery, checked isolated runtime copies, the native contained supervisor, private pipes and the real mesh gateway. No fixture mesh generator stands in for either processor. Actual `onBeforeRender` events distinguish attached surfaces from drawing.
+
+Initial Hands runs each recorded 25 seconds. Processor A had 171 missing tracked post-first-fit hand-renders out of 674; processor B had 168 out of 677. Exact per-branch attribution was respectively 148/146 hard-residual missing renders and 23/22 recovery-or-grace missing renders. Capture omissions also occurred, but whole-empty Hands frames reset both skeleton and skin and are excluded from post-first-fit continuity denominators. These were not transport-error or source-age dropouts.
+
+The shared retained-loop code deletes a surface when its associated source skeleton differs from the current sampled pose by more than 20 mm after wrist compensation, or suppresses it at recovery/grace thresholds. Skeleton rendering has no corresponding gate. A later valid processor reply recreates the removed mesh object. This explains measured missing draws despite continuing sampled skeletons and why the earlier omission-holding/threshold-unification fix was insufficient.
+
+Raw per-frame before/after records, processor identities and local scripts remain in private task proof storage, not this public repository. Native desktop app replay also reproduced the fault: processor A lost 253/1365 tracked post-first-fit hand-renders (166 hard residual, 19 recovery/grace, 68 capture omission); processor B lost 430/1363 (329 hard residual, 32 recovery/grace, 69 capture omission). Both were 25-second real WebGL runs using the native replay input, actual host channel and current SDK AppRuntime. A measurement-only bridge alias adapted an older installed host to the current runtime name; there was no simulated skeleton or fixture mesh. Two exchange-failure invalidations occurred per native run but are not asserted as the cause of the counted post-fit gaps. After-change results will be added after their runs complete; no unmeasured zero-drop result is implied here.
