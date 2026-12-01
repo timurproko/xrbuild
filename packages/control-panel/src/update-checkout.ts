@@ -8,7 +8,7 @@ import { ownProcessBirth, recordedOwnerAlive } from './process-owner.ts';
 
 export const CHECKOUT_JOURNAL = 'xrb-update-checkout';
 interface Entry { mode: string; oid: string; file: string }
-interface Journal { version: 1 | 2; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean }
+interface Journal { version: 1 | 2; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean }
 const records = (text: string) => text.split('\0').filter(Boolean);
 const treeEntries = (text: string): Entry[] => records(text).map(record => {
   const match = /^(\d+) (?:blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
@@ -20,7 +20,7 @@ const overlaps = (a: string, b: string) => key(a) === key(b) || key(a).startsWit
 export const keptWorkspacePath = (file: string) => /^(?:pnpm-lock\.yaml|projects|config|\.xrb-layout\.lock)$/.test(key(file))
   || /^xrb-(?:plugins|panel)\.json(?:$|\.lock$|\.[^/]+\.tmp$)/.test(key(file))
   || /^\.xrb-manifest-[^/]+\.tmp$/.test(key(file)) || key(file).startsWith('projects/') || key(file).startsWith('config/');
-const protectedBy = (journal: { workspaceLock?: boolean }) => (file: string) => keptWorkspacePath(file)
+const protectedBy = (journal: { workspaceLock?: boolean; workspaceData?: boolean }) => (file: string) => journal.workspaceData !== false && keptWorkspacePath(file)
   && (journal.workspaceLock !== false || key(file) !== 'pnpm-lock.yaml');
 
 export class CheckoutRefusal extends Error {
@@ -34,7 +34,7 @@ export class CheckoutRefusal extends Error {
   }
 }
 export interface CheckoutOptions {
-  git: GitRunner; workspace: boolean; workspaceLock?: boolean; before: string; target: string; branch: string;
+  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; before: string; target: string; branch: string;
   ensureUnchanged: () => Promise<void>; line: (line: string) => void;
 }
 function commands(dir: string, git: GitRunner, index?: string) {
@@ -149,7 +149,8 @@ async function scavenge(root: string, index: string) {
 function parseJournal(text: string): Journal {
   const value = JSON.parse(text) as Journal;
   if (![1, 2].includes(value.version) || ![value.before, value.target, value.projected].every(sha => typeof sha === 'string' && /^[0-9a-f]{40,64}$/.test(sha))
-    || typeof value.branch !== 'string' || value.workspaceLock !== undefined && typeof value.workspaceLock !== 'boolean')
+    || typeof value.branch !== 'string' || value.workspaceLock !== undefined && typeof value.workspaceLock !== 'boolean'
+    || value.workspaceData !== undefined && typeof value.workspaceData !== 'boolean')
     throw new Error('Invalid Update checkout journal; it was preserved');
   return value;
 }
@@ -164,7 +165,7 @@ async function readJournal(root: string): Promise<Journal | null> {
     if (next !== null) {
       // A partial old next write is disposable: the published immutable fields remain authoritative.
       let candidate: Journal | null = null; try { candidate = parseJournal(next); } catch { /* interrupted old write */ }
-      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock'].some(field => candidate![field as keyof Journal] !== journal[field as keyof Journal]))
+      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData'].some(field => candidate![field as keyof Journal] !== journal[field as keyof Journal]))
         throw new Error('Conflicting Update journal.next; both records were preserved');
     }
     return journal;
@@ -260,14 +261,14 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
   const { git, before, target, branch, line } = options, { checked, run } = commands(dir, git);
   if (before === target) return [];
   const changed = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, target]));
-  const protect = protectedBy(options), retained = options.workspace ? changed.filter(protect) : [], sources = changed.filter(file => !retained.includes(file));
+  const protect = protectedBy({ ...options, workspaceData: options.workspace }), retained = options.workspace ? changed.filter(protect) : [], sources = changed.filter(file => !retained.includes(file));
   const localSources = async () => [...new Set([...records(await checked(['diff', '--name-only', '-z'])),
     ...records(await checked(['diff', '--cached', '--name-only', '-z']))].filter(file => sources.some(incoming => overlaps(file, incoming))))];
   const untracked = records(await checked(['ls-files', '--others', '-z']));
   const collisions = untracked.filter(file => sources.some(incoming => overlaps(file, incoming)));
   if (collisions.length) throw new CheckoutRefusal('Untracked source paths would be overwritten', collisions);
   const deleted = records(await checked(['diff', '--name-only', '--diff-filter=D', '-z']));
-  const fetchedEntries = retained.length || deleted.length ? treeEntries(await checked(['ls-tree', '-rz', target])) : [];
+  const fetchedEntries = retained.length || deleted.length || options.journaled ? treeEntries(await checked(['ls-tree', '-rz', target])) : [];
   // Git may restore an unstaged deletion. Preserve it, but allow a deletion already adopted by upstream.
   const deletedConflicts = deleted.filter(file => sources.includes(file) && fetchedEntries.some(entry => entry.file === file));
   if (deletedConflicts.length) throw new CheckoutRefusal('Incoming source would restore locally deleted files', deletedConflicts);
@@ -281,7 +282,7 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
   }
   // Matching working bytes alone are not enough: a different staged personal value must also survive.
   if (!needsProjection && retained.length && (await run(['read-tree', '-n', '-m', '-u', before, target])).code !== 0) needsProjection = true;
-  if (!needsProjection) {
+  if (!needsProjection && !options.journaled) {
     line('Checkout: ordinary Git fast-forward (local work preserved).');
     let streamed = false;
     const result = await git(['-c', 'merge.autostash=false', 'merge', '--ff-only', '--no-edit', '--no-overwrite-ignore', target], dir,
@@ -292,7 +293,8 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     return retained;
   }
 
-  line('Checkout: protected-data fast-forward; incoming defaults are not written over local user data.');
+  line(needsProjection ? 'Checkout: protected-data fast-forward; incoming defaults are not written over local user data.'
+    : 'Checkout: recoverable fast-forward; cancellation retains a safe retry journal.');
   const { index, root } = await transactionPaths(dir, git);
   await regular(index);
   const birth = await ownProcessBirth();
@@ -315,7 +317,7 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     const old = new Map(oldEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
     const staged = new Set([...base.keys(), ...old.keys()].filter(file => protect(file) && base.get(file) !== old.get(file)));
     await replaceEntries(dir, git, final, [...fetchedEntries.filter(entry => !staged.has(entry.file)), ...oldEntries.filter(entry => staged.has(entry.file))], protect);
-    const journal: Journal = { version: 2, before, target, branch, projected, workspaceLock: options.workspaceLock };
+    const journal: Journal = { version: 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace };
     await options.ensureUnchanged();
     await durableWrite(path.join(prep, 'journal.json'), JSON.stringify(journal));
     await fs.rename(prep, root); // all recovery inputs become visible together, never a partially written journal

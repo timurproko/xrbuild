@@ -17,6 +17,7 @@
     "task:repos": "node tools/worktree/repository-task.mjs",
     "panel": "node packages/control-panel/src/server.ts --open",
     "panel:repo": "node packages/control-panel/src/server.ts --open --workspace=.xrbuild",
+    "panel:dev": "node tools/dev-panel/dev-panel.mjs",
     "host": "node packages/control-panel/src/rebuild-host.ts",
     "host:repo": "node packages/control-panel/src/rebuild-host.ts --workspace=.xrbuild",
     "update:repo": "node packages/control-panel/src/update-cli.ts --workspace=.xrbuild",

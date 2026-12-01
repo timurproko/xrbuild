@@ -138,60 +138,77 @@ Hands SHALL provide separate joint/bone visibility, diameters, colours and share
 
 ### Requirement: Grouped adjustment controls and explicit Apply
 
-Hands SHALL provide the Transform and Display tabs in the side panel. Presets and Reset to defaults SHALL live in the shared presets menu in the tab bar rather than in each tab. Finished edits, slider drags and resets SHALL save automatically into the selected preset, without Apply.
+Hands SHALL keep Transform and Display tabs with a shared presets menu. Valid finished edits, slider drags and resets SHALL apply without an Apply button, persisting into the selected preset while idle and using volatile overrides while controlling an app. Validation, coalescing and exact untouched values SHALL remain intact.
 
 #### Scenario: Reset one group
-- **WHEN** the user chooses Reset to defaults in the presets menu
-- **THEN** geometry returns to defaults (offset zero, size one) and saves immediately; selected source and provider calibration remain unchanged
+- **WHEN** Reset to defaults is chosen from the idle presets menu
+- **THEN** geometry returns to offset zero and size one and saves immediately without changing the source or provider calibration
 
 #### Scenario: Appearance reset
-- **WHEN** the user chooses Reset to defaults in the presets menu
-- **THEN** default standard drawing saves immediately together with geometry, while the source remains unchanged
+- **WHEN** Reset to defaults is chosen from the idle presets menu
+- **THEN** standard drawing and geometry defaults save together while the source stays unchanged
 
 #### Scenario: Drag without Apply
-- **WHEN** the user drags a slider or previews a color
-- **THEN** values apply while dragging, with at most one save in flight that always ends on the latest value, without Apply
+- **WHEN** a slider is dragged or a color preview changes
+- **THEN** values apply during the drag, with at most one save in flight ending on the latest value and no Apply action
+- **AND** a managed run writes only its override, not a saved preset
 
 #### Scenario: Committed field and switch
-- **WHEN** the person commits a number field or toggles a switch
-- **THEN** that finished change saves and delivers once, retaining validation and exact untouched linear colors
+- **WHEN** a valid number is committed or a switch toggled
+- **THEN** the finished change saves to the active editor and delivers once, retaining validation and exact untouched linear colors
 
 #### Scenario: Choosing a preset
-- **WHEN** the person chooses a preset and then changes a value
-- **THEN** the change is saved into that preset, which stays checked, and no other preset changes
+- **WHEN** the person chooses a preset while idle and changes a value
+- **THEN** only that selected preset changes and stays checked
 
 #### Scenario: Selection changes during a save
-- **WHEN** another preset is selected while a save is in flight
-- **THEN** that save completes against the preset it started with
+- **WHEN** idle selection changes during a pending save
+- **THEN** the save stays bound to its original preset and cannot be redirected into a later run
 
 ### Requirement: Honest Apply delivery status
 
-Committed valid adjustments SHALL persist and reach the current managed run without switching its acquisition source. Successful saves SHALL be quiet. Failed saves or delivery SHALL show a short inline error and retry; pending delivery SHALL NOT be claimed as applied. Existing geometry release/filter resets and run-bound acknowledgement safety SHALL remain. Navigation SHALL remain passive.
+Valid adjustments SHALL persist into the selected preset while idle, or update only the managed run's volatile override while driving an app. Both modes SHALL retain validation, revision discipline, ordered run-bound acknowledgement, geometry cleanup and retry safety. Disk writes and HTTP responses alone SHALL NOT imply application. Success SHALL remain quiet, failures recoverable through existing feedback, and navigation passive.
 
 #### Scenario: No running app
-- **WHEN** the user commits adjustments with no managed run
-- **THEN** they save silently for future launches without starting a provider or showing a saved-for-next-launch line
+- **WHEN** adjustments are committed without a managed run
+- **THEN** they save silently for future launches without starting capture or showing a saved-for-next-launch line
 
 #### Scenario: Running app disconnected
-- **WHEN** adjustments save but the current run cannot acknowledge them
-- **THEN** Hands reports a short delivery error and offers retry without requiring another edit or reporting successful application
+- **WHEN** the owning app cannot acknowledge a runtime adjustment
+- **THEN** Hands reports a delivery failure and offers retry without requiring another edit, modifying saved presets or claiming successful application
 
 #### Scenario: Unsaved source draft
 - **WHEN** a provider save is pending or failed and an adjustment is committed
-- **THEN** the adjustment changes neither the saved source nor the running source and the failed provider intention remains recoverable
+- **THEN** neither saved nor running acquisition source changes and the failed source intention remains recoverable
 
 #### Scenario: Geometry is delivered
-- **WHEN** a committed geometry change reaches a running app
-- **THEN** existing held interactions release without a click and filters reset before the next adjusted frame
-- **AND** appearance-only or equivalent geometry changes keep the existing non-reset behavior
+- **WHEN** committed changed geometry reaches the owning app
+- **THEN** held interactions release without click and filters reset before the next adjusted frame
+- **AND** appearance-only, drawing-only or equivalent geometry changes retain non-reset behavior
 
 #### Scenario: Active live view
-- **WHEN** a standalone live session owns the view and an adjustment saves
-- **THEN** that session alone applies and acknowledges its owned profile at a frame boundary, without idle preview polling taking ownership
+- **WHEN** an explicit standalone Hands session owns the view and an idle-editor adjustment saves
+- **THEN** only that session applies and acknowledges its profile at a frame boundary, without idle preview polling taking ownership
 
 #### Scenario: Notifications or responses arrive out of order
-- **WHEN** an own notification races its response, another writer returns to an old revision hash, or an old delivery poll completes after a save/retry
-- **THEN** stale results cannot erase a pending conflict, revert the profile or report success for the wrong delivery
+- **WHEN** own notifications race responses, revisions return to an old hash or an old poll completes after another save or retry
+- **THEN** stale results cannot erase conflicts, revert the profile or report success for the wrong delivery
+
+#### Scenario: Idle adjustment
+- **WHEN** a valid adjustment is committed without a managed app
+- **THEN** preset persistence and explicit-session delivery remain unchanged without starting capture
+
+#### Scenario: Runtime adjustment
+- **WHEN** a valid adjustment is committed while controlling the current app
+- **THEN** only that run receives the change and failed delivery leaves saved presets unchanged
+
+#### Scenario: Geometry and appearance
+- **WHEN** geometry, appearance or drawing changes are delivered to a managed run
+- **THEN** only changed geometry releases held interactions and resets filters, while appearance/drawing changes preserve acquisition and processing configuration generation
+
+#### Scenario: Retired delivery response
+- **WHEN** a delayed acknowledgement or failure belongs to an older envelope or retired run
+- **THEN** it cannot replace newer feedback or affect a later run
 
 ### Requirement: No generated or laboratory modes
 
@@ -286,15 +303,21 @@ Hands SHALL show its independent post-processing selector below Skeleton provide
 - **THEN** existing controls appear below the provider and status accurately distinguishes saved configuration from supported current-run delivery
 
 ### Requirement: Next-run selection and context notice
-The selector SHALL save only post-processing selection/settings under common revision discipline, independently of source and adjustment drafts. Hands sessions and managed desktop runs SHALL follow committed configuration, with next-run guidance for older consumers. Offline packages SHALL freeze the committed selection; browser previews and web builds SHALL remain excluded. Stage ordering and bypass controls SHALL remain absent.
+
+Mesh changes SHALL use the active editor's revision discipline independently of source and adjustment drafts: idle edits persist, app-run edits remain volatile. Supported processing contexts SHALL remain unchanged. Mesh SHALL omit its static supported-context footer and any reserved gap. Opening the tab SHALL start no capture, processing or installation; stage-order and bypass controls SHALL remain absent.
 
 #### Scenario: Save independently
-- **WHEN** the person saves the mesh selection while source or adjustment drafts are dirty
-- **THEN** those drafts remain unsaved, the running skeleton source is unchanged, and only supported post-processing delivery is attempted
+- **WHEN** mesh selection or settings change while source or adjustment drafts are unfinished
+- **THEN** those drafts and running acquisition remain unchanged and only the active editor's mesh change and supported delivery are attempted
 
 #### Scenario: Context limitation
-- **WHEN** the section is displayed
-- **THEN** its context information identifies Hands live sessions, desktop apps run from this panel and offline packages as supported, and browser previews and published web builds as excluded
+- **WHEN** Mesh is displayed
+- **THEN** Hands sessions, managed desktop runs and existing offline package targets retain their supported processing behavior while browser previews and published web builds remain excluded
+- **AND** the page does not add a static context paragraph or placeholder to explain those unchanged limits
+
+#### Scenario: Footer omitted
+- **WHEN** Mesh is opened with an installed layer
+- **THEN** only layer controls and actual status/recovery UI occupy layout space, without a supported-context footer or empty gap
 
 ### Requirement: Honest live session states and rates
 
@@ -516,11 +539,19 @@ An explicit live Hands session SHALL feed copies of its final sampled pose to op
 
 ### Requirement: Viewer reference scene
 
-The viewer SHALL show an endless grid and a monitor frame in the screen plane, a bottom-left orientation widget and the centre object, each on by default and toggled from View. The frame SHALL follow the Monitor resolution (4K by default, 2K or custom). Hands SHALL be drawn where they physically are relative to the frame; the Transform offset changes only what apps receive. Left drag SHALL orbit, middle drag pan and right drag zoom, without smoothing.
+View SHALL offer only Grid, Axes and Object, with no monitor overlay or resolution controls. Hands SHALL appear in physical screen-relative coordinates, independently of app Transform offsets. Orbit, pan and zoom SHALL remain unsmoothed; Reset SHALL restore the default workspace. Legacy monitor preferences SHALL be ignored without migrating or rewriting saved hand settings.
 
 #### Scenario: Hands relative to the screen
-- **WHEN** a Transform offset is set and a tracked hand is in front of the screen's top-left corner
-- **THEN** the viewer draws that hand in front of the frame's top-left corner
+- **WHEN** a Transform offset is set and a tracked hand is in front of the screen plane
+- **THEN** the viewer draws its physical screen-relative position without applying the app Transform offset to that drawing
+
+#### Scenario: Existing monitor preferences
+- **WHEN** old resolution preferences or extra saved legacy metadata exist
+- **THEN** the page and remaining viewer controls work without a monitor overlay or rewriting saved settings
+
+#### Scenario: Reference controls
+- **WHEN** View controls or camera gestures are used
+- **THEN** Grid is the endless z-zero plane, Axes the bottom-left orientation widget and Object the central test object, with left-drag orbit, middle-drag pan and right-drag zoom
 
 ### Requirement: Hands log tab
 
@@ -569,11 +600,24 @@ Hands and Debug SHALL share a 340-pixel default sidebar width independent of ini
 
 ### Requirement: Viewer display menu
 
-The viewer toolbar SHALL offer a Display multi-select after Reset, separated from it, listing Skeleton and the active post-processing mesh layer by name. Each choice SHALL only show or hide that drawing in the viewer, remembered in the browser, without changing saved adjustments or stopping the layer. The mesh layer card SHALL offer a view-only mesh color and brightness, keeping the mesh opaque.
+DISPLAY SHALL offer independent skeleton and active mesh visibility, plus view-only opaque mesh color and brightness. During managed runs these controls SHALL also reach the app's standard drawing through acknowledged run-bound overrides without changing saved profiles, browser preferences, acquisition, gestures or mesh-layer settings. Outside managed runs existing browser-local view preferences SHALL remain available; reference-scene controls SHALL remain local.
 
 #### Scenario: Hiding the skeleton
-- **WHEN** the person unchecks Skeleton while the mesh runs
-- **THEN** the viewer draws only the mesh, and the saved joint and bone settings stay unchanged
+- **WHEN** Skeleton is unchecked while a mesh runs
+- **THEN** only mesh drawing remains in the viewer, saved joint/bone settings stay unchanged, and an owning managed app receives the same independent runtime visibility override
+
+#### Scenario: Mesh hidden with skeleton visible
+- **WHEN** the active mesh is unchecked while skeleton stays checked during a desktop run
+- **THEN** the app hides mesh drawing while preserving skeleton drawing and input
+- **AND** rechecking restores valid mesh drawing independently of skeleton visibility
+
+#### Scenario: Fresh mesh after hiding
+- **WHEN** new valid geometry arrives while runtime mesh visibility is off
+- **THEN** it stays hidden and retired messages cannot undo current visibility
+
+#### Scenario: Drawing and saved profile independence
+- **WHEN** visibility, mesh color or brightness change while an app runs
+- **THEN** saved portable profiles and browser drawing preferences stay unchanged and the override disappears when that app stops
 
 ### Requirement: Start explains why it cannot run
 
@@ -585,19 +629,23 @@ Start SHALL stay clickable when the only obstacle is the provider choice: no ava
 
 ### Requirement: Unified hands presets menu
 
-Hands SHALL offer one presets menu from an outlined-sliders icon at the end of the side panel's tab bar, on the Setup, Transform, Display and Mesh tabs only. A preset SHALL store the skeleton provider and every Transform, Display and Mesh value at once, including the Mesh layer and its settings. Presets SHALL be saved in the selected workspace, and presets saved earlier in a browser SHALL be imported once.
+Hands SHALL offer one presets menu from an outlined-sliders icon at the end of the side-panel tab bar on Setup, Transform, Display and Mesh only. Idle presets SHALL persist the skeleton provider and all Transform, Display and Mesh values in the selected workspace. Browser legacy presets SHALL import once while idle, never while an app owns the editor. During managed runs the control SHALL follow the run-bound preset contract.
 
 #### Scenario: Where the presets menu shows
-- **WHEN** the person switches between the Hands side-panel tabs
-- **THEN** the shared outlined-sliders icon shows on Setup, Transform, Display and Mesh, is hidden on Log and retains its Presets accessible label
+- **WHEN** side-panel tabs change while idle
+- **THEN** the shared icon shows on Setup, Transform, Display and Mesh, stays hidden on Log and retains its Presets accessible label
 
 #### Scenario: Older presets
-- **WHEN** the browser holds presets saved before presets moved to the workspace, including older per-tab presets
-- **THEN** they are added to the workspace presets once, with a numbered suffix for a name that already exists, and removed from browser storage
+- **WHEN** the idle page has legacy browser presets, including per-tab presets
+- **THEN** they import once into workspace storage, use numbered suffixes for existing names and leave browser storage only after import
 
 #### Scenario: Another browser
-- **WHEN** the person opens Hands for the same workspace in another browser
-- **THEN** the same presets and the same selected preset appear
+- **WHEN** idle Hands opens for the same workspace in another browser
+- **THEN** the same stored presets and idle selected preset are available
+
+#### Scenario: Browser import during a run
+- **WHEN** legacy browser presets exist while a managed app owns Hands
+- **THEN** import is deferred and no preset file is created or rewritten by opening the page
 
 ### Requirement: Presets menu contents
 
@@ -677,19 +725,32 @@ Named presets SHALL be stored in the selected workspace with a stable identifier
 
 ### Requirement: Preset edits reach only runs started with that preset
 
-A running app SHALL keep the preset values it loaded at start. A saved edit to a preset SHALL be delivered live only to a run that started with that same preset. Deleting or renaming a preset SHALL NOT change a running app.
+While a managed app runs, Hands SHALL edit a volatile override initialized from that app's launch snapshot, independently of the idle editor's selected preset. Adjustment and mesh edits SHALL target that run without writing presets or app settings. Stop or replacement SHALL discard overrides and restore the idle editor. Acquisition SHALL retain its launch source; saved preset changes SHALL NOT retarget a running app.
 
 #### Scenario: Editing the running app's preset
-- **WHEN** an app runs with a preset and the person edits that preset on the Hands page
-- **THEN** the change is saved and delivered to the running app
+- **WHEN** an app runs with a preset and the person edits its displayed Hands controls
+- **THEN** only that app's volatile override changes and delivery targets the owning run without saving the preset
 
 #### Scenario: Editing another preset
-- **WHEN** an app runs with one preset and the person edits a different preset
-- **THEN** the change is saved without any delivery to the running app, and status does not claim live application
+- **WHEN** an app runs with one preset while a different idle preset was selected, or a separate editor saves another preset
+- **THEN** Hands controls remain bound to the app's launch snapshot and the saved other-preset edit does not reach that app or claim live application
 
 #### Scenario: Deleting the running app's preset
-- **WHEN** the preset a running app started with is deleted
-- **THEN** the app keeps running with the values it loaded and later preset edits do not reach it
+- **WHEN** the preset used at launch is deleted or renamed by another writer
+- **THEN** the app retains its launch snapshot and current run-only overrides, without being redirected to another preset or receiving later saved-preset edits
+
+#### Scenario: Editor preset differs from the app
+- **WHEN** an app starts while another preset was selected in the idle editor
+- **THEN** every Hands tab reflects the app's launch profile and current runtime overrides without changing either saved preset
+
+#### Scenario: Run stops or changes
+- **WHEN** the app stops or a later app starts
+- **THEN** retired overrides, unfinished drafts and old callbacks cannot save into idle state or affect the later run
+- **AND** the next launch resolves its saved preset again
+
+#### Scenario: Idle editor
+- **WHEN** no managed app runs
+- **THEN** existing preset persistence, revision handling, preview and explicit-session behavior remain available
 
 ### Requirement: Concise empty Mesh state
 
@@ -725,11 +786,11 @@ The Hands provider list SHALL offer the built-in Synthetic hands beside installe
 
 ### Requirement: Viewport starts uncluttered
 
-The Hands viewport SHALL show the grid and axes by default; the monitor frame and the test object SHALL start hidden until turned on from View.
+Hands SHALL initially show Grid and Axes, with Object hidden until selected from View. There SHALL be no Monitor option.
 
 #### Scenario: Opening Hands
-- **WHEN** the person opens the Hands page
-- **THEN** the viewport shows the grid and axes only
+- **WHEN** Hands opens
+- **THEN** the viewport shows Grid and Axes only
 
 ### Requirement: Synthetic hand animations
 
@@ -782,3 +843,19 @@ Collapsing the Display box SHALL keep its title row and its checkboxes with thei
 #### Scenario: Collapsed Display
 - **WHEN** the person collapses Display
 - **THEN** it shows the skeleton and mesh checkboxes with their names only, and expanding restores the headings and badges
+
+### Requirement: Run-bound preset control
+
+While a managed app owns Hands, its preset control SHALL remain disabled and icon-only, with the exact idle icon markup and dimensions, no visible preset-name text and tooltip Locked while app runs. Its accessible name SHALL identify the launch preset and app. Tab positions SHALL remain stable across run boundaries, and no extra running-app header indicator SHALL appear.
+
+#### Scenario: Preset control across run boundaries
+- **WHEN** an app starts or stops while Hands stays open
+- **THEN** icon markup, 28px control width and tab positions remain unchanged while disabled state, tooltip and accessible metadata follow the active run
+
+#### Scenario: Default and named launch profiles
+- **WHEN** a run uses either the base profile or a named preset
+- **THEN** its selected identity remains available to assistive technology and the checked menu state without adding visible preset-name text
+
+#### Scenario: Return to idle
+- **WHEN** the owning app stops
+- **THEN** the ordinary enabled icon control and Presets tooltip return without saving runtime overrides or unfinished drafts

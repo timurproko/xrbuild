@@ -1,6 +1,6 @@
 // Per-source Update work. A refused workspace is not a prerequisite of core-owned preparation.
 import fs from 'node:fs/promises';
-import type { JobContext } from './jobs.ts';
+import { throwIfJobCancelled, type JobContext } from './jobs.ts';
 import type { RepoOutcome, UpdateResult } from './update.ts';
 
 export type BuildScope = 'core' | 'workspace' | 'all';
@@ -26,8 +26,9 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
   const work = repositories.some(repo => repo.pending);
   const steps: FollowupStep[] = [], rebuilt: string[] = [];
   let coreDependencies: UpdateResult['coreDependencies'] = 'unchanged';
-  const ready = (scope: BuildScope) => deps.outputsReady(scope).catch(() => false);
+  const ready = (scope: BuildScope) => deps.outputsReady(scope).catch(() => { throwIfJobCancelled(ctx); return false; });
   const step = async (id: FollowupStep['id'], label: string, allowed: boolean, reason: string, scope: BuildScope | null, action: () => Promise<void>) => {
+    throwIfJobCancelled(ctx);
     if (!allowed) { steps.push({ id, label, state: 'deferred', reason }); ctx.line(`${label}: deferred — ${reason}.`); return false; }
     try {
       if (scope && await ready(scope)) {
@@ -37,6 +38,7 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
       await action();
       steps.push({ id, label, state: 'completed' }); return true;
     } catch (error) {
+      throwIfJobCancelled(ctx);
       const reason = deps.sanitize?.((error as Error).message) ?? (error as Error).message;
       steps.push({ id, label, state: 'failed', reason }); ctx.line(`${label} failed: ${reason}; retry Update.`); return false;
     }
@@ -68,6 +70,7 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
         'workspace', async () => { rebuilt.push(...await deps.build('workspace')); });
     }
   }
+  throwIfJobCancelled(ctx);
   for (const repo of repositories.filter(repo => repo.pending && repo.state !== 'failed')) {
     const complete = (!repo.roles.includes('core') || (dependenciesReady && componentsReady && coreBuildReady))
       && (!repo.roles.includes('workspace') || workspaceBuildReady);

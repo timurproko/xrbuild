@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { JobFailure, LineSplitter, type JobContext } from './jobs.ts';
+import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
 import { checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
@@ -12,25 +12,42 @@ import { compactUpdateResult } from './update-result.ts';
 
 export interface GitResult { code: number; output: string }
 /** Runs `git <args>` in a folder; streamed lines go to onLine. Injectable so tests can stub `git lfs`. */
-export type GitRunner = (args: string[], cwd: string, opts?: { onLine?: (line: string) => void; env?: NodeJS.ProcessEnv; raw?: boolean; input?: string }) => Promise<GitResult>;
+export type GitRunner = (args: string[], cwd: string, opts?: { onLine?: (line: string) => void; env?: NodeJS.ProcessEnv; raw?: boolean; input?: string; signal?: AbortSignal }) => Promise<GitResult>;
 
-export const runGit: GitRunner = (args, cwd, opts = {}) => new Promise((resolve) => {
+export const runGit: GitRunner = (args, cwd, opts = {}) => new Promise((resolve, reject) => {
+  if (opts.signal?.aborted) { reject(new JobCancelled()); return; }
   const lines: string[] = [], stdout: string[] = [];
   const onLine = (line: string) => { lines.push(line); opts.onLine?.(line); };
   let child;
   try {
-    child = spawn('git', args, { cwd, windowsHide: true, stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...opts.env } });
+    child = spawn('git', args, { cwd, detached: process.platform !== 'win32', windowsHide: true, stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...opts.env } });
   } catch (e) {
     resolve({ code: 127, output: (e as Error).message });
     return;
   }
+  let killing: Promise<void> | undefined;
+  const cancel = () => { killing ??= killTree(child.pid); };
+  opts.signal?.addEventListener('abort', cancel, { once: true });
   if (opts.input !== undefined) { child.stdin!.on('error', () => {}); child.stdin!.end(opts.input); }
   const out = new LineSplitter(onLine), err = new LineSplitter(onLine);
   child.stdout!.setEncoding('utf8').on('data', (d: string) => { stdout.push(d); out.push(d); });
   child.stderr!.setEncoding('utf8').on('data', (d: string) => err.push(d));
   child.on('error', (e) => { lines.push(e.message); });
-  child.on('close', (code) => { out.flush(); err.flush(); resolve({ code: code ?? 127, output: opts.raw && code === 0 ? stdout.join('') : lines.join('\n') }); });
+  child.on('close', async (code) => {
+    opts.signal?.removeEventListener('abort', cancel); await killing;
+    out.flush(); err.flush();
+    if (opts.signal?.aborted) reject(new JobCancelled());
+    else resolve({ code: code ?? 127, output: opts.raw && code === 0 ? stdout.join('') : lines.join('\n') });
+  });
 });
+
+/** All Git, including checkout helpers, shares the job's cancellation boundary. */
+const cancellableGit = (runner: GitRunner, ctx: JobContext): GitRunner => async (args, cwd, opts) => {
+  throwIfJobCancelled(ctx);
+  const result = await runner(args, cwd, { ...opts, signal: ctx.signal });
+  throwIfJobCancelled(ctx);
+  return result;
+};
 
 /** Which of the two repositories of an update a folder is. */
 export type RepoRole = 'core' | 'workspace';
@@ -292,7 +309,7 @@ export interface FastForwardResult {
  * LFS downloads precede checkout; an update marker keeps post-pull work retryable. No stash, reset or forced refs.
  */
 export async function fastForward(dir: string, ctx: JobContext, options: FastForwardOptions): Promise<FastForwardResult> {
-  const git = options.git ?? runGit;
+  const git = cancellableGit(options.git ?? runGit, ctx);
   const prefix = options.role === 'core' ? 'Core: ' : 'Workspace: ';
   let defaultBranch: string | null = null, fresh = false;
   const fail = (at: UpdateStep, message: string) => Object.assign(new UpdateError(at, `${prefix}${message}`), { fetched: fresh, defaultBranch });
@@ -385,9 +402,13 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
     if (!pending) await fs.writeFile(marker, `${JSON.stringify({ from: before })}\n`);
     try {
       const kept = await checkoutFetchedCommit(dir, { git, before, target, branch,
-        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', ensureUnchanged, line: out });
+        workspace: options.workspaceData ?? options.role === 'workspace', workspaceLock: options.role === 'workspace', journaled: !!ctx.signal, ensureUnchanged, line: out });
       retained = [...new Set([...retained, ...kept])];
     } catch (error) {
+      if (ctx.signal?.aborted) {
+        ctx.line(`${prefix}Update cancelled. Retry Update to resume any interrupted checkout from its recovery journal; local work was not reset.`);
+        throw new JobCancelled();
+      }
       if (!pending && await head() === before) {
         // A checkout journal is independent of the retryable build marker and must remain recoverable.
         const journal = await markerPath(dir, readOnly(git), 'xrb-update-checkout');
@@ -442,7 +463,7 @@ async function coreDependencyFingerprint(core: RepoOutcome, git: GitRunner): Pro
 
 /** Both attempts finish before the aggregate result fails; nothing rolls back an already advanced repository. */
 export async function runUpdate(workspace: string, ctx: JobContext, deps: UpdateDeps): Promise<UpdateResult> {
-  const git = deps.git ?? runGit;
+  const git = cancellableGit(deps.git ?? runGit, ctx);
   const repositories: RepoOutcome[] = [];
   const targets: Array<{ role: RepoRole; roles: RepoRole[]; dir: string }> = [];
   const identical = !!deps.core && await samePath(workspace, deps.core);
@@ -461,6 +482,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
         updateFrom: moved.from, commits: moved.commits, fetched: true, defaultBranch: moved.defaultBranch,
         pending: moved.pending || moved.before !== moved.to, marker: moved.marker, retained: moved.retained });
     } catch (e) {
+      throwIfJobCancelled(ctx);
       outcome.to = await checkoutHead(target.dir, git).catch(() => null);
       outcome.error = redactRemote((e as Error).message);
       outcome.step = e instanceof UpdateError ? e.step : 'check';
@@ -472,7 +494,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
   const { coreDependencies, rebuilt, steps } = await finishUpdateWork(repositories, ctx, {
     sanitize: redactRemote,
     outputsReady: async scope => deps.outputsReady ? deps.outputsReady(scope)
-      : deps.core && !deps.rebuild ? updatedSourceOutputsReady(deps.core, workspace, scope) : false,
+      : deps.core && !deps.rebuild ? updatedSourceOutputsReady(deps.core, workspace, scope, undefined, ctx.signal) : false,
     prepareCore: async core => {
       const fingerprint = await coreDependencyFingerprint(core, git);
       const receipt = await markerPath(core.dir, readOnly(git), CORE_DEPENDENCIES_MARKER);

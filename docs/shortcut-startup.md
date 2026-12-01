@@ -6,7 +6,7 @@ The ordinary **XR Build** and **XR Build Dev** shortcuts keep their existing des
 
 - A ready installation opens normally; an already responsive panel with the same core/workspace/projects is reused.
 - If another XR Build core or workspace holds the selected port, startup requests its clean quit. An idle panel closes automatically with **Closing the other XR Build** progress. A busy panel shows its reason and offers **Keep it running** or **Stop and switch**; only Stop and switch confirms that quit.
-- If another program holds the port, startup shows its process name and id with the same choices. Keep it running ends startup without stopping anything. Stop and switch ends only that verified listener, then starts the selected panel.
+- If another program holds the port, startup shows its process name and id with the same choices on one right-aligned row. Its spinner header and borderless log match Rebuilding/Updating, with a copy icon inside the log. Keep it running ends startup without stopping anything. Stop and switch ends only that verified listener, then starts the selected panel; the setup-continuation hint stays hidden throughout this switch, including after reloading the page.
 - An XR Build panel that accepted quit but still holds the port after 30 seconds is forcibly closed. Ownership and process creation time are checked again before ending a process; a changed or unverifiable holder is left alone with an explicit error and Retry. A refused quit, such as active desktop setup, never enables this fallback.
 - If setup is required, a browser page shows a modal using the Rebuild dialog's visual style: **Checking XR Build**, **Installing app dependencies**, then **Starting XR Build**. The output is live, not an estimated percentage. The modal appears before installation begins.
 - On success, that same tab opens the verified requested panel. The temporary setup page is not a second application instance.
@@ -15,7 +15,7 @@ The ordinary **XR Build** and **XR Build Dev** shortcuts keep their existing des
 
 Listener identification reads the numeric Windows TCP owner tables for IPv4 and IPv6 directly, avoiding cold network-management/CIM discovery on the port-probe path. Lookup remains bounded, and stopping a holder still rechecks ownership and process creation time; unknown or changed owners are never stopped.
 
-The setup log is under `%LOCALAPPDATA%\XRBuild\startup\startup-<checkout>.log`. The dialog gives its exact location. It is bounded and sanitized; copied output excludes credential values. Server diagnostics before normal logging starts also appear here. Normal panel logging remains under `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`.
+The setup log is under `%LOCALAPPDATA%\XRBuild\startup\startup-<checkout>.log`. The log's copy icon includes its exact location with the diagnostic output; the dialog does not display separate Core or Startup log path labels. It is bounded and sanitized; copied output excludes credential values. Server diagnostics before normal logging starts also appear here. Normal panel logging remains under `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`.
 
 ## Scope and prerequisites
 

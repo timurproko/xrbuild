@@ -11,8 +11,9 @@ import { readHandPresetsState, mutateHandPresets, writeHandPresetState } from '.
 import type { ProviderList } from '../src/host-build.ts';
 
 async function fixture(t: TestContext) {
-  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
-  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/provider-overrides-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
+  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, 'provider-overrides-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const write = async (relative: string, value: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   const fields = [{ key: 'quality', label: 'Quality', type: 'number', min: 0, max: 10, default: 1 }, { key: 'debug', label: 'Debug', type: 'boolean', default: false }, { key: 'mode', label: 'Mode', type: 'select', default: 'balanced', options: [{ value: 'balanced', label: 'Balanced' }, { value: 'fast', label: 'Fast' }] }, { key: 'destination', label: 'Destination', type: 'text' }, { key: 'recordFile', label: 'Recording', type: 'boolean', default: false }];
@@ -53,17 +54,31 @@ test('unknown, secret, text/path, out-of-range and forged schema values preserve
   }
 });
 
-test('advanced hand options resolve the app preset rather than the editor or Default source', async t => {
+test('advanced hand options use first-named fallback and explicit app choices, not the idle editor or hidden base', async t => {
   const f = await fixture(t);
   await saveHandsState(f.core, f.workspace, { owner: 'core', id: 'webxr' }, (await readHandsState(f.core, f.workspace)).revision);
   let store = await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Tracker', revision: (await readHandPresetsState(f.core, f.workspace)).revision });
   const id = store.selected;
   await writeHandPresetState(f.core, f.workspace, id, store.revision, () => ({ provider: { owner: 'workspace:input-tracker', id: 'tracker' } }));
+  store = await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Browser', from: 'default', revision: (await readHandPresetsState(f.core, f.workspace)).revision });
+  const browserId = store.selected;
+  const manifest = path.join(f.p.dir, 'xrb-project.json'), before = await fs.readFile(manifest);
+  const presetsFile = path.join(f.workspace, 'config/hands/presets.json'), presetsBefore = await fs.readFile(presetsFile);
   const initial = await readProjectRunSettings(f.core, f.workspace, f.p, f.options);
-  assert.equal(initial.providerSchemas, undefined, 'Default WebXR has no native hand settings');
-  const saved = await saveProjectRunSettings(f.core, f.workspace, f.p, { handPreset: id }, initial.revision, f.options);
+  assert.equal(initial.providerSchemas![0].provider, 'tracker', 'unset app choice uses the first named preset, not the selected Browser preset or hidden WebXR base');
+  assert.equal(initial.providerSchemas![0].owner, 'workspace:input-tracker');
+  const legacy = await readProjectRunSettings(f.core, f.workspace, { ...f.p, manifest: { ...f.p.manifest!, handPreset: 'default' } }, f.options);
+  assert.deepEqual(legacy.providerSchemas, initial.providerSchemas, 'legacy Default follows the same first-named resolution');
+  assert.deepEqual(await fs.readFile(manifest), before);
+  assert.deepEqual(await fs.readFile(presetsFile), presetsBefore);
+  await assert.rejects(fs.access(projectRunSettingsFile(f.core, f.workspace, f.p)), /ENOENT/, 'resolution alone never creates personal settings');
+  const browser = await saveProjectRunSettings(f.core, f.workspace, f.p, { handPreset: browserId }, initial.revision, f.options);
+  assert.equal(browser.providerSchemas, undefined, 'an explicitly chosen WebXR preset has no native hand settings');
+  const saved = await saveProjectRunSettings(f.core, f.workspace, f.p, { handPreset: id }, browser.revision, f.options);
   assert.equal(saved.providerSchemas![0].provider, 'tracker'); assert.equal(saved.providerSchemas![0].owner, 'workspace:input-tracker');
   assert.equal(withRunSettings(f.p, saved).manifest!.handPreset, id);
+  assert.equal((await readHandPresetsState(f.core, f.workspace)).selected, browserId, 'app choices never retarget the idle Hands editor');
+  assert.deepEqual(await fs.readFile(manifest), before, 'embedded sources remain immutable after explicit choices');
 });
 
 test('changing selected source/schema invalidates advanced choices without reinterpreting or resetting bytes', async t => {
