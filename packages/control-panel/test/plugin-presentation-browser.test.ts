@@ -25,9 +25,11 @@ test('Plugins omit empty Settings and render Debug through the manifest emoji pa
       await evaluate(`document.querySelector('[data-plugin="bundled:debug"]').click()`);
       assert.equal(await evaluate(`!!document.querySelector('#plugin-detail .settings-owner-heading')`), false);
       const manifest = JSON.parse(await fs.readFile(path.join(repo, 'embedded/plugins/debug/xrb-plugin.json'), 'utf8'));
+      assert.equal(manifest.glyph, '\u303d\ufe0f', 'the chosen zigzag requests emoji presentation');
       const glyph = await evaluate(`document.querySelector('[data-plugin="bundled:debug"] .plugin-symbol-emoji.plugin-symbol-tinted').textContent`);
       assert.equal(glyph, manifest.glyph);
       assert.equal(await evaluate(`document.querySelector('.plugin-hero-icon .plugin-symbol-emoji.plugin-symbol-tinted').textContent`), glyph);
+      assert.deepEqual(await evaluate(`[getComputedStyle(document.querySelector('[data-plugin="bundled:debug"] .plugin-symbol-emoji')).fontSize,getComputedStyle(document.querySelector('.plugin-hero-icon .plugin-symbol-emoji')).fontSize]`), ['23px', '38px']);
       assert.equal(await evaluate(`!!document.querySelector('[data-plugin="bundled:debug"] svg, .plugin-hero-icon svg')`), false, 'no custom chart SVG remains');
       await evaluate(`document.querySelector('.xrb-product-menu').click()`);
       assert.equal(await evaluate(`document.querySelector('[data-navigation="debug"]').textContent`), 'Debug');
