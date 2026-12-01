@@ -105,6 +105,20 @@ test('package-manager links inside source are materialized as independent copies
   assert.equal(await fs.readFile(path.join(f.source, 'node_modules/.pnpm/dependency/index.js'), 'utf8'), 'export const value = 1;');
 });
 
+test('a materialized pnpm package keeps its virtual-store dependencies resolvable beside it', async t => {
+  const f = await fixture(t);
+  const store = path.join(f.source, 'node_modules/.pnpm');
+  await f.write('node_modules/.pnpm/zip@1.0.0/node_modules/zip/index.js', "module.exports = require('pend');");
+  await f.write('node_modules/.pnpm/pend@1.0.0/node_modules/pend/index.js', 'module.exports = 42;');
+  await fs.symlink(path.join(store, 'pend@1.0.0/node_modules/pend'), path.join(store, 'zip@1.0.0/node_modules/pend'), 'junction');
+  await fs.mkdir(path.join(f.source, 'plugins/station/node_modules'), { recursive: true });
+  await fs.symlink(path.join(store, 'zip@1.0.0/node_modules/zip'), path.join(f.source, 'plugins/station/node_modules/zip'), 'junction');
+  const snapshot = await prepareDevSnapshot(f.options), modules = path.join(snapshot.workspace, 'plugins/station/node_modules');
+  assert.equal((await fs.lstat(path.join(modules, 'zip/node_modules/pend'))).isSymbolicLink(), false);
+  const run = spawnSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(path.join(modules, 'zip'))}))`], { encoding: 'utf8' });
+  assert.equal(run.stdout.trim(), '42', run.stderr);
+});
+
 test('validated native build and installed mesh runtime are rebound only in copies, with content checks retained', async t => {
   const f = await fixture(t), plugin = path.join(f.source, 'plugins/surface');
   const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', args: [], settingsVersion: 1, settings: [], capabilities: MESH_CAPABILITIES,

@@ -42,7 +42,7 @@ test('stable identity rejects traversal and ambiguous or overflowing versions',(
 });
 test('discovery/setup is safe and unconfigured, preserving global environment and user bytes',async t=>{
  const f=await fixture(t),before=JSON.stringify(process.env),config=await fs.readFile(f.context.config.file),p=await createPackager(f.context);
- assert.equal(p.name,'headset');assert.equal(p.target,'webxr');assert.equal(p.label,'Headset');assert.equal((await p.setupStatus()).state,'setup-required');await assert.rejects(p.setup({acceptTerms:true,log(){}}),/unconfigured/);await assert.rejects(build(p,f.options),/unconfigured/);
+ assert.equal(p.name,'headset');assert.equal(p.target,'webxr');assert.equal(p.label,'Headset');assert.equal((await p.setupStatus()).state,'setup-required');await assert.rejects(p.setup({acceptTerms:true,log(){}}),/not configured/);await assert.rejects(build(p,f.options),/not configured/);
  assert.equal(JSON.stringify(process.env),before);assert.deepEqual(await fs.readFile(f.context.config.file),config);assert.deepEqual(await fs.readFile(path.join(f.keyDir,'android.keystore')),f.key);
 });
 test('discovery accepts a missing plain user root without initializing it',async t=>{

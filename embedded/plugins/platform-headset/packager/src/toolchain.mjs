@@ -3,22 +3,36 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {contextPaths,inside,plain,read,relative} from './ownership.mjs';
+import {ANDROID_SDK,GRADLE,JDK,LIBRARY,installedAndroidSdk,installedGradle,installedJdk} from './install.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex'),loaded=new Map();
-export async function toolchainDescriptor(context){
+/**
+ * Every library file's identity (size, change time, file id): cheap to read, and any edit, replacement or addition
+ * changes it. A full hash check that passed records it, so status checks can confirm 'unchanged' in well under a
+ * second; builds always hash every file.
+ */
+async function inventorySignature(root,files){const h=createHash('sha256');for(const f of files){const st=await fs.lstat(path.join(root,f.path));if(!st.isFile()||st.nlink!==1)throw Error('Headset toolchain file changed');h.update(`${f.path}\0${st.size}\0${st.mtimeMs}\0${st.ino}\n`);}return h.digest('hex');}
+const VERIFIED='toolchain.verified.json';
+export async function toolchainDescriptor(context,{quick=false}={}){
  const paths=await contextPaths(context);
- if(context.config.values.toolchainConfigured!==true)throw Error('Headset toolchain is unconfigured; explicitly provision and review user toolchain.json first');
- const bytes=await read(path.join(paths.config,relative(context.config.values.toolchainFile))),d=JSON.parse(bytes);
+ if(context.config.values.toolchainConfigured!==true)throw Error('Headset toolchain is not configured: add toolchain.json to config/plugins/platform-headset, then turn on Reviewed toolchain configured in Plugins → Headset');
+ // Up to 30000 inventoried files: the description is megabytes, not the 64 KB default for small config files.
+ const bytes=await read(path.join(paths.config,relative(context.config.values.toolchainFile)),8*1024*1024),d=JSON.parse(bytes);
  let url;try{url=new URL(d.source?.url);}catch{throw Error('Headset toolchain requires public source provenance');}
  if(d.version!==1||d.reviewed!==true||url.protocol!=='https:'||url.username||url.password||url.search||url.hash||typeof d.source.version!=='string'||!d.source.version||!d.source.license||!d.source.license.trim()||!/^([a-f0-9]{64})$/.test(d.source.sha256))throw Error('Headset toolchain requires reviewed version/hash/license provenance');
  const root=path.join(paths.config,'toolchain'),module=relative(d.module),notice=relative(d.source.notice);
  if(!Array.isArray(d.files)||!d.files.length||d.files.length>30000)throw Error('Headset toolchain needs a bounded complete file inventory');
  const expected=new Map();for(const f of d.files){const file=relative(f.path);if(expected.has(file)||!/^([a-f0-9]{64})$/.test(f.sha256)||file.split('/').some(p=>['.git','.env'].includes(p)))throw Error('Invalid headset toolchain inventory');expected.set(file,f.sha256);}
  if(!expected.has(module)||!expected.has(notice))throw Error('Toolchain entry and retained license notice must be inventoried');
+ const verified=path.join(paths.config,VERIFIED),fingerprint=digest(bytes);
+ if(quick){try{const v=JSON.parse(await fs.readFile(verified,'utf8'));if(v.fingerprint===fingerprint&&v.signature===await inventorySignature(root,d.files))return{...d,root,module:path.join(root,module),fingerprint,paths};}catch{}}
  const actual=[];async function walk(dir,prefix=''){await plain(dir);for(const e of await fs.readdir(dir,{withFileTypes:true})){const rel=prefix+e.name,full=path.join(dir,e.name);await plain(full);if(e.isDirectory())await walk(full,rel+'/');else{if(!expected.has(rel))throw Error('Uninventoried headset toolchain file');actual.push(rel);if(actual.length>30000||digest(await read(full,64*1024*1024))!==expected.get(rel))throw Error('Headset toolchain file digest changed');}}}
  await walk(root);if(actual.length!==expected.size)throw Error('Headset toolchain inventory is incomplete');
+ try{await fs.writeFile(verified,JSON.stringify({fingerprint,signature:await inventorySignature(root,d.files)}));}catch{}
  if(!(await read(path.join(root,notice),1024*1024)).length)throw Error('Headset toolchain license notice is empty');
  for(const key of ['jdkPath','sdkPath','gradleCommand'])if(typeof d[key]!=='string'||!path.isAbsolute(d[key])||!inside(path.parse(d[key]).root,d[key]))throw Error('Headset native tools must have explicit absolute paths');
  await plain(d.jdkPath);await plain(d.sdkPath);await plain(d.gradleCommand);
+ // Optional read-only Gradle dependency cache (filled by the checklist) that lets --offline builds resolve plugins.
+ if(d.gradleReadOnlyCache!==undefined){if(typeof d.gradleReadOnlyCache!=='string'||!path.isAbsolute(d.gradleReadOnlyCache))throw Error('Headset Gradle cache must be an explicit absolute path');await plain(d.gradleReadOnlyCache);}
  if(/[&|<>^%!"\r\n]/.test(d.gradleCommand))throw Error('Headset build command contains shell metacharacters');
  if(!d.manifestOptions||Array.isArray(d.manifestOptions)||typeof d.manifestOptions!=='object')throw Error('Explicit headset runtime manifest options are required');
  const reserved=new Set(['__proto__','prototype','constructor','packageId','host','name','launcherName','startUrl','fullScopeUrl','iconUrl','signingKey','appVersion','appVersionCode','generatorApp','features','shortcuts','fingerprints']);
@@ -30,4 +44,21 @@ export async function loadToolchain(context){
  const module=await import(pathToFileURL(d.module).href),library=module.default??module;
  if(!['JdkHelper','AndroidSdkTools','TwaManifest','TwaGenerator','KeyTool'].every(k=>typeof library[k]==='function'||typeof library[k]==='object'))throw Error('Configured headset library has an incompatible build API');
  loaded.set(d.module,d.fingerprint);return{...d,library};
+}
+/** Read-only per-tool status for the setup checklist: each configured path is checked on its own, the library through the full descriptor review. */
+export async function toolchainSteps(context){
+ let d=null;
+ try{if(context.config.values.toolchainConfigured===true){const paths=await contextPaths(context);d=JSON.parse(await read(path.join(paths.config,relative(context.config.values.toolchainFile))));}}catch{}
+ const present=async p=>typeof p==='string'&&path.isAbsolute(p)&&await plain(p).then(()=>true,()=>false);
+ let library=false;try{await toolchainDescriptor(context,{quick:true});library=true;}catch{}
+ const ready={jdk:await present(d?.jdkPath)||!!await installedJdk(context),'android-sdk':await present(d?.sdkPath)||!!await installedAndroidSdk(context),gradle:await present(d?.gradleCommand)||!!await installedGradle(context),library};
+ // Installable rows carry their upstream license; the checklist asks before downloading.
+ const jdk={id:'jdk',label:'Java JDK',installable:process.platform==='win32',termsUrl:JDK.license,detail:`Eclipse Temurin ${JDK.version}, about ${Math.round(JDK.size/1048576)} MB`};
+ // The SDK's package manager runs on the JDK, so it installs only once the JDK is ready.
+ const jdkReady=!!await installedJdk(context),sdkInstallable=process.platform==='win32'&&jdkReady;
+ const sdk={id:'android-sdk',label:'Android SDK',installable:sdkInstallable,...(sdkInstallable?{termsUrl:ANDROID_SDK.license}:{}),detail:jdkReady?`CLI tools ${ANDROID_SDK.version}, platform tools, build tools ${ANDROID_SDK.buildTools} and Android 16, about ${Math.round(ANDROID_SDK.installedSize/1048576)} MB`:'Install Java JDK first'};
+ const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
+ const toolsReady=ready.jdk&&ready['android-sdk']&&ready.gradle,libraryInstallable=process.platform==='win32'&&toolsReady;
+ const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:toolsReady?`Bubblewrap core ${LIBRARY.version} and an offline Gradle cache, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`:'Install Java JDK, Android SDK and Gradle first'};
+ return[jdk,sdk,gradle,libraryStep].map(step=>({...step,state:ready[step.id]?'ready':'missing'}));
 }

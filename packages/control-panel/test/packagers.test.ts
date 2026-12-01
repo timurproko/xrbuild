@@ -107,6 +107,15 @@ test('optional setup status validates states, reasons and HTTPS terms', () => {
   }
 });
 
+test('setup checklist steps validate ids, states, installable flags and per-step HTTPS licenses', () => {
+  const step = { id: 'jdk', label: 'Java JDK', state: 'missing', installable: true, termsUrl: 'https://example.test/license', detail: 'about 190 MB' };
+  assert.equal(validSetupStatus({ state: 'setup-required', steps: [step, { id: 'gradle', label: 'Gradle', state: 'ready' }] }), true);
+  for (const steps of [[{ ...step, id: 'Bad Id' }], [{ ...step, state: 'installing' }], [{ ...step, installable: 'yes' }],
+    [{ ...step, termsUrl: 'http://example.test/license' }], [step, step], 'jdk', Array.from({ length: 13 }, (_, i) => ({ ...step, id: `s${i}` }))]) {
+    assert.equal(validSetupStatus({ state: 'setup-required', steps }), false);
+  }
+});
+
 test('setup requires a read-only status hook; old packagers stay discoverable', async () => {
   const { repo, core, panel, projects } = await fixture(true);
   assert.deepEqual(await panel.packageSetupStatus(projects.glasses), { state: 'ready' });

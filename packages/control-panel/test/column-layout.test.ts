@@ -10,7 +10,7 @@ const shared = read('design-system.css');
 
 test('activity labels and ordering match the visible actions', () => {
   const html = read('index.html');
-  assert.match(html, /id="activity-jobs-tab"[\s\S]*>Jobs<[\s\S]*id="activity-debug-tab"[\s\S]*>Debug<[\s\S]*id="activity-log-tab"[\s\S]*>Log</, 'Debug is the second Activity tab');
+  assert.match(html, /id="activity-jobs-tab"[\s\S]*>Jobs<[\s\S]*id="activity-debug-tab"[\s\S]*>Debug<[\s\S]*id="activity-log-tab"[\s\S]*>Logs</,'Debug is the second Activity tab');
   assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);
   assert.doesNotMatch(html, /<h2>Running<\/h2>/);
   assert.ok(html.indexOf('id="activity-jobs-tab"') < html.indexOf('id="activity-log-tab"'));

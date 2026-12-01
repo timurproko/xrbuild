@@ -128,7 +128,7 @@ The **Updating** and **Rebuilding** dialogs show **Cancel** at the right of the 
 from the moment they open. It stays disabled during prerequisite checks/admission and enables in place when the job
 can be cancelled. Repeated actions share that same pending operation rather than queuing a delayed second build.
 Cancel stops the active owned Git, package-manager or build command and its descendants, including during
-**Step 4 of 6, Pull: Fast-forwarding to the fetched commit**. It prevents later repositories/steps from starting.
+**Apply latest changes… (4/6)**. It prevents later repositories/steps from starting.
 After a click, only the Cancel button is disabled: its label, dialog title and subtitle stay unchanged until the
 command and cleanup have stopped. The dialog then closes and reports **Update cancelled** or **Rebuild cancelled**.
 The Jobs card, status filter and job log classify it as **cancelled**, separately from a failure. A rejected request stays visible

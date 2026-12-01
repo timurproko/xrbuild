@@ -7,6 +7,7 @@ import { SettingsWriter } from './settings-writer.js';
 import { mountNameEditor } from './name-editor.js';
 import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
+import { openPackageSetupChecklist } from './package-setup.js';
 import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -427,10 +428,27 @@ const loadPackages = async () => { state.packages = (await api('GET', '/api/pack
 const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
 const loadRemoteUpdates = async () => { state.remoteUpdates = await api('GET', '/api/update/available'); renderUpdate(); };
 const loadMonitors = async () => { try { state.monitors = (await api('GET', '/api/monitors')).monitors ?? []; } finally { state.monitorsLoaded = true; } };
+/*
+ * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
+ * pending component rebuild finishes and while the panel starts: the last good answer shows every platform tab at once
+ * instead of one by one.
+ */
+const SERVICES_CACHE = 'panel.lastServices';
+function readServicesCache() { try { return JSON.parse(localStorage.getItem(SERVICES_CACHE) ?? 'null') ?? { plugins: null }; } catch { return { plugins: null }; } }
+function writeServicesCache(cache) { try { localStorage.setItem(SERVICES_CACHE, JSON.stringify(cache)); } catch {} }
+/** A pending component rebuild, as the header's Rebuild chip reports it (host status) or as a project's data reports it. */
+const componentsPending = p => !!(state.host?.componentsNeedRebuild || p?.componentsNeedRebuild);
+const servicesPending = () => state.projects.some(p => componentsPending(p));
+/** Plugins for platform choices: the live answer once loaded and complete, otherwise the last known one. */
+function pluginsView() {
+  if (state.pluginsLoaded && !servicesPending()) return state.plugins;
+  return readServicesCache().plugins ?? state.plugins;
+}
 const loadPlugins = async () => {
   // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
   state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
   state.pluginsLoaded = true;
+  if (state.plugins && !servicesPending()) writeServicesCache({ plugins: state.plugins });
   renderDetail();
   renderHost();
   if (state.page === 'settings') renderGlobalSettings();
@@ -443,7 +461,10 @@ const loadUpdate = async () => {
   renderUpdate();
 };
 const loadHost = async () => {
+  const wasPending = !!state.host?.componentsNeedRebuild;
   state.host = await api('GET', '/api/host');
+  // After a rebuild, package tools are checked again (answers from while it was pending are stale).
+  if (wasPending && !state.host.componentsNeedRebuild) state.packageSetup.clear();
   void loadUpdate();
   // The host's providers change only with a rebuild: refreshed here, after one.
   await loadPlugins();
@@ -1100,7 +1121,7 @@ function field(label, name, value, opts = {}) {
   const labels = { ...opts.labels, ...opts.optionLabels };
   const owner = { dataset: { default: opts.defaultLabel ?? '', raw: opts.raw ? '1' : '', labels: JSON.stringify(labels) } };
   const input = opts.options
-    ? `<div class="dropdown" data-options="${esc(opts.options.join('|'))}" data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
+    ? `<div class="dropdown" data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}" ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
@@ -1559,7 +1580,7 @@ function orderedPlatforms(options) {
 }
 
 function platformField(m, surface) {
-  const { options: choices, labels, selected, warning } = platformChoices(m, state.plugins, surface);
+  const { options: choices, labels, selected, warning } = platformChoices(m, pluginsView(), surface);
   // An unavailable chosen platform stays in place as a disabled tab (its reason is the tooltip), never a separate message.
   const unavailable = warning && !choices.includes(selected) ? selected : null;
   const options = orderedPlatforms(unavailable ? [...choices, selected] : choices);
@@ -1977,7 +1998,7 @@ function publicationFields(p) {
     fields: `<section class="publication-fields" aria-label="Publish">
       <div class="publication-config">
         ${field('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: publisherNames.length ? 'Choose a publisher' : 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length })}
-        ${field('App slug', 'publication.slug', selectedSlug, { autocomplete: 'off', disabled: pending || checking, readonly: published })}
+        ${field('App slug', 'publication.slug', selectedSlug, { autocomplete: 'off', disabled: pending || checking || !publisherNames.length, readonly: published })}
       </div>
       ${versionRow}
       ${result}
@@ -1993,13 +2014,37 @@ async function refreshPackageSetup(p) {
   state.packageSetupChecks.set(key, request);
   state.packageSetup.set(key, { state: 'checking' });
   let status;
-  try { status = await api('GET', `${projectUrl(p.id)}/package/setup-status`); }
-  catch (e) { status = { state: 'unavailable', reason: `Could not check package tools: ${e.message}` }; }
+  // While a rebuild or restart reloads plugin services the answer is "changing": keep checking instead of failing.
+  for (let attempt = 0; ; attempt++) {
+    try { status = await api('GET', `${projectUrl(p.id)}/package/setup-status`); break; }
+    catch (e) {
+      const transient = /plugin services are (changing|refreshing)/i.test(e.message) || e.status === 503;
+      if (transient && attempt < 60 && state.packageSetupChecks.get(key) === request) { await new Promise(resolve => setTimeout(resolve, 1000)); continue; }
+      // A pending component rebuild is not an error of the package tools: Build shows "Locked until rebuild" with the
+      // Rebuild toast instead. Any other failed check keeps the last known answer rather than a red message.
+      if (e?.data?.details?.needsRebuild) { state.host = { ...state.host, componentsNeedRebuild: true }; renderDetail(); }
+      status = packageSetupSettledStatus.get(key) ?? { state: 'checking' };
+      // Never leave Setup/Build waiting on a failed check: ask again shortly.
+      setTimeout(() => { if (state.packageSetupChecks.get(key) === request) { state.packageSetup.delete(key); renderDetail(); } }, 2000);
+      break;
+    }
+  }
   if (state.packageSetupChecks.get(key) !== request) return null;
   state.packageSetup.set(key, status);
+  if (status?.state && status.state !== 'checking') {
+    // Tools belong to the packager, not the project: one answer labels every app's button for that platform.
+    packageSetupSettled.set(p.packaging.platform, status.state);
+    // Remembered across reloads, so a ready packager shows Build (not Setup) while it is checked again.
+    try { localStorage.setItem('panel.packageSetupSettled', JSON.stringify(Object.fromEntries(packageSetupSettled))); } catch {}
+  }
+  if (status?.steps?.length) packageSetupSettledStatus.set(key, status);
   if (selected()?.id === p.id && selected()?.packaging?.platform === p.packaging.platform) renderDetail();
   return status;
 }
+/** The last answered setup state per project/packager: a re-check keeps its Setup/Build label, only disabled. */
+const packageSetupSettled = new Map((() => { try { return Object.entries(JSON.parse(localStorage.getItem('panel.packageSetupSettled') ?? '{}')).filter(([k]) => !k.includes(String.fromCharCode(10))); } catch { return []; } })());
+/** The last full setup answer per project/packager, so the checklist can open before a re-check returns. */
+const packageSetupSettledStatus = new Map();
 function packageSetupStatus(p) {
   if (!p.packaging?.setupSupported) return { state: 'ready' };
   if (state.savingPlatform === p.id) return { state: 'checking' };
@@ -2009,16 +2054,19 @@ function packageSetupStatus(p) {
 }
 function packageAction(p) {
   const pk = p.packaging;
-  if (p.componentsNeedRebuild) return { button: '<button type="button" id="act-package" class="action-button">Build</button>', details: '' };
+  // A pending component rebuild locks Build; the notice above the content offers the rebuild itself.
+  if (componentsPending(p)) return { button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>', details: '' };
   if (!pk?.available) return { button: '', details: '' };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');
   const disabled = busy || setup.state === 'checking' || (!setupNeeded && !!pk.errors.length);
   const errors = pk.errors.map((e) => `<span class="field-error">${esc(e.message)}</span>`).join('');
-  const reason = setup.reason ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
+  // A setup step the user can take is advice on the Setup button, not an error; only an unavailable packager shows red.
+  const reason = setup.reason && setup.state !== 'setup-required' ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
+  const tip = setup.reason && setup.state === 'setup-required' ? `data-tooltip="${esc(setup.reason)}"` : '';
   return {
-    button: `<button type="button" id="act-${setupNeeded ? 'package-setup' : 'package'}" class="action-button" ${disabled ? 'disabled' : ''}>${setup.state === 'checking' ? 'Checking…' : setupNeeded ? 'Setup' : 'Build'}</button>`,
+    button: `<button type="button" id="act-${setupNeeded ? 'package-setup' : 'package'}" class="action-button" ${tip} ${disabled ? 'disabled' : ''}>${setup.state === 'checking' ? (packageSetupSettled.get(p.packaging.platform) === 'ready' ? 'Build' : 'Setup') : setupNeeded ? 'Setup' : 'Build'}</button>`,
     details: `${reason}${errors}`,
   };
 }
@@ -2026,11 +2074,13 @@ function packageAction(p) {
 const preferenceId = (p) => p?.preferenceKey ?? p?.id;
 const surfaceKey = () => 'panel.surface';
 const surfaceChoiceKey = (p, surface) => `panel.surfaceChoice.${surface}.${preferenceId(p)}`;
-const choicesForSurface = (p, surface) => platformChoices(p.manifest, state.plugins, surface).options;
+const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
+/** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
+const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
 function projectSurface(p) {
   const current = platformChoiceOf(p.manifest);
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
-  if (stored === 'publish' && p.manifest?.kind === 'app' && hasProjectPublishers(p)) return 'publish';
+  if (stored === 'publish' && p.manifest?.kind === 'app' && publishTabShown(p)) return 'publish';
   const saved = stored;
   if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
   if (choicesForSurface(p, 'display').includes(current)) return 'display';
@@ -2039,7 +2089,7 @@ function projectSurface(p) {
 }
 async function selectProjectSurface(p, surface) {
   if (surface === 'publish') {
-    if (!hasProjectPublishers(p)) return;
+    if (!publishTabShown(p)) return;
     localStorage.setItem(surfaceKey(), surface);
     animateDetailHeights(() => renderDetail(true));
     // Persist an unambiguous default only on this explicit action, never on startup/re-render.
@@ -2196,8 +2246,8 @@ function renderDetail(force = false) {
   const publicationLink = m ? publicationHeroLink(p) : '';
   const workflowTabs = m ? `<div class="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id="project-workflow-${p.id}">
       <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Run</button>
-      ${hasProjectPublishers(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
-      <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length ? '' : 'disabled'}>Build</button>
+      ${m.kind === 'app' && publishTabShown(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
+      <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length || componentsPending(p) ? '' : 'disabled'}>Build</button>
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
   const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
@@ -2281,7 +2331,17 @@ function renderDetail(force = false) {
       </form>${packageHistory}` : '';
   // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
   const lockedByRun = busy && (publishSurface || surface === 'build');
-  renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lockedByRun ? 'inert data-locked-by-run title="Stop the running app to publish or build"' : ''}>${settings}${buildSettings}${actionRow}</div></section>`, p.id);
+  // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
+  const lockedByRebuild = !lockedByRun && !!componentsPending(p) && (publishSurface || surface === 'build');
+  if (lockedByRebuild && !state.rebuildToastShown) {
+    state.rebuildToastShown = true;
+    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
+  } else if (!componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
+  const lock = lockedByRun ? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';
+  // Until the rebuild loads publishers and packagers there is nothing to show: one empty state, like Debug's.
+  const surfaceBody = lockedByRebuild ? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild.</p>'
+    : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}</fieldset>` : `${settings}${buildSettings}${actionRow}`;
+  renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
@@ -2317,19 +2377,47 @@ function renderDetail(force = false) {
   wireVersionMenu($('#act-version'), 'input');
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async () => {
+    // The progress dialog opens at once; the server's checks before the job starts can take a few seconds.
+    showProgressDialog('package', null);
     try {
       const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim(), debugPreset: resolvedDebug(p)?.id ?? 'none' });
-      if (job) showProgressDialog('package', job);
+      if (!job) { $('#job-progress').close(); return; }
+      state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
+      if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
     } catch (error) {
-      if (!(error instanceof ApiError) || !error.data?.details?.needsSetup) throw error;
-      await refreshPackageSetup(p);
+      if (error instanceof ApiError && error.data?.details?.needsSetup) { $('#job-progress').close(); await refreshPackageSetup(p); return; }
+      // Shown in the open dialog (with Retry), not as a second popup.
+      if ($('#job-progress').open && progressJobId === null) { progressError = error.message; renderProgressDialog(); return; }
+      throw error;
     }
   }));
   $('#act-package-setup')?.addEventListener('click', action(async () => {
+    // The checklist opens at once from the last known status and re-checks inside; only a first check waits.
+    const known = state.packageSetup.get(setupKey(p)) ?? packageSetupSettledStatus.get(setupKey(p));
+    if (known?.steps?.length) {
+      const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+      const build = await openPackageSetupChecklist({ label, status: known, refreshOnOpen: true, refresh: () => refreshPackageSetup(p), install: (step, accepted) => installPackageStep(p, step, accepted) });
+      if (build && selected()?.id === p.id) $('#act-package')?.click();
+      return;
+    }
     const status = await refreshPackageSetup(p);
     if (!status || selected()?.id !== p.id || selected()?.packaging?.platform !== p.packaging.platform) return;
     if (status.state === 'ready') return;
     if (status.state !== 'setup-required') throw new Error(status.reason ?? 'Package tools are unavailable');
+    // Without external terms there is nothing to install: the tools are the user's own, so explain the step and
+    // open the packager's plugin settings instead of starting a job that can only fail.
+    // A packager that lists its prerequisites gets the checklist dialog, like Desktop setup.
+    if (status.steps?.length) {
+      const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+      const build = await openPackageSetupChecklist({ label, status, refresh: () => refreshPackageSetup(p), install: (step, accepted) => installPackageStep(p, step, accepted) });
+      if (build && selected()?.id === p.id) $('#act-package')?.click();
+      return;
+    }
+    if (!status.termsUrl) {
+      const open = await ask({ title: 'Setup needed', message: status.reason ?? 'Configure the package tools in the plugin settings.', ok: 'Open plugin settings', cancel: 'Close' });
+      if (open) await openPackagerSettings(p.packaging.packager);
+      return;
+    }
     const acceptTerms = !!status.termsUrl;
     if (acceptTerms && !(await ask({ title: 'Install package tools?', message: 'Read and accept the external terms before installing package tools.', link: status.termsUrl, ok: 'Accept and install' }))) return;
     if (selected()?.id !== p.id || selected()?.packaging?.platform !== p.packaging.platform) return;
@@ -2661,7 +2749,11 @@ async function saveSettings(p, form, changedName) {
     const saving = settingsWriter.enqueue(p.id, previousManifest, m);
     p.manifest = settingsWriter.overlay(p.id, previousManifest);
     state.dirty = false;
-    await saving;
+    // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
+    renderDetail(true);
+    // A save that takes noticeable time shows the shared spinner on the changed dropdown until the saved state lands.
+    const busy = setTimeout(() => document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(changedName ?? '')}"])`)?.setAttribute('aria-busy', 'true'), 150);
+    try { await saving; } finally { clearTimeout(busy); }
     await loadProjects();
     renderSettingsStatus();
     return;
@@ -3144,6 +3236,52 @@ function item({ tone = 'accent', className = '', animationElapsed = null, title,
 }
 
 const jobState = job => job.cancelled ? 'cancelled' : job.state;
+/**
+ * Reconciles the job list with new markup, keyed by job id: unchanged parts stay the same elements, changed text is
+ * replaced in place, and a log follows new output only while it was already scrolled to its end. Returns the
+ * elements that are new (cards, or a card's replaced action buttons) so their handlers are wired once.
+ */
+function patchJobCards(list, markup) {
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  const next = [...template.content.children], wire = [];
+  const key = el => el.querySelector?.('details[data-job]')?.dataset.job ?? null;
+  const old = new Map([...list.children].map(el => [key(el), el]).filter(([k]) => k));
+  const swap = (a, b) => { a.replaceWith(b); wire.push(b); };
+  const kept = next.map(card => {
+    const previous = old.get(key(card));
+    if (!previous || previous.className !== card.className) {
+      wire.push(card);
+      const pre = card.querySelector('pre.log'); if (pre) requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
+      return card;
+    }
+    const main = [previous.querySelector('.main'), card.querySelector('.main')];
+    if (main[0].innerHTML !== main[1].innerHTML) swap(...main);
+    const aside = [previous.querySelector('.aside'), card.querySelector('.aside')];
+    const value = [aside[0].querySelector('.value'), aside[1].querySelector('.value')];
+    const pill = value.map(v => v?.querySelector('.state')?.outerHTML), x = value.map(v => v?.querySelector('[data-job-cancel]'));
+    if (pill[0] !== pill[1] || !!x[0] !== !!x[1]) swap(aside[0], aside[1]);
+    else {
+      // Same status: keep the cancel button element (and its hover); copy its state; update the duration text.
+      if (x[0] && x[1]) { x[0].disabled = x[1].disabled; x[0].dataset.tooltip = x[1].dataset.tooltip; }
+      const note = [aside[0].querySelector(':scope > .detail'), aside[1].querySelector(':scope > .detail')];
+      if (note[0] && note[1] && note[0].textContent !== note[1].textContent) note[0].textContent = note[1].textContent;
+    }
+    const pre = previous.querySelector('pre.log'), text = card.querySelector('pre.log')?.textContent ?? '';
+    if (pre && pre.textContent !== text) {
+      const following = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+      pre.textContent = text;
+      if (following) pre.scrollTop = pre.scrollHeight;
+    }
+    return previous;
+  });
+  if (!next.length) { list.innerHTML = markup; return { querySelectorAll: () => [] }; }
+  // Put the cards in order without moving the ones already in place.
+  kept.forEach((card, index) => { if (list.children[index] !== card) list.insertBefore(card, list.children[index] ?? null); });
+  while (list.children.length > kept.length) list.lastElementChild.remove();
+  return { querySelectorAll: selector => wire.flatMap(el => [...(el.matches(selector) ? [el] : []), ...el.querySelectorAll(selector)]) };
+}
+
 function renderJobs() {
   const list = $('#jobs');
   const visible = !$('#activity-jobs').hidden;
@@ -3158,31 +3296,33 @@ function renderJobs() {
   const jobs = allJobs.filter((j) => state.jobShow[jobState(j)]).slice(0, 12);
   const pill = { queued: 'busy', running: 'live', done: 'ok', failed: 'err', cancelled: 'neutral' };
   const tone = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err', cancelled: 'neutral' };
-  list.innerHTML = jobs.length ? jobs.map((j) => item({
+  const markup = jobs.length ? jobs.map((j) => item({
     tone: tone[jobState(j)],
     title: esc(j.title),
-    detail: j.error ? `<span class="${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}">${esc(j.error)}</span>` : '',
+    // One short line on the card; the whole message is the tooltip and the end of the output below.
+    detail: j.error ? `<span class="job-error ${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}" title="${esc(j.error)}">${esc(j.error)}</span>` : '',
     // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
-    value: `${['running', 'queued'].includes(j.state) ? `<button type="button" class="xrb-icon-button job-cancel" data-job-cancel="${j.id}" aria-label="Cancel ${esc(j.title)}" data-tooltip="${esc(j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled')}" ${j.cancellable && !j.cancelling ? '' : 'disabled'}>${iconSvg('close')}</button>` : ''}<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>`,
+    value: `<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>${['running', 'queued'].includes(j.state) ? `<button type="button" class="xrb-icon-button job-cancel" data-job-cancel="${j.id}" aria-label="Cancel ${esc(j.title)}" data-tooltip="${esc(j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled')}" ${j.cancellable && !j.cancelling ? '' : 'disabled'}>${iconSvg('close')}</button>` : ''}`,
     note: dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)),
     body: `<details ${j.id === state.openJob ? 'open' : ''} data-job="${j.id}"><summary>output</summary>
         <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
         <pre class="log">${esc((j.lines ?? []).slice(-200).join('\n'))}</pre></div></details>`,
   })).join('') : `<div class="empty-note">${allJobs.length ? 'No jobs match these filters.' : 'No jobs yet.'}</div>`;
+  // Update cards in place: output arrives many times a second, and rebuilding every card would reset hovers (the
+  // cancel X flickers), tooltips, and each log's scroll position.
+  const fresh = patchJobCards(list, markup);
   { const clear = $('#jobs-clear'), none = !allJobs.some((j) => ['done', 'failed', 'cancelled'].includes(j.state)); clear.hidden = false; clear.disabled = none; clear.setAttribute('aria-disabled', String(none)); }
   if (visible) list.scrollTop = atEnd ? list.scrollHeight : scroll;
   state.jobsScroll = visible ? list.scrollTop : scroll;
   state.jobsAtEnd = atEnd;
-  list.querySelectorAll('[data-job-cancel]').forEach((button) => button.addEventListener('click', action(async (event) => {
+  fresh.querySelectorAll('[data-job-cancel]').forEach((button) => button.addEventListener('click', action(async (event) => {
     event.stopPropagation();
     button.disabled = true;
     await api('POST', `/api/jobs/${button.dataset.jobCancel}/cancel`, {});
   })));
-  list.querySelectorAll('details').forEach((d) => {
+  fresh.querySelectorAll('details').forEach((d) => {
     d.addEventListener('toggle', () => { if (d.open) state.openJob = Number(d.dataset.job); });
     installJobLogCopy(d.querySelector('.job-copy'), () => readJobLog(location.origin, state.jobs.get(Number(d.dataset.job))));
-    const pre = d.querySelector('pre');
-    pre.scrollTop = pre.scrollHeight;
   });
 }
 
@@ -3567,6 +3707,35 @@ async function importPluginSample(plugin, sample) {
   await showPage('projects');
 }
 
+/**
+ * Installs one checklist step (its license already accepted in the checklist) as a setup job in the progress dialog.
+ * Resolves with fresh status once the job ended and its progress dialog was closed.
+ */
+async function installPackageStep(p, step, accepted = false) {
+  if (step.termsUrl && !accepted) return null;  // the checklist's license box gates Install
+  // The progress dialog opens at once; the server's admission checks take a moment before the job exists.
+  showProgressDialog('setup', null);
+  let job;
+  try { job = await api('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms: !!step.termsUrl && accepted, step: step.id }); }
+  catch (error) {
+    progressError = error.message; renderProgressDialog();
+    while ($('#job-progress').open) await new Promise(resolve => setTimeout(resolve, 300));
+    return refreshPackageSetup(p);
+  }
+  state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
+  // Closed while starting: the job still runs and the checklist returns when it ends (its progress stays in Jobs).
+  if ($('#job-progress').open && progressKind === 'setup' && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
+  const settled = () => ['done', 'failed', 'cancelled'].includes(state.jobs.get(job.id)?.state);
+  while (!settled() || $('#job-progress').open) await new Promise(resolve => setTimeout(resolve, 300));
+  return refreshPackageSetup(p);
+}
+/** Plugins page with the plugin that provides this packager selected. */
+async function openPackagerSettings(packager) {
+  await loadManagedPlugins();
+  const plugin = state.managedPlugins.find(item => item.packager && (item.name === packager || item.id.endsWith(`platform-${packager}`)));
+  if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
+  await showPage('plugins');
+}
 async function loadManagedPlugins() {
   const inventory = await api('GET', '/api/plugins/manage');
   state.managedPlugins = inventory.plugins;
@@ -4083,7 +4252,8 @@ async function finishPackageSetup(job) {
   }
   const status = await check;
   if (progressKind !== 'setup' || progressJobId !== job.id || !$('#job-progress').open) return;
-  if (job.state === 'done' && (!status || status.state === 'ready')) $('#job-progress').close();
+  // A single checklist step (result.step) succeeds on its own; the checklist it returns to shows what is still missing.
+  if (job.state === 'done' && (!status || status.state === 'ready' || job.result?.step)) $('#job-progress').close();
   else if (job.state === 'done') {
     progressError = status.reason ?? 'Package tools are not ready after setup.';
     renderProgressDialog();
@@ -4110,15 +4280,20 @@ function renderProgressDialog() {
     ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : 'Preparing the package…')
     : job?.state === 'failed' ? job.error || 'See job output below.'
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
+  // The subtitle shows two lines at most; its tooltip keeps the whole message.
+  $('#job-progress-message').title = $('#job-progress-message').textContent;
   const output = $('#job-progress-output');
   output.textContent = job?.lines?.length ? job.lines.slice(setup ? -200 : -20).join('\n')
     : progressError || 'Waiting for output…';
   output.scrollTop = output.scrollHeight;
-  $('#job-progress-view-job').disabled = !!progressError && !job;
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
-  cancel.hidden = !running || !job;
+  // Cancel is there from the first frame (disabled until the job exists and can be cancelled), so nothing jumps.
+  cancel.hidden = !running;
+  // While the job runs the bottom offers only Cancel (stop it); the corner X hides the dialog and the job keeps running.
+  // The corner X closes the dialog in every state; the bottom row keeps only actions (Cancel, Retry, Restart).
+  $('#job-progress-close').hidden = true;
   cancel.disabled = !job?.cancellable || !!job?.cancelling;
   if (job?.cancelBlocked) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
   $('#job-progress-actions').classList.toggle('is-building', running && !setup);
@@ -4187,10 +4362,6 @@ async function updateBoth() {
     onComplete: () => loadHost().then(() => renderDetail()).catch(report),
   });
 }
-$('#job-progress-view-job').addEventListener('click', () => {
-  $('#job-progress').close();
-  void openJobInActivity(progressJobId);
-});
 $('#job-progress-close').addEventListener('click', () => $('#job-progress').close());
 $('#job-progress-cancel').addEventListener('click', action(async () => {
   const job = state.jobs.get(progressJobId);
@@ -4207,7 +4378,7 @@ $('#job-progress-retry').addEventListener('click', () => {
     else $('#act-package-setup, #act-package')?.click();
   }
 });
-$('#job-progress').addEventListener('cancel', (event) => { if ($('#job-progress-actions').classList.contains('is-building')) event.preventDefault(); });
+$('#job-progress-x').addEventListener('click', () => $('#job-progress').close());
 $('#jobs-clear').addEventListener('click', action(async (e) => {
   e.preventDefault();
   if (e.currentTarget.disabled) return;
@@ -4317,8 +4488,10 @@ function connect() {
     if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => renderDetail()).catch(report);
   });
   on('job-line', ({ id, text }) => {
-    const j = state.jobs.get(id);
-    if (!j) return;
+    // A job's first lines can arrive before the request that started it returns: keep them for when it does.
+    let j = state.jobs.get(id);
+    if (!j) { j = { id, state: 'running', lines: [] }; state.jobs.set(id, j); }
+    if (!Array.isArray(j.lines)) j.lines = [];
     j.lines.push(text);
     if (j.lines.length > 2000) j.lines.splice(0, j.lines.length - 2000);
     renderJobsSoon();
@@ -4431,9 +4604,11 @@ function syncRunDock(p) {
   const m = p.manifest, running = projectRunning(p);
   const pending = running && (state.run?.phase === 'starting' || state.run?.phase === 'stopping');
   const busy = !!state.run && state.run.phase !== 'idle';
-  // Packaged headset apps and non-apps have no Run; the header still names the selected app.
-  const runnable = !!m && m.kind === 'app' && !(isHeadset(m) && m.platform) && choicesForSurface(p, 'display').length > 0;
-  const available = !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
+  // Non-apps have no Run; the header still names the selected app. A Build/Publish platform (a packaged headset) does
+  // not hide it: Start runs the Run tab's own choice.
+  const onRunChoice = choicesForSurface(p, 'display').includes(platformChoiceOf(m));
+  const runnable = !!m && m.kind === 'app' && choicesForSurface(p, 'display').length > 0;
+  const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
   btn.hidden = !running && !runnable;
   // Start/Stop like Hands: the label flips at once and the button is disabled while starting or stopping, never "...".
   btn.className = '';  // a bare play / stop icon, as on Hands (setRunButtonLabel styles it)
@@ -4459,5 +4634,12 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   const p = selected();
   if (!p) return;
   if (projectRunning(p)) return stopManagedRun();
+  // From Build or Publish the app runs what Run selects: switch to Run (restoring its platform) first.
+  if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest))) {
+    await selectProjectSurface(p, 'display');
+    const current = selected();
+    if (current?.id !== p.id) return;
+    return startProjectRun(current);
+  }
   return startProjectRun(p);
 }));

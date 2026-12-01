@@ -7,11 +7,11 @@ import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
   assert.deepEqual(rebuildPresentation(null),{
-    state:'running',title:'Rebuilding',message:'Building xrb-host…',output:'Waiting for build output…',running:true,succeeded:false,
+    state:'running',title:'Rebuilding',message:'Build xrb-host…',output:'Waiting for build output…',running:true,succeeded:false,
   });
   const lines=Array.from({length:25},(_,index)=>index===22?'plugin stereo-panel':`line ${index}`);
   const running=rebuildPresentation({id:4,state:'running',lines});
-  assert.equal(running.message,'Building stereo-panel…');
+  assert.equal(running.message,'Build stereo-panel…');
   assert.equal(running.output,lines.slice(-20).join('\n'));
   const done=rebuildPresentation({id:4,state:'done',lines:['ready']});
   assert.equal(done.state,'done');assert.equal(done.title,'Rebuilt');assert.equal(done.succeeded,true);
@@ -24,11 +24,11 @@ test('rebuild presentation has stable running, success and failure states',()=>{
 test('update presentation follows its steps and reports Git refusals and the result',()=>{
   assert.deepEqual(UPDATE_STEPS.map(step=>step.title),['Check','Fetch','LFS','Pull','Dependencies','Rebuild']);
   const start=rebuildPresentation({kind:'update',state:'running',lines:[]});
-  assert.equal(start.title,'Updating');assert.equal(start.step,'check');assert.equal(start.message,'Step 1 of 6, Check: Checking the core and the workspace…');
+  assert.equal(start.title,'Updating');assert.equal(start.step,'check');assert.equal(start.message,'Check core and workspace… (1/6)');
   const lfs=rebuildPresentation({id:7,kind:'update',state:'running',lines:['step check','step fetch','step lfs','Downloading LFS objects: 40% (2/5)']});
-  assert.equal(lfs.step,'lfs');assert.equal(lfs.message,'Step 3 of 6, LFS: Downloading required LFS files…');assert.match(lfs.output,/40% \(2\/5\)/);
+  assert.equal(lfs.step,'lfs');assert.equal(lfs.message,'Download LFS files… (3/6)');assert.match(lfs.output,/40% \(2\/5\)/);
   const plugin=rebuildPresentation({id:7,kind:'update',state:'running',lines:['step rebuild','plugin tracker']});
-  assert.equal(plugin.message,'Step 6 of 6, Rebuild: Rebuilding tracker…');
+  assert.equal(plugin.message,'Rebuild tracker… (6/6)');
   const refused=rebuildPresentation({id:7,kind:'update',state:'failed',error:'Pull: Incoming source changes would overwrite local work in a.txt; preserve or reconcile that file and retry Update.',lines:['step check','step fetch','step lfs','step pull','error: Your local changes would be overwritten']});
   assert.equal(refused.title,'Update needs attention');assert.equal(refused.step,'pull');assert.match(refused.message,/a\.txt; preserve or reconcile/);assert.match(refused.output,/would be overwritten/);assert.equal(refused.succeeded,false);
   const recovery=rebuildPresentation({kind:'update',state:'failed',result:{repositories:[{role:'core',state:'failed'}]},lines:['failed']});

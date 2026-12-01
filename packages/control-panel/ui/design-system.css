@@ -2,7 +2,7 @@
    Shared visual primitives for the control panel and workspace tools. Product modules own only
    their content layout; typography, application chrome, controls and surfaces live here. */
 :root, :host {
-  --field-hover-line: color-mix(in srgb, var(--muted) 45%, var(--line));
+  --field-hover-line: var(--muted);
   --bg: #f4f6f9; --surface: #ffffff; --surface-2: #edf0f5; --fg: #1a2230; --muted: #5b6677; --line: #d7dce5;
   --accent: #2c58cf; --accent-soft: #e5ebfb; --chart-violet: #8054b7; --test: #3b7a20; --test-soft: #e5f1de;
   --ok: #23724a; --ok-soft: #dff1e6; --warn: #9a6200; --warn-soft: #fbefd6; --rebuild: #7a45c9; --rebuild-soft: #eee7fa; --update: #0b7285; --update-soft: #daf1f4; --err: #b0261d; --err-soft: #fbe3e0;
@@ -171,6 +171,8 @@ button { --fill: var(--surface-2); --edge: color-mix(in srgb, var(--muted) 45%, 
 button:hover:not(:disabled) { background: color-mix(in srgb, var(--tint) 12%, var(--fill)); border-color: var(--tint-edge); }
 button:active:not(:disabled, .icon-btn) { background: color-mix(in srgb, var(--tint) 22%, var(--fill)); border-color: var(--tint-edge); }
 button:focus-visible, input:focus, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A clicked checkbox or radio shows no ring; keyboard focus still does. */
+input:is([type="checkbox"], [type="radio"]):focus:not(:focus-visible) { outline: none; }
 button:disabled { opacity: .4; cursor: default; }
 .action-button.launching, .action-button.launching:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line); color: var(--muted); }
 button.primary, button.danger, button.danger-solid { --ink: var(--on-accent); --tint: var(--fg); --tint-edge: color-mix(in srgb, var(--fg) 45%, var(--fill)); font-weight: 600; }
@@ -190,7 +192,10 @@ button.action-button { min-width: var(--action-button-w); height: 34px; padding:
 input, select { font: inherit; font-size: .9rem; color: var(--fg); background: var(--surface-2); border: 1px solid transparent; border-radius: 6px; padding: 7px 10px; width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
 input:hover, select:hover, .xrb-number-control:hover input:not(:disabled) { border-color: var(--field-hover-line); }
-input:disabled, select:disabled, input:read-only[aria-disabled="true"] { color: var(--muted); -webkit-text-fill-color: var(--muted); opacity: .5; cursor: default; border-color: transparent; }
+/* One disabled look for every field: text inputs, selects and the panel dropdown fade the same way. */
+input:disabled, select:disabled, textarea:disabled, input:read-only[aria-disabled="true"], .dropdown-btn:disabled { color: var(--fg); -webkit-text-fill-color: var(--fg); opacity: .4; cursor: default; border-color: transparent; }
+/* A locked group disables every control inside without changing layout. */
+fieldset.xrb-locked-group { display: contents; }
 select { appearance: none; cursor: pointer; padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
 input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--err); }
 select:focus-visible { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -245,8 +250,8 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
 .xrb-toggle-pill input { width: 13px; height: 13px; border-radius: 3px; }
 .xrb-toggle-pill:has(input:checked) { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.xrb-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--accent); }
-.xrb-toggle-pill:hover:not(:has(input:disabled)) input { border-color: var(--accent); }
+.xrb-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--field-hover-line); }
+.xrb-toggle-pill:hover:not(:has(input:disabled)) input:not(:checked) { border-color: var(--field-hover-line); }
 .xrb-toggle-pill:has(input:disabled) { color: var(--muted); background: var(--surface-2); border-color: var(--line); opacity: .5; cursor: default; }
 input.xrb-range { --range-fill-color: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); min-width: 0; width: 100%; height: 16px; margin: 0; padding: 0; appearance: none; border: 0; background: transparent; }
 input.xrb-range:hover { border-color: transparent; }
@@ -268,6 +273,7 @@ input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border
 .xrb-spinner.xrb-spinner-accent { color: var(--accent); }
 .xrb-filter-group { display: inline-flex; gap: 4px; }
 button.xrb-filter-chip { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; --fill: transparent; --edge: var(--line); color: var(--fg); font: 600 .74rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--field-hover-line); }
 button.xrb-filter-chip[aria-pressed="false"] { opacity: .45; }
 button.xrb-filter-chip[aria-pressed="false"] .xrb-filter-count { text-decoration: line-through; }
 .xrb-filter-indicator { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--muted); }
@@ -369,9 +375,16 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .dropdown-btn[aria-invalid="true"] { border-color: var(--err); }
 .dropdown-btn[aria-expanded="true"], .dropdown-btn:focus-visible { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .dropdown-btn[aria-expanded="true"]::after { border-color: var(--accent); transform: translateY(-30%) rotate(225deg); }
-.dropdown:has(select[aria-busy="true"]) .dropdown-btn { padding-right: 56px; }
-.dropdown:has(select[aria-busy="true"]) .dropdown-btn::before { content: ""; position: absolute; top: 50%; right: 34px; width: 12px; height: 12px; margin-top: -6px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn, .dropdown[aria-busy="true"] .dropdown-btn { padding-right: 56px; }
+.dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 50%; right: 34px; width: 12px; height: 12px; margin-top: -6px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
 @keyframes xrb-spin { to { transform: rotate(360deg); } }
+/* An icon button whose action is running (Refresh while checking) spins its icon. */
+.xrb-icon-button[aria-busy="true"] svg { animation: xrb-spin .9s linear infinite; }
+/* A setup dialog's corner action sits in the top corner like the Hands dialog's close X, not centred on the title block. */
+.xrb-dialog .xrb-progress-status > .xrb-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
+/* Several corner actions (Refresh, then the close X) sit together in that same top corner. */
+.xrb-dialog .xrb-progress-status > .xrb-dialog-corner-actions { display: flex; gap: 4px; margin: -7px -6px 0 auto; align-self: flex-start; }
+.xrb-dialog-corner-actions > button.xrb-dialog-close { margin: 0; }
 .dropdown-list { width: max-content; padding: 4px; max-height: 260px; overflow-y: auto; }
 .dropdown-list [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; max-width: 100%; padding-right: 8px; font-size: .9rem; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 /* Semantic status dot inside dropdown options and the closed button (data-marks: ok, warn, err). */
@@ -388,6 +401,9 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .dropdown-list [role="option"][aria-selected="true"] { color: var(--accent); }
 .dropdown-list [role="option"][aria-selected="true"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 .dropdown-list [role="option"]:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+/* Unavailable options (label ending in "(unavailable)" or listed as disabled) keep their state but cannot change. */
+.dropdown-list [role="option"]:disabled, .dropdown-list [role="option"]:disabled:hover { background: transparent; color: var(--muted); opacity: .55; cursor: default; }
+.dropdown-list.multi [role="option"]:disabled[aria-selected="true"]::before { background: var(--muted); border-color: var(--muted); }
 .dropdown-list.multi [role="option"] { position: relative; justify-content: flex-start; gap: 10px; }
 .dropdown-list.multi [role="option"]::before { content: ""; box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--muted) 45%, var(--line)); border-radius: 4px; background: var(--surface); }
 .dropdown-list.multi [role="option"][aria-selected="true"]::before { background: var(--accent); border-color: var(--accent); }
@@ -527,7 +543,6 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 .xrb-setup-checks .xrb-setup-step:first-child { padding-top: 0; }
 .xrb-setup-checks .xrb-setup-label { color: var(--muted); font-size: .78rem; font-weight: 400; }
 .xrb-setup-checks .xrb-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
-[data-desktop-setup] .xrb-dialog-actions { margin-top: 8px; }
 .xrb-key-value-list dt { color: var(--muted); }
 .xrb-key-value-list dd { min-width: 0; margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .checker { background-color: var(--surface-2); background-image: linear-gradient(45deg, var(--line) 25%, transparent 25%), linear-gradient(-45deg, var(--line) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--line) 75%), linear-gradient(-45deg, transparent 75%, var(--line) 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; }
@@ -604,6 +619,10 @@ button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible 
 .item .detail { font-size: .76rem; color: var(--muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .item .aside { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
 .item .value { font-weight: 600; }
+.item .job-error { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
+/* A job's status pill and its Cancel X share one line; the X sits right of the pill instead of on a row of its own. */
+.item .value:has(.job-cancel) { display: flex; align-items: center; gap: 4px; }
+.item .value .job-cancel { width: 24px; height: 24px; min-width: 24px; margin-right: -6px; }
 .item .xrb-icon-button:hover:not(:disabled), .item .xrb-icon-button:focus-visible { background: var(--surface); color: var(--fg); outline: none; }
 .item .body { grid-column: 2 / -1; margin-top: 6px; min-width: 0; }
 .item details { position: relative; }
@@ -614,6 +633,19 @@ dialog { background: var(--surface); color: var(--fg); border: 1px solid var(--l
 dialog::backdrop { background: var(--scrim); }
 dialog:focus, dialog:focus-visible, dialog.xrb-dialog:focus, dialog.xrb-dialog:focus-visible { outline: none; }
 dialog.xrb-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: 24px 26px; border: 0; outline: none; }
+/* One template for every progress and setup dialog: header, body and actions in a column, always the same gap apart.
+   Parts carry no margins of their own, so no dialog's spacing can drift from the others. */
+dialog.xrb-progress-dialog[open] { display: flex; flex-direction: column; gap: var(--xrb-dialog-gap, 20px); }
+dialog.xrb-progress-dialog > .xrb-stack { gap: var(--xrb-dialog-gap, 20px); }
+/* No dialog ever scrolls sideways: long paths wrap anywhere. The subtitle stays a short summary (two lines at most;
+   the full text is its tooltip and the job log below). */
+dialog.xrb-progress-dialog { overflow-x: hidden; }
+dialog.xrb-progress-dialog :is(.xrb-progress-status > div, .xrb-copy-block, .log, .xrb-setup-list) { min-width: 0; }
+.xrb-progress-status p { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* Update's result lists one short line per repository plus the next step. */
+.xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
+dialog.xrb-progress-dialog .log { overflow-wrap: anywhere; }
+dialog.xrb-progress-dialog .xrb-dialog-actions { margin-top: 0; }
 dialog.xrb-progress-dialog:focus, dialog.xrb-progress-dialog:focus-visible { outline: none; }
 .xrb-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .xrb-dialog-header h1, .xrb-dialog-header h2, .xrb-dialog-header h3 { margin: 0; }
@@ -635,7 +667,7 @@ button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outlin
 .xrb-progress-status h3, .xrb-progress-status p { margin: 0; }
 .xrb-progress-status p { margin-top: 4px; }
 .xrb-progress-spinner { width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: xrb-spin .8s linear infinite; }
-.xrb-progress-dialog .ask-buttons { margin-top: 20px; }
+.xrb-progress-dialog .ask-buttons { margin-top: 0; }
 /* A page still loading shows the same card as Restarting, centred, without blocking the page behind it. */
 .xrb-loading-card { position: fixed; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(430px, calc(100vw - 32px)); padding: 24px 26px; border-radius: 10px; background: var(--surface); color: var(--fg); box-shadow: 0 14px 40px rgba(0, 0, 0, .25); }
 .xrb-loading-card[hidden] { display: none; }
@@ -643,9 +675,8 @@ button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outlin
 [data-page-shell-pending] > .xrb-app-bar > :not(.xrb-brand) { visibility: hidden !important; pointer-events: none; }
 dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, calc(100vw - 32px)); }
 .xrb-rebuild-dialog .xrb-progress-status, .xrb-job-progress-dialog .xrb-progress-status { min-height: 64px; }
-.xrb-rebuild-dialog > .log, .xrb-job-progress-dialog > .log { margin-top: 20px; height: min(33vh, 280px); max-height: none; }
+.xrb-rebuild-dialog > .log, .xrb-job-progress-dialog > .log { height: min(33vh, 280px); max-height: none; }
 /* The job log keeps one fixed height while output streams in, so the dialog never grows with it. */
-.xrb-rebuild-dialog > .xrb-copy-block { margin-top: 20px; }
 .xrb-rebuild-dialog > .xrb-copy-block > .log, .xrb-job-progress-dialog > .xrb-copy-block > .log { height: min(33vh, 280px); max-height: none; border: 0; outline: none; }
 .xrb-rebuild-dialog > .xrb-copy-block:has(> .log[hidden]) { min-height: 36px; }
 /* Centred on the title and description, raised slightly so it reads level with the title block. */
@@ -692,3 +723,10 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-tab-drag-ghost::after, .xrb-tab-drag-ghost .xrb-tab-indicator { display: none; }
 /* One drop line, centred in the gap where the dragged tab will land (placed by tab-reorder.js). */
 .xrb-tab-drop-line { position: absolute; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 2; }
+/* A checklist step's license acceptance: an ordinary check row whose label is clickable beside its box. */
+.xrb-setup-terms { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.xrb-setup-terms input { flex: none; margin: 0; }
+/* Detail and acceptance share one line: the detail wraps, the acceptance stays whole on the right. */
+.xrb-setup-heading:has(> .xrb-setup-checks .xrb-setup-terms) { flex-wrap: nowrap; align-items: flex-start; }
+.xrb-setup-heading:has(> .xrb-setup-checks .xrb-setup-terms) > .xrb-help { flex: 1; min-width: 0; }
+.xrb-setup-heading > .xrb-setup-checks:has(.xrb-setup-terms) { flex: none; white-space: nowrap; }

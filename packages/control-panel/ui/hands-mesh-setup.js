@@ -41,14 +41,15 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
       <span class="xrb-spinner xrb-spinner-accent xrb-progress-running"></span>
       <span class="xrb-progress-check">${iconSvg('check-circle')}</span>
       <span class="xrb-progress-error">${iconSvg('error-circle')}</span>
-    </span><div><h3 id="hands-mesh-setup-title">Install prerequisites</h3><p class="muted" data-setup-message role="status">Reading the setup plan…</p></div></div>
+    </span><div><h3 id="hands-mesh-setup-title">Install prerequisites</h3><p class="muted" data-setup-message role="status">Reading the setup plan…</p></div>
+      <button type="button" data-setup-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
     <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
     <div class="hands-mesh-setup-file" data-setup-file hidden><span class="xrb-field-label" data-setup-file-label></span>
       <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
       <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
       <input type="file" data-setup-file-input hidden></div>
     <div class="row ask-buttons"><span class="spacer"></span>
-      <button type="button" class="action-button" data-setup-cancel>Cancel</button>
+      <button type="button" class="action-button" data-setup-cancel hidden>Cancel</button>
       <button type="button" class="action-button primary" data-setup-install disabled>Install</button></div>`;
     doc.body.append(dialog);
     const status = dialog.querySelector('.xrb-progress-status-icon'), message = dialog.querySelector('[data-setup-message]');
@@ -78,7 +79,11 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
       cancelling = true; cancel.disabled = true; message.textContent = `Cancelling ${label}…`;
       try { await post('/api/hands/postprocessing/setup/cancel', {}); } catch { cancelling = false; cancel.disabled = false; }
     });
-    dialog.addEventListener('cancel', event => { if (running) event.preventDefault(); else finish(); });
+    // Same rule as every job dialog: the corner X and Escape only hide it (a running install keeps going and stays in
+    // Jobs); the bottom button reads Cancel only while a job runs, and stops it.
+    const hide = () => { if (dialog.open) dialog.close(); dialog.remove(); resolve(done); };
+    dialog.querySelector('[data-setup-x]').addEventListener('click', hide);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); hide(); });
     state('idle');
     (async () => {
       try {
@@ -101,6 +106,7 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
     install.addEventListener('click', async () => {
       if (!plan || running) return;
       running = true; install.hidden = true; fileInput.disabled = choose.disabled = true; state('running');
+      cancel.hidden = false; cancel.classList.remove('primary');
       let stepLine = '', stepStarted = Date.now();
       message.textContent = `Installing ${label}…`; output.textContent = 'Starting…';
       try {
@@ -137,7 +143,7 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
       }
       const again = !install.hidden;
       running = false; cancelling = false; cancel.disabled = false;
-      cancel.textContent = again ? 'Cancel' : 'Close'; cancel.classList.toggle('primary', !again);
+      cancel.hidden = true;
     });
     dialog.showModal();
   });

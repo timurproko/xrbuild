@@ -6,7 +6,8 @@ import {pathToFileURL} from 'node:url';
 import {contextPaths,inside,locked,read,writable} from './ownership.mjs';
 import {identityErrors,versionCode} from './identity.mjs';
 import {signingDir,signingKey,redacting} from './signing.mjs';
-import {loadToolchain,toolchainDescriptor} from './toolchain.mjs';
+import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
+import {installAndroidSdk,installGradle,installJdk,installLibrary} from './install.mjs';
 import {buildApk} from './mobile-build.mjs';
 import {verifyApkAssets} from './apk-assets.mjs';
 export function launcherRoute(value){
@@ -18,7 +19,7 @@ export function launcherRoute(value){
 export async function serveIcon(icon){
  const server=http.createServer((req,res)=>{if(req.method!=='GET'||req.url!=='/icon.png'){res.writeHead(404).end();return;}res.writeHead(200,{'content-type':'image/png','cache-control':'no-store'}).end(icon);});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
- return{url:`http://127.0.0.1:${server.address().port}/icon.png`,close:()=>new Promise((resolve,reject)=>{server.close(e=>e?reject(e):resolve());server.closeIdleConnections();})};
+ return{url:`http://127.0.0.1:${server.address().port}/icon.png`,close:()=>new Promise((resolve,reject)=>{server.close(e=>e?reject(e):resolve());/* a keep-alive client would otherwise hold close() open forever */server.closeAllConnections();})};
 }
 export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
@@ -26,8 +27,8 @@ export async function createPackager(context,dependencies={}){
   name:'headset',label:'Headset',target:'webxr',needs:{built:true,source:true},
   identityFields:[{key:'id',label:'Package ID',kind:'text',required:true,fixed:true,hidden:true,deriveStyle:'package',prefix:'com.xrbuild.',hint:'Updates require the same package ID and signing key'},{key:'title',label:'Title',kind:'text',required:true},{key:'version',label:'Version',kind:'version',required:true}],
   validate:identityErrors,
-  async setupStatus(){try{await toolchainDescriptor(context);return{state:'ready'};}catch{return{state:'setup-required',reason:'Explicitly provision and review the user-owned headset toolchain. Existing signing identity is also required for each app.'};}},
-  async setup(o){if(!o.acceptTerms)throw Error('Review the external toolchain licenses before setup');await toolchainDescriptor(context);o.log('Configured headset toolchain verified; no tools or keys installed');},
+  async setupStatus(){const steps=await toolchainSteps(context);if(steps.every(step=>step.state==='ready'))return{state:'ready',steps};{return{state:'setup-required',steps,reason:'Headset builds need your own reviewed Android toolchain. Add toolchain.json to config/plugins/platform-headset, then turn on Reviewed toolchain configured in Plugins → Headset.'};}},
+  async setup(o){if(o.step==='library'){if(!o.acceptTerms)throw Error('Accept the packaging library license before installing');await installLibrary(context,{log:o.log,signal:o.signal,buildApk,serveIcon,saveConfig:async values=>{const file=context.config.file;let current={};try{current=JSON.parse(await fs.readFile(file,'utf8'));}catch{}await fs.writeFile(file,JSON.stringify({...current,...values},null,2)+'\n');Object.assign(context.config.values,values);}});return;}if(o.step==='gradle'){if(!o.acceptTerms)throw Error('Accept the Gradle license before installing');await installGradle(context,{log:o.log,signal:o.signal});return;}if(o.step==='android-sdk'){if(!o.acceptTerms)throw Error('Accept the Android SDK license before installing');await installAndroidSdk(context,{log:o.log,signal:o.signal});return;}if(o.step==='jdk'){if(!o.acceptTerms)throw Error('Accept the JDK license before installing');await installJdk(context,{log:o.log,signal:o.signal});return;}if(!o.acceptTerms)throw Error('Review the external toolchain licenses before setup');await toolchainDescriptor(context);o.log('Configured headset toolchain verified; no tools or keys installed');},
   async prepare(o){
    if(!o.built||!o.source)throw Error('Headset requires pipeline-verified built and source trees');
    const {identity,launchUrl,iconColor}=o.project;
@@ -41,7 +42,7 @@ export async function createPackager(context,dependencies={}){
    // toolchain paths, source options, command, or callback accepting caller-controlled arguments.
    const defaultIcon=o.built.files['app-icon.png']?null:(await import(pathToFileURL(path.join(paths.core,'packages/app-icon/src/icon.ts')).href)).defaultIcon(512,iconColor);
    const work=path.join(out,'.headset-work',id,'g-'+randomUUID());
-   return{packageHeadset:{reads:[toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
+   return{packageHeadset:{reads:[toolchain.root,toolchain.jdkPath,toolchain.sdkPath,toolchain.gradleCommand,toolchain.gradleReadOnlyCache,key.keystore,secretFile].filter(Boolean),locks:[lock],subprocesses:true,
     async run(){return redacting(key.password,()=>locked(lock,async()=>{
      if(!(await read(key.keystore,8*1024*1024)).equals(keyBefore)||!(await read(secretFile)).equals(secretBefore))throw Error('Headset signing identity changed before build');
      await fs.mkdir(path.dirname(work),{recursive:true});await fs.mkdir(work);

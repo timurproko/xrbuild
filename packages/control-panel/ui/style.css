@@ -36,7 +36,7 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .proj { display: grid; grid-template-columns: 4px 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 8px 12px 8px 0; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 /* The stripe shows only a colour the developer set (right-click menu), at full strength. */
 .proj .stripe { align-self: stretch; margin: -8px 0; background: transparent; }
-.proj:hover:not(.selected) { border-color: var(--muted); }
+.proj:hover:not(.selected) { border-color: var(--field-hover-line); }
 /* Inset: an outer ring would stick out beside the sticky column label when the list scrolls. */
 /* Selected: a soft accent fill and one accent border (no extra ring). */
 .proj.selected { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); background: var(--accent-soft); box-shadow: none; }
@@ -81,7 +81,7 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-hero .hero-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
-.project-surface-content[data-locked-by-run] { opacity: .5; }
+/* Locked content disables each control (fieldset) so it matches every other disabled field; no extra fade. */
 .project-hero-bare { display: flex; align-items: center; min-height: 28px; }
 .project-notices { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .project-actions { display: flex; align-items: center; justify-content: flex-start; gap: 12px; flex-wrap: wrap; }
@@ -416,7 +416,8 @@ dialog.ask .log { max-height: 200px; }
 .hands-adjust-dialog[open] { display: flex; }
 .hands-adjust-dialog .hands-adjust-body { display: flex; flex-direction: column; height: min(46vh, 420px); min-height: 0; margin: 8px -20px -20px 0; }
 .hands-adjust-dialog .hands-adjustment-tabs { flex: none; margin: 12px 20px 0 0; padding-inline: 0; }
-.hands-adjust-dialog #hands-adjust-root { flex: 1; min-height: 0; overflow: hidden auto; padding: 16px 20px 20px 0; }
+/* 6px of inline room keeps focus rings (2px ring, 2px offset, antialiasing) inside the scroll clip; the negative margin keeps alignment. */
+.hands-adjust-dialog #hands-adjust-root { flex: 1; min-height: 0; overflow: hidden auto; margin-left: -6px; padding: 16px 20px 20px 6px; }
 /* The dialog adjusts the preset's existing mesh layer; adding or removing layers stays on the Hands page. */
 /* Loading: one spinner where the content goes, the content revealed whole once every value is in. */
 .hands-adjust-dialog .hands-adjust-body { position: relative; }

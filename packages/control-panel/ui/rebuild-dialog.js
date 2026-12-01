@@ -52,12 +52,12 @@ export function updateTooltip(status, now = Date.now()) {
 
 /** Update steps, in order, as announced by `step <id>` job lines. */
 export const UPDATE_STEPS = Object.freeze([
-  Object.freeze({id: 'check', title: 'Check', message: 'Checking the core and the workspace'}),
-  Object.freeze({id: 'fetch', title: 'Fetch', message: 'Discovering and fetching each origin default branch'}),
-  Object.freeze({id: 'lfs', title: 'LFS', message: 'Downloading required LFS files'}),
-  Object.freeze({id: 'pull', title: 'Pull', message: 'Fast-forwarding to the fetched commit'}),
-  Object.freeze({id: 'setup', title: 'Dependencies', message: 'Preparing pinned public core dependencies'}),
-  Object.freeze({id: 'rebuild', title: 'Rebuild', message: 'Rebuilding'}),
+  Object.freeze({id: 'check', title: 'Check', message: 'Check core and workspace'}),
+  Object.freeze({id: 'fetch', title: 'Fetch', message: 'Fetch latest changes'}),
+  Object.freeze({id: 'lfs', title: 'LFS', message: 'Download LFS files'}),
+  Object.freeze({id: 'pull', title: 'Pull', message: 'Apply latest changes'}),
+  Object.freeze({id: 'setup', title: 'Dependencies', message: 'Install core dependencies'}),
+  Object.freeze({id: 'rebuild', title: 'Rebuild', message: 'Rebuild'}),
 ]);
 
 function updatePresentation(job, error, running, failed, phase) {
@@ -65,7 +65,7 @@ function updatePresentation(job, error, running, failed, phase) {
   const latest = job?.step ?? [...(job?.lines ?? [])].reverse().find((line) => line.startsWith('step '))?.slice('step '.length);
   const at = Math.max(0, UPDATE_STEPS.findIndex((step) => step.id === latest)), step = UPDATE_STEPS[at];
   const result = job?.result, upToDate = result?.state === 'up-to-date';
-  const doing = step.id === 'rebuild' ? `Rebuilding ${phase ? phase.slice('plugin '.length) : 'plugins'}` : step.message;
+  const doing = step.id === 'rebuild' ? `Rebuild ${phase ? phase.slice('plugin '.length) : 'plugins'}` : step.message;
   // Also handle an older server process that has just pulled this UI: never replay its full-hash summary.
   const repositoryLines = result?.repositoryLines ?? result?.repositories?.map(repo => {
     const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
@@ -80,7 +80,7 @@ function updatePresentation(job, error, running, failed, phase) {
   return {
     step: step.id,
     title: running ? 'Updating' : error ? 'Update needs attention' : result?.title || legacyTitle || (failed ? 'Update needs attention' : result?.restartRequired ? 'Updated, restart needed' : upToDate ? 'Already up to date' : 'Updated'),
-    message: error || (running ? `Step ${at + 1} of ${UPDATE_STEPS.length}, ${step.title}: ${doing}…`
+    message: error || (running ? `${doing}… (${at + 1}/${UPDATE_STEPS.length})`
       : repositoryLines?.length ? [...repositoryLines, ...(nextAction ? [nextAction] : [])].join('\n')
       : result?.summary || job?.error || (failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
   };
@@ -99,6 +99,14 @@ export function restartsOnClose(job) {
 /** A successful Update that changed loaded code restarts the panel by itself; failures keep the dialog readable. */
 export function autoRestartsAfter(job) {
   return job?.kind === 'update' && job.state === 'done' && job.result?.restartRequired === true;
+}
+
+/** A `Rebuild: <step>` job line as the dialog's short status: "Prepare application components…", or "Rebuild tracker…" for a plugin key. */
+function rebuildStepText(line) {
+  if (!line) return '';
+  const text = line.slice('Rebuild:'.length).trim().replace(/…$/u, '');
+  if (!text) return '';
+  return /\s/u.test(text) ? `${text[0].toUpperCase()}${text.slice(1)}…` : `Rebuild ${text}…`;
 }
 
 export function rebuildPresentation(job, error = '') {
@@ -128,7 +136,7 @@ export function rebuildPresentation(job, error = '') {
     state: running ? 'running' : failed ? 'failed' : 'done',
     title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
-      ? [...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:')) || `Building ${phase ? phase.slice('plugin '.length) : 'xrb-host'}…`
+      ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'xrb-host'}…`
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
     output: job?.lines?.length ? job.lines.slice(-20).join('\n')
       : error ? error : 'Waiting for build output…',
@@ -153,7 +161,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     <span class="xrb-progress-check">${iconSvg('check-circle')}</span>
     <span class="xrb-progress-error">${iconSvg('error-circle')}</span>
   </span><div><h3 id="${idPrefix}-rebuilding-title" data-xrb-rebuild-title>Rebuilding</h3>
-    <p id="${idPrefix}-rebuilding-message" class="muted" data-xrb-rebuild-message role="status">Starting update…</p></div></div>
+    <p id="${idPrefix}-rebuilding-message" class="muted" data-xrb-rebuild-message role="status">Starting update…</p></div>
+    <button type="button" data-xrb-rebuild-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
   <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-xrb-rebuild-copy aria-label="Copy job log">${iconSvg('copy')}</button>
     <pre class="log" data-xrb-rebuild-output aria-label="Build output">Waiting for build output…</pre></div>
   <div class="row ask-buttons is-building" data-xrb-rebuild-actions><label class="toggle"><input type="checkbox" data-xrb-rebuild-autoclose> Autoclose on finish</label><span class="spacer"></span>
@@ -196,7 +205,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   autoclose.checked = storedAutoclose(storage);
   autoclose.addEventListener('change', () => saveAutoclose(storage, autoclose.checked));
   close.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('cancel', (event) => { if (actions.classList.contains('is-building')) event.preventDefault(); });
+  // The corner X (and Escape) only hides the dialog: the job keeps running and stays in Jobs.
+  dialog.querySelector('[data-xrb-rebuild-x]').addEventListener('click', () => dialog.close());
   container.append(dialog);
 
   const controller = {
@@ -217,13 +227,15 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (cancelError || !keepHeader) message.textContent = cancelError || presentation.message;
       message.style.whiteSpace = job?.kind === 'update' ? 'pre-line' : '';
       copyBlock.hidden = output.hidden = !!presentation.outputHidden;
+      message.title = message.textContent;
       output.textContent = presentation.output;
       output.scrollTop = output.scrollHeight;
       actions.classList.toggle('is-building', presentation.running);
       restartOnClose = !presentation.running && restartsOnClose(job) && !!recovery.restart;
       if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
       restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
-      close.hidden = presentation.running;
+      // The corner X closes the dialog in every state; the bottom row keeps only actions (Cancel, Retry, Restart).
+      close.hidden = true;
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
       const cancellable = presentation.running && cancellableJob(job) && !!job?.id && !!recovery.cancel;
