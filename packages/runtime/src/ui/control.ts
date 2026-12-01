@@ -168,6 +168,11 @@ export abstract class Control extends THREE.Group {
   }
 }
 
+/** A held pinch survives this long reading as open (tracking drops a far or turned pinch for a moment), seconds. */
+export const PINCH_RELEASE_GRACE = 0.15;
+/** Handle pinches engage before the fingers reach the part: around a point this far in front of it, within this radius (metres). */
+export const PINCH_REACH_AHEAD = 0.02, PINCH_RADIUS = 0.08;
+
 /** The touch cursor: a ring on a surface under the hovering fingertip, tightening as it nears. */
 export function touchCursor(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
   const m = styleMesh(new THREE.Mesh(

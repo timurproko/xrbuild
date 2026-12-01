@@ -40,7 +40,7 @@ import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, 
 import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readJson, sendJson, type EventHub } from './http.ts';
-import { JobFailure, JobRefused, JobRunner, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
+import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
@@ -672,6 +672,20 @@ export class Panel {
     await this.onPluginSourcesChanged();
   }
 
+  /**
+   * A Run being prepared can be cancelled: its current build step stops, and whatever it already started (dev server,
+   * host or preview) is stopped too, so a cancelled Run never ends up running.
+   */
+  private async cancellableLaunch<T>(ctx: JobContext, launch: () => Promise<T>): Promise<T> {
+    const stop = () => { this.previewProjection = null; void this.runner.stop().catch(() => {}); };
+    ctx.signal?.addEventListener('abort', stop, { once: true });
+    try {
+      const result = await launch();
+      throwIfJobCancelled(ctx);
+      return result;
+    } finally { ctx.signal?.removeEventListener('abort', stop); }
+  }
+
   private startJob(...args: Parameters<JobRunner['start']>): Job {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
@@ -1225,6 +1239,7 @@ export class Panel {
     if (!status.supported || !status.steps.some(step => step.action === body.action && step.state === 'missing')) throw new HttpError(409, 'This desktop setup step is unavailable or already ready');
     const job = this.startJob('desktop-setup', null, body.action === 'toolchain' ? 'install desktop build tools' : 'install core native libraries', ctx => this.desktopSetup.install(body.action, body.revision, body.confirm, ctx));
     job.setupAction = body.action === 'toolchain' ? 'toolchain' : 'native-deps';
+    publishCancelState(job);
     return job;
   }
 
@@ -1836,7 +1851,7 @@ export class Panel {
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
   async preview(p: Project, mode: RunMode, flat: boolean | undefined, token: string, options: { fullscreen?: boolean; monitor?: number; clientPort: number }, prepared?: JobContext): Promise<string | Job> {
     if (!prepared && await this.preparationNeeded())
-      return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, async ctx => ({ url: await this.preview(p, mode, flat, token, options, ctx) }));
+      return this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, flat, token, options, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
     await this.synchronizePluginServices(true);
     this.refuseIfLaunchBlocked(p, this.launchState(p));
@@ -1950,10 +1965,10 @@ export class Panel {
     if (p.manifest && buildTargetOf(p.manifest) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
     if (!prepared && await this.preparationNeeded(true)) {
       if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-      return this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, async ctx => {
+      return this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
         await this.run(p, mode, flat, cameraView, desktop, ctx, debugPreset);
         return { launched: true };
-      });
+      }));
     }
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
     await this.synchronizePluginServices(true);
@@ -2238,7 +2253,7 @@ export class Panel {
           }, ctx);
         });
         if (await this.preparationNeeded()) {
-          const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, async ctx => ({ url: await launch(ctx) }));
+          const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await launch(ctx) })));
           sendJson(res, 202, jobSummary(job)); return true;
         }
         const url = await launch();
@@ -2268,7 +2283,7 @@ export class Panel {
         });
         if (await this.preparationNeeded(true)) {
           if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-          const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, async ctx => { await launch(ctx); return { launched: true }; });
+          const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }));
           sendJson(res, 202, jobSummary(job));
         } else {
           const job = await launch();

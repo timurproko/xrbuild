@@ -477,6 +477,9 @@ static void testHandProfiles() {
   EXPECT(handprofile::validProfile(p)); EXPECT(handprofile::validEnvelope(e));
   auto glossy = p; glossy["appearance"]["shininess"] = .4; EXPECT(handprofile::validProfile(glossy));
   glossy["appearance"]["shininess"] = 1.5; EXPECT(!handprofile::validProfile(glossy));
+  auto skin = p; skin["appearance"]["meshColorLinear"] = {.8, .47, .3}; skin["appearance"]["meshBrightness"] = 2; EXPECT(handprofile::validProfile(skin));
+  skin["appearance"]["meshBrightness"] = 2.5; EXPECT(!handprofile::validProfile(skin));
+  skin["appearance"]["meshBrightness"] = 1; skin["appearance"]["meshColorLinear"] = {.8, .47}; EXPECT(!handprofile::validProfile(skin));
   handprofile::State state{e};
   auto newer = e; newer["sequence"] = 2; newer["profile"]["sizeFactor"] = .8;
   EXPECT(state.accept(newer)); EXPECT(!state.accept(e)); EXPECT(state.accept(newer));

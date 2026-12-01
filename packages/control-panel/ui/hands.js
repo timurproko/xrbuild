@@ -89,6 +89,15 @@ async function mountAdjustments(data) {
       snapshot = { ...snapshot, ...result }; renderSource(); await applyViewProfile(result); return result;
     },
   });
+  // The Display tab starts with what is drawn at all (the skeleton and the hand mesh), the same switches as the
+  // viewport's Display widget and kept in step with it.
+  const appearance = $('hands-adjustments-root').querySelector('[id$="-panel-appearance"]');
+  if (appearance && !$('hands-display-show')) {
+    const field = document.createElement('div'); field.className = 'xrb-field-label';
+    field.innerHTML = '<div id="hands-display-show" class="hands-display-toggles" role="group" aria-label="Display"></div>';  // the tab is named Display
+    appearance.prepend(field);
+  }
+  renderDisplayChoices();
 }
 async function load(discard = false) {
   const read = ++readGeneration, generation = profileGeneration, epoch = adjustments?.deliveryEpoch;
@@ -151,9 +160,11 @@ let refreshMeshStyle = () => {};
 function refreshDrawing(data) {
   const drawing = data.runtime ? data.drawing : null;
   $('hands-display-options').value = drawing ? JSON.stringify(['skeleton', 'mesh'].filter(k => drawing[k])) : stored('xrb.hands.display') || '["skeleton","mesh"]';
-  const linear = data.profile?.appearance?.boneColorLinear ?? [0, .482, 1];
+  // The mesh colour belongs to the preset (its appearance), so a running app shows the same skin as this page.
+  const appearance = { ...data.appearanceDefaults, ...data.profile?.appearance };
+  const linear = appearance.meshColorLinear ?? [.807, .473, .305];
   const color = '#' + linear.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
-  applyDisplay(); renderDisplayChoices(); refreshMeshStyle(drawing?.meshStyle ?? (data.runtime ? { color, brightness: 1 } : null));
+  applyDisplay(); renderDisplayChoices(); refreshMeshStyle(drawing?.meshStyle ?? { color, brightness: appearance.meshBrightness ?? 1 });
 }
 let pendingDrawing = null, drawingFlush = null;
 function tuneDrawing(drawing) {
@@ -208,28 +219,31 @@ function mountViewPreferences() {
   }
   applyPosition();
   installNumberSteppers($('hands-setup'));
-  // Mesh color (Post-process layer card): a view-only color and brightness (1 = as chosen, up to 2) remembered in this browser.
+  // Mesh color (Post-process layer card): the preset's mesh colour and brightness (1 = as chosen, up to 2). Edits go
+  // through the adjustments form, so they are saved with the preset and reach a running app like any other appearance.
   const meshSwatch = $('hands-mesh-color'), meshBrightness = $('hands-mesh-brightness'), meshRange = $('hands-mesh-brightness-range');
   if (meshSwatch) {
-    const savedMesh = Number.parseFloat(stored('xrb.hands.meshBrightness'));
-    let meshColor = /^#[0-9a-f]{6}$/i.test(stored('xrb.hands.meshColor')) ? stored('xrb.hands.meshColor') : '#e8b796';
-    let meshLight = Number.isFinite(savedMesh) ? Math.min(2, Math.max(0, savedMesh)) : 1;
-    const applyMesh = (tune = true) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
-    refreshMeshStyle = style => {
-      meshColor = style?.color ?? (/^#[0-9a-f]{6}$/i.test(stored('xrb.hands.meshColor')) ? stored('xrb.hands.meshColor') : '#e8b796');
-      const saved = Number.parseFloat(stored('xrb.hands.meshBrightness'));
-      meshLight = style?.brightness ?? (Number.isFinite(saved) ? Math.min(2, Math.max(0, saved)) : 1);
-      applyMesh(false);
+    let meshColor = '#e8b796', meshLight = 1;
+    const meshField = key => $('hands-adjustments-root').querySelector(`[data-field="appearance.${key}"]`);
+    const commitMesh = (commit) => {
+      const colorField = meshField('meshColorLinear'), lightField = meshField('meshBrightness');
+      if (!colorField || !lightField) return;
+      colorField.value = meshColor; lightField.value = String(meshLight);
+      for (const field of [colorField, lightField]) { field.dispatchEvent(new Event('input', { bubbles: true })); if (commit) field.dispatchEvent(new Event('change', { bubbles: true })); }
     };
-    const setMeshLight = (value, save) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(); if (save) store('xrb.hands.meshBrightness', String(meshLight)); };
-    meshRange.addEventListener('input', () => setMeshLight(meshRange.value, true));
+    // While an app runs, a live drawing update previews every step at once; the preset is saved when the edit ends.
+    const applyMesh = (tune = false) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
+    refreshMeshStyle = style => { meshColor = style?.color ?? meshColor; meshLight = style?.brightness ?? meshLight; applyMesh(); };
+    const setMeshLight = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
+    meshRange.addEventListener('input', () => setMeshLight(meshRange.value, false));
+    meshRange.addEventListener('change', () => setMeshLight(meshRange.value, true));
     meshBrightness.addEventListener('input', () => setMeshLight(meshBrightness.value, false));
     meshBrightness.addEventListener('change', () => setMeshLight(meshBrightness.value, true));
     meshSwatch.addEventListener('click', () => {
       const owner = snapshot?.presetId;
       openColorPopover(meshSwatch, { value: meshColor,
-        onInput: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(); },
-        onClose: color => { if (snapshot?.presetId !== owner) return; meshColor = color; store('xrb.hands.meshColor', color); applyMesh(); } });
+        onInput: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
+        onClose: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
@@ -281,6 +295,26 @@ const renderDisplayChoices = () => {
     }
   }
   $('hands-display-count').textContent = `${on} of ${shown}`;
+  // The skeleton's options apply only while it is displayed.
+  { const group = $('hands-adjustments-root').querySelector('[data-skeleton-group]');
+    if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); } }
+  // Display tab: the same choices as plain checkboxes (skeleton by provider name, mesh by layer name).
+  const show = $('hands-display-show');
+  if (show) {
+    show.replaceChildren();
+    for (const [, choices] of groups) for (const [choice, label, ready, fullName = label] of choices) {
+      const toggle = document.createElement('label'); toggle.className = 'toggle';
+      if (!ready) toggle.dataset.tooltip = `Install ${fullName}'s prerequisites in the Mesh tab first`;
+      const box = document.createElement('input'); box.type = 'checkbox'; box.dataset.showChoice = choice;
+      box.checked = ready && value.includes(choice); box.disabled = !ready;
+      box.addEventListener('change', () => {
+        const next = displayValue().filter(item => item !== choice); if (box.checked) next.push(choice);
+        $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
+      });
+      toggle.append(box, ` ${label}`);
+      show.append(toggle);
+    }
+  }
 };
 // Collapsing the Display card is remembered per browser.
 { const widget = $('hands-display'), head = widget.querySelector('.hands-display-head');
@@ -394,6 +428,19 @@ events.addEventListener('plugins-changed', () => { void load(); });
 events.addEventListener('run', () => { void load(); });
 const deliveryTimer = setInterval(() => { if (!writes) void load(); }, 1000);
 addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { event.preventDefault(); event.returnValue = ''; } });
+// Opened from an app's Settings (gear beside Hands): edit that app's preset. The choice becomes the Hands selection
+// once, then the address loses the parameter so a reload does not switch again.
+{
+  const wanted = new URLSearchParams(location.search).get('preset');
+  if (wanted && /^[a-zA-Z0-9-]{1,80}$/.test(wanted)) {
+    try {
+      const list = await (await fetch('/api/hands/presets', { cache: 'no-store' })).json();
+      if (list.selected !== wanted && list.presets?.some(p => p.id === wanted))
+        await fetch('/api/hands/presets/selected', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: wanted, revision: list.revision }) });
+    } catch { /* the page still opens on the current selection */ }
+    const url = new URL(location.href); url.searchParams.delete('preset'); history.replaceState(null, '', url);
+  }
+}
 addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 await load();
 void pageLoading.finish();

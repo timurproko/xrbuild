@@ -60,10 +60,9 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
   await withBrowser(async ({ navigate, evaluate }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     const show = async (id: string, value: string) => {
-      await navigate(`${f.server.url}?project=${encodeURIComponent(id)}`, `!!document.querySelector('[data-surface="components"]')`);
+      await navigate(`${f.server.url}?project=${encodeURIComponent(id)}`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="${id}"]').click()`);
       await wait(`document.querySelector('#projects .proj.selected')?.dataset.id==='${id}'`);
-      await evaluate(`document.querySelector('[data-surface="components"]').click()`);
       await wait(`document.querySelector('[name="handPreset"]')?.value==='${value}'`);
     };
     for (const id of ['plain', 'launcher']) {
@@ -102,4 +101,42 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
     assert.equal(await evaluate(`document.querySelector('[name="handPreset"]').parentElement.textContent.includes('No presets')`), true);
     assert.deepEqual(await projectBytes(plainDir), savedBytes);
   });
+});
+
+test('Settings shows Hands only for hand input, with the preset readiness beside its choice', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const usesHands = appInputs\(m\)\.includes\('hand'\);/);
+  assert.match(app, /const handsField = usesHands \?/);
+  assert.match(app, /after: presetId \? presetStatusHtml\(presetId\) : ''/);
+  assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);
+  assert.match(app, /\['Prerequisite'|label: 'Prerequisite', tone: 'busy'/);
+});
+
+test('the preset badge follows the live mesh state and the log names the tracker Hands', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  for (const label of ['Preparing', 'Starting', 'Running', 'Failed', 'Prerequisite', 'Ready']) assert.match(app, new RegExp(`label: \`?'?${label}`));
+  assert.match(app, /setInterval\(\(\) => \{\r?\n  if \(document\.hidden\) return;\r?\n  for \(const badge of document\.querySelectorAll\('\[data-hands-preset-status\]'\)\)/);
+  assert.match(app, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands' \};/);
+  assert.match(app, /label\.textContent = logSourceLabel\(source\);/);
+});
+
+test('the Hands gear in an app Settings opens the preset Transform and Display adjustments in a dialog', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  assert.match(app, /<h2>Hands<\/h2><button type="button" class="xrb-icon-button" data-hands-adjust="\$\{esc\(presetId\)\}"/);
+  assert.match(app, /async function openHandsAdjust\(presetId, presetName\)/);
+  assert.match(app, /mountHandAdjustments\(dialog\.querySelector\('#hands-adjust-root'\)/);
+  // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.
+  assert.match(app, /projectRunning\(selected\(\)\) \? request\('GET', null, '\/api\/hands'\)/);
+  const hands = await fs.readFile(new URL('../ui/hands.js', import.meta.url), 'utf8');
+  assert.match(hands, /id="hands-display-show"/, 'the Hands Display tab mirrors the viewport Display switches');
+});
+
+test('the Hands dialog adds the Mesh tab, and clearing the log is instant', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  assert.match(app, /mesh = mountHandsPostprocessing\(panel\.firstElementChild,/);
+  assert.match(app, /textContent: 'Mesh'/);
+  // Log clear: the list empties before the server answers, and comes back only if the request fails.
+  assert.match(app, /state\.runLog = \[\];\r?\n  renderRunLog\(\);\r?\n  try \{ await api\('POST', '\/api\/run\/clear-log'\); \}/);
+  const system = await fs.readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
+  assert.match(system, /button\.xrb-dialog-close\.xrb-dialog-close-corner \{ margin: -7px -6px -7px auto; align-self: center; \}/);
 });

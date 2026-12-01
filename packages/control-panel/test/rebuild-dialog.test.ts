@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
-import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation} from '../ui/rebuild-dialog.js';
+import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation,restartsOnClose} from '../ui/rebuild-dialog.js';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
@@ -83,7 +83,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(component,/data-xrb-rebuild-close>Close/);
   assert.match(component,/iconSvg\('check-circle'\)/);assert.match(component,/iconSvg\('error-circle'\)/);
-  assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && autoclose\.checked\) && dialog\.open/);
+  assert.match(component,/\(presentation\.cancelled \|\| \(presentation\.succeeded \|\| restartOnClose\) && autoclose\.checked\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
@@ -109,4 +109,16 @@ test('only a successful Update that needs a restart restarts the panel by itself
   assert.match(component,/restartPanelInPlace\(safe, \{force: false\}\);\s*if \(outcome === 'busy'\) progress\.show\(job\)/);
   assert.match(navigation,/JSON\.stringify\(\{confirm:force\}\)/);
   assert.match(navigation,/if\(!force&&response\.status===409\)\{dialog\.close\(\);return 'busy';\}/);
+});
+
+test('closing a finished Rebuild that needs a restart restarts the panel; other outcomes just close', async () => {
+  assert.equal(restartsOnClose({kind:'host-rebuild',state:'done',result:{restart:true}}),true);
+  assert.equal(restartsOnClose({kind:'host-rebuild',state:'done',result:{restartRequired:true}}),true);
+  assert.equal(restartsOnClose({kind:'host-rebuild',state:'done',result:{}}),false);
+  assert.equal(restartsOnClose({kind:'host-rebuild',state:'failed',result:{restart:true}}),false,'a failed Rebuild keeps its output readable');
+  assert.equal(restartsOnClose({kind:'desktop-setup',state:'done',result:{restartRequired:true}}),false,'a Windows restart is never a panel restart');
+  assert.equal(restartsOnClose(null),false);
+  const source = await fs.readFile(new URL('../ui/rebuild-dialog.js', import.meta.url), 'utf8');
+  assert.match(source, /addEventListener\('close', \(\) => \{ if \(!restartOnClose\) return; restartOnClose = false; void recovery\.restart\?\.\(\); \}\)/);
+  assert.match(source, /\(presentation\.succeeded \|\| restartOnClose\) && autoclose\.checked/);
 });

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { HAND_APPEARANCE_DEFAULTS, type HandAppearance } from './hand-profile.ts';
 import type { Hand } from './hands.ts';
 import type { PanelFrame } from './stereo.ts';
-import { HandMeshVisual } from './hand-mesh-visual.ts';
+import { HANDS_RENDER_ORDER, HandMeshVisual } from './hand-mesh-visual.ts';
 import type { MeshDrawSurface } from './hand-mesh-protocol.ts';
 
 const BONES = [
@@ -63,6 +63,21 @@ export function skeletonRoughness(shininess: number): [number, number] {
   return [1 - s * 5 / 9, 1 - s];
 }
 
+export { HANDS_RENDER_ORDER };
+
+/** Draws nothing; clears the depth buffer as the hands' pass begins. */
+function handsDepthClear(): THREE.Mesh {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, depthTest: false }));
+  mesh.name = 'app-hands-depth-clear';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = HANDS_RENDER_ORDER;
+  mesh.raycast = () => {};
+  mesh.onBeforeRender = (renderer) => renderer.clearDepth();
+  return mesh;
+}
+
 export class HandVisual extends THREE.Group {
   readonly style: HandVisualStyle;
   private readonly joints: THREE.InstancedMesh;
@@ -81,8 +96,11 @@ export class HandVisual extends THREE.Group {
   private displaySkeleton = true;
   private displayMesh = true;
   private meshViewStyle: { color: string; brightness: number } | null = null;
-  /** View-only mesh color and brightness (null returns to the bone color). */
-  setMeshStyle(style: { color: string; brightness: number } | null): void { this.meshViewStyle = style; this.meshVisual?.setViewStyle(style); }
+  /** The preset's mesh colour and brightness (its appearance), once a profile has been applied. */
+  private profileMeshStyle: { color: THREE.Color; brightness: number } | null = null;
+  private meshStyle(): { color: string | THREE.Color; brightness: number } | null { return this.meshViewStyle ?? this.profileMeshStyle; }
+  /** A viewer's live mesh color and brightness; null returns to the preset's (or, without a preset, the bone color). */
+  setMeshStyle(style: { color: string; brightness: number } | null): void { this.meshViewStyle = style; this.meshVisual?.setViewStyle(this.meshStyle()); }
   /** Apply run-only rendering state without altering skeleton input, mesh generation or gestures. */
   applyDrawing(drawing?: { skeleton: boolean; mesh: boolean; meshStyle: { color: string; brightness: number } | null }): void {
     if (!drawing) return;
@@ -97,7 +115,7 @@ export class HandVisual extends THREE.Group {
   }
   updateMeshes(surfaces: MeshDrawSurface[], panel: PanelFrame): void {
     if (!this.meshVisual && !surfaces.length) return;
-    if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshViewStyle); this.add(this.meshVisual); }
+    if (!this.meshVisual) { this.meshVisual = new HandMeshVisual(); this.meshVisual.visible = this.displayMesh; this.meshVisual.setViewStyle(this.meshStyle()); this.add(this.meshVisual); }
     this.meshVisual.update(surfaces, panel, this.style);
     // The mesh shows itself when it has surfaces; a viewer's Display choice still hides it.
     if (!this.displayMesh) this.meshVisual.visible = false;
@@ -117,15 +135,16 @@ export class HandVisual extends THREE.Group {
     this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), mat(this.style.boneColor, boneRoughness), MAX_HANDS * BONES.length);
     for (const mesh of [this.joints, this.bones]) {
       mesh.frustumCulled = false;
-      mesh.renderOrder = 20;
+      mesh.renderOrder = HANDS_RENDER_ORDER + 20;
     }
     for (let i = 0; i < MAX_HANDS; i++) {
       const p = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }));
       p.visible = false;
-      p.renderOrder = 21;
+      p.renderOrder = HANDS_RENDER_ORDER + 21;
       this.pinchSpheres.push(p);
     }
-    this.add(this.joints, this.bones, ...this.pinchSpheres);
+    // The depth clear is last among the children; its render order, not its place, makes it run first.
+    this.add(this.joints, this.bones, ...this.pinchSpheres, handsDepthClear());
   }
 
   /** Drawing only: never changes input, gestures, panel mapping or interaction radii. */
@@ -152,6 +171,9 @@ export class HandVisual extends THREE.Group {
       material.color.setRGB(...a.indicatorColorLinear); material.opacity = a.indicatorOpacity;
       if (!this.showIndicator) pin.visible = false;
     }
+    // The mesh wears the preset's skin colour unless a viewer is tuning it live.
+    this.profileMeshStyle = { color: new THREE.Color().setRGB(...a.meshColorLinear), brightness: a.meshBrightness };
+    this.meshVisual?.setViewStyle(this.meshStyle());
   }
 
   update(hands: Hand[], panel: PanelFrame): void {

@@ -3,13 +3,21 @@ import type { MeshSurface, MeshDrawSurface } from './hand-mesh-protocol.ts';
 import type { PanelFrame } from './stereo.ts';
 import type { HandVisualStyle } from './hand-visual.ts';
 
+/**
+ * Hands are the top layer of every frame: their parts sort after everything else (transparent pass, highest render
+ * order) and a depth clear runs right before the first of them, so no app geometry, UI or effect can cover a hand,
+ * while the mesh still hides its own far side. Per eye in stereo and in a headset.
+ */
+export const HANDS_RENDER_ORDER = 1_000_000;
+
 /** Lazy drawing child: the no-plugin visual retains its exact original children/materials. */
 export class HandMeshVisual extends THREE.Group {
-  private material = new THREE.MeshStandardMaterial({ transparent: false, opacity: 1, depthWrite: true, roughness: .5, side: THREE.FrontSide });
+  // Opaque skin drawn in the transparent pass so it sorts with the other hand parts after the whole scene (see HANDS_RENDER_ORDER).
+  private material = new THREE.MeshStandardMaterial({ transparent: true, opacity: 1, depthWrite: true, roughness: .5, side: THREE.FrontSide });
   private records = new Map<number, { surface: MeshSurface; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> }>();
   /** A viewer's own mesh color and brightness (1 = the color as chosen); without it the mesh uses the bone color. Skin is always opaque. */
   private viewStyle: { color: THREE.Color } | null = null;
-  setViewStyle(style: { color: string; brightness: number } | null): void {
+  setViewStyle(style: { color: string | THREE.Color; brightness: number } | null): void {
     this.viewStyle = style ? { color: new THREE.Color(style.color).multiplyScalar(Math.min(2, Math.max(0, style.brightness))) } : null;
   }
   constructor() { super(); this.name = 'app-hand-mesh'; this.matrixAutoUpdate = false; }
@@ -28,7 +36,7 @@ export class HandMeshVisual extends THREE.Group {
         geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(surface.positions.length), 3).setUsage(THREE.DynamicDrawUsage));
         geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(surface.positions.length), 3).setUsage(THREE.DynamicDrawUsage));
         geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
-        const mesh = new THREE.Mesh(geometry, this.material); mesh.frustumCulled = false; mesh.renderOrder = 19; mesh.matrixAutoUpdate = false;
+        const mesh = new THREE.Mesh(geometry, this.material); mesh.frustumCulled = false; mesh.renderOrder = HANDS_RENDER_ORDER + 19; mesh.matrixAutoUpdate = false;
         record = { mesh, surface: { ...surface, positions: new Float32Array() } }; this.records.set(surface.id, record); this.add(mesh);
       }
       // Rigid re-anchoring rotates normals through the normal matrix without per-frame buffer uploads.

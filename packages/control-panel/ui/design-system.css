@@ -11,7 +11,9 @@
   --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
   --top-h: 56px; --xrb-header-control-h: 34px; --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
   --xrb-workspace-inline: 24px; --xrb-workspace-block-start: 20px; --xrb-workspace-block-end: 20px; --xrb-workspace-gap: 20px;
-  --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-workspace-aside: 430px; --xrb-card-gap: 16px; --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: 12px;
+  --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-workspace-aside: 430px; --xrb-card-gap: 16px; --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: 16px;
+  /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
+  --xrb-edge-icon-pull: -6px;
   --xrb-workspace-sticky-top: calc(var(--xrb-app-bar-height, var(--top-h)) + var(--xrb-workspace-block-start));
   --xrb-sticky-mask-gap: 10px;
   --xrb-tab-underline-h: 1px; --xrb-tab-underline-radius: 999px; --xrb-tab-underline-bottom: -1px;
@@ -122,14 +124,14 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--card-inline)); padding-inline: var(--card-inline); }
 /* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
 .xrb-workspace-sidebar { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 var(--card-inline) 16px; }
-.xrb-workspace-sidebar > .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs, .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact { box-sizing: border-box; height: 43px; margin: 0 calc(-1 * var(--card-inline)) var(--xrb-space-stack); padding: 0 var(--card-inline); align-items: center; border-bottom: 1px solid var(--line); background: transparent; }
+.xrb-workspace-sidebar > .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs, .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact { box-sizing: border-box; height: 43px; margin: 0 calc(-1 * var(--card-inline)) var(--xrb-sidebar-head-gap); padding: 0 var(--card-inline); align-items: center; border-bottom: 1px solid var(--line); background: transparent; }
 .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact:not(.xrb-search-bar) { align-items: stretch; }
 .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact .xrb-tab { padding: 0 2px; }
 .xrb-workspace-sidebar h2 { background: var(--surface); }
 /* A sidebar without a heading row (Plugins: its sections say enough) starts at the card padding. */
 .xrb-workspace-sidebar:not(:has(> .nav-tabs, > .xrb-workspace-sidebar-heading)) { padding-top: 16px; }
 /* Header icons sit the same distance from the card edge as the content card's Folder/JSON icons; the search glyph lines up with the tab text. */
-.xrb-workspace-sidebar > .nav-tabs > .xrb-icon-button { margin-inline-end: -6px; }
+.xrb-workspace-sidebar > .nav-tabs > .xrb-icon-button { margin-inline-end: var(--xrb-edge-icon-pull); }
 .xrb-workspace-sidebar > .nav-tabs > .xrb-search-icon { margin-inline-start: -6px; }
 .xrb-card-stack { display: flex; flex-direction: column; min-width: 0; gap: var(--xrb-card-gap); }
 .xrb-card-stack > .xrb-card, .xrb-card-stack > .card { margin-bottom: 0; }
@@ -427,7 +429,7 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .xrb-tab-toolbar-center { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .xrb-tab-toolbar-center > .xrb-filter-group { width: max-content; margin-inline: auto; flex-wrap: nowrap; }
 /* Compensate the 28px button / 16px SVG padding and close-path inset; keep the full hit area. */
-.xrb-tab-toolbar-end { justify-self: end; margin-inline-end: -8px; }
+.xrb-tab-toolbar-end { justify-self: end; margin-inline-end: var(--xrb-edge-icon-pull); }
 .xrb-tabs, .activity-tabs { position: relative; display: flex; gap: 20px; align-items: stretch; height: 43px; margin: -16px calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--line); }
 :where([role="tablist"]) { position: relative; }
 .xrb-tab, .activity-tab { position: relative; padding: 0 2px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
@@ -542,6 +544,10 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 .xrb-copy-block.xrb-copy-block-area > .log, .xrb-copy-block.xrb-copy-block-area > .xrb-code-block { height: 128px; max-height: 128px; overflow: auto; }
 .xrb-copy-block > button.xrb-copy-action { position: absolute; z-index: 1; top: 4px; right: 6px; background: transparent; }
 .xrb-copy-status { min-height: 1.45em; margin: 4px 2px 0; color: var(--muted); font-size: .71rem; line-height: 1.45; }
+/* Copy confirmation: a small status pill (like Hands' Ready) just before the copy icon, fading in and out. */
+.xrb-copy-block > .xrb-copy-pill { position: absolute; z-index: 1; top: 6px; right: 40px; pointer-events: none; opacity: 0; transform: translateX(4px); transition: opacity .15s, transform .15s; }
+.xrb-copy-block > .xrb-copy-pill.is-shown { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .xrb-copy-block > .xrb-copy-pill { transition: none; } }
 .empty-note { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px 14px; border: 1px dashed var(--line); border-radius: 8px; background: color-mix(in srgb, var(--fg) 2%, transparent); color: color-mix(in srgb, var(--muted) 62%, transparent); font-size: .85rem; line-height: 1.4; text-align: center; }
 .empty-note[hidden] { display: none; }
 .xrb-unsaved-label { margin-left: auto; color: var(--warn); font-size: .74rem; font-weight: 500; letter-spacing: normal; text-transform: none; white-space: nowrap; }
@@ -614,9 +620,13 @@ dialog.xrb-progress-dialog:focus, dialog.xrb-progress-dialog:focus-visible { out
 .xrb-dialog-header.xrb-dialog-header-compact { align-items: flex-start; gap: 12px; }
 .xrb-dialog-header.xrb-dialog-header-compact h1 { font-size: 1.3rem; }
 .xrb-dialog-title { margin: 0; color: var(--fg); font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: normal; text-transform: none; }
-button.xrb-dialog-close.xrb-dialog-close-corner { margin: -14px -16px 0 auto; }
-button.xrb-dialog-close { width: 30px; height: 30px; min-width: 30px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.35rem; line-height: 1; }
-button.xrb-dialog-close:hover:not(:disabled), button.xrb-dialog-close:focus-visible { border: 0; background: var(--surface-2); color: var(--fg); outline: none; }
+/* The corner close lines up with the title: same inset from the right edge as the title from the left, centred on its line. */
+button.xrb-dialog-close.xrb-dialog-close-corner { margin: -7px -6px -7px auto; align-self: center; }
+/* Dialog close: the shared 16px close icon in the same 28px rounded-square hover as every other icon button. */
+button.xrb-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); line-height: 1; }
+button.xrb-dialog-close svg { display: block; }
+button.xrb-dialog-close:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
+button.xrb-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .xrb-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .xrb-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 .xrb-progress-status { display: flex; align-items: center; gap: 16px; }
@@ -654,7 +664,7 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-progress-status-icon[data-state="done"] .xrb-progress-check { display: block; color: var(--ok); }
 .xrb-progress-status-icon[data-state="failed"] .xrb-progress-error { display: block; color: var(--err); }
 .xrb-progress-dialog .ask-buttons.is-building button { visibility: hidden; pointer-events: none; }
-.xrb-rebuild-dialog .ask-buttons.is-building button[data-xrb-rebuild-cancel] { visibility: visible; pointer-events: auto; }
+.xrb-rebuild-dialog .ask-buttons.is-building button[data-xrb-rebuild-cancel], .xrb-progress-dialog .ask-buttons.is-building button#job-progress-cancel { visibility: visible; pointer-events: auto; }
 .xrb-progress-dialog .ask-buttons .toggle { margin: 0; }
 /* Toasts (ui/toast.js): bottom-right notices with a tone dot, a title, a quieter line and optional actions. */
 .xrb-toasts { position: fixed; inset: auto 16px 16px auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; z-index: 1001; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
@@ -673,3 +683,12 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-toast > button.xrb-toast-close { align-self: start; margin: -5px -4px 0 0; }
 @keyframes xrb-toast-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .xrb-toast { animation: none; } .xrb-toast[data-leaving] { transition: none; } }
+
+/* Drag-to-reorder tabs: the dragged tab dims and a 2px accent bar marks where it will land. */
+[role="tab"][draggable="true"] { -webkit-user-drag: element; }
+[role="tab"].xrb-tab-dragging { opacity: .45; }
+/* The chip under the pointer while a tab is dragged: a raised pill with the tab's label or icon. */
+.xrb-tab-drag-ghost { position: fixed; z-index: 2147483647; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--fg); font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 6px 18px rgb(0 0 0 / .35); pointer-events: none; }
+.xrb-tab-drag-ghost::after, .xrb-tab-drag-ghost .xrb-tab-indicator { display: none; }
+/* One drop line, centred in the gap where the dragged tab will land (placed by tab-reorder.js). */
+.xrb-tab-drop-line { position: absolute; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 2; }

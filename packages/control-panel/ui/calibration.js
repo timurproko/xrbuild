@@ -2,6 +2,9 @@ import { pageLoading } from './page-loading.js';
 import { mountToolNavigation, rebuildHostInPlace } from './navigation.js';
 import { enhanceSelects, installDropdowns, installTooltips, installOverlayScrollbars, installRanges } from './design-system.js';
 import { toast, closeToast } from './toast.js';
+import { installTabReorder } from './tab-reorder.js';
+// Any tab strip the calibration module renders can be reordered by dragging, as on every other page.
+installTabReorder(document);
 const disposers = [mountToolNavigation(document.getElementById('calibration-menu-button'), document.getElementById('calibration-menu'), { origin: location.origin, current: 'calibration' }), installDropdowns(), installTooltips(), installOverlayScrollbars(document)];
 let disposed = false;
 /** Why calibration cannot run, as a toast that stays until it is resolved or dismissed, with its recovery action. */

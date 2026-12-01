@@ -18,7 +18,10 @@ export interface ComponentColor {
 export type ComponentParameter = ComponentChoice | ComponentColor;
 export interface ComponentLibrary { parameters: Record<string, ComponentParameter> }
 export interface ComponentConsumer {
-  /** Exposed parameter key to existing scene prop name. */
+  /**
+   * Scene prop names for library parameters (parameter -> prop). Every parameter of the library is exposed to the
+   * consuming app and set per app; one not listed here reaches the scene under its own name.
+   */
   props: Record<string, string>;
   defaults?: Record<string, string>;
 }
@@ -88,7 +91,8 @@ export function resolveComponentGroups(consumer: ComponentMetadata, libraries: R
   return Object.entries(consumer.componentLibraries ?? {}).flatMap(([id, reference]) => {
     const library = libraries.get(id);
     if (!library?.componentLibrary || componentMetadataErrors(library).length) return [];
-    const parameters = Object.fromEntries(Object.entries(library.componentLibrary.parameters).filter(([name]) => Object.hasOwn(reference.props, name)));
+    // A consuming app gets every setting its library declares (per app); `props` only renames scene props.
+    const parameters = { ...library.componentLibrary.parameters };
     if (!Object.keys(parameters).length) return [];
     const values = Object.fromEntries(Object.entries(parameters).map(([name, p]) => {
       const selected = consumer.componentSettings?.[id]?.[name] ?? reference.defaults?.[name] ?? p.default;
@@ -101,9 +105,11 @@ export function resolveComponentGroups(consumer: ComponentMetadata, libraries: R
 export function componentSceneProps(metadata: ComponentMetadata, values: ComponentValues): Record<string, string> {
   const props: Record<string, string> = {};
   for (const [id, reference] of Object.entries(metadata.componentLibraries ?? {})) {
-    for (const [parameter, prop] of Object.entries(reference.props)) {
+    // Mapped parameters use their declared prop; any other library parameter keeps its own name.
+    const names = new Set([...Object.keys(reference.props), ...Object.keys(reference.defaults ?? {}), ...Object.keys(values[id] ?? {})]);
+    for (const parameter of names) {
       const value = values[id]?.[parameter] ?? reference.defaults?.[parameter];
-      if (value !== undefined) props[prop] = value;
+      if (value !== undefined) props[Object.hasOwn(reference.props, parameter) ? reference.props[parameter] : parameter] = value;
     }
   }
   return props;

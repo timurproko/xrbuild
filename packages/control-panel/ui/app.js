@@ -5,7 +5,7 @@ import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
 import { mountNameEditor } from './name-editor.js';
-import {installJobLogCopy, readJobLog} from './job-log.js';
+import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -30,7 +30,7 @@ function fitActivity() {
 }
 addEventListener('resize', fitActivity);
 { const watch = new ResizeObserver(() => requestAnimationFrame(fitActivity));
-  for (const id of ['detail', 'run-card', 'activity-log', 'activity-jobs']) { const el = document.getElementById(id); if (el) watch.observe(el); } }
+  for (const id of ['detail', 'run-card', 'activity-log', 'activity-jobs', 'activity-debug']) { const el = document.getElementById(id); if (el) watch.observe(el); } }
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
@@ -71,7 +71,7 @@ const state = {
   appSettings: { cursor: 'system' },
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
-  activityTab: localStorage.getItem('panel.activityTab') === 'jobs' ? 'jobs' : 'log',
+  activityTab: ['jobs', 'debug'].includes(localStorage.getItem('panel.activityTab')) ? localStorage.getItem('panel.activityTab') : 'log',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
   dashboardScroll: 0,
   fieldErrors: {},
@@ -212,28 +212,11 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
   const detailsElement = $('#ask-details');
   const detailsBlock = $('#ask-details-block');
   const copyButton = $('#ask-copy');
-  const copyStatus = $('#ask-copy-status');
   detailsElement.textContent = details;
   detailsBlock.hidden = !details;
-  copyButton.setAttribute('aria-label', 'Copy error details');
-  copyStatus.textContent = '';
-  let copyReset = 0;
-  copyButton.onclick = details ? async () => {
-    try {
-      await navigator.clipboard.writeText(details);
-      copyButton.setAttribute('aria-label', 'Copied');
-      copyStatus.textContent = 'Copied to clipboard.';
-    } catch (error) {
-      console.error(error);
-      copyButton.setAttribute('aria-label', 'Copy failed');
-      copyStatus.textContent = 'Could not copy to clipboard.';
-    }
-    clearTimeout(copyReset);
-    copyReset = setTimeout(() => {
-      copyButton.setAttribute('aria-label', 'Copy error details');
-      copyStatus.textContent = '';
-    }, 1800);
-  } : null;
+  detailsBlock.querySelector('.xrb-copy-pill')?.classList.remove('is-shown');
+  // The shared copy confirmation: a "Copied" pill before the icon, as in every copy block.
+  copyButton.onclick = details ? () => copyWithStatus(copyButton, async () => details) : null;
   const field = $('#ask-field');
   field.hidden = !input;
   const inputElement = $('#ask-input');
@@ -1125,7 +1108,8 @@ function field(label, name, value, opts = {}) {
   const shown = opts.busyLabel && opts.options
     ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="xrb-option-label">${esc(opts.busyLabel)}</span></button>`)
     : input;
-  return renderField(label, shown, { hint: opts.hint, error: err });
+  // `after` places a status beside the control (Hands' preset readiness) without changing the field's width.
+  return renderField(label, opts.after ? `<span class="field-with-status">${shown}${opts.after}</span>` : shown, { hint: opts.hint, error: err });
 }
 
 /**
@@ -1199,7 +1183,7 @@ async function applyRuntimeSettings(p, values) {
 const LIVE_SETTINGS = /^componentSettings\./;
 function lockSavedSettingsWhileRunning(p) {
   if (!projectRunning(p)) return;
-  for (const input of document.querySelectorAll('#settings [name], #build-settings [name]')) {
+  for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
     if (LIVE_SETTINGS.test(input.name)) continue;
     input.disabled = true; input.closest('label, .field, .dropdown')?.setAttribute('data-tooltip', 'Stop the app to change this');
   }
@@ -1296,8 +1280,217 @@ const isHeadset = (m) => m?.target === 'webxr';
  * `xrb-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
+const SETTINGS_COLLAPSED_KEY = 'panel.appSettingsCollapsed';
+const settingsCollapsed = () => { try { return localStorage.getItem(SETTINGS_COLLAPSED_KEY) === '1'; } catch { return false; } };
+// The Settings card folds to its header for more room; the choice is remembered for every app in this browser.
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-settings-collapse]');
+  if (!button) return;
+  const next = !settingsCollapsed();
+  try { localStorage.setItem(SETTINGS_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
+  animateDetailHeights(() => {
+    const card = button.closest('.component-settings-card');
+    card.toggleAttribute('data-collapsed', next);
+    card.querySelector('#component-settings').hidden = next;
+    button.setAttribute('aria-expanded', String(!next));
+    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} settings`);
+    button.dataset.tooltip = next ? 'Expand' : 'Collapse';
+  });
+});
+/**
+ * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
+ * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
+ */
+async function openHandsAdjust(presetId, presetName) {
+  if (!document.querySelector('link[data-hands-css]')) {
+    const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
+  }
+  const dialog = document.createElement('dialog');
+  dialog.className = 'xrb-dialog hands-adjust-dialog';
+  dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
+  document.body.append(dialog);
+  installIcons(dialog);
+  // The body stays hidden until its tabs stand in their saved order with the first one selected: no flash of the
+  // default tab first.
+  const body = dialog.querySelector('.hands-adjust-body');
+  body.style.visibility = 'hidden';
+  dialog.showModal();
+  let editor = null, mesh = null;
+  const close = () => { editor?.dispose(); mesh?.dispose(); dialog.remove(); };
+  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', close, { once: true });
+  const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandsPostprocessing }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-postprocessing.js'), import('./tab-reorder.js')]);
+  const send = async (method, body, endpoint) => {
+    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; } return data;
+  };
+  const request = handsRuntimeRequests(send);
+  // While its app runs, the running copy (the runtime target) is edited; otherwise the app's own preset.
+  const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
+  let queue = Promise.resolve();
+  if (!dialog.isConnected) return;
+  editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
+    load,
+    serialize: operation => (queue = queue.then(operation, operation)),
+    apply: body => send('POST', body, '/api/hands/apply'),
+  });
+  // Mesh: the Hands module's layer editor as a third tab (same settings, saved and delivered the same way).
+  const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling;
+  const geometryTab = tabs?.querySelector('[data-tab="geometry"]');
+  if (!geometryTab) { body.style.visibility = ''; done(); return; }  // the editor always renders its tab strip
+  const prefix = geometryTab.id.replace(/-tab-geometry$/, '');
+  const tab = document.createElement('button');
+  Object.assign(tab, { type: 'button', className: 'xrb-tab', id: `${prefix}-tab-mesh`, textContent: 'Mesh', tabIndex: -1 });
+  tab.setAttribute('role', 'tab'); tab.dataset.tab = 'mesh'; tab.setAttribute('aria-controls', `${prefix}-panel-mesh`); tab.setAttribute('aria-selected', 'false');
+  tabs.querySelector('[data-tab="appearance"]').after(tab);
+  const panel = document.createElement('section');
+  Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'xrb-sidebar-section', hidden: true });
+  panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
+  panel.innerHTML = '<div class="hands-adjust-mesh"></div>';
+  root.append(panel);
+  // Opens on the first tab as the strip is ordered (tabs can be reordered by drag), not on the one first in markup.
+  applyTabOrder(tabs);
+  tabs.querySelector(':scope > [role="tab"]')?.click();
+  body.style.visibility = '';
+  // The tabs show at once, first one active; the preset's values fill in as they load.
+  // Everything the tabs show loads at once; the content stays behind one spinner until all of it is in, so the
+  // fields never fill in piece by piece.
+  const done = () => body.classList.remove('is-loading');
+  const meshLoad = id => id ? send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/postprocessing') : send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
+  const firstMeshRequest = meshLoad(), firstMesh = firstMeshRequest.catch(() => null);
+  let meshFirstUsed = false;
+  let appearance = {}, first = null;
+  try { const data = first = await load(); appearance = { ...data.appearanceDefaults, ...data.profile?.appearance }; editor.refresh(data, { discard: true }); }
+  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); return; }
+  mesh = mountHandsPostprocessing(panel.firstElementChild, {
+    // Its first read is the request already in flight.
+    load: id => (!id && !meshFirstUsed ? (meshFirstUsed = true, firstMeshRequest) : meshLoad(id)),
+    save: body => send('PUT', body, '/api/hands/postprocessing'),
+    retry: body => send('POST', body, '/api/hands/postprocessing/retry'),
+    serialize: operation => (queue = queue.then(operation, operation)),
+  });
+  // The layer card's colour and brightness are the preset's mesh appearance: edit them through the adjustments form.
+  const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
+  let meshColor = linearHex(appearance.meshColorLinear ?? [.807, .473, .305]), meshLight = appearance.meshBrightness ?? 1;
+  const swatch = panel.querySelector('#hands-mesh-color'), number = panel.querySelector('#hands-mesh-brightness'), range = panel.querySelector('#hands-mesh-brightness-range');
+  const field = key => root.querySelector(`[data-field="appearance.${key}"]`);
+  const commitMesh = commit => {
+    const colorField = field('meshColorLinear'), lightField = field('meshBrightness'); if (!colorField || !lightField) return;
+    colorField.value = meshColor; lightField.value = String(meshLight);
+    for (const f of [colorField, lightField]) { f.dispatchEvent(new Event('input', { bubbles: true })); if (commit) f.dispatchEvent(new Event('change', { bubbles: true })); }
+  };
+  const show = () => { if (swatch) swatch.style.backgroundColor = meshColor; if (number) number.value = String(meshLight); if (range) range.value = String(meshLight); };
+  const light = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
+  range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
+  number?.addEventListener('input', () => light(number.value, false)); number?.addEventListener('change', () => light(number.value, true));
+  swatch?.addEventListener('click', () => openColorPopover(swatch, { value: meshColor,
+    onInput: color => { meshColor = color; show(); commitMesh(false); }, onClose: color => { meshColor = color; show(); commitMesh(true); } }));
+  installNumberSteppers(panel); show();
+  // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
+  // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.
+  const appearancePanel = root.querySelector('[id$="-panel-appearance"]');
+  if (appearancePanel) {
+    const field = document.createElement('div'); field.className = 'xrb-field-label';
+    field.innerHTML = '<div class="hands-display-toggles" role="group" aria-label="Display" data-hands-adjust-display></div>';  // the tab is named Display
+    appearancePanel.prepend(field);
+    const row = field.querySelector('[data-hands-adjust-display]');
+    let hands = null, layer = null;
+    const stored = () => { try { const v = JSON.parse(localStorage.getItem('xrb.hands.display') ?? 'null'); return Array.isArray(v) ? v : ['skeleton', 'mesh']; } catch { return ['skeleton', 'mesh']; } };
+    const current = () => hands?.runtime && hands.drawing ? ['skeleton', 'mesh'].filter(k => hands.drawing[k]) : stored();
+    const render = () => {
+      const value = current(), providerKey = hands?.selected ? `${hands.selected.owner}/${hands.selected.id}` : '';
+      const skeleton = hands?.providers?.find(p => `${p.owner}/${p.id}` === providerKey)?.label ?? 'Skeleton';
+      const choices = [['skeleton', skeleton, true, skeleton], ...(layer ? [['mesh', layer.short, layer.ready, layer.label]] : [])];
+      row.replaceChildren(...choices.map(([choice, label, ready, full]) => {
+        const toggle = document.createElement('label'); toggle.className = 'toggle';
+        if (!ready) toggle.dataset.tooltip = `Install ${full}'s prerequisites in the Mesh tab first`;
+        const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(choice); box.disabled = !ready;
+        box.addEventListener('change', action(async () => {
+          const next = current().filter(item => item !== choice); if (box.checked) next.push(choice);
+          const drawing = { skeleton: next.includes('skeleton'), mesh: next.includes('mesh') };
+          if (hands?.runtime) { const result = await send('POST', { presetId: hands.presetId, drawing }, '/api/hands/drawing'); hands = { ...hands, ...result, drawing: result.drawing ?? drawing }; }
+          else { try { localStorage.setItem('xrb.hands.display', JSON.stringify(next)); } catch { /* storage unavailable */ } }
+          render();
+        }));
+        toggle.append(box, ` ${label}`);
+        return toggle;
+      }));
+      // The skeleton's options apply only while it is displayed.
+      const group = root.querySelector('[data-skeleton-group]');
+      if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); }
+    };
+    try {
+      [hands, layer] = await Promise.all([first, firstMesh.then(snapshot => {
+        const selected = snapshot?.choice?.enabled === false ? null : snapshot?.choice?.selected;
+        const plugin = selected && snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
+        return plugin ? { label: plugin.label, short: plugin.label.replace(/\s*hand\s+mesh$/i, '').trim() || plugin.label, ready: !(plugin.setup && (plugin.needsSetup || plugin.setupNeeded)) } : null;
+      })]);
+    } catch { /* the row still offers the skeleton */ }
+    render();
+  }
+  done();
+}
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-hands-adjust]');
+  if (!button || button.disabled) return;
+  const select = document.querySelector('[name="handPreset"]')?.closest('.dropdown');
+  const labels = (() => { try { return JSON.parse(select?.dataset.labels ?? '{}'); } catch { return {}; } })();
+  void openHandsAdjust(button.dataset.handsAdjust, labels[button.dataset.handsAdjust] ?? 'Preset');
+});
+
+const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
+
+/** Readiness of one Hands preset, as its mesh layer reports it on the Hands page (Ready, Prerequisite, Unavailable). */
+function handPresetReadiness(snapshot) {
+  const selected = snapshot?.choice?.selected;
+  if (snapshot?.problem) return { label: 'Needs attention', tone: 'err', tip: snapshot.problem };
+  if (!selected || snapshot.choice.enabled === false) return { label: 'Ready', tone: 'neutral', tip: 'Hand tracking is ready for this preset' };
+  const plugin = snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
+  if (plugin?.setup && (plugin.needsSetup || plugin.setupNeeded)) return { label: 'Prerequisite', tone: 'busy', tip: `Install ${plugin.label}'s prerequisites on the Hands page (Mesh tab)` };
+  if (!plugin?.available) return { label: 'Unavailable', tone: 'err', tip: `${plugin?.label ?? selected.id} is not installed or enabled` };
+  // While the preset runs, the badge follows its mesh layer like the Hands page: Preparing, Starting, Running, Failed.
+  const d = snapshot.delivery;
+  if (d && d.owner === selected.owner && d.id === selected.id && d.phase !== 'Stopped') {
+    if (d.phase === 'Failed') return { label: 'Failed', tone: 'err', tip: d.reason || `${plugin.label} could not be applied` };
+    if (d.phase === 'Preparing') {
+      const percent = Number.isFinite(d.progress) && d.progress >= 0 && d.progress <= 1 ? ` ${Math.round(d.progress * 100)}%` : '';
+      return { label: `Preparing${percent}`, tone: 'busy', tip: `${plugin.label} is preparing` };
+    }
+    if (d.phase === 'Ready' && Number.isSafeInteger(d.appliedGeneration) && d.requestedGeneration > 0 && d.appliedGeneration === d.requestedGeneration) return { label: 'Running', tone: 'ok', tip: `${plugin.label} is running` };
+    return { label: 'Starting', tone: 'busy', tip: `${plugin.label} is starting` };
+  }
+  if (snapshot.running) return { label: 'Starting', tone: 'busy', tip: `${plugin.label} is starting` };
+  return { label: 'Ready', tone: 'neutral', tip: `${plugin.label} is ready for this preset` };
+}
+const handPresetStatus = new Map();
+const presetStatusHtml = id => {
+  const status = handPresetStatus.get(id)?.value;
+  return `<span class="state ${status?.tone ?? 'neutral'}" data-hands-preset-status="${esc(id)}" ${status ? `data-tooltip="${esc(status.tip)}"` : 'hidden'}>${esc(status?.label ?? '')}</span>`;
+};
+/** Reads a preset's readiness at most every few seconds; renders reuse the last value so the badge never flickers. */
+function refreshHandPresetStatus(id) {
+  const entry = handPresetStatus.get(id);
+  if (!id || entry?.pending || entry && Date.now() - entry.at < 1500) return;
+  handPresetStatus.set(id, { ...entry, pending: true });
+  void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(snapshot => handPresetReadiness(snapshot), () => entry?.value ?? null).then(value => {
+    handPresetStatus.set(id, { value, at: Date.now(), pending: false });
+    for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
+      if (badge.dataset.handsPresetStatus !== id) continue;
+      badge.hidden = !value; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}`;
+      if (value) badge.dataset.tooltip = value.tip;
+    }
+  });
+}
+
+// The preset badge follows the live mesh state (Preparing, Running ...): re-read it while it is on screen.
+setInterval(() => {
+  if (document.hidden) return;
+  for (const badge of document.querySelectorAll('[data-hands-preset-status]')) refreshHandPresetStatus(badge.dataset.handsPresetStatus);
+}, 2000);
+
 function inputField(m) {
-  const values = logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
+  const values = appInputs(m);
   const context = isHeadset(m) ? 'webxr' : 'native';
   const available = (state.plugins?.handProviders ?? []).some(p => p.available && p.transport === context);
   return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(available || values.includes('hand') ? ['hand'] : [])],
@@ -1822,7 +2015,6 @@ const choicesForSurface = (p, surface) => platformChoices(p.manifest, state.plug
 function projectSurface(p) {
   const current = platformChoiceOf(p.manifest);
   const stored = localStorage.getItem(surfaceKey()) ?? localStorage.getItem(`panel.surface.${p.id}`);
-  if (stored === 'components') return 'components';
   if (stored === 'publish' && p.manifest?.kind === 'app' && hasProjectPublishers(p)) return 'publish';
   const saved = stored;
   if ((saved === 'display' || saved === 'build') && choicesForSurface(p, saved).includes(current)) return saved;
@@ -1831,11 +2023,6 @@ function projectSurface(p) {
   return 'display';
 }
 async function selectProjectSurface(p, surface) {
-  if (surface === 'components') {
-    localStorage.setItem(surfaceKey(), surface);
-    animateDetailHeights(() => renderDetail(true));
-    return;
-  }
   if (surface === 'publish') {
     if (!hasProjectPublishers(p)) return;
     localStorage.setItem(surfaceKey(), surface);
@@ -1982,20 +2169,18 @@ function renderDetail(force = false) {
   const surface = m ? projectSurface(p) : 'display';
   const displaySurface = surface === 'display';
   const publishSurface = surface === 'publish';
-  const componentsSurface = surface === 'components';
   const headset = isHeadset(m);
   const packagedHeadset = headset && !!m?.platform;
   const controls = m && displaySurface ? (packagedHeadset ? null : headset ? headsetButtons(p, busy) : runButtons(p, busy)) : null;
   const packageControl = m && surface === 'build' ? packageAction(p) : { button: '', details: '' };
   const publicationControl = m && publishSurface ? publicationFields(p) : { button: '', fields: '' };
   // Develop's Run/Stop lives only in the header (#run-dock), which mirrors the selected app on every tab.
-  const heroButton = componentsSurface || displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
+  const heroButton = displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
   const displayChoices = m ? choicesForSurface(p, 'display') : [];
   const buildChoices = m ? choicesForSurface(p, 'build') : [];
   const publicationLink = m ? publicationHeroLink(p) : '';
   const workflowTabs = m ? `<div class="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id="project-workflow-${p.id}">
-      <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Develop</button>
-      <button type="button" class="xrb-tab" role="tab" data-surface="components" aria-selected="${componentsSurface}" ${componentsSurface ? 'data-active' : ''}>Settings</button>
+      <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Run</button>
       ${hasProjectPublishers(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
       <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length ? '' : 'disabled'}>Build</button>
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
@@ -2037,8 +2222,9 @@ function renderDetail(force = false) {
   const runtimeSettings = displaySurface
     ? `${displayField(m, { monitorsOnly: headset })}${inputField(m)}`
     : '';
-  const live = componentsSurface ? runOverrides(p)?.componentSettings : null;
-  const componentFields = componentsSurface ? (p.componentGroups ?? []).map(group => {
+  // App settings (Hands, component groups) are their own card below the workflow card, visible on every tab.
+  const live = runOverrides(p)?.componentSettings;
+  const componentFields = (p.componentGroups ?? []).map(group => {
     const value = name => live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name];
     const values = Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)]));
     // A parameter with `when` shows only while its sibling parameters have those values (Accent colour for Accent).
@@ -2046,13 +2232,21 @@ function renderDetail(force = false) {
     return `<div class="xrb-stack component-settings-group xrb-section-divider"><h2>${esc(group.label)}</h2><div class="settings-grid">${shown.map(([name, parameter]) => parameter.type === 'color'
       ? colorField(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name])
       : field(esc(parameter.label), `componentSettings.${group.id}.${name}`, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true })).join('')}</div></div>`;
-  }).join('') : '';
+  }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
-  const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length })}</div></div>`;
-  const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${componentFields}</form>` : publishSurface ? '' : `<form id="settings">
+  // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice.
+  const usesHands = appInputs(m).includes('hand');
+  if (usesHands) refreshHandPresetStatus(presetId);
+  // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
+  const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
+  const appSettings = handsField || componentFields;
+  const collapsed = settingsCollapsed();
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>
@@ -2073,6 +2267,8 @@ function renderDetail(force = false) {
   // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
   const lockedByRun = busy && (publishSurface || surface === 'build');
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lockedByRun ? 'inert data-locked-by-run title="Stop the running app to publish or build"' : ''}>${settings}${buildSettings}${actionRow}</div></section>`, p.id);
+  el.querySelector(':scope > .component-settings-card')?.remove();
+  if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   // The project card's height animates on tab switches: re-fit the Activity card once it settles so the page never overflows.
   requestAnimationFrame(fitActivity); setTimeout(fitActivity, 300);
@@ -2219,7 +2415,7 @@ function renderDetail(force = false) {
   renderSettingsStatus();
   // The optional Publish form saves independently: Display/Input edits must not overwrite package or publication fields.
   // A title saves on Enter or blur, never while half typed.
-  for (const form of [$('#settings'), $('#build-settings')].filter(Boolean)) {
+  for (const form of [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean)) {
     form.addEventListener('input', (event) => { if (event.target.name) state.dirty = true; });
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
@@ -2550,7 +2746,7 @@ async function saveSettings(p, form, changedName) {
 function showFieldErrors(errors) {
   if (errors) state.fieldErrors = errors;
   // The Publish surface has no #settings form: only the forms that exist carry field errors.
-  const forms = [$('#settings'), $('#build-settings')].filter(Boolean);
+  const forms = [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean);
   for (const form of forms) for (const input of form.querySelectorAll('[name]')) setFieldError(input);
   for (const [name, message] of Object.entries(state.fieldErrors)) {
     const input = forms.map((form) => form.querySelector(`[name="${CSS.escape(name)}"]`)).find(Boolean);
@@ -2638,6 +2834,7 @@ function renderRun() {
   note.classList.toggle('app-error', !!pageError);
   const debugShown = renderDebugCard(project, running);
   $('#run-card').hidden = !debugShown && warn.hidden && note.hidden;
+  $('#run-debug-none').hidden = !$('#run-card').hidden;
   // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
@@ -2692,18 +2889,23 @@ async function loadDebug() {
   renderRun();
   renderDetail();
 }
-/** { id, preset, fallback } for an app, or null without the Debug module (and for headset apps). */
-function resolvedDebug(p) {
-  if (!p || isHeadset(p.manifest) || !debugView.status?.available || !debugView.presets || !debugView.presetsModule) return null;
+/** The app's Debug profile choice, { id, preset, fallback }, on any platform; null without the Debug module. */
+function debugProfileOf(p) {
+  if (!p || !debugView.status?.available || !debugView.presets || !debugView.presetsModule) return null;
   return debugView.presetsModule.resolveAppPreset(debugView.presets, debugChoice(p));
+}
+/** The Debug a run or package carries: none on Browser (WebXR), which has no host debug channel. */
+function resolvedDebug(p) {
+  return p && !isHeadset(p.manifest) ? debugProfileOf(p) : null;
 }
 function renderDebugCard(p, running) {
   const box = $('#run-debug'), r = state.run;
-  const resolved = resolvedDebug(p), preset = resolved?.preset ?? null;
+  // Every app shows its Debug profile and switch; the live widgets need a Desktop run (Browser has no debug channel).
+  const chosen = debugProfileOf(p), browser = !!chosen && isHeadset(p.manifest);
+  const resolved = browser ? null : chosen, preset = resolved?.preset ?? null;
   debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
   debugView.client?.setPaused?.(!!r?.paused);
-  $('.run-debug-heading').hidden = !resolved;
-  const profile = $('#run-debug-profile'), markup = resolved ? debugSelect(p) : '';
+  const profile = $('#run-debug-profile'), markup = chosen ? debugSelect(p) : '';
   // Status events arrive frequently: do not replace a focused/open dropdown on each update.
   if (profile.dataset.markup !== markup) {
     debugView.selectDispose?.(); profile.innerHTML = markup; profile.dataset.markup = markup;
@@ -2718,14 +2920,15 @@ function renderDebugCard(p, running) {
     if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client, cameraSettings: preset.camera });
   }
   const message = $('#run-debug-empty');
-  message.hidden = !resolved || !!preset?.cards.length;
-  message.textContent = !resolved ? '' : !preset ? 'Debug is off.'
-    : 'No widgets added.';
-  return !!resolved;
+  const off = chosen && !chosen.preset;
+  message.hidden = !chosen || (!browser && !!preset?.cards.length);
+  message.textContent = !chosen ? '' : off ? 'Debug is off.' : browser ? 'Debug widgets show while the app runs on Desktop.'
+    : !preset ? 'Debug is off.' : 'No widgets added.';
+  return !!chosen;
 }
 /** Match the editor's named profile list; the separate switch retains the compatible None launch choice. */
 function debugSelect(p) {
-  if (!resolvedDebug(p)) return '';
+  if (!debugProfileOf(p)) return '';
   const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
   const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
   const options = doc.presets.map((x) => [x.id, `${x.name}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
@@ -2827,10 +3030,14 @@ function logEntries(lines) {
     e.level = /\b(error|crash|failed|fail:)\b/i.test(s) ? 'err' : /\b(warn|warning)\b/i.test(s) ? 'warn' : 'info';
     e.debug = / debug$/.test(e.src);
     // short source badge: "tracker debug" -> "tracker", "display-runtime 2" -> "display-runtime"
-    e.badge = e.src.replace(/ debug$/, '').replace(/\.dll\b.*/, '').replace(/ \d+$/, '');
+    e.badge = logSourceLabel(e.src.replace(/ debug$/, '').replace(/\.dll\b.*/, '').replace(/ \d+$/, ''));
   }
   return entries;
 }
+
+/** Log source names shown to people: the hand tracking plugin logs as "tracker" but is Hands everywhere else. */
+const LOG_SOURCE_LABELS = { tracker: 'Hands' };
+const logSourceLabel = (source) => LOG_SOURCE_LABELS[source] ?? source;
 
 function renderRunLog() {
   const el = $('#run-log');
@@ -2856,7 +3063,7 @@ function renderRunLog() {
       button.dataset.source = source;
       const label = document.createElement('span');
       label.className = 'n xrb-filter-count';
-      label.textContent = source;
+      label.textContent = logSourceLabel(source);
       button.append(label);
       button.addEventListener('click', () => {
         state.logDebugSources[source] = !state.logDebugSources[source];
@@ -2899,9 +3106,12 @@ for (const b of document.querySelectorAll('.log-filter[data-level]')) b.addEvent
 $('#log-clear').addEventListener('click', action(async (e) => {
   e.preventDefault();
   if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
-  await api('POST', '/api/run/clear-log');
+  // Clears at once (like Jobs); the server is told afterwards and the lines come back only if that fails.
+  const previous = state.runLog;
   state.runLog = [];
   renderRunLog();
+  try { await api('POST', '/api/run/clear-log'); }
+  catch (error) { state.runLog = [...previous, ...state.runLog]; renderRunLog(); throw error; }
 }));
 
 /**
@@ -2937,7 +3147,8 @@ function renderJobs() {
     tone: tone[jobState(j)],
     title: esc(j.title),
     detail: j.error ? `<span class="${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}">${esc(j.error)}</span>` : '',
-    value: `<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>`,
+    // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
+    value: `${['running', 'queued'].includes(j.state) ? `<button type="button" class="xrb-icon-button job-cancel" data-job-cancel="${j.id}" aria-label="Cancel ${esc(j.title)}" data-tooltip="${esc(j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled')}" ${j.cancellable && !j.cancelling ? '' : 'disabled'}>${iconSvg('close')}</button>` : ''}<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>`,
     note: dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)),
     body: `<details ${j.id === state.openJob ? 'open' : ''} data-job="${j.id}"><summary>output</summary>
         <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
@@ -2947,6 +3158,11 @@ function renderJobs() {
   if (visible) list.scrollTop = atEnd ? list.scrollHeight : scroll;
   state.jobsScroll = visible ? list.scrollTop : scroll;
   state.jobsAtEnd = atEnd;
+  list.querySelectorAll('[data-job-cancel]').forEach((button) => button.addEventListener('click', action(async (event) => {
+    event.stopPropagation();
+    button.disabled = true;
+    await api('POST', `/api/jobs/${button.dataset.jobCancel}/cancel`, {});
+  })));
   list.querySelectorAll('details').forEach((d) => {
     d.addEventListener('toggle', () => { if (d.open) state.openJob = Number(d.dataset.job); });
     installJobLogCopy(d.querySelector('.job-copy'), () => readJobLog(location.origin, state.jobs.get(Number(d.dataset.job))));
@@ -3886,6 +4102,10 @@ function renderProgressDialog() {
   $('#job-progress-view-job').disabled = !!progressError && !job;
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
+  const cancel = $('#job-progress-cancel');
+  cancel.hidden = !running || !job;
+  cancel.disabled = !job?.cancellable || !!job?.cancelling;
+  if (job?.cancelBlocked) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
   $('#job-progress-actions').classList.toggle('is-building', running && !setup);
   $('#job-progress-autoclose').closest('label').hidden = setup;
   if (!setup && job?.state === 'done' && $('#job-progress-autoclose').checked) dialog.close();
@@ -3957,6 +4177,12 @@ $('#job-progress-view-job').addEventListener('click', () => {
   void openJobInActivity(progressJobId);
 });
 $('#job-progress-close').addEventListener('click', () => $('#job-progress').close());
+$('#job-progress-cancel').addEventListener('click', action(async () => {
+  const job = state.jobs.get(progressJobId);
+  if (!job?.cancellable) return;
+  $('#job-progress-cancel').disabled = true;
+  await api('POST', `/api/jobs/${job.id}/cancel`, {});
+}));
 $('#job-progress-restart').addEventListener('click', () => { $('#job-progress').close(); void restartPanel().catch(report); });
 $('#job-progress-retry').addEventListener('click', () => {
   const job = state.jobs.get(progressJobId);
@@ -3976,28 +4202,36 @@ $('#jobs-clear').addEventListener('click', action(async (e) => {
 }));
 
 
-// Keep the log and jobs mounted while switching tabs: output, scroll and open job details survive.
+// Activity tabs in order: Jobs, Debug (the selected app's live widgets), Log.
+const ACTIVITY_TABS = ['jobs', 'debug', 'log'];
+// Keep the log, jobs and debug widgets mounted while switching tabs: output, scroll and open job details survive.
 function selectActivityTab(name, focus = false) {
   if (state.activityTab === 'jobs' && !$('#activity-jobs').hidden) state.jobsScroll = $('#jobs').scrollTop;
   state.activityTab = name;
   localStorage.setItem('panel.activityTab', name);
-  for (const tab of ['log', 'jobs']) {
+  for (const tab of ACTIVITY_TABS) {
     const button = $(`#activity-${tab}-tab`);
     button.setAttribute('aria-selected', String(tab === name));
     button.tabIndex = tab === name ? 0 : -1;
     $(`#activity-${tab}`).hidden = tab !== name;
-    $(`#activity-${tab}-filters`).hidden = tab !== name;
+    const filters = $(`#activity-${tab}-filters`);
+    if (filters) filters.hidden = tab !== name;
     $(`#activity-${tab}-actions`).hidden = tab !== name;
   }
   if (name === 'jobs') $('#jobs').scrollTop = state.jobsAtEnd ? $('#jobs').scrollHeight : (state.jobsScroll ?? 0);
   if (focus) $(`#activity-${name}-tab`).focus();
+  requestAnimationFrame(fitActivity);
 }
-for (const tab of ['log', 'jobs']) {
+for (const tab of ACTIVITY_TABS) {
   $(`#activity-${tab}-tab`).addEventListener('click', () => selectActivityTab(tab));
   $(`#activity-${tab}-tab`).addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    selectActivityTab(e.key === 'Home' ? 'jobs' : e.key === 'End' ? 'log' : tab === 'log' ? 'jobs' : 'log', true);
+    // Arrows follow the visible order, which the user may have changed by dragging the tabs.
+    const order = Array.from(document.querySelectorAll('.activity-tabs [role="tab"]'), (b) => b.id.replace(/^activity-|-tab$/g, ''));
+    const at = order.indexOf(tab), n = order.length;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (at + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
+    selectActivityTab(order[next], true);
   });
 }
 selectActivityTab(state.activityTab);

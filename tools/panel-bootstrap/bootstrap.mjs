@@ -197,6 +197,7 @@ export async function createCoordinator(options = {}) {
     ['/job-log.js', [path.join(system,'job-log.js'),'text/javascript; charset=utf-8']],
     // Keep the shared design-system import closure explicit; never expose arbitrary panel files.
     ['/range-control.js', [path.join(system,'range-control.js'),'text/javascript; charset=utf-8']],
+    ['/tab-reorder.js', [path.join(system,'tab-reorder.js'),'text/javascript; charset=utf-8']],
     ['/dom-controls.js', [path.join(system,'dom-controls.js'),'text/javascript; charset=utf-8']],
     ['/scrollbars.js', [path.join(system,'scrollbars.js'),'text/javascript; charset=utf-8']],
     ['/workspace-layout.js', [path.join(system,'workspace-layout.js'),'text/javascript; charset=utf-8']],

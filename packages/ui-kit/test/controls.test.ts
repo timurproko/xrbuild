@@ -43,13 +43,15 @@ const DOWN = new THREE.Vector3(0, 0, -1);
 const rayAt = (x: number, y: number) => new THREE.Ray(new THREE.Vector3(x, y, 1), DOWN);
 
 function board<T extends { attach(i: Interactor): T; update(dt: number): void; position: THREE.Vector3 }>(control: T, at: V = [0, 0, 0]) {
-  const ix = new Interactor();
+  // A 60 fps clock: one frame = 1/60 s, so time-based rules (the pinch release grace) are deterministic.
+  let clock = 0;
+  const ix = new Interactor({ now: () => clock });
   const scene = new THREE.Scene();
   control.position.set(...at);
   scene.add(control as unknown as THREE.Object3D);
   scene.updateMatrixWorld(true);
   control.attach(ix);
-  const frame = (hands: SceneHand[] = []) => { ix.update(hands, 1); control.update(1 / 60); };
+  const frame = (hands: SceneHand[] = []) => { clock += 1000 / 60; ix.update(hands, 1); control.update(1 / 60); };
   return { ix, frame };
 }
 
@@ -198,7 +200,7 @@ test('slider: pinch-drag gives grab (pinch), change values, release (pinch)', ()
   frame([hand(1, { pinch: [0.01, 0.0, z] })]);
   frame([hand(1, { pinch: [0.01, 0.0, z], pinching: true })]);
   frame([hand(1, { pinch: [0.04, 0.0, z], pinching: true })]);
-  frame([hand(1, { pinch: [0.04, 0.0, z], pinching: false })]);
+  for (let i = 0; i < 12; i++) frame([hand(1, { pinch: [0.04, 0.0, z], pinching: false })]);  // open past the release grace
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
   assert.equal(got[0].detail.mode, 'pinch');
   assert.equal(got[2].detail.mode, 'pinch');
@@ -213,7 +215,7 @@ test('slider: touch-drag pushes the handle and slides; lifting lets go', () => {
   frame([hand(1, { tip: [0, 0, 0.08] })]);
   frame([hand(1, { tip: [0, 0, top - 0.005] })]);
   frame([hand(1, { tip: [0.02, 0, top - 0.005] })]);
-  frame([hand(1, { tip: [0.02, 0, top + 0.01] })]);
+  frame([hand(1, { tip: [0.02, 0, top + 0.02] })]);
   assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
   assert.equal(got[0].detail.mode, 'touch');
   assert.ok(Math.abs((got[1].detail.value as number) - (0.5 + 0.02 / 0.13)) < 1e-9);
@@ -242,20 +244,51 @@ test('slider: the mouse jumps the handle to the track and drags it; a stepped sl
   assert.equal(st.value, 1);
 });
 
-test('dial: a pinch at the rim turns it by the angle swept; release ends the grab', () => {
+/** A pinching hand whose knuckle line (index to pinky knuckle) is rolled by `roll` radians about the panel normal. */
+function screwHand(id: number, roll: number, pinch: V, pinching: boolean): SceneHand {
+  const tip = v3(pinch), points = Array.from({ length: 21 }, () => tip.clone());
+  const half = 0.04, c = Math.cos(roll), s = Math.sin(roll);
+  points[5] = new THREE.Vector3(pinch[0] - c * half, pinch[1] + 0.05 - s * half, pinch[2] + 0.04);  // index knuckle
+  points[17] = new THREE.Vector3(pinch[0] + c * half, pinch[1] + 0.05 + s * half, pinch[2] + 0.04);  // pinky knuckle
+  return hand(id, { pinch, pinching, points });
+}
+
+test('dial: a pinch turns it like a screwdriver, geared so 45 degrees of hand roll covers the range', () => {
   const d = new Dial('d');
   const { frame } = board(d);
   const got = events(d, ['grab', 'change', 'release']);
-  const z = 0.017;
-  const R = 0.022;
-  frame([hand(1, { pinch: [R, 0, z] })]);
-  frame([hand(1, { pinch: [R, 0, z], pinching: true })]);
-  const a = -Math.PI / 4;  // clockwise 45 degrees = value up by 45/270
-  frame([hand(1, { pinch: [Math.cos(a) * R, Math.sin(a) * R, z], pinching: true })]);
-  frame([hand(1, { pinch: [Math.cos(a) * R, Math.sin(a) * R, z], pinching: false })]);
-  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
-  assert.ok(Math.abs(d.value - 45 / 270) < 1e-9, `value ${d.value}`);
+  const at: V = [0.005, 0, 0.017];
+  frame([screwHand(1, 0, at, false)]);
+  frame([screwHand(1, 0, at, true)]);
+  frame([screwHand(1, 0, [0.02, 0.01, 0.017], true)]);  // the pinch moves without rolling: no turn
+  assert.equal(d.value, 0);
+  const deg = THREE.MathUtils.degToRad;
+  frame([screwHand(1, -deg(18), [0.02, 0.01, 0.017], true)]);  // a clockwise 18 degree twist = 18/45 of the range
+  assert.ok(Math.abs(d.value - 18 / 45) < 1e-9, `value ${d.value}`);
+  frame([screwHand(1, -deg(60), [0.02, 0.01, 0.017], true)]);  // past 45 degrees: stops at the top
+  for (let i = 0; i < 12; i++) frame([screwHand(1, -deg(60), [0.02, 0.01, 0.017], false)]);  // open past the 0.15 s grace
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'change', 'release']);
+  assert.equal(d.value, 1);
   assert.equal(got[0].detail.mode, 'pinch');
+});
+
+test('dial: a fingertip press shows the touch ring and an arc around the centre turns it until the finger lifts', () => {
+  const d = new Dial('d');
+  const { frame } = board(d);
+  const got = events(d, ['grab', 'change', 'release']);
+  const top = 0.017, r = 0.016;
+  const tip = (a: number, z: number) => hand(1, { tip: [Math.cos(a) * r, Math.sin(a) * r, z] });
+  frame([tip(0, 0.07)]);
+  frame([tip(0, top - 0.004)]);
+  const ring = d.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh | undefined;
+  assert.ok(ring?.visible, 'the touch ring shows on the pressed knob');
+  assert.ok(Math.hypot(ring!.position.x, ring!.position.y) < 1e-9, 'at the knob centre while taken');
+  frame([tip(-Math.PI / 8, top + 0.006)]);  // slightly lifted: still turning
+  frame([tip(-Math.PI / 4, top - 0.002)]);
+  assert.ok(Math.abs(d.value - 45 / 270) < 1e-9, `value ${d.value}`);
+  frame([tip(-Math.PI / 4, top + 0.03)]);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'change', 'release']);
+  assert.equal(got[0].detail.mode, 'touch');
 });
 
 test('dial: the mouse turns it with a straight drag (up or right = up), not an arc', () => {
@@ -400,4 +433,152 @@ test('a disabled trackball hides its axis guide and shows it again when enabled'
   ball.setEnabled(true); for (let i = 0; i < 60; i++) ball.update(1 / 60);
   assert.equal(guide().visible, true);
   ball.dispose();
+});
+
+test('slider: a touch drag sticks to an unsteady finger until it clearly lifts, with the touch ring on the handle', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  const top = 0.018;
+  frame([hand(1, { tip: [0, 0, 0.08] })]);
+  frame([hand(1, { tip: [0, 0, top - 0.005] })]);
+  // Drifts 2.5 cm below the handle and lifts 8 mm off the surface: still dragging.
+  frame([hand(1, { tip: [0.03, -0.025, top + 0.008] })]);
+  s.update(1 / 60);
+  const ring = s.children.find((o) => o.userData.visualRole === 'touchCursor' || (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh | undefined;
+  assert.ok(ring?.visible, 'the touch ring shows while the finger holds the handle');
+  frame([hand(1, { tip: [0.04, -0.025, top + 0.008] })]);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'change']);
+  assert.ok(Math.abs((got.at(-1)!.detail.value as number) - (0.5 + 0.04 / 0.13)) < 1e-9, 'follows the finger off the handle');
+  frame([hand(1, { tip: [0.04, -0.025, top + 0.02] })]);
+  assert.equal(got.at(-1)!.type, 'release', 'a clear lift lets go');
+});
+
+test('switch: a finger press puts the touch ring at the knob centre and it rides with the knob', () => {
+  const sw = new Switch('s');
+  const { frame } = board(sw);
+  const top = 0.016;
+  frame([hand(1, { tip: [0.02, 0.005, 0.07] })]);
+  frame([hand(1, { tip: [0.02, 0.005, top - 0.005] })]);
+  assert.equal(sw.isOn, true);
+  for (let i = 0; i < 60; i++) frame([hand(1, { tip: [0.02, 0.005, top - 0.005] })]);
+  const ring = sw.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  const knob = sw.children.find((o) => o !== ring && o.type === 'Group')!;
+  assert.ok(ring.visible);
+  assert.ok(Math.abs(ring.position.x - knob.position.x) < 1e-9 && ring.position.y === 0, 'centred on the knob, not under the fingertip');
+});
+
+test('dial: a pinch keeps turning it wherever the hand moves, until the fingers open', () => {
+  const d = new Dial('d');
+  const { frame } = board(d);
+  const got = events(d, ['grab', 'change', 'release']);
+  const deg = THREE.MathUtils.degToRad;
+  frame([screwHand(1, 0, [0.005, 0, 0.017], false)]);
+  frame([screwHand(1, 0, [0.005, 0, 0.017], true)]);
+  // The pinching hand moves 30 cm away from the knob and keeps twisting.
+  frame([screwHand(1, 0, [0.2, 0.15, 0.2], true)]);
+  frame([screwHand(1, -deg(22.5), [0.2, 0.15, 0.2], true)]);
+  assert.ok(Math.abs(d.value - 0.5) < 1e-9, `value ${d.value}`);
+  for (let i = 0; i < 12; i++) frame([screwHand(1, -deg(22.5), [0.2, 0.15, 0.2], false)]);  // open past the grace
+  frame([screwHand(1, -deg(25), [0.2, 0.15, 0.2], false)]);  // open fingers: no longer turns it
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
+  assert.ok(Math.abs(d.value - 0.5) < 1e-9);
+});
+
+test('dial: a brief pinch drop (under 0.15 s) keeps the hold; a longer open lets go', () => {
+  const d = new Dial('d');
+  const { frame } = board(d);
+  const got = events(d, ['grab', 'change', 'release']);
+  const deg = THREE.MathUtils.degToRad;
+  const at: V = [0.005, 0, 0.017];
+  frame([screwHand(1, 0, at, false)]);
+  frame([screwHand(1, 0, at, true)]);
+  for (let i = 0; i < 5; i++) frame([screwHand(1, -deg(10), at, false)]);  // ~83 ms reading open: held, not turned
+  assert.equal(d.value, 0, 'no turn while the pinch reads open');
+  frame([screwHand(1, -deg(22.5), at, true)]);  // the pinch is back: the twist since the last tracked roll applies
+  assert.ok(Math.abs(d.value - 0.5) < 1e-9, `value ${d.value}`);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change']);
+  for (let i = 0; i < 10; i++) frame([screwHand(1, -deg(22.5), at, false)]);  // ~167 ms open: released
+  assert.equal(got.at(-1)!.type, 'release');
+});
+
+test('dial: a pinch engages a few centimetres in front of the knob, before the fingers reach it', () => {
+  const d = new Dial('d');
+  const { frame } = board(d);
+  const got = events(d, ['grab']);
+  const at: V = [0, 0, 0.017 + 0.06];  // 6 cm in front of the knob face
+  frame([screwHand(1, 0, at, false)]);
+  frame([screwHand(1, 0, at, true)]);
+  assert.deepEqual(got.map((e) => e.type), ['grab']);
+});
+
+test('slider: a pinch at the handle takes it even while the index tip hovers the handle surface', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  // Index tip just above the handle face, pinch point a little in front: the fingertip is nearer the touch target.
+  const tip: V = [0, 0, 0.0185], pinch: V = [0, 0, 0.03];
+  frame([hand(1, { tip, pinch })]);
+  frame([hand(1, { tip, pinch, pinching: true })]);
+  frame([hand(1, { tip: [0.03, 0, 0.0185], pinch: [0.03, 0, 0.03], pinching: true })]);
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change']);
+  assert.equal(got[0].detail.mode, 'pinch');
+});
+
+test('slider: a pinch from a few centimetres in front drags the handle anywhere, with the ring on the handle', () => {
+  const s = new Slider({ title: 's', value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  const front = 0.018 + 0.06;
+  frame([hand(1, { pinch: [0, 0, front] })]);
+  frame([hand(1, { pinch: [0, 0, front], pinching: true })]);
+  frame([hand(1, { pinch: [0.03, 0.2, 0.3], pinching: true })]);  // the hand wanders far off: x still drives the value
+  const ring = s.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  assert.ok(ring.visible, 'the ring shows on the pinched handle');
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change']);
+  assert.equal(got[0].detail.mode, 'pinch');
+  assert.ok(Math.abs((got[1].detail.value as number) - (0.5 + 0.03 / 0.13)) < 1e-9);
+});
+
+test('dialog: modal; a finger already behind the raised sheet finds its button (touch ring) and a further push presses it', () => {
+  const d = new Dialog({ title: 'Glass', text: 'hello' });
+  const behind = new Button({ title: 'b', text: 'behind' });
+  const ix = new Interactor({ now: () => 0 });
+  const scene = new THREE.Scene();
+  scene.add(d, behind);
+  scene.updateMatrixWorld(true);
+  d.attach(ix); behind.attach(ix);
+  const frame = (hands: SceneHand[] = []) => { ix.update(hands, 1); d.update(1 / 60); behind.update(1 / 60); };
+  const got = events(d, ['close']), clicks = events(behind, ['click']);
+  d.open('code');
+  for (let i = 0; i < 60; i++) frame();
+  // The fingertip sits 3 cm behind the Close cap (between the sheet and the board), under the button.
+  const capZ = 0.07 + 0.0075 + 0.02, x = 0, y = -0.032;
+  frame([hand(1, { tip: [x, y, capZ - 0.03] })]);
+  const ring = d.closeButton.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  assert.ok(ring.visible, 'the touch ring shows on the button the finger is behind');
+  assert.equal(got.length, 0, 'being behind it does not press');
+  frame([hand(1, { tip: [x, y, capZ - 0.03 - 0.007] })]);  // a further 7 mm push
+  assert.deepEqual(got.map((e) => e.type), ['close']);
+  assert.equal(clicks.length, 0);
+});
+
+test('dialog: while open, controls outside it ignore fingers; after closing they react again', () => {
+  const d = new Dialog({ title: 'Glass', text: 'hello' });
+  const behind = new Button({ title: 'b', text: 'behind' });
+  behind.position.set(0.3, 0, 0);  // well outside the sheet
+  const ix = new Interactor({ now: () => 0 });
+  const scene = new THREE.Scene();
+  scene.add(d, behind);
+  scene.updateMatrixWorld(true);
+  d.attach(ix); behind.attach(ix);
+  const frame = (hands: SceneHand[] = []) => { ix.update(hands, 1); d.update(1 / 60); behind.update(1 / 60); };
+  const clicks = events(behind, ['click']);
+  const press = () => { frame([hand(1, { tip: [0.3, 0, 0.06] })]); frame([hand(1, { tip: [0.3, 0, 0.004] })]); frame([hand(1, { tip: [0.3, 0, 0.06] })]); };
+  d.open('code');
+  press();
+  assert.equal(clicks.length, 0, 'modal: a button outside the dialog does not click');
+  d.close('code');
+  press();
+  assert.equal(clicks.length, 1, 'closed: it clicks again');
 });

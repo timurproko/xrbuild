@@ -19,6 +19,10 @@ interface Capture {
   local: THREE.Vector3;
   world: THREE.Vector3;
   points: THREE.Vector3[];
+  /** pinch: when the fingers first read as open during this hold (ms), for the release grace */
+  openSince?: number;
+  /** poke taken from behind its surface (inside a modal): the surface this press measures against, local z */
+  top?: number;
 }
 
 interface HandMemory {
@@ -28,6 +32,11 @@ interface HandMemory {
   armed: Set<PokeTarget>;
   /** targets hovered last frame (for the hover hysteresis) */
   hovered: Set<AnyTarget>;
+  /**
+   * Modal poke targets reached from behind (the finger is already past the raised sheet): the surface is taken to be
+   * at the fingertip and follows it back out, so a further push presses and the touch ring shows where it is.
+   */
+  behind: Map<PokeTarget, number>;
 }
 
 /** A target's frame for this frame: world -> local metres and back. */
@@ -47,6 +56,8 @@ interface Candidate {
   world: THREE.Vector3;
   depth: number;
   points: THREE.Vector3[];
+  /** poke: the surface this candidate measured against (the real one, or a modal finger-behind one) */
+  top?: number;
 }
 
 /** Optional SDK-owned component route; no separate DOM event manager. */
@@ -54,6 +65,8 @@ export type MouseObserver = (type: 'pointermove' | 'pointerdown' | 'pointerup' |
 
 export interface InteractorOptions {
   tuning?: Partial<InteractionTuning>;
+  /** clock in milliseconds for time-based rules (the pinch release grace); default performance.now */
+  now?: () => number;
 }
 
 export class Interactor {
@@ -68,9 +81,29 @@ export class Interactor {
   private mouseHit: THREE.Vector3 | null = null;
   /** scene units per metre of the last update */
   private unitsPerMetre = 1;
+  private readonly now: () => number;
+  /** While set, only targets inside this object take input (an open dialog): nothing behind it reacts. */
+  private modal: THREE.Object3D | null = null;
 
   constructor(options: InteractorOptions = {}) {
     this.tuning = { ...DEFAULT_TUNING, ...options.tuning };
+    this.now = options.now ?? (() => performance.now());
+  }
+
+  /**
+   * Restricts input to the targets inside `root` (a dialog while it is open), or lifts the restriction with null.
+   * Holds on targets outside it end; their hover and touch feedback stop.
+   */
+  setModal(root: THREE.Object3D | null): void {
+    this.modal = root;
+    if (!root) return;
+    for (const [id, c] of [...this.captures]) if (!this.inModal(c.target)) this.end(id, c, 'disabled');
+  }
+
+  private inModal(t: AnyTarget): boolean {
+    if (!this.modal) return true;
+    for (let o: THREE.Object3D | null = t.object; o; o = o.parent) if (o === this.modal) return true;
+    return false;
   }
 
   add<T extends AnyTarget>(target: T): T {
@@ -149,13 +182,17 @@ export class Interactor {
       mem.pinching = h.hand.pinching;
       mem.grabbing = h.hand.grabbing;
       if (this.captures.has(id) || h.hand.coasting) continue;
-      let best: Candidate | null = null;
+      let best: Candidate | null = null, engaging: Candidate | null = null;
       for (const t of this.targets) {
-        if (!t.enabled || this.holderOf(t) !== null) continue;
+        if (!t.enabled || this.holderOf(t) !== null || !this.inModal(t)) continue;
         const c = this.candidate(t, h, mem, pinchEdge, grabEdge);
         if (!c) continue;
         if (!best || c.distance < best.distance) best = c;
+        if (c.engage && (!engaging || c.distance < engaging.distance)) engaging = c;
       }
+      // A target the hand is taking right now (a pinch closing at a slider handle) beats a nearer one it only hovers
+      // (the index tip over the same handle's touch surface).
+      if (engaging) best = engaging;
       // Hover hysteresis: a target hovered last frame keeps hover a little further out.
       const keep = new Set<AnyTarget>();
       if (best) {
@@ -325,7 +362,7 @@ export class Interactor {
 
   private memoryOf(id: number): HandMemory {
     let m = this.memory.get(id);
-    if (!m) { m = { pinching: false, grabbing: false, armed: new Set(), hovered: new Set() }; this.memory.set(id, m); }
+    if (!m) { m = { pinching: false, grabbing: false, armed: new Set(), hovered: new Set(), behind: new Map() }; this.memory.set(id, m); }
     return m;
   }
 
@@ -340,11 +377,22 @@ export class Interactor {
     if (t.kind === 'poke') {
       const tip = this.toLocal(f, h.tip);
       const inside = this.insideWithMargin(t, tip.x, tip.y, tune.pokeMargin);
-      const gap = tip.z - t.top;  // > 0: in front of the surface
+      let top = t.top;
+      let gap = tip.z - top;  // > 0: in front of the surface
       if (!inside) {
+        mem.behind.delete(t);
         if (gap > 0 || gap < -t.travel) mem.armed.delete(t);  // left in front of it, or reached past it from the side
         return null;
       }
+      // Inside an open modal a finger already behind the raised sheet still uses its controls: the surface is taken
+      // at the fingertip (following it back out), so the touch ring shows there and a further push presses.
+      if (this.modal && gap < -tune.pokeArmDepth && !mem.armed.has(t)) {
+        top = Math.max(mem.behind.get(t) ?? tip.z, tip.z);
+        mem.behind.set(t, top);
+        gap = tip.z - top;
+        mem.armed.add(t);
+      } else if (gap >= 0) mem.behind.delete(t);
+      else if (mem.behind.has(t)) { top = Math.max(mem.behind.get(t)!, tip.z); mem.behind.set(t, top); gap = tip.z - top; }
       if (gap > -tune.pokeArmDepth) mem.armed.add(t);
       const hoverLimit = mem.hovered.has(t) ? tune.hoverRelease : tune.hoverDistance;
       const depth = Math.min(t.travel, Math.max(0, -gap));
@@ -353,7 +401,7 @@ export class Interactor {
       if (gap > hoverLimit || (gap < 0 && !armed)) return null;
       const proximity = gap >= 0 ? 1 - Math.min(1, gap / tune.hoverDistance) : 1;
       const lateral = Math.hypot(tip.x - t.centre.x, tip.y - t.centre.y);
-      return { target: t, distance: Math.max(0, gap) + lateral * 0.1, proximity, engage, local: tip, world: h.tip.clone(), depth, points: [] };
+      return { target: t, distance: Math.max(0, gap) + lateral * 0.1, proximity, engage, local: tip, world: h.tip.clone(), depth, points: [], top };
     }
     if (t.kind === 'pinch' || t.kind === 'grab') {
       const p = this.toLocal(f, h.pinchPoint);
@@ -392,7 +440,7 @@ export class Interactor {
   }
 
   private begin(id: number, h: SceneHand, c: Candidate): void {
-    const capture: Capture = { target: c.target, source: c.target.kind, depth: c.depth, local: c.local.clone(), world: c.world.clone(), points: c.points };
+    const capture: Capture = { target: c.target, source: c.target.kind, depth: c.depth, local: c.local.clone(), world: c.world.clone(), points: c.points, ...(c.top !== undefined && c.target.kind === 'poke' && c.top !== c.target.top ? { top: c.top } : {}) };
     this.captures.set(id, capture);
     c.target.emit(this.event('start', c.target, c.target.kind, id, h, capture, null));
   }
@@ -403,14 +451,22 @@ export class Interactor {
     const tune = this.tuningOf(t);
     if (t.kind === 'poke') {
       const tip = this.toLocal(f, h.tip);
-      const gap = tip.z - t.top;
+      const gap = tip.z - (c.top ?? t.top);
       c.depth = Math.min(t.travel, Math.max(0, -gap));
       c.local.copy(tip);
       c.world.copy(h.tip);
-      if (c.depth <= t.travel * tune.releaseAt) { this.end(id, c, 'release'); return; }
+      const lifted = tune.holdLift > 0 ? gap >= tune.holdLift : c.depth <= t.travel * tune.releaseAt;
+      if (lifted) { this.end(id, c, 'release'); return; }
     } else if (t.kind === 'pinch' || t.kind === 'grab') {
       const held = t.kind === 'pinch' ? h.hand.pinching : h.hand.pinching || h.hand.grabbing;
-      if (!held) { this.end(id, c, 'release'); return; }
+      if (!held) {
+        // Release grace: a pinch that reads open only briefly keeps its hold, without moving the target meanwhile.
+        const now = this.now();
+        c.openSince ??= now;
+        if (now - c.openSince >= tune.pinchReleaseGrace * 1000) { this.end(id, c, 'release'); return; }
+        return;
+      }
+      c.openSince = undefined;
       c.local.copy(this.toLocal(f, h.pinchPoint));
       c.world.copy(h.pinchPoint);
     } else {
@@ -432,7 +488,7 @@ export class Interactor {
     this.captures.delete(id);
     const e = this.event('end', c.target, c.source, id, null, c, id === MOUSE_ID ? this.mouseRay : null);
     e.reason = reason;
-    if (c.target.kind === 'poke') this.memoryOf(id).armed.delete(c.target);
+    if (c.target.kind === 'poke') { const mem = this.memoryOf(id); mem.armed.delete(c.target); mem.behind.delete(c.target); }
     c.target.emit(e);
   }
 
@@ -469,7 +525,7 @@ export class Interactor {
   private pick(ray: THREE.Ray): { target: AnyTarget; local: THREE.Vector3; world: THREE.Vector3 } | null {
     let best: { target: AnyTarget; local: THREE.Vector3; world: THREE.Vector3; t: number; rank: number } | null = null;
     for (const t of this.targets) {
-      if (!t.enabled || this.holderOf(t) !== null) continue;
+      if (!t.enabled || this.holderOf(t) !== null || !this.inModal(t)) continue;
       const f = this.frames.get(t) ?? this.frameOf(t);
       const r = this.localRay(f, ray);
       let local: THREE.Vector3 | null = null;

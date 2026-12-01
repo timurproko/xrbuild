@@ -6,22 +6,41 @@ export async function readJobLog(origin, job, fallback = '') {
   const current = await response.json();
   return current.lines?.length ? current.lines.join('\n') : fallback;
 }
+const copyTimers = new WeakMap();
+/**
+ * The one copy confirmation for every copy block (job logs, error details, setup output, examples): a small grey
+ * "Copied" status pill, like Hands' Ready label, just before the copy icon; "Copy failed" in the error tone. It is a
+ * polite live region, so screen readers hear it too, and fades out after a moment.
+ */
+export function showCopyStatus(button, ok = true) {
+  const block = button.closest('.xrb-copy-block') ?? button.parentElement;
+  let pill = block.querySelector(':scope > .xrb-copy-pill');
+  if (!pill) {
+    pill = button.ownerDocument.createElement('span');
+    pill.className = 'state neutral xrb-copy-pill';
+    pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
+    block.insertBefore(pill, button);
+  }
+  pill.textContent = ok ? 'Copied' : 'Copy failed';
+  pill.classList.toggle('neutral', ok); pill.classList.toggle('err', !ok);
+  pill.classList.add('is-shown');
+  clearTimeout(copyTimers.get(block));
+  copyTimers.set(block, setTimeout(() => pill.classList.remove('is-shown'), 1800));
+}
+/** Copies text to the clipboard and confirms it with the shared status pill. */
+export async function copyWithStatus(button, read) {
+  try {
+    const text = await read();
+    await button.ownerDocument.defaultView.navigator.clipboard.writeText(text);
+    showCopyStatus(button, true); return true;
+  } catch { showCopyStatus(button, false); return false; }
+}
 export function installJobLogCopy(button, read) {
-  let timer;
   const copy = async event => {
     event.preventDefault();
-    button.disabled = true;clearTimeout(timer);
-    try {
-      const text = await read();
-      await button.ownerDocument.defaultView.navigator.clipboard.writeText(text);
-      button.dataset.tooltip = 'Copied to clipboard.';
-    } catch { button.dataset.tooltip = 'Could not copy log. Try again.'; }
-    finally {
-      button.disabled = false;
-      button.setAttribute('aria-description', button.dataset.tooltip);
-      timer = setTimeout(() => {delete button.dataset.tooltip;button.removeAttribute('aria-description');}, 2000);
-    }
+    button.disabled = true;
+    try { await copyWithStatus(button, read); } finally { button.disabled = false; }
   };
   button.addEventListener('click', copy);
-  return () => {clearTimeout(timer);button.removeEventListener('click', copy);};
+  return () => {button.removeEventListener('click', copy);};
 }

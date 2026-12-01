@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { HandVisual } from '../src/hand-visual.ts';
+import { HANDS_RENDER_ORDER, HandVisual } from '../src/hand-visual.ts';
 import { HAND_APPEARANCE_DEFAULTS } from '../src/hand-profile.ts';
 import { HandInput } from '../src/hands.ts';
 import { PanelFrame } from '../src/stereo.ts';
@@ -45,4 +45,27 @@ test('shininess changes only skeleton roughness, and its default keeps the origi
   v.applyAppearance({ shininess: 1 }); assert.deepEqual(roughness().map(r => +r.toFixed(3)), [.444, 0]);
   v.applyAppearance({ shininess: 0 }); assert.deepEqual(roughness(), [1, 1]);
   v.applyAppearance(); assert.deepEqual(roughness(), original);
+});
+
+test('hands are the top layer: every part sorts after the scene and a depth clear runs right before them', () => {
+  const visual = new HandVisual();
+  const clear = visual.getObjectByName('app-hands-depth-clear') as THREE.Mesh;
+  assert.ok(clear, 'a depth clear object');
+  assert.equal(clear.renderOrder, HANDS_RENDER_ORDER);
+  assert.equal((clear.material as THREE.Material).transparent, true, 'sorted with the hand parts in the last pass');
+  let cleared = 0;
+  clear.onBeforeRender({ clearDepth: () => cleared++ } as never, null as never, null as never, null as never, null as never, null as never);
+  assert.equal(cleared, 1);
+  visual.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh === clear) return;
+    assert.ok(mesh.renderOrder > HANDS_RENDER_ORDER, `${mesh.name || mesh.type} draws after the depth clear`);
+    assert.equal((mesh.material as THREE.Material).transparent, true, 'in the last (transparent) pass');
+  });
+});
+
+test('every appearance field a preset can carry is accepted by the native host (no "invalid managed Hands profile")', async () => {
+  const native = await import('node:fs/promises').then(fs => fs.readFile(new URL('../../../native/host/src/hand_profile.h', import.meta.url), 'utf8'));
+  const validator = native.slice(native.indexOf('inline bool validProfile'), native.indexOf('inline bool validEnvelope'));
+  for (const key of Object.keys(HAND_APPEARANCE_DEFAULTS)) assert.match(validator, new RegExp(`"${key}"`), `native host accepts appearance.${key}`);
 });
