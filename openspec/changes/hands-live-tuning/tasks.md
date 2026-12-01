@@ -15,5 +15,5 @@
 
 ## 4. Regression contract and documentation
 
-- [ ] 4.1 Cover the named mesh acceptance case, independent visibility, live settings, non-persistence and stop/relaunch fencing with focused tests.
-- [ ] 4.2 Document runtime tuning and explicitly identify hardware acceptance still required.
+- [x] 4.1 Cover the named mesh acceptance case, independent visibility, live settings, non-persistence and stop/relaunch fencing with focused tests.
+- [x] 4.2 Document runtime tuning and explicitly identify hardware acceptance still required.
