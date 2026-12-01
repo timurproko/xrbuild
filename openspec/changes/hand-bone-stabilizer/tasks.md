@@ -1,12 +1,12 @@
 # Tasks
 
-Planning only: all implementation tasks remain unchecked until explicit approval. Groups match the draft PR's Implementation outcomes in order.
+Approved for implementation. Groups match the draft PR's Implementation outcomes in order. Calibration and provider-distance dependency: merged PR 96, main revision `29e3c2f`; scalar extraction preserves the refiner policy.
 
 ## 1. Shared robust scalar calibration and geometry primitives preserve refiner behavior
 
-- [ ] 1.1 Reconcile the accepted PR 96 calibration and provider-distance revisions before implementation; record exact dependency revisions and stop for a scope decision if the shared extraction cannot preserve its behavior.
-- [ ] 1.2 Extract canonical topology and dependency-free scalar window, inlier, cooldown, bounded-update and shrink-target helpers without copying refiner base-vector or solver code; focused helper/refiner regressions retain existing defaults and numerical outputs.
-- [ ] 1.3 Add partial evidence, upper-tail noise, fresh-window/cooldown and multi-step shrink/deadband continuation regressions for shared helpers; document the separate refiner and stabilizer policies beside the helper and run only affected calibration tests.
+- [x] 1.1 Reconcile the accepted PR 96 calibration and provider-distance revisions before implementation; record exact dependency revisions and stop for a scope decision if the shared extraction cannot preserve its behavior.
+- [x] 1.2 Extract canonical topology and dependency-free scalar window, inlier, cooldown, bounded-update and shrink-target helpers without copying refiner base-vector or solver code; focused helper/refiner regressions retain existing defaults and numerical outputs.
+- [x] 1.3 Add partial evidence, upper-tail noise, fresh-window/cooldown and multi-step shrink/deadband continuation regressions for shared helpers; document the separate refiner and stabilizer policies beside the helper and run only affected calibration tests.
 
 ## 2. A standalone direction-preserving kernel fixes finger segments without moving healthy roots
 
