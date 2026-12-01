@@ -2,8 +2,9 @@
 
 When no app runs, `/hands/` edits workspace hand presets: a skeleton provider, optional desktop hand-mesh selector,
 SDK hand view and grouped adjustments for the selected preset. While a managed app runs, Hands uses a temporary editor
-initialized from that app's launch snapshot, regardless of which preset was selected here. The locked preset control itself
-shows that launch preset's name and the short tooltip **Locked while app runs**; its accessible name also identifies the app.
+initialized from that app's launch snapshot, regardless of which preset was selected here. The preset control remains icon-only,
+with the same size and tab-row positions as idle, but disabled with tooltip **Locked while app runs**. Its accessible name
+identifies the active launch preset and app; no preset-name text is appended beside the icon.
 No extra header indicator is shown. All Hands tabs reflect the run's values, not the previously selected editor preset. It opens without optional hand tools.
 Choosing Skeleton provider saves silently for the next app launch; a failed save retains the choice with an inline retry.
 The sidebar omits routine source status/guidance. Viewing this page never starts hardware.
@@ -63,7 +64,7 @@ Package output contains only declared redistributable mesh files and package-rel
 ## Device-backed acceptance
 
 The runtime and browser contract tests use inert providers and fixture geometry; they do not prove a real tracker or
-processor works on a particular machine. With a real desktop app, check the active preset name in the locked control and tab values, independently
+processor works on a particular machine. With a real desktop app, check the locked icon's tooltip, stable tab-row layout and matching tab values, independently
 hide/recheck mesh and skeleton, then change transform, appearance, mesh color, layer enable/remove/add and supported quality/device
 settings. Preparation may be asynchronous, but valid mesh must return for the chosen generation without switching acquisition.
 Stop and relaunch: the saved app preset must be unchanged and the temporary adjustments must be gone.

@@ -71,14 +71,10 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
       button.disabled = !!runContext;
       const label = runContext ? `Preset: ${runContext.presetName} — locked while ${runContext.projectName} runs` : 'Presets';
       button.setAttribute('aria-label', label); button.dataset.tooltip = runContext ? 'Locked while app runs' : 'Presets';
-      button.classList.toggle('hands-running-preset-button', !!runContext);
-      let name = button.querySelector('[data-running-preset-name]');
       if (runContext) {
-        if (!name) { name = tabs.ownerDocument.createElement('span'); name.dataset.runningPresetName = ''; button.append(name); }
-        name.textContent = runContext.presetName;
         button.dataset.presetId = runContext.presetId; menu.refresh(runState());
       } else {
-        name?.remove(); delete button.dataset.presetId;
+        delete button.dataset.presetId;
         // Refresh the ordinary selected preset without adopting a late response from another run.
         void api().then(data => { if (!runContext) menu.refresh(listedPresets(data)); }).catch(fail);
       }

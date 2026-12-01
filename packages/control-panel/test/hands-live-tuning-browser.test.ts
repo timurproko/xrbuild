@@ -14,7 +14,7 @@ async function until(evaluate: (s: string) => Promise<any>, expression: string) 
   for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(25); }
   assert.fail(expression);
 }
-for (const presetName of ['Default', 'Mesh preset']) test(`Hands drives run controls with visible locked preset ${presetName} and restores idle on Stop`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${presetName} icon-only with stable tabs across run and idle`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const presetId = presetName === 'Default' ? 'default' : 'p-launch-fixture';
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(parent, 'hands-tuning-ui-')), core = path.resolve(import.meta.dirname, '../../..');
@@ -57,10 +57,16 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands drives run cont
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').disabled`), true);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.presetId`), presetId);
     assert.equal(await evaluate(`document.querySelector('.hands-presets [aria-checked="true"]').textContent.trim()`), presetName);
-    assert.equal(await evaluate(`document.querySelector('[data-presets-button] [data-running-preset-name]').textContent`), presetName);
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').textContent.trim()`), '');
+    const iconMarkup = await evaluate(`import('/design-system.js').then(({iconSvg})=>{const icon=document.createElement('span');icon.innerHTML=iconSvg('presets');return icon.innerHTML})`);
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').innerHTML`), iconMarkup);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.tooltip`), 'Locked while app runs');
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').getAttribute('aria-label')`), `Preset: ${presetName} — locked while Example app runs`);
-    await until(evaluate, `(()=>{const name=document.querySelector('[data-running-preset-name]'),label=name.getBoundingClientRect(),button=name.parentElement.getBoundingClientRect(),panel=document.querySelector('.hands-panel').getBoundingClientRect();return label.width>0&&label.height>0&&button.right<=panel.right&&button.left>=panel.left})()`);
+    const settleLayout = () => evaluate(`document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))`);
+    const tabLayout = () => evaluate(`(()=>{const bar=document.querySelector('.hands-adjustment-tabs'),rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}};return {button:rect(bar.querySelector('[data-presets-button]')),tabs:[...bar.querySelectorAll(':scope > [role="tab"]')].map(e=>({id:e.dataset.tab,hidden:e.hidden,...rect(e)}))}})()`);
+    await settleLayout();
+    const runningLayout = await tabLayout();
+    assert.equal(runningLayout.button.width, 28);
     await assert.rejects(fs.stat(path.join(workspace, 'config/hands/presets.json')), /ENOENT/, 'opening runtime Hands does not import or mutate presets');
     const toggle = async (index: number, expected: boolean) => {
       await evaluate(`document.querySelectorAll('#hands-display-choices input')[${index}].click()`);
@@ -91,9 +97,21 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands drives run cont
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').getAttribute('aria-label')`), 'Presets');
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.tooltip`), 'Presets');
     assert.equal(await evaluate(`document.querySelector('[data-running-preset-name]')`), null);
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').innerHTML`), iconMarkup);
+    await settleLayout();
+    assert.deepEqual(await tabLayout(), runningLayout, 'stopping changes neither the icon control size nor tab positions');
     assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), original);
     await evaluate(`(()=>{const e=document.querySelector('[data-field="offsetMm.y"]');e.value='5';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.dirty==='false' && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
     assert.equal((await readHandsState(core, workspace)).profile.offsetMm.y, 5, 'idle autosave is unchanged');
+    panel.nativeHandPolicy = 'native';
+    panel.setLiveHands(new LiveHands(handProfile({ sizeFactor: .8 }), 'a'.repeat(64)), choice,
+      { projectId: 'fixture', projectName: 'Example app', presetId, presetName });
+    panel.runner.s.phase = 'running'; panel.runner.emit('state', panel.runner.state());
+    await until(evaluate, `document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-presets-button]').disabled`);
+    await settleLayout();
+    assert.deepEqual(await tabLayout(), runningLayout, 'starting a run preserves the same icon width and tab positions');
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').innerHTML`), iconMarkup);
+    assert.equal(await evaluate(`document.querySelector('[data-presets-button]').dataset.tooltip`), 'Locked while app runs');
   });
 });
