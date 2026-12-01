@@ -1,6 +1,7 @@
 // Offline-only hand stability metrics and variant adapters. No runtime import points here.
 import { DEFAULT_HAND_INPUT, HandInput, KP, type HandInputOptions } from '../src/hands.ts';
 import type { HandsMessage, Vec3 } from '../src/protocol.ts';
+import type { JointGateEvidence as CaptureGateEvidence } from '../../runtime/src/hand-joint-gate.ts';
 
 export const BONES: [number, number][] = Array.from({ length: 5 }, (_, f) => {
   const b = 1 + f * 4;
@@ -27,7 +28,11 @@ export interface StabilizerEvidence {
   readonly lengthReasons:readonly string[]; readonly heldFrom:readonly ({readonly sequence:number;readonly capturePageMs:number}|null)[];
   readonly observationAgeMs:readonly (number|null)[];
 }
-export interface PoseFrame { t: number; hands: PoseHand[]; stabilizer?:Readonly<Record<number,StabilizerEvidence>> }
+export interface JointGateEvidence extends CaptureGateEvidence {
+  readonly available:boolean; readonly reason:string|null; readonly sequence:number;
+  readonly exactObserved:readonly boolean[]; readonly residualM:readonly (number|null)[];
+}
+export interface PoseFrame { t: number; hands: PoseHand[]; stabilizer?:Readonly<Record<number,StabilizerEvidence>>; gate?:Readonly<Record<number,JointGateEvidence>> }
 export interface Correction<S> {
   initialState: () => S;
   /** Pure step: never mutate frame or previous state. Return explicit next state. */
@@ -35,7 +40,8 @@ export interface Correction<S> {
     /** Optional accepted observation support, separate from unchanged acquisition scores. */
     supported?: Readonly<Record<number,readonly boolean[]>>;
     anatomy?: Readonly<Record<number,AnatomyEvidence>>;
-    stabilizer?:Readonly<Record<number,StabilizerEvidence>> };
+    stabilizer?:Readonly<Record<number,StabilizerEvidence>>;
+    gate?:Readonly<Record<number,JointGateEvidence>> };
 }
 export interface Variant<S = unknown> {
   name: string;
@@ -67,9 +73,10 @@ export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, le
     let correctedSupport:Readonly<Record<number,readonly boolean[]>>|undefined;
     let anatomy:Readonly<Record<number,AnatomyEvidence>>|undefined;
     let stabilizer:Readonly<Record<number,StabilizerEvidence>>|undefined;
+    let gate:Readonly<Record<number,JointGateEvidence>>|undefined;
     if (variant.correction) {
       const next = variant.correction.step(frame, state as S);
-      frame = next.frame; state = next.state; correctedSupport=next.supported;anatomy=next.anatomy;stabilizer=next.stabilizer;
+      frame = next.frame; state = next.state; correctedSupport=next.supported;anatomy=next.anatomy;stabilizer=next.stabilizer;gate=next.gate;
     }
     let hands: PoseHand[];
     if (input) {
@@ -80,7 +87,7 @@ export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, le
       }));
     } else hands = frame.hands.map((h) => ({ id: h.id, handedness: h.handedness,
       anatomy:anatomy?.[h.id], keypoints: structuredClone(h.keypoints), supported: h.scores.map((s,j) => s > 0 && (correctedSupport?.[h.id]?.[j] ?? true)) }));
-    return { t: original.captureTimeMs, hands, ...(stabilizer?{stabilizer}:{}) };
+    return { t: original.captureTimeMs, hands, ...(stabilizer?{stabilizer}:{}), ...(gate?{gate}:{}) };
   });
 }
 

@@ -259,6 +259,12 @@ Unsupported, nonfinite and neighbour-inconsistent observations are gated before 
 
 `stabilizerCaptureFrame` and `stabilizerCaptureOutput` provide checked capture conversion, not the plugin's process/sample temporal owner. Focused checks: `node --test packages/runtime/test/hand-bone-stabilizer.test.ts packages/runtime/test/hand-bone-gating.test.ts packages/runtime/test/hand-correction-contract.test.ts`.
 
+## Gate-only capture correction
+
+`@app/runtime/hand-joint-gate` exports `gateHandStep(raw, previous, options)`, reusing the same raw-evidence gate but omitting all learned lengths and reconstruction. Every admitted provider point is passed through exactly; rejected joints hold only their own last admitted palm-local point for the bounded grace period. Supported descendants beside a held joint remain exact. Provenance is observed/held and never overwrites provider scores. No smoothing, model fit or prediction is supplied.
+
+See [API and detection policy](../../docs/hand-joint-gate.md), [benchmark commands](../../docs/hand-stability-bench.md#gate-only-correction) and [measured targets](../../docs/hand-joint-gate-results.md). Clean gate + SDK output is identical to SDK on both recordings, including sequence 4802, but complete fault and cost targets fail. The module declares pre-filter intent; offline composition is not live ingress registration. `jointGateCaptureFrame`/`jointGateCaptureOutput` preserve checked identities and genuine held references without activating input. Focused checks: `node --test packages/runtime/test/hand-joint-gate.test.ts packages/sdk/test/hand-joint-gate-variants.test.ts`.
+
 ## Retained app compatibility
 
 Launch helpers emit the canonical app query namespace and the historical namespace for already-built apps. Readers accept either; input-off restrictions win if aliases disagree. Historical return targets use only their own namespace so an older destination can update projection or remove launch state without leaving stale canonical fields. Both preview projection channels remain supported. Headset launches use `app-xr=enter`, while previously installed start URLs are still accepted.

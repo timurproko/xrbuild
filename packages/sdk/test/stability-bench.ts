@@ -8,6 +8,7 @@ import { readHandsRecording } from './recording.ts';
 import { baselineMetrics, BUILTIN_VARIANTS, effectiveOptions, METRIC_SETTINGS, replayVariant, type Variant } from './stability.ts';
 import { FAULT_SETTINGS, faultRecovery, faultSchedules, injectFault } from './stability-faults.ts';
 import { stabilizerMetrics, pinchMetrics, matchedAngles, rigidFaultResponse } from './stabilizer-metrics.ts';
+import { jointGateMetrics } from './joint-gate-metrics.ts';
 
 export const DEFAULT_RECORDINGS = ['rig-2026-10-08.hands', 'touch-2026-10-09.hands'].map((f) => fileURLToPath(new URL(`./data/${f}`, import.meta.url)));
 export interface BenchOptions { seed: number; leadMs: number; dropDurations: number[] }
@@ -34,8 +35,8 @@ export function benchmarkRecording(frames: HandsMessage[], options: Partial<Benc
   const schedules = faultSchedules(frames, settings.seed, settings.dropDurations, settings.leadMs);
   const sdkShown=replayVariant(frames,BUILTIN_VARIANTS[1],settings.leadMs);
   const sdkFaults=schedules.map(s=>s.status==='scheduled'?replayVariant(injectFault(frames,s),BUILTIN_VARIANTS[1],settings.leadMs):null);
-  const metrics=(shown:ReturnType<typeof replayVariant>,capture:ReturnType<typeof replayVariant>,sdk:ReturnType<typeof replayVariant>)=>({
-    ...baselineMetrics(reference,shown,settings.leadMs,capture),stabilizer:stabilizerMetrics(reference,capture),
+  const metrics=(shown:ReturnType<typeof replayVariant>,capture:ReturnType<typeof replayVariant>,sdk:ReturnType<typeof replayVariant>,input=frames)=>({
+    ...baselineMetrics(reference,shown,settings.leadMs,capture),stabilizer:stabilizerMetrics(reference,capture),gate:jointGateMetrics(input,capture),
     pinch:pinchMetrics(reference,capture),matchedAngles:matchedAngles(sdk,shown)});
   return { frames: frames.length, schedules, variants: variants.map((variant) => {
     const shown = replayVariant(frames, variant, settings.leadMs), captureShown=replayVariant(frames,variant,0);
@@ -44,7 +45,7 @@ export function benchmarkRecording(frames: HandsMessage[], options: Partial<Benc
       faults: schedules.map((schedule, scenario) => {
         if(schedule.status!=='scheduled') return {scenario,result:null,metrics:null};
         const injected=injectFault(frames,schedule),faulted=replayVariant(injected,variant,settings.leadMs),faultCapture=replayVariant(injected,variant,0);
-        return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:metrics(faulted,faultCapture,sdkFaults[scenario]!),
+        return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:metrics(faulted,faultCapture,sdkFaults[scenario]!,injected),
           rigidResponse:schedule.kind==='whole-hand'?rigidFaultResponse(captureShown,faultCapture,schedule.startFrame,schedule.endFrame,schedule.offset,schedule.handId):null};
       }),
     };
@@ -87,6 +88,8 @@ export function renderTable(report: BenchReport): string {
       row('display lag RMS / P95 mm (samples/eligible)', (v) => `${fmt(v.metrics.lag.rms, 1000)} / ${fmt(v.metrics.lag.p95, 1000)} (${v.metrics.lag.samples}/${v.metrics.lag.eligible})`),
       row('bone CV median / worst %', (v) => `${fmt(v.metrics.boneCv.median, 100)} / ${fmt(v.metrics.boneCv.worst, 100)}`),
       row('angle jumps / eligible', (v) => `${v.metrics.angleJumps.count} / ${v.metrics.angleJumps.eligible}`),
+      row('capture gate rejected / input joint-frames',v=>`${v.metrics.gate.gatedJointFrames} / ${v.metrics.gate.jointFrames}`),
+      row('capture gate exact observed / observed',v=>`${v.metrics.gate.exactObservedJointFrames} / ${v.metrics.gate.observedJointFrames}`),
       row('angle jump P95 / max deg', (v) => `${fmt(v.metrics.angleJumps.sizeDeg.p95)} / ${fmt(v.metrics.angleJumps.sizeDeg.peak)}`),
     ]));
     lines.push('\n### All 20 bone CVs per track (%)');
