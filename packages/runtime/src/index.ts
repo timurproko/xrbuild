@@ -207,7 +207,7 @@ export class Runtime {
   get handMeshState() { return this.meshClient?.state ?? null; }
   private handProfileTransport: ReturnType<typeof subscribeHandProfile> | null = null;
   private readonly managedHandPolicy: boolean;
-  private handProblemNotice: HTMLElement | null = null;
+  private handProblemNotice: { remove(): void } | null = null;
   /** parent of the XR camera: reference space -> scene, so the virtual panel lands where the mapping puts the panel */
   private readonly xrRig = new THREE.Object3D();
   private readonly xrCamera = new THREE.PerspectiveCamera();
@@ -425,13 +425,17 @@ export class Runtime {
 
   private showHandProblem(message: string, profileError = false): void {
     if ((!profileError && (!this.managedHandPolicy || this.handIngress.policy !== 'webxr')) || this.disposed || typeof document === 'undefined') return;
-    if (!this.handProblemNotice) {
-      this.handProblemNotice = document.createElement('p');
-      this.handProblemNotice.setAttribute('role', 'status');
-      Object.assign(this.handProblemNotice.style, { position: 'fixed', bottom: '64px', left: '16px', right: '16px', zIndex: '2147483647', padding: '12px', color: '#fff', background: '#20242bee', font: '14px system-ui' });
-      document.body.append(this.handProblemNotice);
-    }
-    this.handProblemNotice.textContent = message;
+    this.handProblemNotice?.remove();
+    // A preview host can supply its shared notification UI without coupling standalone apps to the panel.
+    const detail = { message, notice: null as { remove(): void } | null };
+    document.dispatchEvent(new CustomEvent('app-runtime-notice', { detail }));
+    if (detail.notice) { this.handProblemNotice = detail.notice; return; }
+    const notice = document.createElement('p');
+    notice.setAttribute('role', 'status');
+    Object.assign(notice.style, { position: 'fixed', bottom: '64px', left: '16px', right: '16px', zIndex: '2147483647', padding: '12px', color: '#fff', background: '#20242bee', font: '14px system-ui' });
+    notice.textContent = message;
+    document.body.append(notice);
+    this.handProblemNotice = notice;
   }
 
   private addXrButton(): void {

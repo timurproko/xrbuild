@@ -1,7 +1,7 @@
 /* XR Build UI design system
    Shared visual primitives for the control panel and workspace tools. Product modules own only
    their content layout; typography, application chrome, controls and surfaces live here. */
-:root {
+:root, :host {
   --field-hover-line: color-mix(in srgb, var(--muted) 45%, var(--line));
   --bg: #f4f6f9; --surface: #ffffff; --surface-2: #edf0f5; --fg: #1a2230; --muted: #5b6677; --line: #d7dce5;
   --accent: #2c58cf; --accent-soft: #e5ebfb; --chart-violet: #8054b7; --test: #3b7a20; --test-soft: #e5f1de;
@@ -28,7 +28,7 @@
   :root { --xrb-workspace-inline: 16px; --xrb-workspace-block-start: 14px; --xrb-workspace-block-end: 14px; --xrb-workspace-gap: 14px; }
 }
 /* Keep the automatic and explicit dark palettes identical. */
-:root[data-theme="dark"] {
+:root[data-theme="dark"], :host([data-theme="dark"]) {
   --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
   --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
   --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
@@ -38,7 +38,7 @@
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]), :host(:not([data-theme="light"])) {
     --bg: #0f131a; --surface: #161c25; --surface-2: #1d2531; --fg: #e3e8ef; --muted: #97a2b3; --line: #2b3441;
     --accent: #86a4ff; --accent-soft: #1c2747; --chart-violet: #b99bff; --test: #91c86f; --test-soft: #1b2d15;
     --ok: #71c995; --ok-soft: #14301f; --warn: #e3aa3f; --warn-soft: #33270d; --rebuild: #b99bff; --rebuild-soft: #2b2140; --update: #5ccfe0; --update-soft: #0f2c32; --err: #ff8f85; --err-soft: #3b1b18;
@@ -152,6 +152,7 @@ body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-r
 .xrb-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .xrb-product-menu:hover:not(:disabled), .xrb-product-menu[aria-expanded="true"], .panel-menu-button:hover:not(:disabled), .panel-menu-button[aria-expanded="true"] { background: var(--surface-2); border-color: transparent; color: var(--fg); }
 .panel-menu { min-width: 210px; }
+.xrb-navigation-glyph { display: inline-flex; vertical-align: middle; color: var(--accent); }
 .menu.panel-menu a[role="menuitem"] { position: relative; padding-left: 28px; }
 .menu.panel-menu a[role="menuitem"][aria-current="page"]::before { content: "✓"; position: absolute; left: 12px; top: 50%; transform: translateY(-52%); color: var(--accent); font-size: .72rem; font-weight: 700; }
 .panel-menu #host-rebuild, .panel-menu #panel-restart, .panel-menu #panel-update { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

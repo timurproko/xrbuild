@@ -1,5 +1,6 @@
 // Toasts: short notices in the bottom-right corner, shared by every panel page and plugin UI.
 //   toast({ title, message?, tone?: 'info'|'ok'|'warn'|'err'|'rebuild', actions?: [{ label, onClick? , href? }], id?, timeoutMs? }) -> { close }
+// Optional document/root arguments let embedded notices reuse this component in an isolated shadow root.
 // A toast with the same `id` replaces the previous one. Info and success fade after a few seconds (paused while hovered);
 // an error with actions stays until it is acted on or closed. Server code raises the same toast with a `toast` event.
 import { iconSvg } from './design-system.js';
@@ -7,12 +8,12 @@ import { iconSvg } from './design-system.js';
 const open = new Map();
 const TONES = new Set(['info', 'ok', 'warn', 'err', 'rebuild']);
 
-function host(doc) {
-  let layer = doc.querySelector('.xrb-toasts');
+function host(doc, root) {
+  let layer = root.querySelector('.xrb-toasts');
   if (!layer) {
     layer = doc.createElement('div'); layer.className = 'xrb-toasts'; layer.setAttribute('role', 'region'); layer.setAttribute('aria-label', 'Notifications');
     if (typeof layer.showPopover === 'function') layer.setAttribute('popover', 'manual');
-    doc.body.append(layer);
+    (root === doc ? doc.body : root).append(layer);
     // Stay visible over a fullscreen viewer and above dialogs: a manual popover lives in the top layer.
     const show = () => { try { layer.hidePopover?.(); layer.showPopover?.(); } catch {} };
     show(); doc.addEventListener('fullscreenchange', show);
@@ -21,9 +22,9 @@ function host(doc) {
   return layer;
 }
 
-export function toast({ title, message = '', tone = 'info', actions = [], id = null, timeoutMs } = {}, doc = globalThis.document) {
+export function toast({ title, message = '', tone = 'info', actions = [], id = null, timeoutMs } = {}, doc = globalThis.document, root = doc) {
   if (!doc || !title) return { close() {} };
-  const layer = host(doc);
+  const layer = host(doc, root);
   if (id && open.has(id)) open.get(id).close(true);
   const card = doc.createElement('div');
   card.className = 'xrb-toast'; if (id) card.dataset.toastId = String(id); card.dataset.tone = TONES.has(tone) ? tone : 'info';

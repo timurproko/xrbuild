@@ -3297,7 +3297,7 @@ $('#studio-take').addEventListener('click', action(async () => {
 // ---- plugin manager -----------------------------------------------------------------------
 
 const pluginGlyph = '<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted">🧩</span></span>';
-const managerIcon = (p) => p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.glyph ? `<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted">${esc(p.glyph)}</span></span>` : pluginGlyph;
+const managerIcon = (p) => p.id?.split(':').at(-1) === 'debug' ? `<span class="plugin-symbol" aria-hidden="true">${iconSvg('activity')}</span>` : p.icon ? `<img src="${esc(p.icon)}" alt="">` : p.glyph ? `<span class="plugin-symbol" aria-hidden="true"><span class="plugin-symbol-emoji plugin-symbol-tinted">${esc(p.glyph)}</span></span>` : pluginGlyph;
 const titleCasePluginName = (value) => String(value).replace(/^publisher-/, '').split(/[-_\s]+/).filter(Boolean).map((word) => word.toLowerCase() === 'webxr' ? 'WebXR' : word[0].toUpperCase() + word.slice(1)).join(' ');
 const managerName = (p) => p.title || titleCasePluginName(p.packager && p.name === p.id ? p.id.replace(/^platform-/, '') : p.name);
 const managerType = (p) => p.type || [...new Set([...p.providers.map((v) => v.role), ...(p.packager ? ['platform'] : [])])].join(', ') || 'plugin';
@@ -3387,7 +3387,7 @@ function renderManagedPlugins() {
   // A native build failure is why the plugin needs building, not invalid metadata.
   const buildProblem = !p.built && /native build/i.test(p.problem ?? '') ? p.problem : null;
   const sentenceCase = text => String(text).replace(/^./, c => c.toUpperCase()).replace(/[.]*$/, '.');
-  const hasSettings = (p.settings?.length ?? 0) > 0 || (p.panelSettings?.length ?? 0) > 0 || (p.config?.length ?? 0) > 0;
+  const hasSettings = hasPluginSettings(p);
   syncPluginServicesToast(servicesProblem);
   el.innerHTML = `<div class="card hero plugin-hero-card">
     <div class="hero-top plugin-hero-top"><div class="plugin-hero-icon">${managerIcon(p)}</div>
@@ -3512,6 +3512,9 @@ const debugShortcutField = (plugin, setting) => plugin.id?.split(':').at(-1) ===
 /** Fields whose controlling runtime setting is on; a field without `shownWhen` is always shown. */
 function shownConfigFields(plugin) {
   return (plugin.config ?? []).filter(setting => !debugShortcutField(plugin, setting)).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
+}
+function hasPluginSettings(plugin) {
+  return (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0;
 }
 /** Configuration fields a runtime setting controls (`''` for fields shown regardless of settings). */
 function configGroupFields(plugin, group) {
@@ -3643,7 +3646,7 @@ function renderGlobalSettings() {
   // Provider scans may finish before the requested settings module/preferences arrive.
   // Do not expose default preferences or discard route intent from an incomplete inventory.
   if (!state.settingsReady) return;
-  const plugins = state.managedPlugins.filter((plugin) => !plugin.problem && ((plugin.settings?.length ?? 0) || (plugin.panelSettings?.length ?? 0) || shownConfigFields(plugin).length));
+  const plugins = state.managedPlugins.filter((plugin) => !plugin.problem && hasPluginSettings(plugin));
   const defaultFilter = plugins.length ? 'all' : 'control-panel';
   const filters = new Set([...(plugins.length ? ['all'] : []), 'control-panel', ...plugins.map((plugin) => plugin.id)]);
   const requestedModule = new URLSearchParams(location.search).get('module');
