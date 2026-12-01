@@ -86,6 +86,11 @@ function updatePresentation(job, error, running, failed, phase) {
   };
 }
 
+/** Mirrors the server: Rebuild, Update and the core native-library download can stop; the toolchain installer cannot. */
+export function cancellableJob(job) {
+  return ['host-rebuild', 'update'].includes(job?.kind) || job?.kind === 'desktop-setup' && job.setupAction === 'native-deps';
+}
+
 /** A successful Update that changed loaded code restarts the panel by itself; failures keep the dialog readable. */
 export function autoRestartsAfter(job) {
   return job?.kind === 'update' && job.state === 'done' && job.result?.restartRequired === true;
@@ -93,7 +98,7 @@ export function autoRestartsAfter(job) {
 
 export function rebuildPresentation(job, error = '') {
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
-    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : 'Rebuild cancelled',
+    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : 'Rebuild cancelled',
     message: job.error || 'Cancelled', output: job.lines?.join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
@@ -212,7 +217,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       close.hidden = presentation.running;
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
-      const cancellable = presentation.running && ['host-rebuild', 'update'].includes(job?.kind) && !!job?.id && !!recovery.cancel;
+      const cancellable = presentation.running && cancellableJob(job) && !!job?.id && !!recovery.cancel;
       cancel.hidden = !presentation.running;
       cancel.disabled = !cancellable || cancelPending || !!job?.cancelling;
       cancel.textContent = 'Cancel';

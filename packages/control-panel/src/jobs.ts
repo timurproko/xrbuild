@@ -163,6 +163,9 @@ export function workerJobContext(): { ctx: JobContext; dispose: () => void } {
 
 /** Update retains its immutable checkout journal and unfinished-work receipts for a safe retry. */
 export const CANCELLABLE_JOBS: ReadonlySet<JobKind> = new Set<JobKind>(['host-rebuild', 'update']);
+/** Core native-library setup only downloads into a fresh generation, so it may stop; the elevated toolchain installer may not. */
+export const isCancellableJob = (job: Pick<Job, 'kind' | 'setupAction'>): boolean =>
+  CANCELLABLE_JOBS.has(job.kind) || job.kind === 'desktop-setup' && job.setupAction === 'native-deps';
 
 interface JobWork {
   ready: boolean;
@@ -254,7 +257,7 @@ export class JobRunner extends EventEmitter {
       } catch (e) {
         job.cancelled = work.abort.signal.aborted;
         job.state = job.cancelled ? 'cancelled' : 'failed';
-        job.error = job.cancelled ? `${job.kind === 'host-rebuild' ? 'Rebuild' : job.kind === 'update' ? 'Update' : 'Job'} cancelled` : (e as Error).message;
+        job.error = job.cancelled ? `${job.kind === 'host-rebuild' ? 'Rebuild' : job.kind === 'update' ? 'Update' : job.kind === 'desktop-setup' ? 'Setup' : 'Job'} cancelled` : (e as Error).message;
         if (e instanceof JobFailure) job.result = e.result;
         if (!(e instanceof JobFailure && e.outputLogged)) {
           work.ctx.line(`${job.cancelled ? 'CANCELLED' : 'FAILED'}: ${job.error}`);
@@ -336,7 +339,7 @@ export class JobRunner extends EventEmitter {
   cancel(id: number): Job {
     const job = this.get(id), work = this.work.get(id);
     if (!job || !work || terminal(job)) throw new JobRefused('That job is not running');
-    if (!CANCELLABLE_JOBS.has(job.kind)) throw new JobRefused(`${job.title} cannot be cancelled`);
+    if (!isCancellableJob(job)) throw new JobRefused(`${job.title} cannot be cancelled`);
     if (!work.abort.signal.aborted) { work.ctx.line('Cancelling…'); job.cancelling = true; work.abort.abort(); this.emit('change', job); }
     return job;
   }
