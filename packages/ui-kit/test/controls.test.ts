@@ -465,3 +465,20 @@ test('switch: a finger press puts the touch ring at the knob centre and it rides
   assert.ok(ring.visible);
   assert.ok(Math.abs(ring.position.x - knob.position.x) < 1e-9 && ring.position.y === 0, 'centred on the knob, not under the fingertip');
 });
+
+test('dial: a pinch keeps turning it wherever the hand moves, until the fingers open', () => {
+  const d = new Dial('d');
+  const { frame } = board(d);
+  const got = events(d, ['grab', 'change', 'release']);
+  const deg = THREE.MathUtils.degToRad;
+  frame([screwHand(1, 0, [0.005, 0, 0.017], false)]);
+  frame([screwHand(1, 0, [0.005, 0, 0.017], true)]);
+  // The pinching hand moves 30 cm away from the knob and keeps twisting.
+  frame([screwHand(1, 0, [0.2, 0.15, 0.2], true)]);
+  frame([screwHand(1, -deg(15), [0.2, 0.15, 0.2], true)]);
+  assert.ok(Math.abs(d.value - 0.5) < 1e-9, `value ${d.value}`);
+  frame([screwHand(1, -deg(15), [0.2, 0.15, 0.2], false)]);
+  frame([screwHand(1, -deg(25), [0.2, 0.15, 0.2], false)]);  // open fingers: no longer turns it
+  assert.deepEqual(got.map((e) => e.type), ['grab', 'change', 'release']);
+  assert.ok(Math.abs(d.value - 0.5) < 1e-9);
+});
