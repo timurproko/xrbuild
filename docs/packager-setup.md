@@ -14,6 +14,8 @@ async setup({ log, acceptTerms }) {
 }
 ```
 
+A packager may also return `steps`: an ordered checklist of `{id, label, state: 'ready'|'missing'|'blocked', detail?, installable?, termsUrl?}`. Setup then opens a checklist dialog instead of one job; an installable missing step shows Install, enabled once its license checkbox is ticked, and calls `setup({log, acceptTerms, step, signal})` for that step only. Honour `signal` so Cancel stops the step's processes. The Headset plugin uses this to install a pinned JDK, Android SDK, Gradle and its packaging library into `config/plugins/platform-headset/`.
+
 The panel checks status for the selected project and packager; only `ready` enables **Build package**. `setup-required` replaces it with **Setup**. The separate `/api/projects/<id>/package-setup` action runs setup as a background job. After setup, the server checks status again and marks the job successful only if tools are ready. The dialog then closes; the developer starts **Build package** with a separate click. Failed jobs retain logs and allow retry. A packager without these hooks is unchanged.
 
 Keep status fast, read-only and accurate after restart. Setup should resume safely after interrupted downloads, avoid touching existing signing keys, never print secrets to job logs or errors, and use the user's explicit acknowledgement before agreeing to external terms. A direct package-build request is also gated by the current status. Publishing a site and building its installed launcher remain independent operations. The private workspace packager owns the actual installer, signing and device validation.

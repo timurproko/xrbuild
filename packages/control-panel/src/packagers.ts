@@ -137,7 +137,29 @@ export interface PackagerSetupStatus {
   reason?: string;
   /** HTTPS terms to acknowledge explicitly before installing third-party tools. */
   termsUrl?: string;
+  /** Optional per-prerequisite checklist shown in the setup dialog, in display order. */
+  steps?: PackagerSetupStep[];
 }
+
+export interface PackagerSetupStep {
+  id: string;
+  label: string;
+  state: 'ready' | 'missing' | 'blocked';
+  detail?: string;
+  /** A missing step the packager can install on its own through `setup({ step })`. */
+  installable?: boolean;
+  /** HTTPS license to acknowledge before installing this step. */
+  termsUrl?: string;
+}
+
+const httpsUrl = (value: unknown) => { if (typeof value !== 'string') return false; try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password; } catch { return false; } };
+const validSetupStep = (step: unknown): step is PackagerSetupStep => {
+  if (!step || typeof step !== 'object') return false;
+  const s = step as Partial<PackagerSetupStep>;
+  return typeof s.id === 'string' && /^[a-z0-9-]{1,40}$/.test(s.id) && typeof s.label === 'string' && s.label.length > 0 && s.label.length <= 80
+    && ['ready', 'missing', 'blocked'].includes(s.state ?? '') && (s.detail === undefined || typeof s.detail === 'string' && s.detail.length <= 300)
+    && (s.installable === undefined || typeof s.installable === 'boolean') && (s.termsUrl === undefined || httpsUrl(s.termsUrl));
+};
 
 /** Untrusted plugin status is checked before it reaches the browser or the build gate. */
 export function validSetupStatus(value: unknown): value is PackagerSetupStatus {
@@ -145,6 +167,8 @@ export function validSetupStatus(value: unknown): value is PackagerSetupStatus {
   const status = value as Partial<PackagerSetupStatus>;
   if (!['ready', 'setup-required', 'unavailable'].includes(status.state ?? '')) return false;
   if (status.reason !== undefined && (typeof status.reason !== 'string' || status.reason.length > 500)) return false;
+  if (status.steps !== undefined && (!Array.isArray(status.steps) || status.steps.length > 12 || !status.steps.every(validSetupStep)
+    || new Set(status.steps.map(step => step.id)).size !== status.steps.length)) return false;
   if (status.termsUrl !== undefined) {
     if (status.state !== 'setup-required' || typeof status.termsUrl !== 'string') return false;
     try {
@@ -175,7 +199,8 @@ export interface PackagerMetadata {
   /** Read-only check; never installs tools or generates signing keys. Required when setup is exposed. */
   setupStatus?(): Promise<PackagerSetupStatus>;
   /** Explicit opt-in tool installation. Must be idempotent and keep secrets out of log output. */
-  setup?(o: { log(msg: string): void; acceptTerms: boolean }): Promise<void>;
+  /** `step` installs one checklist step; without it, the packager's whole setup runs. */
+  setup?(o: { log(msg: string): void; acceptTerms: boolean; step?: string; signal?: AbortSignal }): Promise<void>;
   /** reproduces the station's install in a folder, for local testing */
   install?(file: string, dir: string): Promise<{ files: number }>;
 }

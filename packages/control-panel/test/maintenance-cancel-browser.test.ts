@@ -40,7 +40,7 @@ for (const kind of ['host-rebuild', 'update'] as const) test(`${kind} shows a re
       const layout = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),cancel=q('[data-xrb-rebuild-cancel]'),toggle=q('[data-xrb-rebuild-autoclose]').closest('label'),a=cancel.getBoundingClientRect(),b=toggle.getBoundingClientRect();return {visible:cancel.checkVisibility(),sameRow:Math.abs(a.y+a.height/2-b.y-b.height/2)<2,right:a.x>b.right,border:getComputedStyle(q('[data-xrb-rebuild-output]')).borderWidth,title:q('[data-xrb-rebuild-title]').textContent,message:q('[data-xrb-rebuild-message]').textContent};})()`);
       assert.equal(layout.visible, true); assert.equal(layout.sameRow, true); assert.equal(layout.right, true); assert.equal(layout.border, '0px');
       assert.equal(layout.title, kind === 'update' ? 'Updating' : 'Rebuilding');
-      if (kind === 'update') assert.match(layout.message, /Step 4 of 6, Pull: Fast-forwarding/);
+      if (kind === 'update') assert.match(layout.message, /^Apply latest changes… \(4\/6\)$/);
       if (process.env.XRB_TEST_ARTIFACTS) {
         const image = await browser.send('Page.captureScreenshot', { format: 'png' });
         await fs.writeFile(path.join(process.env.XRB_TEST_ARTIFACTS, `${kind}-cancel-${theme}-${width}.png`), Buffer.from(image.data, 'base64'));

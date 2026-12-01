@@ -66,7 +66,7 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, docume
     dialog.dataset.desktopSetup = '';
     dialog.setAttribute('aria-labelledby', 'desktop-setup-title');
     dialog.setAttribute('aria-describedby', 'desktop-setup-message');
-    dialog.innerHTML = `<div class="xrb-stack"><header class="xrb-progress-status xrb-setup-dialog-header"><span class="xrb-progress-status-icon" aria-hidden="true">${iconSvg('settings')}</span><div><h3 id="desktop-setup-title">Desktop setup</h3><p id="desktop-setup-message" class="muted">${action === 'Update' ? 'Install missing prerequisites, then update core and workspace and rebuild.' : 'Install missing prerequisites, then rebuild the desktop host.'}</p></div></header><div data-desktop-steps></div><p class="xrb-help field-error" data-desktop-error role="alert" hidden></p><div class="row xrb-dialog-actions"><button type="button" class="action-button" data-desktop-refresh>Refresh</button><span class="spacer"></span><button type="button" class="action-button" data-desktop-close>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
+    dialog.innerHTML = `<div class="xrb-stack"><header class="xrb-progress-status xrb-setup-dialog-header"><span class="xrb-progress-status-icon" aria-hidden="true">${iconSvg('settings')}</span><div><h3 id="desktop-setup-title">Desktop setup</h3><p id="desktop-setup-message" class="muted">${action === 'Update' ? 'Install missing prerequisites, then update core and workspace and rebuild.' : 'Install missing prerequisites, then rebuild the desktop host.'}</p></div><span class="xrb-dialog-corner-actions"><button type="button" class="xrb-icon-button xrb-dialog-close" data-desktop-refresh aria-label="Refresh" data-tooltip="Refresh">${iconSvg('refresh')}</button><button type="button" class="xrb-dialog-close" data-dialog-x aria-label="Close" data-tooltip="Close">${iconSvg('close')}</button></span></header><div data-desktop-steps></div><p class="xrb-help field-error" data-desktop-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-desktop-close>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
     doc.body.append(dialog);
     let latest = status, working = false, checking = false, ended = false, lastJob = null;
     const steps = dialog.querySelector('[data-desktop-steps]'), error = dialog.querySelector('[data-desktop-error]');
@@ -88,11 +88,14 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, docume
       });
       build.disabled = !latest.canBuild || working || checking;
       refresh.disabled = working || checking;
-      refresh.textContent = checking ? 'Checking...' : 'Refresh';
+      // Icon button: the label and tooltip carry the state, the icon spins while checking.
+      const label = checking ? 'Checking...' : 'Refresh';
+      refresh.setAttribute('aria-label', label); refresh.dataset.tooltip = label; refresh.setAttribute('aria-busy', String(checking));
     };
     const show = () => { render(); if (!dialog.open && !ended) dialog.showModal(); };
     const finish = value => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); resolve(value); };
     dialog.querySelector('[data-desktop-close]').addEventListener('click', () => finish(false));
+    dialog.querySelector('[data-dialog-x]').addEventListener('click', () => finish(false));
     dialog.addEventListener('cancel', () => finish(false));
     dialog.addEventListener('close', () => { if (!dialog.open && !working && !ended) finish(false); });
     build.addEventListener('click', () => { if (!build.disabled) finish(true); });

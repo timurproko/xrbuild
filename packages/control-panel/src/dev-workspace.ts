@@ -79,12 +79,31 @@ async function copyTree(source: string, destination: string, boundary: string, e
       if (name === '.git' || excludeCaches && skipped.has(name)) continue;
       await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log);
     }
+    // After the package itself exists, so mutually dependent packages find each other already copied.
+    if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log);
   } else {
     if (!stat.isFile()) throw new Error(`Snapshot refuses a special file: ${source}`);
     await fs.copyFile(real, destination, constants.COPYFILE_EXCL);
     const after = await fs.stat(real);
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino) throw new Error(`Source changed during copy: ${source}`);
     await fs.utimes(destination, stat.atime, stat.mtime);
+  }
+}
+
+/**
+ * A pnpm package resolves its dependencies from its virtual-store folder (`.pnpm/<pkg>@<v>/node_modules/*`), next to itself.
+ * Materializing a linked package elsewhere drops them (`Cannot find module`), so they go into the copy's own `node_modules`,
+ * which Node searches first; copies inside `.pnpm` already keep the store layout and need nothing extra.
+ */
+async function copyStoreSiblings(real: string, destination: string, boundary: string, excludeCaches: boolean, ancestors: Set<string>, log: (line: string) => void): Promise<void> {
+  const parts = real.split(path.sep), at = parts.lastIndexOf('node_modules');
+  if (at < 0 || !parts.slice(0, at).includes('.pnpm') || destination.split(path.sep).includes('.pnpm')) return;
+  const store = parts.slice(0, at + 1).join(path.sep), own = parts[at + 1], nested = path.join(destination, 'node_modules');
+  for (const name of await fs.readdir(store)) {
+    if (name === own || name === '.bin') continue;
+    const into = path.join(nested, name);
+    if (await fs.lstat(into).then(() => true, () => false)) continue;
+    await copyTree(path.join(store, name), into, boundary, excludeCaches, ancestors, log);
   }
 }
 

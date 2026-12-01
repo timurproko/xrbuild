@@ -5,7 +5,11 @@ const OMIT = new Set(['.git', '.gitmodules', '.hg', '.svn', '.xrbuild', '.xrb', 
 export function sourcePayloadPath(relative: string): boolean {
   return !relative.split('/').some(segment => OMIT.has(segment.toLowerCase()) || /^\.env(?:\.|$)/i.test(segment)
     || /^(?:secrets?|credentials?|id_rsa|id_ed25519)(?:\.|$)/i.test(segment)
-    || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(segment));
+    || /\.(?:pem|key|pfx|p12|jks|keystore|log)$/i.test(segment))
+    // Tests and vendored packages' READMEs are not needed to run or rebuild the app; leaving them out keeps the
+    // delivered source free of build-tool references without any branding exception.
+    && !relative.split('/').some(segment => /^(?:tests?|__tests__)$/i.test(segment))
+    && !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(relative);
 }
 interface PackageInput {
   from: string;
@@ -19,6 +23,8 @@ export function planSourcePayload(packages: PackageInput[]) {
   const copies = new Map<string, SourceCopy>();
   for (const item of packages) for (const name of item.inventory.files) {
     if (name === 'package.json' || item.to === '.' && ['pnpm-lock.yaml', 'pnpm-workspace.yaml'].includes(name)) continue;
+    // A bundled dependency's README describes that package, not the app; it is not needed to run or rebuild it.
+    if (item.to !== '.' && /^README(?:\.[a-z]+)?$/i.test(name)) continue;
     if (item.to === '.' && /^(?:native)(?:\/|$)|^(?:config\.json|start\.(?:cmd|sh|mjs))$/i.test(name)) throw new Error(`${name}: reserved export destination`);
     const relative = item.to === '.' ? name === 'README.md' ? 'README.app.md' : name : `${item.to}/${name}`;
     const source = path.join(item.from, name), metadataSource = generatedPackages.get(relative);

@@ -11,7 +11,7 @@ test('component refresh uses the existing Rebuild concept and truthful header st
   const chip = { className: '', textContent: '', hidden: true };
   assert.equal(updateRebuildChip(chip, { exists: true, outdated: false, componentsNeedRebuild: true }), true);
   assert.equal(chip.textContent, 'Rebuild'); assert.equal(chip.hidden, false);
-  assert.equal(rebuildPresentation({ kind: 'run', state: 'running', lines: ['Rebuild: preparing application components…'] }).message, 'Rebuild: preparing application components…');
+  assert.equal(rebuildPresentation({ kind: 'run', state: 'running', lines: ['Rebuild: prepare application components…'] }).message, 'Prepare application components…');
   const restart = rebuildPresentation({ kind: 'run', state: 'failed', error: 'Restart the panel to load changed code.', result: { restart: true }, lines: [] });
   assert.equal(restart.title, 'Restart needed'); assert.equal(restart.succeeded, false);
 });
@@ -32,7 +32,7 @@ test('shared progress offers Retry or Restart in place, preserving failed output
         const {rebuildProgressDialog}=await import('/rebuild-dialog.js');
         window.progress=rebuildProgressDialog();
         progress.setRecovery({retry:()=>document.body.dataset.retried='yes',restart:()=>document.body.dataset.restarted='yes'});
-        progress.show({id:1,kind:'run',state:'failed',error:'Download failed; retry Run.',lines:['Rebuild: preparing application components…','download failed']});
+        progress.show({id:1,kind:'run',state:'failed',error:'Download failed; retry Run.',lines:['Rebuild: prepare application components…','download failed']});
       })()`);
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').hidden"), false);
       assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').hidden"), true);
@@ -45,7 +45,7 @@ test('shared progress offers Retry or Restart in place, preserving failed output
         document.querySelector('[data-xrb-rebuild-copy]').click();
         await Promise.resolve();await Promise.resolve();
       })()`);
-      assert.equal(await browser.evaluate('window.copiedLog'), 'Rebuild: preparing application components…\ndownload failed');
+      assert.equal(await browser.evaluate('window.copiedLog'), 'Rebuild: prepare application components…\ndownload failed');
       await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').click()");
       assert.equal(await browser.evaluate('document.body.dataset.retried'), 'yes');
       await browser.evaluate("progress.render({id:1,kind:'run',state:'failed',error:'Restart the panel to load changed code.',result:{restart:true},lines:['changed loaded code']})");

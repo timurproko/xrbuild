@@ -89,7 +89,7 @@ export async function embeddedServiceRuntime(core: string, workspace: string): P
 }
 export async function rebuildServiceInputs(core: string, workspace: string, ctx: JobContext): Promise<boolean> {
   if (!(await embeddedServiceReadiness(core, workspace)).needsBuild) return false;
-  ctx.line('Rebuild: preparing application components…');
+  ctx.line('Rebuild: prepare application components…');
   await setupEmbeddedServices(core, workspace, ctx);
   ctx.line('Application components are ready.');
   return true;
