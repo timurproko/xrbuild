@@ -1125,7 +1125,8 @@ function field(label, name, value, opts = {}) {
   const shown = opts.busyLabel && opts.options
     ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="xrb-option-label">${esc(opts.busyLabel)}</span></button>`)
     : input;
-  return renderField(label, shown, { hint: opts.hint, error: err });
+  // `after` places a status beside the control (Hands' preset readiness) without changing the field's width.
+  return renderField(label, opts.after ? `<span class="field-with-status">${shown}${opts.after}</span>` : shown, { hint: opts.hint, error: err });
 }
 
 /**
@@ -1296,8 +1297,40 @@ const isHeadset = (m) => m?.target === 'webxr';
  * `xrb-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
+const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
+
+/** Readiness of one Hands preset, as its mesh layer reports it on the Hands page (Ready, Prerequisite, Unavailable). */
+function handPresetReadiness(snapshot) {
+  const selected = snapshot?.choice?.selected;
+  if (snapshot?.problem) return { label: 'Needs attention', tone: 'err', tip: snapshot.problem };
+  if (!selected || snapshot.choice.enabled === false) return { label: 'Ready', tone: 'neutral', tip: 'Hand tracking is ready for this preset' };
+  const plugin = snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
+  if (plugin?.setup && (plugin.needsSetup || plugin.setupNeeded)) return { label: 'Prerequisite', tone: 'busy', tip: `Install ${plugin.label}'s prerequisites on the Hands page (Mesh tab)` };
+  if (!plugin?.available) return { label: 'Unavailable', tone: 'err', tip: `${plugin?.label ?? selected.id} is not installed or enabled` };
+  return { label: 'Ready', tone: 'neutral', tip: `${plugin.label} is ready for this preset` };
+}
+const handPresetStatus = new Map();
+const presetStatusHtml = id => {
+  const status = handPresetStatus.get(id)?.value;
+  return `<span class="state ${status?.tone ?? 'neutral'}" data-hands-preset-status="${esc(id)}" ${status ? `data-tooltip="${esc(status.tip)}"` : 'hidden'}>${esc(status?.label ?? '')}</span>`;
+};
+/** Reads a preset's readiness at most every few seconds; renders reuse the last value so the badge never flickers. */
+function refreshHandPresetStatus(id) {
+  const entry = handPresetStatus.get(id);
+  if (!id || entry?.pending || entry && Date.now() - entry.at < 4000) return;
+  handPresetStatus.set(id, { ...entry, pending: true });
+  void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(snapshot => handPresetReadiness(snapshot), () => entry?.value ?? null).then(value => {
+    handPresetStatus.set(id, { value, at: Date.now(), pending: false });
+    for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
+      if (badge.dataset.handsPresetStatus !== id) continue;
+      badge.hidden = !value; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}`;
+      if (value) badge.dataset.tooltip = value.tip;
+    }
+  });
+}
+
 function inputField(m) {
-  const values = logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
+  const values = appInputs(m);
   const context = isHeadset(m) ? 'webxr' : 'native';
   const available = (state.plugins?.handProviders ?? []).some(p => p.available && p.transport === context);
   return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(available || values.includes('hand') ? ['hand'] : [])],
@@ -2051,8 +2084,11 @@ function renderDetail(force = false) {
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
-  const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length })}</div></div>`;
-  const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${componentFields}</form>` : publishSurface ? '' : `<form id="settings">
+  // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice.
+  const usesHands = appInputs(m).includes('hand');
+  if (componentsSurface && usesHands) refreshHandPresetStatus(presetId);
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
+  const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form>` : publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
       <span class="field-error">${esc(state.fieldErrors[''] ?? '')}</span>

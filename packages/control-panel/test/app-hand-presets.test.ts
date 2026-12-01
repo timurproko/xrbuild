@@ -103,3 +103,12 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
     assert.deepEqual(await projectBytes(plainDir), savedBytes);
   });
 });
+
+test('Settings shows Hands only for hand input, with the preset readiness beside its choice', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const usesHands = appInputs\(m\)\.includes\('hand'\);/);
+  assert.match(app, /const handsField = usesHands \?/);
+  assert.match(app, /after: presetId \? presetStatusHtml\(presetId\) : ''/);
+  assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);
+  assert.match(app, /\['Prerequisite'|label: 'Prerequisite', tone: 'busy'/);
+});
