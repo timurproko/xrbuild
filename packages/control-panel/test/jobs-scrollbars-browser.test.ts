@@ -30,7 +30,8 @@ test('Jobs overlays target only usable visible overflow across output, tabs, upd
     await evaluate(`document.querySelector('.xrb-scrollbar-y[aria-controls=jobs]').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home' });
     await until(`document.querySelector('#jobs').scrollTop===0`);
-    await evaluate(`document.querySelector('#jobs details').open=true`);
+    // Opened output is measured where the user sees it: brought into view inside the jobs list.
+    await evaluate(`document.querySelector('#jobs details').open=true;document.querySelector('#jobs details pre').scrollIntoView({block:'nearest'})`);
     await until(`[...document.querySelectorAll('.xrb-scrollbar-y')].some(b=>document.getElementById(b.getAttribute('aria-controls'))?.matches('#jobs details[open] pre'))`);
     await evaluate(`document.querySelector('#jobs details').open=false`);
     await until(`![...document.querySelectorAll('.xrb-scrollbar')].some(b=>document.getElementById(b.getAttribute('aria-controls'))?.matches('#jobs details:not([open]) *'))`);

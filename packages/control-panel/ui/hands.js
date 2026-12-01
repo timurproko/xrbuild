@@ -295,6 +295,9 @@ const renderDisplayChoices = () => {
     }
   }
   $('hands-display-count').textContent = `${on} of ${shown}`;
+  // The skeleton's options apply only while it is displayed.
+  { const group = $('hands-adjustments-root').querySelector('[data-skeleton-group]');
+    if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); } }
   // Display tab: the same choices as plain checkboxes (skeleton by provider name, mesh by layer name).
   const show = $('hands-display-show');
   if (show) {

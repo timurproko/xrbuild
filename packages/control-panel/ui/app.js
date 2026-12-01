@@ -1308,7 +1308,7 @@ async function openHandsAdjust(presetId, presetName) {
   const dialog = document.createElement('dialog');
   dialog.className = 'xrb-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
-  dialog.innerHTML = `<div class="xrb-dialog-header"><h3 id="hands-adjust-title">Hands · ${esc(presetName)}</h3><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body"><div id="hands-adjust-root"></div></div>`;
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body"><div id="hands-adjust-root"></div></div>`;
   document.body.append(dialog);
   installIcons(dialog);
   dialog.showModal();
@@ -1372,6 +1372,48 @@ async function openHandsAdjust(presetId, presetName) {
   swatch?.addEventListener('click', () => openColorPopover(swatch, { value: meshColor,
     onInput: color => { meshColor = color; show(); commitMesh(false); }, onClose: color => { meshColor = color; show(); commitMesh(true); } }));
   installNumberSteppers(panel); show();
+  // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
+  // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.
+  const appearancePanel = root.querySelector('[id$="-panel-appearance"]');
+  if (appearancePanel) {
+    const field = document.createElement('div'); field.className = 'xrb-field-label';
+    field.innerHTML = '<span>Display</span><div class="hands-display-toggles" role="group" aria-label="Display" data-hands-adjust-display></div>';
+    appearancePanel.prepend(field);
+    const row = field.querySelector('[data-hands-adjust-display]');
+    let hands = null, layer = null;
+    const stored = () => { try { const v = JSON.parse(localStorage.getItem('xrb.hands.display') ?? 'null'); return Array.isArray(v) ? v : ['skeleton', 'mesh']; } catch { return ['skeleton', 'mesh']; } };
+    const current = () => hands?.runtime && hands.drawing ? ['skeleton', 'mesh'].filter(k => hands.drawing[k]) : stored();
+    const render = () => {
+      const value = current(), providerKey = hands?.selected ? `${hands.selected.owner}/${hands.selected.id}` : '';
+      const skeleton = hands?.providers?.find(p => `${p.owner}/${p.id}` === providerKey)?.label ?? 'Skeleton';
+      const choices = [['skeleton', skeleton, true, skeleton], ...(layer ? [['mesh', layer.short, layer.ready, layer.label]] : [])];
+      row.replaceChildren(...choices.map(([choice, label, ready, full]) => {
+        const toggle = document.createElement('label'); toggle.className = 'toggle';
+        if (!ready) toggle.dataset.tooltip = `Install ${full}'s prerequisites in the Mesh tab first`;
+        const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(choice); box.disabled = !ready;
+        box.addEventListener('change', action(async () => {
+          const next = current().filter(item => item !== choice); if (box.checked) next.push(choice);
+          const drawing = { skeleton: next.includes('skeleton'), mesh: next.includes('mesh') };
+          if (hands?.runtime) { const result = await send('POST', { presetId: hands.presetId, drawing }, '/api/hands/drawing'); hands = { ...hands, ...result, drawing: result.drawing ?? drawing }; }
+          else { try { localStorage.setItem('xrb.hands.display', JSON.stringify(next)); } catch { /* storage unavailable */ } }
+          render();
+        }));
+        toggle.append(box, ` ${label}`);
+        return toggle;
+      }));
+      // The skeleton's options apply only while it is displayed.
+      const group = root.querySelector('[data-skeleton-group]');
+      if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); }
+    };
+    try {
+      [hands, layer] = await Promise.all([load(), meshLoad().then(snapshot => {
+        const selected = snapshot?.choice?.enabled === false ? null : snapshot?.choice?.selected;
+        const plugin = selected && snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
+        return plugin ? { label: plugin.label, short: plugin.label.replace(/\s*hand\s+mesh$/i, '').trim() || plugin.label, ready: !(plugin.setup && (plugin.needsSetup || plugin.setupNeeded)) } : null;
+      })]);
+    } catch { /* the row still offers the skeleton */ }
+    render();
+  }
 }
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-hands-adjust]');

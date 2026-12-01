@@ -10,6 +10,13 @@ const set = (profile, key, value) => { const parts = key.split('.'); if (parts.l
 let mounts = 0;
 /** The selected side-panel tab survives reloads and restarts in this browser only. */
 export const HANDS_TAB_KEY = 'xrb.hands.tab';
+/** Dims and locks the Display tab's skeleton options while the skeleton is not displayed. */
+export function setSkeletonOptionsEnabled(root, enabled) {
+  const group = root?.querySelector('[data-skeleton-group]');
+  if (!group) return;
+  group.toggleAttribute('inert', !enabled);
+  group.classList.toggle('is-disabled', !enabled);
+}
 const rememberedTab = () => { try { return localStorage.getItem(HANDS_TAB_KEY) ?? ''; } catch { return ''; } };
 const rememberTab = section => { try { localStorage.setItem(HANDS_TAB_KEY, section); } catch { /* Storage may be blocked; the tab still works. */ } };
 /** Root-scoped editor. Only finished values enter the serialized revision-safe save path. */
@@ -52,6 +59,9 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       ${number('sizeFactor', 'Size', .5, 1.5, .01)}
     </section>
     <section class="xrb-sidebar-section" role="tabpanel" id="${prefix}-panel-appearance" aria-labelledby="${prefix}-tab-appearance" hidden>
+      <!-- The skeleton's own options; dimmed and inert while the skeleton is not displayed. -->
+      <div class="hands-skeleton-group" data-skeleton-group>
+      <h2 class="hands-skeleton-heading">Skeleton</h2>
       ${displayField()}
       ${number('appearance.jointDiameterMm', 'Joint diameter (mm)', 1, 40, 1, '', color('jointColorLinear', 'Joint color'))}
       ${number('appearance.boneDiameterMm', 'Bone diameter (mm)', 1, 30, 1, '', color('boneColorLinear', 'Bone color'))}
@@ -59,6 +69,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       ${number('appearance.shininess', 'Skeleton shininess', 0, 1, .01)}
       ${number('appearance.indicatorDiameterMm', 'Indicator diameter (mm)', 1, 60, 1, '', color('indicatorColorLinear', 'Indicator color'))}
       ${number('appearance.indicatorOpacity', 'Indicator opacity', 0, 1, .01)}
+      </div>
       <!-- The preset's mesh colour and brightness: edited from the Mesh tab's layer card, saved and delivered like the rest. -->
       <span class="hands-mesh-appearance" hidden><input type="color" data-field="appearance.meshColorLinear" aria-label="Mesh color" hidden><span data-color="appearance.meshColorLinear"></span><input type="number" data-field="appearance.meshBrightness" aria-label="Mesh brightness" min="0" max="2" step="any" required hidden></span>
     </section>

@@ -79,7 +79,7 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-hero .hero-tag { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .project-workflow-tabs { margin-bottom: 4px; }
 .project-hero .hero-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: -6px; }
+.project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
 .project-surface-content[data-locked-by-run] { opacity: .5; }
 .project-hero-bare { display: flex; align-items: center; min-height: 28px; }
@@ -370,7 +370,7 @@ dialog.ask .log { max-height: 200px; }
 /* The switch's edge lines up 19px from the card edge, like the other card header controls. */
 #activity-debug-actions { display: inline-flex; align-items: center; margin-inline-end: 8px; }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
-.component-settings-card .card-collapse { margin-left: auto; margin-inline-end: -10px; }
+.component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 .component-settings-card[data-collapsed] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 .component-settings-card[data-collapsed] > .settings-owner-heading { border-bottom-color: transparent; margin-bottom: -16px; }
@@ -397,10 +397,28 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-heading { display: flex; align-items: center; gap: 8px; }
 /* The row keeps the heading's own height (and so the standard spacing above it); the icon overhangs vertically. */
 .component-settings-heading > h2 { margin: 0; }
-.component-settings-heading > .xrb-icon-button { margin: -8px -6px -8px auto; }
+.component-settings-heading > .xrb-icon-button { margin: -8px var(--xrb-edge-icon-pull) -8px auto; }
 
-/* Hands adjustments dialog: the Hands sidebar editor at its usual width, scrolling inside the dialog. */
-.hands-adjust-dialog { width: min(420px, calc(100vw - 32px)); }
-.hands-adjust-dialog .hands-adjust-body { max-height: min(70vh, 720px); overflow: hidden auto; margin-top: 8px; }
-/* In the dialog the tab bar spans the body only (in a card it bleeds to the card edges). */
-.hands-adjust-dialog .hands-adjustment-tabs { margin-inline: 0; padding-inline: 0; }
+/* Hands adjustments dialog: a fixed size; the title and tabs stay put, only the tab content scrolls, with its
+   scrollbar at the dialog's right edge. Its top edge stays put, so the tabs never move under the pointer. */
+.hands-adjust-dialog { width: min(420px, calc(100vw - 32px)); margin: auto; flex-direction: column; }
+/* Header like the progress dialogs: the Hands plugin icon, the title and the preset as its muted subheader. */
+.hands-adjust-dialog .hands-adjust-header { align-items: center; gap: 16px; }
+.hands-adjust-dialog .hands-adjust-icon { display: grid; place-items: center; flex: none; }
+/* The plugin glyph alone, like the progress dialogs' status icon: no tile behind it. */
+.hands-adjust-dialog .hands-adjust-icon .plugin-symbol { width: 32px; height: 32px; background: transparent; }
+.hands-adjust-dialog .hands-adjust-icon .plugin-symbol-emoji { font-size: 28px; }
+/* The close button stays in the top corner, level with the title, however tall the header is. */
+.hands-adjust-dialog .hands-adjust-header > .xrb-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
+.hands-adjust-dialog .hands-adjust-heading { flex: 1 1 auto; min-width: 0; }
+.hands-adjust-dialog .hands-adjust-heading h3, .hands-adjust-dialog .hands-adjust-heading p { margin: 0; }
+.hands-adjust-dialog .hands-adjust-heading p { margin-top: 4px; }
+.hands-adjust-dialog[open] { display: flex; }
+.hands-adjust-dialog .hands-adjust-body { display: flex; flex-direction: column; height: min(46vh, 420px); min-height: 0; margin: 8px -20px -20px 0; }
+.hands-adjust-dialog .hands-adjustment-tabs { flex: none; margin: 12px 20px 0 0; padding-inline: 0; }
+.hands-adjust-dialog #hands-adjust-root { flex: 1; min-height: 0; overflow: hidden auto; padding: 16px 20px 20px 0; }
+/* The dialog adjusts the preset's existing mesh layer; adding or removing layers stays on the Hands page. */
+.hands-adjust-dialog [data-mesh-layers], .hands-adjust-dialog [data-mesh-layer-remove] { display: none !important; }
+
+/* Tabs to content: 16px in every tabbed card (the card's 12px gap + 4px), as under Run/Publish/Build. */
+#log-card > .xrb-tab-toolbar { margin-bottom: 4px; }
