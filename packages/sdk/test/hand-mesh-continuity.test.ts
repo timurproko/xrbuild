@@ -82,6 +82,31 @@ for (const version of [1, 2] as const) {
     assert.deepEqual(before[0].positions, original); assert.equal(group.visible, true);
     assert.deepEqual(f.update(200, [input[0]]).map(s => s.id), [1]); assert.equal(disposals, 1, 'sampled loss really removes that hand');
   });
+  test(`v${version}: held orientation follows current wrist without accumulated transforms or evidence edits`, async t => {
+    const f = await fixture(t, version), input = f.hands(), rotation = new THREE.Matrix4().makeRotationZ(.5);
+    input[0].keypoints = input[0].keypoints.map(p => new THREE.Vector3(...p).applyMatrix4(rotation).toArray());
+    const first = f.update(20, input)[0], basis = first.transform!.filter((_, i) => i < 12);
+    input[0].observations = { confidence: Array(21).fill(.1), supported: Array(21).fill(false), ageMs: Array(21).fill(100) };
+    const original = structuredClone(input);
+    for (const at of [30, 100, 1000]) {
+      const surfaces = f.update(at, input), held = surfaces[0];
+      assert.equal(held.positions, first.positions); assert.equal(held.anchorHeld, true);
+      assert.deepEqual(held.transform!.filter((_, i) => i < 12), basis);
+      const wrist = new THREE.Vector3(...f.hands()[0].keypoints[0]).applyMatrix4(new THREE.Matrix4().fromArray(held.transform!));
+      assert.ok(wrist.distanceTo(new THREE.Vector3(...input[0].keypoints[0])) < 1e-10);
+      assert.deepEqual(input, original);
+    }
+  });
+  test(`v${version}: invalid topology is rejected atomically without replacing either retained surface`, async t => {
+    const f = await fixture(t, version), first = f.update(20), r = f.requests.at(-1)!;
+    r.resolve(new Response(encodeMeshResult({ type: 'result', epoch: r.frame.epoch, sequence: r.frame.sequence, revision: r.frame.revision,
+      ...(version === 2 ? { version: 2 as const, runId: 'run', settingsGeneration: 1 } : {}),
+      meshes: [1, 2].map(id => ({ id, topology: 'triangle', positions: new Float32Array(9).fill(1), indices: new Uint32Array(id === 1 ? [0, 1, 2] : [0, 2, 1]) })) }) as BodyInit));
+    await tick(); await tick();
+    const held = f.update(30);
+    assert.deepEqual(held.map(s => s.positions), first.map(s => s.positions));
+    assert.equal(held[0].positions, first[0].positions); assert.equal(held[1].positions, first[1].positions);
+  });
   test(`v${version}: pose retirement fences late replies and genuine loss clears held geometry`, async t => {
     const f = await fixture(t, version);
     f.client.invalidate(); await f.reply(); assert.equal(f.update(30).length, 0);

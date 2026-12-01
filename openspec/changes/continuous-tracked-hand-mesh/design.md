@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for the reported symptom. This is a plan, not a confirmed device-backed root cause. No runtime edits or real capture measurements have been made at planning time.
+See proposal.md for the reported symptom. The trace below was recorded before implementation, without claiming a measured root cause at planning time. The approved implementation subsequently added diagnostics and measured both real processors before changing retention; see acceptance.md for the observed branches and before/after results.
 
 ### Earlier change and why not repeat it
 

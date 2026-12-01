@@ -15,6 +15,6 @@
 
 ## 3. SDK continuity regressions cover both processor contracts and real consumer construction
 
-- [ ] 3.1 Exercise legacy and modern negotiated processor paths using representative result/topology behavior and the same continuous tracked-hand sequence; assert mesh-object presence on every post-seed render, stable buffers and transforms, then correct removal on real loss/disable/disposal with targeted SDK and consumer-construction tests.
-- [ ] 3.2 Rebuild the isolated managed app and repeat all four real processor/consumer runs; save before/after raw visibility logs, exact SDK revisions, per-branch counts, tracked denominators and missing-frame totals, requiring zero missing mesh hand-renders while tracked after first fit.
-- [ ] 3.3 Add a sanitized acceptance summary and reproducible focused commands, listing first-fit/loss/disabled exclusions and held-articulation limitations; stop all disposable app/server instances and identify any blocked acceptance cell in the private handoff.
+- [x] 3.1 Exercise legacy and modern negotiated processor paths using representative result/topology behavior and the same continuous tracked-hand sequence; assert mesh-object presence on every post-seed render, stable buffers and transforms, then correct removal on real loss/disable/disposal with targeted SDK and consumer-construction tests.
+- [x] 3.2 Rebuild the isolated managed app and repeat all four real processor/consumer runs; save before/after raw visibility logs, exact SDK revisions, per-branch counts, tracked denominators and missing-frame totals, requiring zero missing mesh hand-renders while tracked after first fit.
+- [x] 3.3 Add a sanitized acceptance summary and reproducible focused commands, listing first-fit/loss/disabled exclusions and held-articulation limitations; stop all disposable app/server instances and identify any blocked acceptance cell in the private handoff.
