@@ -1335,13 +1335,10 @@ async function openHandsAdjust(presetId, presetName) {
     serialize: operation => (queue = queue.then(operation, operation)),
     apply: body => send('POST', body, '/api/hands/apply'),
   });
-  let appearance = {};
-  try { const data = await load(); appearance = { ...data.appearanceDefaults, ...data.profile?.appearance }; editor.refresh(data, { discard: true }); }
-  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); return; }
   // Mesh: the Hands module's layer editor as a third tab (same settings, saved and delivered the same way).
   const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling;
   const geometryTab = tabs?.querySelector('[data-tab="geometry"]');
-  if (!geometryTab) { body.style.visibility = ''; return; }
+  if (!geometryTab) { body.style.visibility = ''; return; }  // the editor always renders its tab strip
   const prefix = geometryTab.id.replace(/-tab-geometry$/, '');
   const tab = document.createElement('button');
   Object.assign(tab, { type: 'button', className: 'xrb-tab', id: `${prefix}-tab-mesh`, textContent: 'Mesh', tabIndex: -1 });
@@ -1356,6 +1353,10 @@ async function openHandsAdjust(presetId, presetName) {
   applyTabOrder(tabs);
   tabs.querySelector(':scope > [role="tab"]')?.click();
   body.style.visibility = '';
+  // The tabs show at once, first one active; the preset's values fill in as they load.
+  let appearance = {};
+  try { const data = await load(); appearance = { ...data.appearanceDefaults, ...data.profile?.appearance }; editor.refresh(data, { discard: true }); }
+  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); return; }
   const meshLoad = id => id ? send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/postprocessing') : send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
   mesh = mountHandsPostprocessing(panel.firstElementChild, {
     load: meshLoad,
