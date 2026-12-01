@@ -121,11 +121,14 @@ rolls back abandoned preparation and finishes or cleans interrupted publications
 
 ### Cancel an Update or Rebuild
 
-The **Updating** and **Rebuilding** dialogs offer **Cancel** at the right of the footer, opposite **Autoclose on finish**.
+The **Updating** and **Rebuilding** dialogs show **Cancel** at the right of the footer, opposite **Autoclose on finish**,
+from the moment they open. It stays disabled during prerequisite checks/admission and enables in place when the job
+can be cancelled. Repeated actions share that same pending operation rather than queuing a delayed second build.
 Cancel stops the active owned Git, package-manager or build command and its descendants, including during
 **Step 4 of 6, Pull: Fast-forwarding to the fetched commit**. It prevents later repositories/steps from starting.
-The dialog stays open as **Cancelling** until the command and cleanup have stopped, then closes and reports
-**Update cancelled** or **Rebuild cancelled**; the job log retains that result. A rejected request stays visible
+After a click, only the Cancel button is disabled: its label, dialog title and subtitle stay unchanged until the
+command and cleanup have stopped. The dialog then closes and reports **Update cancelled** or **Rebuild cancelled**.
+The Jobs card, status filter and job log classify it as **cancelled**, separately from a failure. A rejected request stays visible
 and Cancel can be retried. Cancelling never restarts the panel or stops unrelated processes.
 
 Completed source advances are not rolled back. If checkout was interrupted, its immutable journal and original

@@ -22,7 +22,7 @@ After Stop and switch is chosen, startup SHALL NOT show "You can close this tab;
 
 ### Requirement: Maintenance cancellation stops owned work safely
 
-Updating and Rebuilding SHALL offer Cancel on the footer's right opposite Autoclose on finish. Cancel SHALL stop the owned active process tree, prevent later work, retain local edits and safe retry state, and close the modal only after the job ends with a distinct cancelled result. It SHALL NOT stop unrelated processes or restart the panel.
+Updating and Rebuilding SHALL show Cancel opposite Autoclose from dialog open, disabled until cancellation is available. Clicking it SHALL only disable it, retaining the header and label until closure. Cancel SHALL stop owned work, prevent later steps, preserve safe retry and end the job as cancelled, not failed. Repeated actions SHALL share the pending operation without opening a follow-up phase. Unrelated processes and panel activation SHALL remain untouched.
 
 #### Scenario: Cancel during fast-forward
 
@@ -33,6 +33,21 @@ Updating and Rebuilding SHALL offer Cancel on the footer's right opposite Autocl
 
 - **WHEN** Cancel is chosen while a rebuild or package-manager command runs
 - **THEN** that command and its descendants stop, owned cleanup completes, unfinished work remains retryable, and the modal closes with a cancelled result
+
+#### Scenario: Prerequisite check is still pending
+
+- **WHEN** a maintenance dialog first opens before the job has been admitted
+- **THEN** Cancel is visible and disabled in its final footer position, enabling without a layout shift when the job can be cancelled
+
+#### Scenario: Repeated action during preflight
+
+- **WHEN** the person invokes the same maintenance action again while its prerequisite check is pending and later cancels that job
+- **THEN** only one check and one job occur, the dialog closes on cancellation without reopening a placeholder, and the Jobs card and filter classify it as cancelled rather than failed
+
+#### Scenario: Owned cleanup is still pending
+
+- **WHEN** Cancel was chosen and owned cleanup has not finished
+- **THEN** the button stays labelled Cancel and disabled, the last title and subtitle stay unchanged, and the dialog closes only after the cancelled result arrives
 
 #### Scenario: Cancellation cannot be requested
 

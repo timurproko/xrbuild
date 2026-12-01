@@ -6,6 +6,8 @@ import {toast} from './toast.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
+// Reserve the whole interaction, including slow prerequisite checks, before another click can queue work.
+const maintenance = new Map();
 
 function storedAutoclose(storage) {
   try { return storage?.getItem(REBUILD_AUTOCLOSE_KEY) === '1'; } catch { return false; }
@@ -77,7 +79,7 @@ function updatePresentation(job, error, running, failed, phase) {
     ? `${advanced.role === 'core' ? 'Core' : 'Workspace'} updated; ${refused[0].role} needs attention` : '';
   return {
     step: step.id,
-    title: running && job?.cancelling ? 'Cancelling' : running ? 'Updating' : error ? 'Update needs attention' : result?.title || legacyTitle || (failed ? 'Update needs attention' : result?.restartRequired ? 'Updated, restart needed' : upToDate ? 'Already up to date' : 'Updated'),
+    title: running ? 'Updating' : error ? 'Update needs attention' : result?.title || legacyTitle || (failed ? 'Update needs attention' : result?.restartRequired ? 'Updated, restart needed' : upToDate ? 'Already up to date' : 'Updated'),
     message: error || (running ? `Step ${at + 1} of ${UPDATE_STEPS.length}, ${step.title}: ${doing}…`
       : repositoryLines?.length ? [...repositoryLines, ...(nextAction ? [nextAction] : [])].join('\n')
       : result?.summary || job?.error || (failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
@@ -90,7 +92,7 @@ export function autoRestartsAfter(job) {
 }
 
 export function rebuildPresentation(job, error = '') {
-  if (!error && job?.cancelled) return {
+  if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
     state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : 'Rebuild cancelled',
     message: job.error || 'Cancelled', output: job.lines?.join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
@@ -114,7 +116,7 @@ export function rebuildPresentation(job, error = '') {
   const phase = [...(job?.lines ?? [])].reverse().find((line) => line.startsWith('plugin '));
   return {
     state: running ? 'running' : failed ? 'failed' : 'done',
-    title: job?.cancelling && running ? 'Cancelling' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
+    title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? [...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:')) || `Building ${phase ? phase.slice('plugin '.length) : 'xrb-host'}…`
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
@@ -145,7 +147,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-xrb-rebuild-copy aria-label="Copy job log">${iconSvg('copy')}</button>
     <pre class="log" data-xrb-rebuild-output aria-label="Build output">Waiting for build output…</pre></div>
   <div class="row ask-buttons is-building" data-xrb-rebuild-actions><label class="toggle"><input type="checkbox" data-xrb-rebuild-autoclose> Autoclose on finish</label><span class="spacer"></span>
-    <button type="button" class="action-button" data-xrb-rebuild-cancel hidden>Cancel</button>
+    <button type="button" class="action-button" data-xrb-rebuild-cancel disabled>Cancel</button>
     <button type="button" class="action-button" data-xrb-rebuild-retry hidden>Retry</button>
     <button type="button" class="action-button primary" data-xrb-rebuild-restart hidden>Restart</button>
     <button type="button" class="action-button primary" data-xrb-rebuild-close>Close</button>
@@ -168,7 +170,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   cancel.addEventListener('click', async () => {
     if (!currentJob?.id || cancel.disabled) return;
     const id = currentJob.id;
-    cancelPending = true; cancelError = ''; cancel.disabled = true; cancel.textContent = 'Cancelling…';
+    cancelPending = true; cancelError = ''; cancel.disabled = true;
     try { await recovery.cancel?.(id); }
     catch (error) {
       if (currentJob?.id !== id) return;
@@ -192,12 +194,15 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     /** Adds or replaces some callbacks, keeping the others (a Retry already set stays). */
     addRecovery(callbacks) { recovery = { ...recovery, ...callbacks }; },
     render(job, error = '') {
+      const sameJob = !!job?.id && currentJob?.id === job.id;
       if (currentJob?.id !== job?.id) { cancelPending = false; cancelError = ''; }
       currentJob = job ?? null;
       const presentation = rebuildPresentation(job, error);
       status.dataset.state = presentation.state;
-      title.textContent = presentation.title;
-      message.textContent = cancelError || presentation.message;
+      // Cancel only disables its button; leave the last active header intact while cleanup finishes.
+      const keepHeader = sameJob && presentation.running && (cancelPending || !!job?.cancelling);
+      if (!keepHeader) title.textContent = presentation.title;
+      if (cancelError || !keepHeader) message.textContent = cancelError || presentation.message;
       message.style.whiteSpace = job?.kind === 'update' ? 'pre-line' : '';
       copyBlock.hidden = output.hidden = !!presentation.outputHidden;
       output.textContent = presentation.output;
@@ -208,9 +213,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
       const cancellable = presentation.running && ['host-rebuild', 'update'].includes(job?.kind) && !!job?.id && !!recovery.cancel;
-      cancel.hidden = !cancellable;
-      cancel.disabled = cancelPending || !!job?.cancelling;
-      cancel.textContent = cancel.disabled ? 'Cancelling…' : 'Cancel';
+      cancel.hidden = !presentation.running;
+      cancel.disabled = !cancellable || cancelPending || !!job?.cancelling;
+      cancel.textContent = 'Cancel';
       if ((presentation.cancelled || presentation.succeeded && autoclose.checked) && dialog.open) dialog.close();
       return presentation;
     },
@@ -234,8 +239,20 @@ const cancelJob = (safe) => async (id) => {
   }
 };
 
+/** Repeated actions share one pending check/start/follow operation, never a delayed follow-up job. */
+function followJobInPlace(origin, route, placeholder, options, label, setupAction = 'Rebuild') {
+  const safe = safePanelOrigin(origin);
+  if (!safe) return Promise.reject(new Error('Invalid local panel origin'));
+  if (maintenance.has(safe)) return maintenance.get(safe);
+  const work = startAndFollowJob(safe, route, placeholder, options, label, setupAction).finally(() => {
+    if (maintenance.get(safe) === work) maintenance.delete(safe);
+  });
+  maintenance.set(safe, work);
+  return work;
+}
+
 /** Starts one maintenance job from a menu and follows it in the shared progress dialog. */
-async function followJobInPlace(origin, route, placeholder, options, label, setupAction = 'Rebuild') {
+async function startAndFollowJob(origin, route, placeholder, options, label, setupAction) {
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
   const progress = rebuildProgressDialog();
@@ -247,8 +264,8 @@ async function followJobInPlace(origin, route, placeholder, options, label, setu
   });
   let started;
   try {
-    if (!await desktopSetupBeforeRebuild(safe, {progress,onJob:options.onJob,action:setupAction})) return null;
     progress.show(placeholder);
+    if (!await desktopSetupBeforeRebuild(safe, {progress,onJob:options.onJob,action:setupAction})) { progress.close(); return null; }
     const response = await fetch(new URL(route, safe), {method: 'POST'});
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || `${label} failed (${response.status})`);
@@ -285,9 +302,9 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
       if (!job) continue;
       progress.render(job);
       options.onJob?.(job);
-      if (job.state === 'done' || job.state === 'failed') {
+      if (['done', 'failed', 'cancelled'].includes(job.state)) {
         options.onComplete?.(job);
-        if (job.cancelled) toast({title: job.error || `${label} cancelled`, tone: 'info',
+        if (job.cancelled || job.state === 'cancelled') toast({title: job.error || `${label} cancelled`, tone: 'info',
           message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : 'Stopped. Rebuild again when ready.'});
         if (autoRestartsAfter(job)) {
           progress.close();

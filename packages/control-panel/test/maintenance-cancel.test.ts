@@ -30,7 +30,7 @@ for (const kind of ['host-rebuild', 'update'] as const) test(`${kind} Cancel wai
   assert.equal(pids.length, 2);
   jobs.cancel(job.id);
   await jobs.wait(job);
-  assert.equal(job.cancelled, true); assert.equal(job.state, 'failed');
+  assert.equal(job.cancelled, true); assert.equal(job.state, 'cancelled');
   assert.match(job.error!, /cancelled/); assert.ok(job.lines.some(line => line.startsWith('CANCELLED:')));
   await until(() => pids.every(pid => !alive(pid)));
   assert.ok(alive(unrelated.pid!), 'Cancel must not target an unrelated process');
@@ -42,12 +42,12 @@ test('Cancel during admission skips the body, and a body that returns after Canc
   jobs.beforeStart = () => new Promise<void>(resolve => { admit = resolve; });
   const queued = jobs.start('update', null, 'Update', async () => assert.fail('cancelled queued body ran'));
   jobs.cancel(queued.id); admit(); await jobs.wait(queued);
-  assert.equal(queued.cancelled, true);
+  assert.equal(queued.cancelled, true); assert.equal(queued.state, 'cancelled');
   jobs.beforeStart = () => {};
   let finish!: () => void;
   const running = jobs.start('update', null, 'Update', async () => new Promise<void>(resolve => { finish = resolve; }));
   jobs.cancel(running.id); finish(); await jobs.wait(running);
-  assert.equal(running.cancelled, true); assert.notEqual(running.state, 'done');
+  assert.equal(running.cancelled, true); assert.equal(running.state, 'cancelled');
 });
 
 test('fresh recipe worker kills its active command and finishes finally cleanup before Cancel completes', async t => {
@@ -103,7 +103,7 @@ test('Cancel in Pull kills real Git and its descendants, retains a partial check
   assert.equal(job.step, 'pull', 'the stalled command is actually in Step 4');
   const pids = job.lines.find(line => line.startsWith('OWNED '))!.split(' ').slice(1).map(Number);
   jobs.cancel(job.id); await jobs.wait(job);
-  assert.equal(job.cancelled, true); assert.equal(job.error, 'Update cancelled'); assert.equal(built, false);
+  assert.equal(job.cancelled, true); assert.equal(job.state, 'cancelled'); assert.equal(job.error, 'Update cancelled'); assert.equal(built, false);
   await until(() => pids.every(pid => !alive(pid)));
   assert.equal(f.workspace.head(), before);
   assert.deepEqual(await fs.readFile(path.join(dir, '.git/index')), originalIndex);

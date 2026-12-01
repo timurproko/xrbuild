@@ -53,7 +53,7 @@ for (const kind of ['host-rebuild', 'update'] as const) test(`${kind} shows a re
     assert.equal(await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').disabled`), false);
     await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').click()`);
     const ended = await browser.evaluate('window.result');
-    assert.equal(ended.cancelled, true); assert.match(ended.error, /cancelled/);
+    assert.equal(ended.cancelled, true); assert.equal(ended.state, 'cancelled'); assert.match(ended.error, /cancelled/);
     assert.equal(await browser.evaluate(`document.querySelector('dialog').open`), false);
     assert.match(await browser.evaluate(`document.querySelector('.xrb-toast').textContent`), /cancelled/);
     assert.equal(laterStep, false); assert.equal(restarts, 0);

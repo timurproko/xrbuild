@@ -591,6 +591,7 @@ button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible 
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 8px 12px 8px 0; border-radius: 6px; background: var(--surface-2); }
 .item .stripe { align-self: stretch; margin: -8px 0; border-radius: 6px 0 0 6px; background: var(--accent); }
+.item.tone-neutral .stripe { background: var(--muted); }
 .item.tone-ok .stripe { background: var(--ok); } .item.tone-warn .stripe { background: var(--warn); } .item.tone-err .stripe { background: var(--err); } .item.tone-test .stripe { background: var(--test); }
 .item .main { min-width: 0; }
 .item .title { font-weight: 600; font-size: .92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

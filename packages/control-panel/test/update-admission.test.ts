@@ -50,7 +50,7 @@ test('job cancellation and status bypass plugin discovery while an Update comman
   assert.equal((await f.request('POST', `/api/jobs/${job.id}/cancel`)).status, 200);
   await f.finish(job.id);
   const ended = await f.request('GET', `/api/jobs/${job.id}`);
-  assert.equal(ended.status, 200); assert.equal(ended.data.cancelled, true); assert.equal(ended.data.error, 'Update cancelled');
+  assert.equal(ended.status, 200); assert.equal(ended.data.cancelled, true); assert.equal(ended.data.state, 'cancelled'); assert.equal(ended.data.error, 'Update cancelled');
 });
 
 test('regression: stale or unavailable plugin services cannot veto independent Git recovery', { timeout: 400000 }, async t => {

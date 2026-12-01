@@ -40,7 +40,7 @@ import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, 
 import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readJson, sendJson, type EventHub } from './http.ts';
-import { JobFailure, JobRefused, JobRunner, runProcess, type Job, type JobContext } from './jobs.ts';
+import { JobFailure, JobRefused, JobRunner, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
@@ -396,7 +396,7 @@ export class Panel {
     this.packages = new PackageList(path.join(workspace, 'builds'));
     this.jobs.on('change', (j: Job) => {
       hub.send('job', jobSummary(j));
-      const finished = j.state === 'done' || j.state === 'failed';
+      const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
       if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) entry.checkedMs = 0;
       if (finished) hub.send('projects-changed', { projectId: j.projectId });
     });
@@ -464,6 +464,7 @@ export class Panel {
   }
 
   private async prepareRebuild(ctx: JobContext, native: boolean, force = false): Promise<void> {
+    throwIfJobCancelled(ctx);
     const services = await embeddedServiceReadiness(this.repo, this.workspace);
     const buildNative = native && (force || await this.nativeRebuildNeeded());
     const prepareServices = services.needsBuild || force && !services.installed && await fs.access(path.join(this.repo, 'embedded/package.json')).then(() => true, () => false);
@@ -477,6 +478,7 @@ export class Panel {
         this.changingPlugins = true;
         try {
           if (prepareServices) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
+          throwIfJobCancelled(ctx);
           await this.refreshPluginServices();
           this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
         } finally { this.changingPlugins = false; }
@@ -484,8 +486,10 @@ export class Panel {
       }
       if (this.servicesPending) throw this.servicesRefusal();
       if (buildNative) {
+        throwIfJobCancelled(ctx);
         ctx.line('Rebuild: compiling the host and selected plugins…');
         const tools = await this.desktopSetup.deps.tools();
+        throwIfJobCancelled(ctx);
         if (!tools.cmake) throw new HttpError(409, 'Desktop prerequisites are missing; open Rebuild to complete Desktop setup.', { needsRebuild: true });
         await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator });
       }
@@ -624,6 +628,7 @@ export class Panel {
       try {
         if (['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind))
           await this.prepareRebuild(ctx, kind === 'host-rebuild' || kind === 'run', kind === 'host-rebuild');
+        throwIfJobCancelled(ctx);
         return await originalWork(ctx);
       } catch (error) {
         if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)

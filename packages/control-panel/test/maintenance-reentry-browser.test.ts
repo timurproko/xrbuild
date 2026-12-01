@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { type JobContext } from '../src/jobs.ts';
+import { fixture } from './helpers/update-fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+const gate = () => { let release!: () => void; const wait = new Promise<void>(resolve => { release = resolve; }); return { wait, release }; };
+const until = async (check: () => boolean | Promise<boolean>) => {
+  const end = Date.now() + 10000;
+  while (Date.now() < end) { if (await check()) return; await sleep(25); }
+  assert.fail('Timed out waiting for maintenance UI');
+};
+
+for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed preflight and repeated action cannot reopen or start a second phase after Cancel`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  const preflight = gate(), cleanup = gate();
+  let server: ReturnType<typeof createServer> | undefined;
+  t.after(async () => {
+    preflight.release(); cleanup.release();
+    if (server) { for (const job of server.panel.jobs.active()) server.panel.jobs.cancel(job.id); await Promise.all(server.panel.jobs.active().map(job => server!.panel.jobs.wait(job))); await server.close(); }
+  });
+  const f = await fixture(t);
+  server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  let checks = 0, phases = 0;
+  server.panel.desktopSetup = { isBusy: async () => false, check: async () => {
+    checks++; await preflight.wait; return { canBuild: true, busy: false, steps: [] };
+  } } as never;
+  const work = async (ctx: JobContext) => {
+    phases++;
+    if (action === 'update') ctx.line('step pull');
+    try { await ctx.run(process.execPath, ['-e', 'console.log("active command");setInterval(()=>{},1000)']); }
+    catch (error) { if (ctx.signal?.aborted) await cleanup.wait; throw error; }
+    assert.fail('another build phase ran after Cancel');
+  };
+  if (action === 'rebuild') (server.panel as unknown as { prepareRebuild: typeof work }).prepareRebuild = work;
+  else server.panel.updateDeps = { git: f.runner, outputsReady: async () => false, setupServices: async (_core, _workspace, ctx) => work(ctx) };
+  // Update needs no real Git advance to exercise its explicit start route and held preparation.
+  if (action === 'update') {
+    await fs.mkdir(path.join(f.core.checkout, 'embedded'), { recursive: true });
+    await fs.writeFile(path.join(f.core.checkout, 'embedded/package.json'), '{"private":true}');
+  }
+  await new Promise<void>(resolve => server!.server.listen(server!.port, '127.0.0.1', resolve));
+  await withBrowser(async browser => {
+    await browser.navigate(server!.url, `!!document.querySelector('[data-navigation="${action}"]')`);
+    // These are the real Apps menu handlers, not a component-only mock.
+    await browser.evaluate(`document.querySelector('[data-navigation="${action}"]').click()`);
+    await until(() => browser.evaluate(`!!document.querySelector('[data-xrb-rebuild-dialog]')?.open`));
+    const pending = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-xrb-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
+    assert.equal(pending.visible, true); assert.equal(pending.disabled, true); assert.equal(pending.label, 'Cancel');
+    await browser.evaluate(`document.querySelector('[data-navigation="${action}"]').click()`);
+    await sleep(100);
+    assert.equal(checks, 1, 'a repeated click must join the first prerequisite check');
+    preflight.release();
+    await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]')?.disabled === false`));
+    const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-xrb-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
+    assert.equal(enabled.x, pending.x); assert.equal(enabled.y, pending.y, 'enabling Cancel must not move the footer');
+    await until(() => phases === 1);
+    if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-message]').textContent.includes('Step 4 of 6')`));
+    const active = await browser.evaluate(`({title:document.querySelector('[data-xrb-rebuild-title]').textContent,message:document.querySelector('[data-xrb-rebuild-message]').textContent})`);
+    await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').click()`);
+    await sleep(650); // Includes a status poll while the server is still doing owned cleanup.
+    const stopping = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-xrb-rebuild-cancel]');return {open:q('[data-xrb-rebuild-dialog]').open,title:q('[data-xrb-rebuild-title]').textContent,message:q('[data-xrb-rebuild-message]').textContent,disabled:b.disabled,label:b.textContent};})()`);
+    assert.equal(stopping.open, true); assert.equal(stopping.disabled, true); assert.equal(stopping.label, 'Cancel');
+    assert.equal(stopping.title, active.title); assert.equal(stopping.message, active.message);
+    cleanup.release();
+    await until(() => browser.evaluate(`!document.querySelector('[data-xrb-rebuild-dialog]').open && !!document.querySelector('.xrb-toast')`));
+    await sleep(1000);
+    assert.equal(await browser.evaluate(`document.querySelector('[data-xrb-rebuild-dialog]').open`), false, 'no late placeholder reopens after cancellation');
+    const jobs = server!.panel.jobs.list();
+    assert.equal(jobs.length, 1); assert.equal(phases, 1); assert.equal(jobs[0].state, 'cancelled');
+    assert.ok(!jobs[0].lines.includes('Rebuild complete.'));
+    assert.equal(await browser.evaluate(`document.querySelector('#jobs [data-job="${jobs[0].id}"]').closest('.item').querySelector('.value .state').textContent`), 'cancelled');
+    assert.equal(await browser.evaluate(`document.querySelector('.job-filter[data-state="cancelled"] .n').textContent`), '1');
+    assert.equal(await browser.evaluate(`document.querySelector('.job-filter[data-state="failed"] .n').textContent`), '0');
+    if (process.env.XRB_TEST_ARTIFACTS) {
+      await browser.evaluate(`document.querySelector('#activity-jobs-tab').click()`);
+      const image = await browser.send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ARTIFACTS, `${action}-cancelled-job.png`), Buffer.from(image.data, 'base64'));
+    }
+  });
+});

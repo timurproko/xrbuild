@@ -4,7 +4,7 @@ import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh';
-export type JobState = 'queued' | 'running' | 'done' | 'failed';
+export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 export type JobOperation = 'publish' | 'update' | 'activate' | 'delete-release' | 'unpublish';
 
 export interface JobPublication {
@@ -43,7 +43,7 @@ export interface Job {
   publication: JobPublication | null;
   release: JobRelease | null;
   result: unknown;
-  /** Cancel was requested; the job ends failed as cancelled once its current process tree has stopped. */
+  /** Cancel was requested; the job ends cancelled once its current process tree has stopped. */
   cancelling?: boolean;
   /** Terminal cancellation, after owned commands and job cleanup have stopped. */
   cancelled?: boolean;
@@ -139,7 +139,7 @@ export function runProcess(cmd: string, args: string[], onLine: (l: string) => v
   });
 }
 
-/** A job stopped by its Cancel action; the job ends failed with a plain "cancelled" reason. */
+/** A job stopped by its Cancel action, distinct from an ordinary failure. */
 export class JobCancelled extends Error { constructor() { super('cancelled'); } }
 
 export function throwIfJobCancelled(ctx: Pick<JobContext, 'signal'>): void {
@@ -171,7 +171,7 @@ interface JobWork {
   abort: AbortController;
 }
 
-const terminal = (job: Job) => job.state === 'done' || job.state === 'failed';
+const terminal = (job: Job) => job.state === 'done' || job.state === 'failed' || job.state === 'cancelled';
 
 export class JobRunner extends EventEmitter {
   /** Optional admission barrier: reserve the job now, but drain passive work before running its body. */
@@ -202,7 +202,7 @@ export class JobRunner extends EventEmitter {
     return this.jobs.filter((j) => j.state === 'queued' || j.state === 'running');
   }
 
-  /** Forgets finished jobs (done or failed); queued and running ones stay. Returns how many were removed. */
+  /** Forgets finished jobs (done, failed or cancelled); queued and running ones stay. */
   clearFinished(): number {
     const before = this.jobs.length;
     for (let i = this.jobs.length - 1; i >= 0; i--) if (terminal(this.jobs[i]!)) this.jobs.splice(i, 1);
@@ -252,8 +252,8 @@ export class JobRunner extends EventEmitter {
         throwIfJobCancelled(work.ctx);
         job.state = 'done';
       } catch (e) {
-        job.state = 'failed';
         job.cancelled = work.abort.signal.aborted;
+        job.state = job.cancelled ? 'cancelled' : 'failed';
         job.error = job.cancelled ? `${job.kind === 'host-rebuild' ? 'Rebuild' : job.kind === 'update' ? 'Update' : 'Job'} cancelled` : (e as Error).message;
         if (e instanceof JobFailure) job.result = e.result;
         if (!(e instanceof JobFailure && e.outputLogged)) {
@@ -332,7 +332,7 @@ export class JobRunner extends EventEmitter {
     return job;
   }
 
-  /** Stops a running cancellable job: its current process tree ends and the job fails as cancelled. */
+  /** Stops a running cancellable job: its current process tree ends and the job becomes cancelled. */
   cancel(id: number): Job {
     const job = this.get(id), work = this.work.get(id);
     if (!job || !work || terminal(job)) throw new JobRefused('That job is not running');
