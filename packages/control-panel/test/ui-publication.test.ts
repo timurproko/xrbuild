@@ -87,7 +87,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /const packageControl = m && surface === 'build' \? packageAction\(p\)/, 'package controls appear only on Build');
   assert.match(app, /`action-button \$\{danger \? 'danger-solid' : 'primary'\}`/, 'dialog confirmation actions share button dimensions');
   assert.match(app, /const buildSettings = !displaySurface && \(packageFields \|\| publication\) \?/);
-  assert.match(app, /project-workflow-tabs xrb-tabs" role="tablist"[\s\S]*data-surface="display"[\s\S]*>Develop<[\s\S]*data-surface="build"[\s\S]*>Build</);
+  assert.match(app, /project-workflow-tabs xrb-tabs" role="tablist"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /const projectActions =[\s\S]*publishSurface \? ''[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/, 'Folder precedes JSON and Publish omits the folder');
   assert.match(app, /const publicationLink = m \? publicationHeroLink\(p\) : ''[\s\S]*data-surface="publish"[\s\S]*data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/, 'the published URL is rendered once in the workflow tab row, before the Folder/JSON actions');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');
@@ -126,7 +126,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /`<a class="publication-hero-link" href=/, 'the publication URL is the hero link');
   assert.match(app, /id="out-path" data-tooltip="Open package folder"/, 'the Build hero exposes the package folder action');
   assert.doesNotMatch(index, /id="packages"/, 'package history is not a permanent standalone card');
-  assert.match(app, /\[\$\('#settings'\), \$\('#build-settings'\)\]\.filter\(Boolean\)/, 'the Build form is optional');
+  assert.match(app, /\[\$\('#settings'\), \$\('#component-settings'\), \$\('#build-settings'\)\]\.filter\(Boolean\)/, 'the Build form is optional');
   assert.match(app, /showProgressDialog\('package', job\)/, 'package builds use the progress modal');
   assert.match(app, /Package built/);
   assert.doesNotMatch(app, /built \$\{ago\(p\.webBuildMs\)\}/, 'project and Publish cards omit build-age labels');

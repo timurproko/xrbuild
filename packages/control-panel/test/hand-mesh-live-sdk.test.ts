@@ -41,7 +41,8 @@ test('modern managed SDK keeps a pinch hold through quality, reprepare, None, re
       assert.equal(app.xrb.handsObject.children[0].visible, showJoints); assert.equal(app.xrb.handsObject.children[1].visible, showBones);
       const skin = app.xrb.handsObject.getObjectByName('app-hand-mesh')!.children[0] as THREE.Mesh;
       const material = skin.material as THREE.MeshStandardMaterial;
-      assert.equal(material.opacity, 1); assert.equal(material.transparent, false); assert.equal(material.depthWrite, true); assert.equal(material.side, 0);
+      // Opaque skin (opacity 1, depth write) drawn in the transparent pass so hands are the top layer of every frame.
+      assert.equal(material.opacity, 1); assert.equal(material.transparent, true); assert.equal(skin.renderOrder > 1_000_000, true); assert.equal(material.depthWrite, true); assert.equal(material.side, 0);
       assert.equal(events.slice(at).includes('end'), false); assert.deepEqual(app.xrb.currentHands[0].keypoints, before);
     }
     app.xrb.handsObject.applyAppearance({ showJoints: false, showBones: false });

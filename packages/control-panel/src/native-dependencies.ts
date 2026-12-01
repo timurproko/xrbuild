@@ -6,7 +6,7 @@ import path from 'node:path';
 import { canonicalFuturePath, nativeBinaryFingerprint, nativeDirectory } from './plugin-artifacts.ts';
 import { validateHostCache } from './host-artifacts.ts';
 import { assertWritablePath } from './project-access.ts';
-import type { JobContext } from './jobs.ts';
+import { JobCancelled, type JobContext } from './jobs.ts';
 
 const RECEIPT = 'dependencies.json';
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -98,7 +98,12 @@ export async function installNativeDependencies(core: string, workspace: string,
   const generation = await fs.mkdtemp(path.join(p.root, 'n-'));
   ctx.line('Downloading pinned core native libraries into a new user-owned generation.');
   // The fetcher owns only this fresh generation; failures and old generations are preserved.
-  await ctx.run(process.execPath, [path.join(core, 'tools/fetch-deps/fetch-deps.mjs'), `--output=${generation}`], { cwd: core, windowsHide: true });
+  try { await ctx.run(process.execPath, [path.join(core, 'tools/fetch-deps/fetch-deps.mjs'), `--output=${generation}`], { cwd: core, windowsHide: true }); }
+  catch (error) {
+    // A cancelled download leaves only this unreferenced generation; failures stay for review.
+    if (error instanceof JobCancelled) await fs.rm(generation, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
   await nativeDirectory(workspace, generation);
   await requiredFiles(generation, source.pins);
   if ((await inputs(core)).revision !== source.revision) throw new Error('Core dependency pins changed during setup; retry after the checkout is stable');

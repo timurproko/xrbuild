@@ -20,9 +20,11 @@ export async function componentSettingsFixture(t: TestContext) {
   const kit = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/ui-kit/app.json'), 'utf8'));
   const launcher = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/launcher/app.json'), 'utf8'));
   await writeProject(path.join(core, 'embedded'), 'ui-kit', { name: 'UI Kit', componentLibrary: kit.componentLibrary });
-  await writeProject(workspace, 'launcher', { componentLibraries: launcher.componentLibraries, description: 'Keep me' });
-  await writeProject(workspace, 'plain');
-  const source = await writeProject(path.join(core, 'embedded'), 'launcher', { componentLibraries: launcher.componentLibraries });
+  // Hand input: Settings shows Hands (the preset) only for apps that take it.
+  const hands = { inputs: ['mouse', 'keyboard', 'hand'] };
+  await writeProject(workspace, 'launcher', { componentLibraries: launcher.componentLibraries, description: 'Keep me', ...hands });
+  await writeProject(workspace, 'plain', hands);
+  const source = await writeProject(path.join(core, 'embedded'), 'launcher', { componentLibraries: launcher.componentLibraries, ...hands });
   const port = await freePort(), server = createServer({ repo: core, workspace, port });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
   t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });

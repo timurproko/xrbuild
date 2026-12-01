@@ -86,6 +86,16 @@ function updatePresentation(job, error, running, failed, phase) {
   };
 }
 
+/** The server's cancel contract (JOB_CANCEL_POLICY) publishes whether Cancel applies now and why not. */
+export function cancellableJob(job) {
+  return job?.cancellable === true;
+}
+
+/** A finished Rebuild whose new host needs the panel restarted: dismissing its dialog restarts right away. */
+export function restartsOnClose(job) {
+  return job?.kind === 'host-rebuild' && job.state === 'done' && !!(job.result?.restart || job.result?.restartRequired);
+}
+
 /** A successful Update that changed loaded code restarts the panel by itself; failures keep the dialog readable. */
 export function autoRestartsAfter(job) {
   return job?.kind === 'update' && job.state === 'done' && job.result?.restartRequired === true;
@@ -93,7 +103,7 @@ export function autoRestartsAfter(job) {
 
 export function rebuildPresentation(job, error = '') {
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
-    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : 'Rebuild cancelled',
+    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind) ? 'Run cancelled' : 'Rebuild cancelled',
     message: job.error || 'Cancelled', output: job.lines?.join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
@@ -160,7 +170,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const autoclose = dialog.querySelector('[data-xrb-rebuild-autoclose]');
   const copyBlock = dialog.querySelector('.xrb-copy-block');
   const close = dialog.querySelector('[data-xrb-rebuild-close]');
-  let currentJob = null, cancelPending = false, cancelError = '';
+  let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false;
   let logReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
   const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => logReader(currentJob, output.textContent));
   let recovery = {};
@@ -179,7 +189,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     }
   });
   retry.addEventListener('click', () => { void recovery.retry?.(); });
-  restart.addEventListener('click', () => { dialog.close(); void recovery.restart?.(); });
+  restart.addEventListener('click', () => { restartOnClose = false; dialog.close(); void recovery.restart?.(); });
+  // Close, Escape and Autoclose all dismiss a rebuild that needs a restart; each one restarts immediately.
+  dialog.addEventListener('close', () => { if (!restartOnClose) return; restartOnClose = false; void recovery.restart?.(); });
 
   autoclose.checked = storedAutoclose(storage);
   autoclose.addEventListener('change', () => saveAutoclose(storage, autoclose.checked));
@@ -208,15 +220,19 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       output.textContent = presentation.output;
       output.scrollTop = output.scrollHeight;
       actions.classList.toggle('is-building', presentation.running);
-      restart.hidden = presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
+      restartOnClose = !presentation.running && restartsOnClose(job) && !!recovery.restart;
+      if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
+      restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
       close.hidden = presentation.running;
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
-      const cancellable = presentation.running && ['host-rebuild', 'update'].includes(job?.kind) && !!job?.id && !!recovery.cancel;
+      const cancellable = presentation.running && cancellableJob(job) && !!job?.id && !!recovery.cancel;
       cancel.hidden = !presentation.running;
       cancel.disabled = !cancellable || cancelPending || !!job?.cancelling;
+      // A job that cannot stop says why on its disabled Cancel.
+      if (job?.cancelBlocked && presentation.running) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
       cancel.textContent = 'Cancel';
-      if ((presentation.cancelled || presentation.succeeded && autoclose.checked) && dialog.open) dialog.close();
+      if ((presentation.cancelled || (presentation.succeeded || restartOnClose) && autoclose.checked) && dialog.open) dialog.close();
       return presentation;
     },
     show(job = null, error = '') {
@@ -305,7 +321,7 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
       if (['done', 'failed', 'cancelled'].includes(job.state)) {
         options.onComplete?.(job);
         if (job.cancelled || job.state === 'cancelled') toast({title: job.error || `${label} cancelled`, tone: 'info',
-          message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : 'Stopped. Rebuild again when ready.'});
+          message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
         if (autoRestartsAfter(job)) {
           progress.close();
           // Never force: a running app or active panel work keeps the Restart and Close actions.

@@ -28,12 +28,13 @@ test('opaque SDK skin has single-sided lighting from front and rear without inhe
         window.skinRenderer=new T.WebGLRenderer({antialias:true});skinRenderer.setSize(640,480);skinRenderer.domElement.id='skin-proof';document.body.replaceChildren(skinRenderer.domElement);
         window.skinScene=new T.Scene();skinScene.background=new T.Color('#172233');skinScene.add(new T.HemisphereLight('#ffffff','#26334a',3));const l=new T.DirectionalLight('#ffffff',3);l.position.set(-.3,.4,.6);skinScene.add(l);
         window.skinCamera=new T.PerspectiveCamera(30,640/480,.01,10);skinCamera.position.set(-.1,.08,.5);skinCamera.lookAt(-.1,.08,0);
-        const v=new HandVisual();skinScene.add(v);v.applyAppearance({showJoints:false,showBones:false,opacity:0,boneColorLinear:[.1,.4,.7]});
+        const v=new HandVisual();skinScene.add(v);v.applyAppearance({showJoints:false,showBones:false,opacity:0,boneColorLinear:[.2,.2,.2],meshColorLinear:[.1,.4,.7]});
         v.updateMeshes([{id:1,topology:'proof',positions:new Float32Array(${JSON.stringify(Array.from(surface.positions))}),indices:new Uint32Array(${JSON.stringify(Array.from(surface.indices))})}],new PanelFrame());
         window.skinVisual=v;skinRenderer.render(skinScene,skinCamera);const m=v.getObjectByName('app-hand-mesh').children[0].material;
         return{opaque:m.opacity,transparent:m.transparent,depthWrite:m.depthWrite,side:m.side,color:m.color.toArray()};
       })()`);
-      assert.deepEqual(properties, { opaque: 1, transparent: false, depthWrite: true, side: 0, color: [.1, .4, .7] });
+      // Opaque skin drawn in the last (transparent-list) pass, so hands stay the top layer; the colour is the preset mesh colour.
+      assert.deepEqual(properties, { opaque: 1, transparent: true, depthWrite: true, side: 0, color: [.1, .4, .7] });
       for (const side of ['front', 'rear']) {
         await evaluate(`skinCamera.position.z=${side === 'front' ? .5 : -.5};skinCamera.lookAt(-.1,.08,0);skinRenderer.render(skinScene,skinCamera)`);
         if (process.env.XRB_PROOF_DIR) { await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true }); const picture = await send('Page.captureScreenshot', { format: 'png' }); await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, `opaque-skin-${side}.png`), Buffer.from(picture.data, 'base64')); }

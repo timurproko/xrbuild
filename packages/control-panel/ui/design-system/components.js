@@ -2,6 +2,7 @@ import {enhanceSelects, enhanceHelpText, installDropdowns, installNumberSteppers
 import {menuKeyboard} from '/navigation.js';
 import {rebuildProgressDialog} from '/rebuild-dialog.js';
 import {mountPresetMenu} from '/preset-menu.js';
+import {copyWithStatus} from '/job-log.js';
 const documents = new WeakMap();
 export function initializeComponentDocument(doc = document) {
   if (documents.has(doc)) return;
@@ -75,7 +76,7 @@ export function mountComponentCatalog(root) {
     if (job.state === 'running') {const timer = win.setTimeout(() => {timers.delete(timer);progress.render({...job,state:'done'});}, 1200);timers.add(timer);}
   });
   on(query('#example-reveal'), 'click', event => {const button = event.currentTarget, visible = button.getAttribute('aria-expanded') !== 'true';button.setAttribute('aria-expanded', String(visible));setRevealed(query('#example-reveal-content'), visible);});
-  on(query('#example-copy'), 'click', async () => {const status = query('#example-copy-status');try {await win.navigator.clipboard.writeText(query('#example-output').textContent);status.textContent = 'Copied.';} catch {status.textContent = 'Select the output to copy it.';}});
+  on(query('#example-copy'), 'click', () => copyWithStatus(query('#example-copy'), async () => query('#example-output').textContent));
   return {
     select(section) {root.dataset.state = section;if (section === 'all') win.scrollTo(0, 0);else query(`#${CSS.escape(section)}`)?.scrollIntoView();},
     hide() {closeMenu();dialog.close();progress.close();},

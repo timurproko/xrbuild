@@ -25,13 +25,15 @@ inline bool validProfile(const nlohmann::json& p) {
   for (auto it = p["appearance"].begin(); it != p["appearance"].end(); ++it) {
     const std::string k = it.key(); const auto& v = it.value();
     if (k == "showJoints" || k == "showBones" || k == "showPinchGrabIndicator") { if (!v.is_boolean()) return false; }
-    else if (k == "jointColorLinear" || k == "boneColorLinear" || k == "indicatorColorLinear") {
+    else if (k == "jointColorLinear" || k == "boneColorLinear" || k == "indicatorColorLinear" || k == "meshColorLinear") {
       if (!v.is_array() || v.size() != 3) return false;
       for (const auto& c : v) if (!bounded(c, 0, 1)) return false;
     } else if (k == "opacity" || k == "shininess" || k == "indicatorOpacity") { if (!bounded(v, 0, 1)) return false; }
     else if (k == "jointDiameterMm") { if (!bounded(v, 1, 40)) return false; }
     else if (k == "boneDiameterMm") { if (!bounded(v, 1, 30)) return false; }
     else if (k == "indicatorDiameterMm") { if (!bounded(v, 1, 60)) return false; }
+    // Hand mesh skin (drawn by the page): its colour and brightness, 1 = as chosen, up to 2.
+    else if (k == "meshBrightness") { if (!bounded(v, 0, 2)) return false; }
     else return false;
   }
   return true;

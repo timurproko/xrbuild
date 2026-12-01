@@ -6,7 +6,7 @@ const controllers = new WeakMap();
 const installAction = step => step.state === 'missing' && ['toolchain','native-deps'].includes(step.action) ? step.action : null;
 // Fixed workflow positions: status changes must never move the row the user just installed.
 const stepPriority = step => step.id === 'native-deps' ? 0 : 1;
-const terminal = job => ['done','failed'].includes(job?.state);
+const terminal = job => ['done','failed','cancelled'].includes(job?.state);
 const rowAction = step => step.id === 'native-deps' ? 'native-deps' : ['cmake','compiler','sdk'].includes(step.id) ? 'toolchain' : null;
 export function desktopChecklistHtml(status) {
   const steps = status.steps.filter(step => step.id !== 'runtime').sort((a, b) => stepPriority(a) - stepPriority(b));

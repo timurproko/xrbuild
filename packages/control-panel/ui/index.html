@@ -37,18 +37,11 @@
     </section>
 
     <aside id="side" class="xrb-card-stack">
-      <section class="card" id="run-card" hidden>
-        <div class="row xrb-card-heading run-debug-heading"><h2>Debug</h2><span class="spacer"></span><span id="run-debug-profile"></span></div>
-        <div id="run-warning" class="warning" hidden></div>
-        <p id="run-note" class="empty-note" hidden></p>
-        <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
-        <div id="run-debug" class="run-debug app-debug-grid"></div>
-        <p id="run-debug-empty" class="empty-note" hidden></p>
-      </section>
       <section class="card activity-card" id="log-card">
         <div class="xrb-tab-toolbar">
         <div class="activity-tabs" role="tablist" aria-label="Activity output">
           <button type="button" class="activity-tab" role="tab" id="activity-jobs-tab" aria-controls="activity-jobs" aria-selected="false" tabindex="-1">Jobs</button>
+          <button type="button" class="activity-tab" role="tab" id="activity-debug-tab" aria-controls="activity-debug" aria-selected="false" tabindex="-1">Debug</button>
           <button type="button" class="activity-tab" role="tab" id="activity-log-tab" aria-controls="activity-log" aria-selected="true">Log</button>
         </div>
         <div class="xrb-tab-toolbar-center">
@@ -68,12 +61,24 @@
         </div>
         <div class="xrb-tab-toolbar-end">
           <span id="activity-log-actions"><button type="button" class="xrb-icon-button log-clear" id="log-clear" title="Clear the log" aria-label="Clear log" aria-disabled="true" data-app-icon="close" hidden></button></span>
+          <!-- The selected app's Debug profile and its enable switch, shown with the Debug tab. -->
+          <span id="activity-debug-actions" hidden><span id="run-debug-profile"></span></span>
           <span id="activity-jobs-actions" hidden><button type="button" class="xrb-icon-button" id="jobs-clear" title="Remove finished jobs from the list" aria-label="Clear jobs" data-app-icon="close" hidden></button></span>
         </div>
         </div>
         <div id="activity-log" role="tabpanel" aria-labelledby="activity-log-tab">
           <div id="run-log" class="console" role="log" aria-live="off" hidden></div>
           <div id="log-empty" class="empty-note">The host log shows here while an app runs.</div>
+        </div>
+        <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden>
+          <div id="run-card" hidden>
+            <div id="run-warning" class="warning" hidden></div>
+            <p id="run-note" class="empty-note" hidden></p>
+            <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
+            <div id="run-debug" class="run-debug app-debug-grid"></div>
+            <p id="run-debug-empty" class="empty-note" hidden></p>
+          </div>
+          <p id="run-debug-none" class="empty-note">Select an app to see its Debug.</p>
         </div>
         <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden>
           <div id="jobs" class="list"></div>
@@ -156,6 +161,7 @@
       <div id="job-progress-actions" class="row ask-buttons is-building"><label class="toggle"><input type="checkbox" id="job-progress-autoclose"> Autoclose on finish</label><span class="spacer"></span>
         <button type="button" class="action-button" id="job-progress-retry" hidden>Retry</button>
         <button type="button" class="action-button primary" id="job-progress-restart" hidden>Restart</button>
+        <button type="button" class="action-button" id="job-progress-cancel" hidden>Cancel</button>
         <button type="button" class="action-button" id="job-progress-view-job">View job</button>
         <button type="button" class="action-button primary" id="job-progress-close">Close</button>
       </div>
@@ -164,13 +170,12 @@
   <!-- The panel's own confirm / prompt / message dialog (ask() in app.js). -->
   <dialog id="ask" class="xrb-dialog ask">
     <form method="dialog">
-      <div class="xrb-dialog-header"><h3 id="ask-title"></h3><button type="button" id="ask-close" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" hidden>×</button></div>
+      <div class="xrb-dialog-header"><h3 id="ask-title"></h3><button type="button" id="ask-close" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close" hidden></button></div>
       <p id="ask-message" class="muted"></p>
       <a id="ask-link" target="_blank" rel="noopener noreferrer" hidden></a>
       <div id="ask-details-block" class="xrb-copy-block xrb-copy-block-area" hidden>
         <button type="button" id="ask-copy" class="xrb-icon-button xrb-copy-action" aria-label="Copy error details"><span data-app-icon="copy"></span></button>
         <pre id="ask-details" class="log"></pre>
-        <p id="ask-copy-status" class="xrb-copy-status" role="status" aria-live="polite"></p>
       </div>
       <label id="ask-field" hidden><span id="ask-input-label"></span><input id="ask-input" autocomplete="off"><span id="ask-input-hint" class="xrb-help" hidden></span><span id="ask-input-error" class="xrb-help field-error" hidden></span></label>
       <div id="ask-actions" class="row ask-buttons"><span class="spacer"></span>
@@ -184,7 +189,7 @@
     <form method="dialog" class="studio">
       <div class="studio-head xrb-dialog-header xrb-dialog-header-compact">
         <h1 id="studio-title">Change icon</h1>
-        <button value="cancel" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" title="Close">×</button>
+        <button value="cancel" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" title="Close" data-app-icon="close"></button>
       </div>
       <div class="studio-grid">
         <span class="label" id="studio-preview-label">Render preview</span>

@@ -45,6 +45,9 @@ export interface Job {
   result: unknown;
   /** Cancel was requested; the job ends cancelled once its current process tree has stopped. */
   cancelling?: boolean;
+  /** Whether Cancel is offered now (see JOB_CANCEL_POLICY), and why not when it is not. */
+  cancellable?: boolean;
+  cancelBlocked?: string | null;
   /** Terminal cancellation, after owned commands and job cleanup have stopped. */
   cancelled?: boolean;
   /** Update's current step (its last `step <id>` line), kept because /api/jobs sends only the last lines. */
@@ -161,8 +164,38 @@ export function workerJobContext(): { ctx: JobContext; dispose: () => void } {
   };
 }
 
-/** Update retains its immutable checkout journal and unfinished-work receipts for a safe retry. */
-export const CANCELLABLE_JOBS: ReadonlySet<JobKind> = new Set<JobKind>(['host-rebuild', 'update']);
+/**
+ * The cancel contract: every job can be cancelled unless its kind says why not (this table is exhaustive, so a new
+ * kind must decide). Cancel aborts `ctx.signal`: the running `ctx.run` process tree stops, no further step starts
+ * (`ctx.run` and `throwIfJobCancelled` refuse), and the job ends `cancelled` with "<Kind> cancelled", even if its body
+ * returns afterwards. Bodies doing long work without `ctx.run` check `throwIfJobCancelled(ctx)` at safe points and
+ * clean up what they started (a Run stops its dev server and host); partial files stay in their own fresh generations.
+ * A queued job can always be cancelled: it has not started.
+ */
+export const JOB_CANCEL_POLICY: Record<JobKind, true | string> = {
+  'run': true, 'preview-run': true, 'web-build': true, 'source-export': true, 'package': true, 'packager-setup': true,
+  'tool-setup': true, 'host-rebuild': true, 'icon-render': true, 'cache-cleanup': true, 'mesh-setup': true,
+  // Update retains its immutable checkout journal and unfinished-work receipts for a safe retry.
+  'update': true, 'project-refresh': true,
+  // Core native-library setup only downloads into a fresh generation; the toolchain installer is decided per job below.
+  'desktop-setup': true,
+  'publication': 'Publishing changes a live site: once started it finishes or fails on its own.',
+};
+const JOB_LABELS: Partial<Record<JobKind, string>> = { 'host-rebuild': 'Rebuild', 'update': 'Update', 'desktop-setup': 'Setup', 'run': 'Run', 'preview-run': 'Run',
+  'web-build': 'Build', 'package': 'Package', 'publication': 'Publication', 'source-export': 'Source export', 'icon-render': 'Icon render' };
+/** Why this job cannot be cancelled right now, or null when it can. */
+export function cancelBlockedReason(job: Pick<Job, 'kind' | 'setupAction' | 'state'>): string | null {
+  if (job.state === 'queued') return null;
+  if (job.kind === 'desktop-setup' && job.setupAction === 'toolchain') return 'The elevated build-tools installer cannot be stopped from the panel; use its own Cancel.';
+  const policy = JOB_CANCEL_POLICY[job.kind];
+  return policy === true ? null : policy;
+}
+export const isCancellableJob = (job: Pick<Job, 'kind' | 'setupAction' | 'state'>): boolean => cancelBlockedReason(job) === null;
+/** Keeps the job's published cancel state (`cancellable`, `cancelBlocked`) current for the panel's Cancel button. */
+export function publishCancelState(job: Job): void {
+  const reason = cancelBlockedReason(job);
+  job.cancellable = reason === null; job.cancelBlocked = reason;
+}
 
 interface JobWork {
   ready: boolean;
@@ -243,6 +276,7 @@ export class JobRunner extends EventEmitter {
     const waited = job.state === 'queued';
     job.state = 'running';
     job.startedMs = Date.now();
+    publishCancelState(job);
     this.emit('change', job);
     if (waited && job.kind === 'publication') work.ctx.line('Starting queued publication job.');
     void (async () => {
@@ -254,7 +288,7 @@ export class JobRunner extends EventEmitter {
       } catch (e) {
         job.cancelled = work.abort.signal.aborted;
         job.state = job.cancelled ? 'cancelled' : 'failed';
-        job.error = job.cancelled ? `${job.kind === 'host-rebuild' ? 'Rebuild' : job.kind === 'update' ? 'Update' : 'Job'} cancelled` : (e as Error).message;
+        job.error = job.cancelled ? `${JOB_LABELS[job.kind] ?? 'Job'} cancelled` : (e as Error).message;
         if (e instanceof JobFailure) job.result = e.result;
         if (!(e instanceof JobFailure && e.outputLogged)) {
           work.ctx.line(`${job.cancelled ? 'CANCELLED' : 'FAILED'}: ${job.error}`);
@@ -313,6 +347,7 @@ export class JobRunner extends EventEmitter {
         if (code !== 0) throw new Error(`exit code ${code}`);
       },
     };
+    publishCancelState(job);
     this.jobs.push(job);
     const work: JobWork = { body, ctx, ready: !admission, abort };
     this.work.set(job.id, work);
@@ -336,7 +371,8 @@ export class JobRunner extends EventEmitter {
   cancel(id: number): Job {
     const job = this.get(id), work = this.work.get(id);
     if (!job || !work || terminal(job)) throw new JobRefused('That job is not running');
-    if (!CANCELLABLE_JOBS.has(job.kind)) throw new JobRefused(`${job.title} cannot be cancelled`);
+    const blocked = cancelBlockedReason(job);
+    if (blocked) throw new JobRefused(`${job.title} cannot be cancelled: ${blocked}`);
     if (!work.abort.signal.aborted) { work.ctx.line('Cancelling…'); job.cancelling = true; work.abort.abort(); this.emit('change', job); }
     return job;
   }

@@ -40,7 +40,7 @@ test('all progress states copy full retained job logs at the same top-right posi
       assert.match(await evaluate('copiedLog'),/could not start/);
       await evaluate(`denyCopy=true;document.querySelector('[data-xrb-rebuild-copy]').click()`);await sleep(50);
       assert.equal(await evaluate(`copyProgress.element.open`),true);
-      assert.match(await evaluate(`document.querySelector('[data-xrb-rebuild-copy]').dataset.tooltip`),/Could not copy/);
+      assert.equal(await evaluate(`document.querySelector('[data-xrb-rebuild-copy]').parentElement.querySelector('.xrb-copy-pill.is-shown.err')?.textContent`),'Copy failed','the shared copy pill reports a failed copy');
       await evaluate(`denyCopy=false;copyProgress.close();document.querySelector('#job-progress-output').textContent='Package diagnostic';document.querySelector('#job-progress').showModal();document.querySelector('#job-progress-copy').click()`);
       for(let n=0;n<50&&await evaluate('copiedLog')!=='Package diagnostic';n++)await sleep(20);
       assert.equal(await evaluate('copiedLog'),'Package diagnostic');
