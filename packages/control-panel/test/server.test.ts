@@ -1351,7 +1351,8 @@ test('restart and panel launchers create no terminal process', async () => {
     assert.doesNotMatch(script, /cmd(?:\.exe)?\s+\/c|powershell/i);
   }
   const jobs = await fs.readFile(new URL('../src/jobs.ts', import.meta.url), 'utf8');
-  assert.match(jobs, /spawn\(cmd, args, \{ \.\.\.opts, windowsHide: true/);
+  assert.match(jobs, /const \{ cancellation, \.\.\.spawnOptions \} = opts/);
+  assert.match(jobs, /spawn\(cmd, args, \{ \.\.\.spawnOptions, detached: process\.platform !== 'win32', windowsHide: true/);
 });
 
 test('restart and ping identify the old panel instance before invoking restart', async () => {

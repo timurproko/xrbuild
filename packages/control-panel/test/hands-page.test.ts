@@ -41,7 +41,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.doesNotMatch(markup, /hands-view-empty/, 'the viewer carries no centre text');
   assert.match(markup, /data-tab="log"[^>]*>Log<\/button>/);
   assert.match(markup, /<div id="hands-log-panel"[^>]*data-tab-panel="log" hidden>\s*<div id="hands-log-empty" class="empty-note">No log entries yet\.<\/div>\s*<div id="hands-log" class="console" role="log"/, 'diagnostics live in a Log tab, not in Setup');
-  assert.match(markup, /id="hands-view-options" type="hidden" value='\["grid","axes"\]'/, 'grid and axes show by default; the monitor frame and the object start hidden');
+  assert.match(markup, /id="hands-view-options" type="hidden" value='\["grid","axes"\]'/, 'grid and axes show by default; the object starts hidden');
   const viewSource = await fs.readFile(path.join(ui, 'hands-view.js'), 'utf8'), gizmo = await fs.readFile(path.join(ui, 'hands-axis-gizmo.js'), 'utf8');
   assert.match(viewSource, /renderer\.render\(scene, camera\); axes\.render\(renderer, camera\);/, 'axes render as a corner widget after the scene');
   assert.doesNotMatch(viewSource, /AxesHelper/);
@@ -50,8 +50,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(gizmo, /camera\.quaternion\.copy\(viewCamera\.quaternion\)/, 'the widget turns with the view camera');
   assert.match(gizmo, /renderer\.getViewport\(full\)[\s\S]*renderer\.setViewport\(full\);/, 'the main viewport is restored in the same CSS units');
   assert.doesNotMatch(gizmo, /getPixelRatio/, 'no pixel-ratio rescaling that would shrink the main view on scaled displays');
-  assert.match(markup, /<select id="hands-resolution" aria-label="Monitor resolution"><option value="4k">4K · 3840 × 2160<\/option><option value="2k">2K · 2560 × 1440<\/option><option value="custom">Custom<\/option>/, 'the frame follows the resolution, 4K first');
-  assert.match(markup, /id="hands-custom-resolution" hidden/, 'custom width and height show only for Custom');
+  assert.doesNotMatch(markup, /hands-resolution|hands-custom-resolution|Monitor resolution/, 'Setup has no monitor resolution controls');
   assert.match(markup, /<select id="hands-object" aria-label="Object"><option value="cube">Cube<\/option><option value="sphere">Sphere<\/option><option value="suzanne">Suzanne<\/option>/, 'Setup chooses one centre object');
   assert.match(markup, /id="hands-grid-color" class="xrb-swatch"/, 'Setup chooses the grid color');
   const targetsSource = await fs.readFile(path.join(ui, 'hands-targets.js'), 'utf8');
@@ -59,8 +58,8 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   const mesh = JSON.parse(await fs.readFile(path.join(ui, 'hands-suzanne.json'), 'utf8'));
   assert.equal(mesh.format, 'xrbuild-mesh'); assert.equal(mesh.positions.length % 3, 0); assert.equal(mesh.indices.length % 3, 0);
   assert.ok(Math.max(...mesh.indices) < mesh.positions.length / 3, 'mesh indices stay in range');
-  assert.match(markup, /data-options="grid\|axes\|monitor/, 'View toggles the monitor frame');
-  assert.match(viewSource, /new THREE\.LineLoop\(/, 'the monitor draws as a frame in the panel plane');
+  assert.match(markup, /data-options="grid\|axes\|object"/, 'View offers only Grid, Axes and Object');
+  assert.doesNotMatch(viewSource, /setMonitor|monitorSize|monitorShown|new THREE\.LineLoop\(/, 'the unused monitor overlay is removed');
   assert.match(live, /for \(const label of \['Start', 'Stop'\]\)/, 'Start keeps one width for every label');
   assert.match(live, /button\.id = 'hands-start-stop'; button\.className = 'xrb-run-button';/);
   assert.doesNotMatch(live, /Press Start to track the saved provider/);

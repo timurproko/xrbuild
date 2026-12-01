@@ -54,10 +54,14 @@ async function selectFixtureMesh(f: Awaited<ReturnType<typeof fixture>>) {
   await fs.writeFile(path.join(dir, 'worker.exe'), 'inert discovery fixture');
   await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Example', type: 'plugin', version: '1.0.0', handMesh: { version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', args: [], settingsVersion: 1, capabilities: MESH_CAPABILITIES,
     settings: [{ key: 'vertices', label: 'Quality', type: 'number', min: 3, max: 9, default: 3, changeMode: 'live' }] } }));
-  const url = f.origin + '/api/hands/postprocessing', get = () => fetch(url).then(r => r.json()), selected = { owner: 'workspace:example', id: 'surface' };
-  const put = async (vertices: number) => { const data = await get(); return fetch(url, { method: 'PUT', headers: { origin: f.origin, 'content-type': 'application/json' }, body: JSON.stringify({ selected, values: { vertices }, revision: data.revision, registryRevision: data.registryRevision }) }); };
+  const url = f.origin + '/api/hands/postprocessing', selected = { owner: 'workspace:example', id: 'surface' };
+  const get = async () => {
+    const { presetId } = await fetch(f.origin + '/api/hands/runtime').then(r => r.json());
+    return fetch(url + (presetId ? `?presetId=${encodeURIComponent(presetId)}` : '')).then(r => r.json());
+  };
+  const put = async (vertices: number) => { const data = await get(); return fetch(url, { method: 'PUT', headers: { origin: f.origin, 'content-type': 'application/json' }, body: JSON.stringify({ presetId: data.presetId, selected, values: { vertices }, revision: data.revision, registryRevision: data.registryRevision }) }); };
   assert.equal((await put(3)).status, 200);
-  const retry = async (runId: string) => { const data = await get(); return fetch(url + '/retry', { method: 'POST', headers: { origin: f.origin, 'content-type': 'application/json' }, body: JSON.stringify({ runId, revision: data.revision }) }); };
+  const retry = async (runId: string) => { const data = await get(); return fetch(url + '/retry', { method: 'POST', headers: { origin: f.origin, 'content-type': 'application/json' }, body: JSON.stringify({ presetId: data.presetId, runId, revision: data.revision }) }); };
   return { get, put, retry };
 }
 async function prepareManagedFixture(f: Awaited<ReturnType<typeof fixture>>) {
@@ -101,7 +105,14 @@ for (const direction of ['app-to-Hands', 'Hands-to-app']) for (const cleanup of 
       assert.equal(launches, 0, 'a new contained processor cannot bypass another consumer retirement');
       if (cleanup === 'failed') assert.match(current().state().reason, /cleanup.*not verified/);
       const runId = current().state().runId;
-      assert.equal((await controls.put(9)).status, 200, 'committed values remain independent of optional cleanup');
+      const profileFile = path.join(f.workspace, 'config/hands/profile.json'), profileBefore = await fs.readFile(profileFile);
+      if (direction === 'Hands-to-app') {
+        const data = await controls.get(); assert.match(data.presetId, /^run:/);
+        const unbound = await fetch(f.origin + '/api/hands/postprocessing', { method: 'PUT', headers: { origin: f.origin, 'content-type': 'application/json' }, body: JSON.stringify({ selected: data.choice.selected, values: { vertices: 9 }, revision: data.revision, registryRevision: data.registryRevision }) });
+        assert.equal(unbound.status, 409, 'an unbound idle-editor write cannot silently target the running app');
+      }
+      assert.equal((await controls.put(9)).status, 200, 'properly editor-bound values remain independent of optional cleanup');
+      if (direction === 'Hands-to-app') assert.deepEqual(await fs.readFile(profileFile), profileBefore, 'app tuning remains volatile even while processor cleanup blocks delivery');
       assert.equal((await controls.retry(runId)).status, 200);
       assert.equal(launches, 0, 'apply and retry are also fenced, not merely initial launch');
       if (cleanup === 'cancelled') {

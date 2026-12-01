@@ -11,6 +11,6 @@ export async function rebuildPluginContributions(core: string, workspace: string
     if (!declaration) continue;
     await containedModule(plugin.sourceRoot, plugin.sourceRoot, declaration);
     job.line(`Rebuild: ${plugin.key}`);
-    await job.run(process.execPath, [fileURLToPath(new URL('./plugin-native-rebuild-worker.ts', import.meta.url)), core, workspace, plugin.key, tools.cmake, tools.generator, String(includeDisabled), ...(origin ? [origin] : [])], { cwd: core });
+    await job.run(process.execPath, [fileURLToPath(new URL('./plugin-native-rebuild-worker.ts', import.meta.url)), core, workspace, plugin.key, tools.cmake, tools.generator, String(includeDisabled), ...(origin ? [origin] : [])], { cwd: core, cancellation: 'ipc' });
   }
 }

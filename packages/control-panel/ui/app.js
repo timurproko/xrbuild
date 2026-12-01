@@ -78,7 +78,7 @@ const state = {
   savingPlatform: null,
   queuedPlatform: null,
   logShow: { info: true, warn: true, err: true, ...JSON.parse(localStorage.getItem('panel.logShow') ?? '{}') },
-  jobShow: { queued: true, running: true, done: true, failed: true, ...JSON.parse(localStorage.getItem('panel.jobShow') ?? '{}') },
+  jobShow: { queued: true, running: true, done: true, failed: true, cancelled: true, ...JSON.parse(localStorage.getItem('panel.jobShow') ?? '{}') },
   logDebugSources: Object.create(null),
 };
 
@@ -1520,7 +1520,7 @@ async function startPublicationJob(p, operation, body) {
     view.jobId = job.id;
     // SSE can finish a fast operation before its HTTP start response arrives.
     const streamed = state.jobs.get(job.id);
-    const accepted = ['done', 'failed'].includes(streamed?.state) || (streamed?.state === 'running' && job.state === 'queued') ? streamed : job;
+    const accepted = ['done', 'failed', 'cancelled'].includes(streamed?.state) || (streamed?.state === 'running' && job.state === 'queued') ? streamed : job;
     state.jobs.set(job.id, { ...accepted, lines: streamed?.lines ?? [] });
     if (accepted.state === 'done' && streamed?.state !== 'done') finishPublicationJob(accepted);
     if (accepted.state === 'failed' && state.publicationJobViews.get(p.id) === view) state.publicationJobViews.delete(p.id);
@@ -2049,9 +2049,9 @@ function renderDetail(force = false) {
   }).join('') : '';
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}` : '';
-  const presets = p.handPresets ?? [{ id: 'default', name: 'Default' }];
-  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0].id;
-  const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, disabled: projectRunning(p) })}</div></div>`;
+  const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
+  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  const handsField = `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length })}</div></div>`;
   const settings = componentsSurface ? `<form id="settings" class="xrb-stack">${handsField}${componentFields}</form>` : publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -2918,6 +2918,7 @@ function item({ tone = 'accent', className = '', animationElapsed = null, title,
     </div>`;
 }
 
+const jobState = job => job.cancelled ? 'cancelled' : job.state;
 function renderJobs() {
   const list = $('#jobs');
   const visible = !$('#activity-jobs').hidden;
@@ -2926,23 +2927,23 @@ function renderJobs() {
   const allJobs = [...state.jobs.values()].sort((a, b) => b.id - a.id);
   for (const button of document.querySelectorAll('.job-filter[data-state]')) {
     const status = button.dataset.state;
-    button.querySelector('.n').textContent = String(allJobs.filter((j) => j.state === status).length);
+    button.querySelector('.n').textContent = String(allJobs.filter((j) => jobState(j) === status).length);
     button.setAttribute('aria-pressed', String(state.jobShow[status]));
   }
-  const jobs = allJobs.filter((j) => state.jobShow[j.state]).slice(0, 12);
-  const pill = { queued: 'busy', running: 'live', done: 'ok', failed: 'err' };
-  const tone = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err' };
+  const jobs = allJobs.filter((j) => state.jobShow[jobState(j)]).slice(0, 12);
+  const pill = { queued: 'busy', running: 'live', done: 'ok', failed: 'err', cancelled: 'neutral' };
+  const tone = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err', cancelled: 'neutral' };
   list.innerHTML = jobs.length ? jobs.map((j) => item({
-    tone: tone[j.state],
+    tone: tone[jobState(j)],
     title: esc(j.title),
-    detail: j.error ? `<span class="field-error">${esc(j.error)}</span>` : '',
-    value: `<span class="state ${pill[j.state]}">${j.state}</span>`,
+    detail: j.error ? `<span class="${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}">${esc(j.error)}</span>` : '',
+    value: `<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>`,
     note: dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)),
     body: `<details ${j.id === state.openJob ? 'open' : ''} data-job="${j.id}"><summary>output</summary>
         <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
         <pre class="log">${esc((j.lines ?? []).slice(-200).join('\n'))}</pre></div></details>`,
   })).join('') : `<div class="empty-note">${allJobs.length ? 'No jobs match these filters.' : 'No jobs yet.'}</div>`;
-  { const clear = $('#jobs-clear'), none = !allJobs.some((j) => j.state === 'done' || j.state === 'failed'); clear.hidden = false; clear.disabled = none; clear.setAttribute('aria-disabled', String(none)); }
+  { const clear = $('#jobs-clear'), none = !allJobs.some((j) => ['done', 'failed', 'cancelled'].includes(j.state)); clear.hidden = false; clear.disabled = none; clear.setAttribute('aria-disabled', String(none)); }
   if (visible) list.scrollTop = atEnd ? list.scrollHeight : scroll;
   state.jobsScroll = visible ? list.scrollTop : scroll;
   state.jobsAtEnd = atEnd;
@@ -3386,7 +3387,7 @@ function renderManagedPlugins() {
   // A native build failure is why the plugin needs building, not invalid metadata.
   const buildProblem = !p.built && /native build/i.test(p.problem ?? '') ? p.problem : null;
   const sentenceCase = text => String(text).replace(/^./, c => c.toUpperCase()).replace(/[.]*$/, '.');
-  const hasSettings = (p.settings?.length ?? 0) > 0 || (p.panelSettings?.length ?? 0) > 0 || (p.config?.length ?? 0) > 0;
+  const hasSettings = hasPluginSettings(p);
   syncPluginServicesToast(servicesProblem);
   el.innerHTML = `<div class="card hero plugin-hero-card">
     <div class="hero-top plugin-hero-top"><div class="plugin-hero-icon">${managerIcon(p)}</div>
@@ -3511,6 +3512,9 @@ const debugShortcutField = (plugin, setting) => plugin.id?.split(':').at(-1) ===
 /** Fields whose controlling runtime setting is on; a field without `shownWhen` is always shown. */
 function shownConfigFields(plugin) {
   return (plugin.config ?? []).filter(setting => !debugShortcutField(plugin, setting)).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
+}
+function hasPluginSettings(plugin) {
+  return (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0;
 }
 /** Configuration fields a runtime setting controls (`''` for fields shown regardless of settings). */
 function configGroupFields(plugin, group) {
@@ -3642,7 +3646,7 @@ function renderGlobalSettings() {
   // Provider scans may finish before the requested settings module/preferences arrive.
   // Do not expose default preferences or discard route intent from an incomplete inventory.
   if (!state.settingsReady) return;
-  const plugins = state.managedPlugins.filter((plugin) => !plugin.problem && ((plugin.settings?.length ?? 0) || (plugin.panelSettings?.length ?? 0) || shownConfigFields(plugin).length));
+  const plugins = state.managedPlugins.filter((plugin) => !plugin.problem && hasPluginSettings(plugin));
   const defaultFilter = plugins.length ? 'all' : 'control-panel';
   const filters = new Set([...(plugins.length ? ['all'] : []), 'control-panel', ...plugins.map((plugin) => plugin.id)]);
   const requestedModule = new URLSearchParams(location.search).get('module');
@@ -3916,7 +3920,7 @@ async function openJobInActivity(jobId) {
     await showPage('projects');
   }
   state.openJob = job.id;
-  state.jobShow[job.state] = true;
+  state.jobShow[jobState(job)] = true;
   localStorage.setItem('panel.jobShow', JSON.stringify(state.jobShow));
   selectActivityTab('jobs');
   renderJobs();
@@ -4061,7 +4065,7 @@ function connect() {
         void finishPackageSetup(j).catch(report);
       }
     }
-    if (['done', 'failed'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => renderDetail()).catch(report);
+    if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => renderDetail()).catch(report);
   });
   on('job-line', ({ id, text }) => {
     const j = state.jobs.get(id);

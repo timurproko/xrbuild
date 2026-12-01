@@ -36,6 +36,23 @@ async function serverFixture(t: TestContext) {
   return { ...f, server, request, finish, builds, buildScopes, project, onCleanup: (close: () => unknown) => cleanup.push(close) };
 }
 
+test('job cancellation and status bypass plugin discovery while an Update command is running', async t => {
+  const f = await serverFixture(t);
+  f.server.panel.synchronizePluginServices = async () => { assert.fail('Cancel and job polling must not require plugin discovery'); };
+  const job = f.server.panel.jobs.start('update', null, 'Update', async ctx => {
+    ctx.line('step pull');
+    await ctx.run(process.execPath, ['-e', 'console.log("active");setInterval(()=>{},1000)']);
+    assert.fail('next step ran after Cancel');
+  });
+  f.onCleanup(async () => { if (!job.endedMs) f.server.panel.jobs.cancel(job.id); await f.server.panel.jobs.wait(job); });
+  const listed = await f.request('GET', '/api/jobs');
+  assert.equal(listed.status, 200); assert.equal(listed.data.jobs[0].id, job.id);
+  assert.equal((await f.request('POST', `/api/jobs/${job.id}/cancel`)).status, 200);
+  await f.finish(job.id);
+  const ended = await f.request('GET', `/api/jobs/${job.id}`);
+  assert.equal(ended.status, 200); assert.equal(ended.data.cancelled, true); assert.equal(ended.data.state, 'cancelled'); assert.equal(ended.data.error, 'Update cancelled');
+});
+
 test('regression: stale or unavailable plugin services cannot veto independent Git recovery', { timeout: 400000 }, async t => {
   for (const state of ['dirty plugin code', 'unavailable runtime']) for (const conflict of [false, true]) await t.test(`${state}; workspace ${conflict ? 'source conflict' : 'already current'}`, { timeout: 90000 }, async t => {
     const f = await serverFixture(t), plugin = path.join(f.workspace.publisher, 'plugins/demo');

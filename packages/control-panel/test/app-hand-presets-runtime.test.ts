@@ -55,11 +55,18 @@ test('native runs freeze the app preset and Launcher children inherit it instead
   assert.match(html, /__APP_HAND_POLICY__="native"/); assert.match(html, /"sizeFactor":0.8/); assert.doesNotMatch(html, /"sizeFactor":1.3/);
   f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
   await f.app.panel.run(child, 'built'); assert.equal(config.handProfile.sizeFactor, 1.3);
-  // A missing id silently resolves Default; it never rewrites the manifest.
+  // A missing or legacy Default id follows the first visible Hands preset; it never rewrites the manifest.
   f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
   await saveHandsState(f.core, f.workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(f.core, f.workspace)).revision);
   await saveHandAdjustments(f.core, f.workspace, { sizeFactor: 1.1 }, (await readHandsState(f.core, f.workspace)).revision);
-  await f.app.panel.run(await f.project('missing', 'p-gone'), 'built'); assert.equal(config.handProfile.sizeFactor, 1.1);
+  await f.app.panel.run(await f.project('missing', 'p-gone'), 'built'); assert.equal(config.handProfile.sizeFactor, .8);
+  f.panel.runner.s.phase = 'idle'; f.panel.runner.emit('state', f.panel.runner.state());
+  const legacy = await f.project('legacy', 'default'), file = path.join(legacy.dir, 'xrb-project.json'), bytes = await fs.readFile(file, 'utf8');
+  await f.app.panel.run(legacy, 'built');
+  assert.equal(config.handProfile.sizeFactor, .8);
+  assert.equal(f.panel.runHands.context.presetId, launcherId);
+  assert.equal(f.panel.runHands.context.presetName, 'Launcher', 'live tuning names the resolved real preset, not the legacy Default alias');
+  assert.equal(await fs.readFile(file, 'utf8'), bytes);
 });
 
 test('publication and staged packages embed one resolved snapshot and never carry panel mesh processing', async t => {

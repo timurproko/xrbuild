@@ -58,6 +58,28 @@ async function components(t: TestContext) {
     fail(value: boolean) { fail = value; }, counts: () => ({ installs, nativeBuilds, launches }) };
 }
 
+test('Cancel after component preparation prevents plugin refresh, native compilation and completion work', async t => {
+  let release!: () => void, entered!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const preparing = new Promise<void>(resolve => { entered = resolve; });
+  let f: Awaited<ReturnType<typeof components>> | undefined;
+  t.after(async () => {
+    release();
+    if (f) { for (const job of f.server.panel.jobs.active()) f.server.panel.jobs.cancel(job.id); await Promise.all(f.server.panel.jobs.active().map(job => f!.server.panel.jobs.wait(job))); }
+  });
+  f = await components(t); await f.change();
+  f.server.panel.rebuildDeps.setupServices = async () => { entered(); await held; };
+  const response = await f.request('/api/host/rebuild'); assert.equal(response.status, 202);
+  await preparing;
+  const job = f.server.panel.jobs.get(response.body.id)!;
+  const cancelled = await f.request(`/api/jobs/${job.id}/cancel`); assert.equal(cancelled.status, 200);
+  release(); await f.server.panel.jobs.wait(job);
+  assert.equal(job.state, 'cancelled'); assert.equal(f.counts().nativeBuilds, 0);
+  assert.equal(f.server.panel.jobs.list().length, 1);
+  assert.ok(!job.lines.includes('Application components are ready.'));
+  assert.ok(!job.lines.includes('Rebuild complete.'));
+});
+
 test('explicit Rebuild installs missing service dependencies and refreshes idle Calibration generations', async t => {
   const f = await components(t);
   assert.equal((await f.request('/api/calibration', 'GET')).body.capture.reason, 'fixture before');

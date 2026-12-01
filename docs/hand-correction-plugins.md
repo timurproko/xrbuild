@@ -2,8 +2,9 @@
 
 Hands → Mesh offers an independent correction layer before mesh, using the existing layer picker, on/off,
 remove, declared settings and Retry controls. Off is the default. Presets save correction independently of
-source/adjustments/mesh; committed changes reach only compatible live consumers of that preset. Opening the
-page or discovering/installing a declaration never enables correction or starts capture. Apps and Hands share
+source/adjustments/mesh. Idle edits reach compatible Hands consumers of that preset; while a managed app runs,
+Hands starts from its launch snapshot and keeps correction edits as run-only overrides, discarded on Stop without
+writing presets. Opening the page or discovering/installing a declaration never enables correction or starts capture. Apps and Hands share
 the same ingress and sampling policies. Existing raw recordings and portable build behavior remain unchanged.
 
 ## Approved execution and temporal ownership

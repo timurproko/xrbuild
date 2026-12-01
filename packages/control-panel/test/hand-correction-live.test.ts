@@ -76,7 +76,7 @@ test('late module loads and old configuration acknowledgements cannot activate a
     await loader.load({ ...descriptor, key: 'workspace:example/clean', url: 'https://other.invalid/source.js', hash: 'a'.repeat(64) }); assert.match(loader.problem, /Unsafe/);
     const live = new LiveHands(handProfile(), 'a'.repeat(64)); live.envelope.correction = descriptor;
     const applied: number[] = [], acks: unknown[] = []; let prepared!: () => void;
-    const receiver = new HandProfileReceiver(live.envelope.runId, (_p, _g, e) => applied.push(e.sequence), e => acks.push(e), () => new Promise<void>(r => { prepared = r; }));
+    const receiver = new HandProfileReceiver(live.envelope.runId, (_p, _g, _drawing, e) => applied.push(e.sequence), e => acks.push(e), () => new Promise<void>(r => { prepared = r; }));
     receiver.receive(live.envelope); receiver.flush(); assert.deepEqual(applied, []);
     prepared(); await Promise.resolve(); receiver.flush(); assert.deepEqual(applied, [0]);
     assert.equal(live.acknowledge(acks[0]), false, 'skeleton-only acknowledgement is not correction evidence'); receiver.close(); loader.close(); live.close();

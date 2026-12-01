@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
 import { installFramePause } from './frame-pause.ts';
 import { launchParameters, launchParameterNames } from './launch-parameters.ts';
+import { relayPreviewNotice } from './preview-notice.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
@@ -39,7 +40,7 @@ import { type HandCapabilities, type PagePerformance, type PlatformInfo, type St
 import { toSceneHand, type SceneHand } from './scene-hands.ts';
 import { nominalEyes, panelCropPlanes, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
-import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope } from './hand-profile-control.ts';
+import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope, type HandDrawing } from './hand-profile-control.ts';
 import { HandCorrectionLoader } from './hand-correction-loader.ts';
 import { previewHandScope, subscribeHandProfile } from './hand-profile-preview.ts';
 import { HandFrameIngress, handSourcePolicy } from './hand-source.ts';
@@ -213,7 +214,7 @@ export class Runtime {
   get handMeshState() { return this.meshClient?.state ?? null; }
   private handProfileTransport: ReturnType<typeof subscribeHandProfile> | null = null;
   private readonly managedHandPolicy: boolean;
-  private handProblemNotice: HTMLElement | null = null;
+  private handProblemNotice: { remove(): void } | null = null;
   /** parent of the XR camera: reference space -> scene, so the virtual panel lands where the mapping puts the panel */
   private readonly xrRig = new THREE.Object3D();
   private readonly xrCamera = new THREE.PerspectiveCamera();
@@ -347,7 +348,7 @@ export class Runtime {
     let correctionOrigin = globalThis.location?.origin ?? '';
     try { if (panel) correctionOrigin = new URL(panel).origin; } catch { /* Invalid metadata cannot supply a loader origin. */ }
     this.correctionLoader = new HandCorrectionLoader(correctionOrigin);
-    const apply = (p: HandProfile, geometryChanged: boolean, envelope?: HandProfileEnvelope) => {
+    const apply = (p: HandProfile, geometryChanged: boolean, drawing?: HandDrawing, envelope?: HandProfileEnvelope) => {
       if (envelope?.correction !== undefined) {
         const signature = JSON.stringify(envelope.correction);
         if (signature !== this.correctionConfiguration) {
@@ -360,6 +361,7 @@ export class Runtime {
       if (geometryChanged) this.handIngress.reset(performance.now(), 'geometry');
       this.handIngress.profile = p; this.handIngress.ready = true;
       this.handsObject.applyAppearance(p.appearance);
+      this.handsObject.applyDrawing(drawing);
     };
     if (runId) {
       this.handIngress.ready = false;
@@ -464,13 +466,19 @@ export class Runtime {
 
   private showHandProblem(message: string, profileError = false): void {
     if ((!profileError && (!this.managedHandPolicy || this.handIngress.policy !== 'webxr')) || this.disposed || typeof document === 'undefined') return;
-    if (!this.handProblemNotice) {
-      this.handProblemNotice = document.createElement('p');
-      this.handProblemNotice.setAttribute('role', 'status');
-      Object.assign(this.handProblemNotice.style, { position: 'fixed', bottom: '64px', left: '16px', right: '16px', zIndex: '2147483647', padding: '12px', color: '#fff', background: '#20242bee', font: '14px system-ui' });
-      document.body.append(this.handProblemNotice);
-    }
-    this.handProblemNotice.textContent = message;
+    this.handProblemNotice?.remove();
+    // A preview host can supply its shared notification UI without coupling standalone apps to the panel.
+    const detail = { message, notice: null as { remove(): void } | null };
+    document.dispatchEvent(new CustomEvent('app-runtime-notice', { detail }));
+    if (detail.notice) { this.handProblemNotice = detail.notice; return; }
+    const relayed = relayPreviewNotice(message);
+    if (relayed) { this.handProblemNotice = relayed; return; }
+    const notice = document.createElement('p');
+    notice.setAttribute('role', 'status');
+    Object.assign(notice.style, { position: 'fixed', bottom: '64px', left: '16px', right: '16px', zIndex: '2147483647', padding: '12px', color: '#fff', background: '#20242bee', font: '14px system-ui' });
+    notice.textContent = message;
+    document.body.append(notice);
+    this.handProblemNotice = notice;
   }
 
   private addXrButton(): void {

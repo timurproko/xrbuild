@@ -30,7 +30,7 @@ test('correction reuses layer controls, stays Off by default and saves without c
     assert.equal(state.profile.sizeFactor, 1); assert.equal(state.raw.postprocessing, undefined);
     assert.equal(await evaluate(`document.querySelector('[data-field="sizeFactor"]').value`), '.9');
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root .hands-mesh-layer')!==null`), true);
-    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-context]').hidden`), true);
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-context]')`), null);
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root #hands-mesh-color')===null`), true);
     await evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('[data-correction-selector]').value==='' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type HandProfile } from '../../runtime/src/hand-profile.ts';
-import { type HandProfileEnvelope, MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, encodeProfileControl, decodeProfileControl, matchesProfileAck } from '../../runtime/src/hand-profile-control.ts';
+import { type HandDrawing, type HandProfileEnvelope, MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, encodeProfileControl, decodeProfileControl, matchesProfileAck } from '../../runtime/src/hand-profile-control.ts';
 export const HAND_PROFILE_ACK_TIMEOUT_MS = 3000;
 export class LiveHands {
   envelope: HandProfileEnvelope;
@@ -20,13 +20,13 @@ export class LiveHands {
     this.deadline = setTimeout(() => {
       this.deadline = null;
       if (!this.closed && this.envelope === expected && this.deliveryState === 'pending')
-        this.fail(this.target === 'app' ? 'Saved; the app has not acknowledged the hand profile. Retry Apply or rebuild/relaunch the app.' : `Saved; the ${this.target} has not acknowledged the hand profile. Retry delivery or rebuild/relaunch it.`);
+        this.fail(this.target === 'app' ? 'The app has not acknowledged the hand profile. Retry Apply or rebuild/relaunch the app.' : `The ${this.target} has not acknowledged the hand profile. Retry delivery or rebuild/relaunch it.`);
     }, HAND_PROFILE_ACK_TIMEOUT_MS);
     this.deadline.unref();
   }
-  update(profile: HandProfile, revision: string, correction = this.envelope.correction): void {
+  update(profile: HandProfile, revision: string, correction = this.envelope.correction, drawing: HandDrawing | undefined = this.envelope.drawing): void {
     if (this.closed) return;
-    this.envelope = { ...this.envelope, sequence: this.envelope.sequence + 1, revision, profile, ...(correction === undefined ? {} : { correction }) }; this.delivery = 'Applying'; this.deliveryState = 'pending'; this.armDeadline();
+    this.envelope = { ...this.envelope, sequence: this.envelope.sequence + 1, revision, profile, ...(correction === undefined ? {} : { correction }), ...(drawing ? { drawing } : {}) }; this.delivery = 'Applying'; this.deliveryState = 'pending'; this.armDeadline();
   }
   acknowledge(value: unknown): boolean {
     if (this.closed || !matchesProfileAck(value, this.envelope)) return false;
@@ -72,12 +72,12 @@ export function sendHandProfile(url: string, envelope: HandProfileEnvelope, Sock
   return new Promise((resolve, reject) => {
     const ws = new Socket(url); ws.binaryType = 'arraybuffer';
     const finish = (error?: Error, value?: unknown) => { clearTimeout(timer); ws.onclose = null; ws.close(); error ? reject(error) : resolve(value); };
-    const timer = setTimeout(() => finish(new Error('Saved; live delivery was not acknowledged. Rebuild/relaunch the app or retry Apply.')), 3000);
+    const timer = setTimeout(() => finish(new Error('Live delivery was not acknowledged. Rebuild/relaunch the app or retry Apply.')), 3000);
     ws.onopen = () => ws.send(encodeProfileControl(MSG_SET_HAND_PROFILE, envelope));
     ws.onmessage = event => {
       if (event.data instanceof ArrayBuffer) { const value = decodeProfileControl(event.data, MSG_HAND_PROFILE_ACK); if (matchesProfileAck(value, envelope)) finish(undefined, value); }
     };
-    ws.onerror = () => finish(new Error('Saved; cannot reach the running app. Retry Apply or relaunch.'));
-    ws.onclose = () => finish(new Error('Saved; the running app disconnected before applying. Retry Apply or relaunch.'));
+    ws.onerror = () => finish(new Error('Cannot reach the running app. Retry Apply or relaunch.'));
+    ws.onclose = () => finish(new Error('The running app disconnected before applying. Retry Apply or relaunch.'));
   });
 }
