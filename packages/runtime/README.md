@@ -253,7 +253,9 @@ The fifteen finger segments use fixed learned lengths and gated measured directi
 
 Root anchoring, measured directions and new lengths cannot also preserve the fingertip. Tip displacement is the sum of directed length changes, bounded by the sum of their magnitudes; pinch midpoint/aperture need separate measurement. The conservative operational supported-chain bound is 351 mm, not a claim of typical error. No finite displacement-to-raw bound is possible for arbitrary unsupported garbage. This is experimental capture mathematics, not a complete correction plugin or a replacement for SDK defaults.
 
-Focused kernel checks: `node --test packages/runtime/test/hand-bone-stabilizer.test.ts`.
+Unsupported, nonfinite and neighbour-inconsistent observations are gated before calibration and direction reconstruction. Their last accepted guides move in the supported palm frame until their own original grace deadline (250 ms default, 400 ms ceiling). A persistent geometrically consistent positive-score candidate can recover from a wrong hold; zero score cannot. Missing/rejected wrists and expired required history make output unavailable. Per-joint observed/corrected/held kinds, accepted raw evidence, output direction dependencies and historical references remain separate.
+
+`stabilizerCaptureFrame` and `stabilizerCaptureOutput` provide checked capture conversion, not the plugin's process/sample temporal owner. Focused checks: `node --test packages/runtime/test/hand-bone-stabilizer.test.ts packages/runtime/test/hand-bone-gating.test.ts packages/runtime/test/hand-correction-contract.test.ts`.
 
 ## Retained app compatibility
 

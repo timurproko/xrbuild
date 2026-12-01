@@ -17,10 +17,10 @@ Approved for implementation. Groups match the draft PR's Implementation outcomes
 
 ## 3. Palm-local outlier holds retain acquisition evidence and correction-contract provenance
 
-- [ ] 3.1 Implement bounded robust palm transport, simultaneous neighbour/whole-digit gating and persistent-candidate release; targeted tests distinguish isolated faults from fast rigid motion and valid persistent articulation without a global speed cap.
-- [ ] 3.2 Implement per-joint local holds, dependency masks, original support references and staggered expiry; tests cover zero-score/nonfinite garbage independence, moving/rotating palms, missing history, isolated wrist failure and unavailable-output reasons.
-- [ ] 3.3 Add capture-result conversion to existing unchanged/constrained/inferred/held kinds without process/sample activation; existing contract validation and new provenance tests confirm unchanged scores, wrist, tokens, genuine held references and no fabricated support refresh.
-- [ ] 3.4 Document support versus correction provenance and the finite-contract/nonfinite-kernel boundary in runtime/correction docs; focused contract tests and disabled-path import checks show no live filtering, prediction, recording or gesture changes.
+- [x] 3.1 Implement bounded robust palm transport, simultaneous neighbour/whole-digit gating and persistent-candidate release; targeted tests distinguish isolated faults from fast rigid motion and valid persistent articulation without a global speed cap.
+- [x] 3.2 Implement per-joint local holds, dependency masks, original support references and staggered expiry; tests cover zero-score/nonfinite garbage independence, moving/rotating palms, missing history, isolated wrist failure and unavailable-output reasons.
+- [x] 3.3 Add capture-result conversion to existing unchanged/constrained/inferred/held kinds without process/sample activation; existing contract validation and new provenance tests confirm unchanged scores, wrist, tokens, genuine held references and no fabricated support refresh.
+- [x] 3.4 Document support versus correction provenance and the finite-contract/nonfinite-kernel boundary in runtime/correction docs; focused contract tests and disabled-path import checks show no live filtering, prediction, recording or gesture changes.
 
 ## 4. Offline variants expose SDK-relative quality, fault recovery, pinch drift and cost on both recordings
 

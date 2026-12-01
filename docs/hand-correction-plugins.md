@@ -102,6 +102,14 @@ The planned reset boundaries include source/epoch/clock/hand identity, geometry/
 Sampled joints still need the single user transform and common scene mapping. No provider ABI, HANDS packet,
 raw recording format or mesh protocol is changed by publishing this contract.
 
+## Capture-only bone stabilizer
+
+The opt-in `@app/runtime/hand-bone-stabilizer` is another capture kernel, not an activated correction plugin. `stabilizerCaptureFrame` maps a checked hand/token into explicit kernel context; `stabilizerCaptureOutput` converts a complete matching result set through the existing output validator. It preserves the capture wrist and scores. Standalone historical scores above 1 remain untouched, but the existing checked capture contract still enforces its original 0..1 domain. Nonfinite raw faults are tested at the standalone boundary, never by weakening that contract.
+
+Exact current points are `unchanged`, supported length corrections are `constrained`, supported descendants depending on held guides are `inferred`, and missing/rejected joint guides are `held` with their real original sequence/time. Acquisition support and direction-dependency support stay separate. Held guides follow supported palm motion without velocity extrapolation; staggered losses cannot restart another joint's deadline. A missing/rejected wrist, cold missing history or expired required joint yields explicit unavailability, not a held wrist or raw substitution.
+
+The module supplies no general smoothing, display prediction, ingress scheduling, budget enforcement or gesture policy. Existing SDK filtering/prediction remains untouched; its composition with this kernel is measured offline only.
+
 ## Focused checks
 
 ```text
