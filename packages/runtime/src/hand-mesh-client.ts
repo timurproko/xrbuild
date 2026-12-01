@@ -20,7 +20,11 @@ export class HandMeshClient {
   private recoverResidualM: number = MESH_RETENTION_POLICY.recoverResidualM;
   private graceMs: number = MESH_RETENTION_POLICY.graceMs;
   private visibility = new Map<number, { visible: boolean; excursionAt: number | null }>();
-  private association = '';
+  private associations = new Map<number, string>();
+  private handTokens = new Map<number, number>();
+  private nextHandToken = 0;
+  private frameHands = new WeakMap<MeshFrame, Map<number, number>>();
+  private observedIds: Set<number> | null = null;
   /** Explicit nonstandard consumers only. carryMs now means pose-checked grace, never frozen-transform carry. */
   setDrawLimits({ maxAgeMs, maxResidualM, carryMs }: { maxAgeMs?: number; maxResidualM?: number; carryMs?: number }): void {
     if (Number.isFinite(carryMs)) this.graceMs = Math.min(1000, Math.max(0, carryMs!));
@@ -45,11 +49,11 @@ export class HandMeshClient {
   private runId = '';
   private settingsGeneration = 1;
   private configuration: MeshState | null = null;
-  private drawing: { generation: number; frame: MeshFrame; expiresAt: number } | null = null;
+  private drawing: { generation: number; frame: MeshFrame; id: number; expiresAt: number } | null = null;
   get state(): MeshState | null {
     if (!this.configuration) return null;
     const c = this.configuration, d = this.drawing, age = d ? this.sourceAge(d.frame) : Infinity;
-    const current = !this.closed && d && this.now() < d.expiresAt && age >= 0 && age <= this.maxAgeMs && d.frame.revision === this.revision && c.phase === 'Ready'
+    const current = !this.closed && d && this.now() < d.expiresAt && age >= 0 && age <= this.maxAgeMs && this.currentHand(d.frame, d.id) && c.phase === 'Ready'
       && c.drawingGeneration === d.generation && c.appliedGeneration === d.generation && c.requestedGeneration === d.generation;
     return { ...c, drawingGeneration: current ? d.generation : null };
   }
@@ -57,9 +61,9 @@ export class HandMeshClient {
   private sourceAge(frame: MeshFrame): number { return this.now() - (this.sampledAt.get(frame) ?? -Infinity); }
   private epoch = crypto.randomUUID();
   private sequence = 0;
+  /** Wire resynchronization marker; hand tokens decide which local surfaces/replies are retired. */
   private revision = 0;
   private generation = -1;
-  private ids = '';
   private inFlight: MeshFrame | null = null;
   private pending: MeshFrame | null = null;
   private accepted: { frame: MeshFrame; meshes: MeshSurface[] } | null = null;
@@ -108,27 +112,46 @@ export class HandMeshClient {
       maxAgeMs: this.maxAgeMs,
       hands: hands.slice(0, 2).map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints.map(p => [...p]),
         ...(this.protocol === 2 ? { observations: h.observations ? structuredClone(h.observations) : unknownMeshObservations() } : {}) })) };
-    this.sampledAt.set(frame, this.now()); return frame;
+    this.sampledAt.set(frame, this.now());
+    this.frameHands.set(frame, new Map(hands.map(h => [h.id, this.handTokens.get(h.id)!])));
+    return frame;
   }
-  /** Empty acquisition invalidates meshes immediately, independent of the skeleton grace period. */
+  private currentHand(frame: MeshFrame, id: number): boolean {
+    const token = this.handTokens.get(id);
+    return token !== undefined && this.frameHands.get(frame)?.get(id) === token;
+  }
+  private retireHand(id: number): void {
+    // Ask processors to resend topology, without retiring unaffected local hand tokens/surfaces.
+    if (this.handTokens.has(id)) this.revision++;
+    this.handTokens.delete(id); this.associations.delete(id);
+    this.held.delete(id); this.visibility.delete(id); this.topologies.delete(id);
+    if (this.drawing?.id === id) this.drawing = null;
+    if (this.accepted) this.accepted = { frame: this.accepted.frame, meshes: this.accepted.meshes.filter(m => m.id !== id) };
+  }
+  /** Acquisition loss retires only that hand, independently of skeleton grace and the other hand. */
   observed(ids: number[]): void {
-    const key = [...ids].sort((a, b) => a - b).join(',');
-    if (key !== this.ids) { this.ids = key; this.invalidate(); }
+    this.observedIds = new Set(ids);
+    for (const id of this.handTokens.keys()) if (!this.observedIds.has(id)) this.retireHand(id);
   }
-  invalidate(): void { this.revision++; this.pending = null; this.accepted = null; this.held.clear(); this.visibility.clear(); this.drawing = null; this.topologies.clear(); }
+  invalidate(): void {
+    this.revision++; this.pending = null; this.accepted = null; this.held.clear(); this.visibility.clear();
+    this.drawing = null; this.topologies.clear(); this.associations.clear(); this.handTokens.clear();
+  }
   update(hands: Hand[], sampleMs: number, generation = 0, drawingEnabled = true): MeshDrawSurface[] {
     if (this.closed) return [];
     if (generation !== this.generation) { this.generation = generation; this.invalidate(); }
-    // Fence in-flight geometry too: a coasting/unsafe hand returning with the same id is a new association.
-    const shown = hands.filter(h => !h.coasting && meshMotion(h, h) !== null).slice(0, 2);
-    const association = shown.map(h => `${h.id}:${h.handedness}`).sort().join(',');
-    if (association !== this.association) { this.association = association; this.invalidate(); }
+    // Local hand lifetimes fence old replies without resetting another hand's geometry or grace.
+    const shown = hands.filter(h => !h.coasting && (!this.observedIds || this.observedIds.has(h.id)) && meshMotion(h, h) !== null).slice(0, 2);
+    for (const id of this.handTokens.keys()) if (!shown.some(h => h.id === id)) this.retireHand(id);
+    for (const h of shown) if (this.associations.get(h.id) !== h.handedness) {
+      this.retireHand(h.id); this.associations.set(h.id, h.handedness); this.handTokens.set(h.id, ++this.nextHandToken);
+    }
     const now = this.now(), meshes: MeshDrawSurface[] = [];
-    let drawnFrame: MeshFrame | null = null, drawUntil = -Infinity, expiresAt = Infinity;
+    let drawnFrame: MeshFrame | null = null, drawnId = -1, drawUntil = -Infinity, expiresAt = Infinity;
     for (const [id, held] of this.held) {
       const age = this.sourceAge(held.frame);
       // Age comes only from the source sample, never from render or dispatch activity.
-      if (age < 0 || age > this.maxAgeMs || held.frame.revision !== this.revision) { this.held.delete(id); this.visibility.delete(id); continue; }
+      if (age < 0 || age > this.maxAgeMs || !this.currentHand(held.frame, id)) { this.held.delete(id); this.visibility.delete(id); continue; }
       const hand = shown.find(h => h.id === id), input = held.frame.hands.find(h => h.id === id);
       const motion = hand && input ? meshMotion(input, hand) : null;
       if (!motion || motion.residualM > this.maxResidualM) { this.held.delete(id); this.visibility.delete(id); continue; }
@@ -144,12 +167,12 @@ export class HandMeshClient {
       meshes.push({ ...held.surface, ...motion, sourceAgeMs: age });
       const graceUntil = visibility.excursionAt === null ? Infinity : visibility.excursionAt + this.graceMs;
       const until = Math.min(now - age + this.maxAgeMs, graceUntil);
-      if (until > drawUntil) { drawnFrame = held.frame; drawUntil = until; expiresAt = graceUntil; }
+      if (until > drawUntil) { drawnFrame = held.frame; drawnId = id; drawUntil = until; expiresAt = graceUntil; }
     }
     this.status = meshes.length ? 'Running' : this.configuration?.phase === 'Preparing' ? 'Preparing'
       : this.configuration?.reason ? `Skeleton fallback: ${this.configuration.reason}` : 'Skeleton fallback: mesh not ready or current';
     this.drawing = this.protocol === 2 && meshes.length && drawingEnabled && drawnFrame
-      ? { generation: this.settingsGeneration, frame: drawnFrame, expiresAt } : null;
+      ? { generation: this.settingsGeneration, frame: drawnFrame, id: drawnId, expiresAt } : null;
     this.pending = this.frame(shown, sampleMs);
     if (this.protocol === 2) this.pending.drawingGeneration = this.drawing?.generation ?? null;
     this.pump();
@@ -176,13 +199,16 @@ export class HandMeshClient {
         const r = await reader.read(); if (r.done) break;
         length += r.value.length; if (length > MESH_MAX_BYTES) { await reader.cancel(); throw new Error('oversized mesh'); } parts.push(r.value);
       }
-      if (this.closed || frame.revision !== this.revision || this.sourceAge(frame) < 0 || this.sourceAge(frame) > this.maxAgeMs
+      if (this.closed || this.sourceAge(frame) < 0 || this.sourceAge(frame) > this.maxAgeMs
         || this.protocol === 2 && (frame.settingsGeneration !== this.settingsGeneration || this.configuration && (this.configuration.phase !== 'Ready' || this.configuration.appliedGeneration !== this.settingsGeneration))) return;
       const bytes = new Uint8Array(length); let offset = 0; for (const p of parts) { bytes.set(p, offset); offset += p.length; }
       const result = decodeMeshResult(bytes);
       if (this.protocol === 2 && (result.version !== 2 || result.runId !== this.runId || result.settingsGeneration !== frame.settingsGeneration)) throw new Error('wrong settings generation');
       if (result.epoch !== frame.epoch || result.sequence !== frame.sequence || result.revision !== frame.revision || result.meshes.some(m => !frame.hands.some(h => h.id === m.id))) throw new Error('wrong mesh association');
-      for (const mesh of result.meshes) {
+      // An otherwise valid response may contain a hand retired while this request was in flight.
+      // Ignore that hand before topology reuse checks; keep current companions from the same response.
+      const meshes = result.meshes.filter(mesh => this.currentHand(frame, mesh.id));
+      for (const mesh of meshes) {
         const cached = this.topologies.get(mesh.id);
         if (cached?.topology === mesh.topology && cached.positions.length === mesh.positions.length) {
           if (mesh.indices.length && (mesh.indices.length !== cached.indices.length || mesh.indices.some((v, i) => v !== cached.indices[i]))) throw new Error('changed topology without a new version');
@@ -190,10 +216,9 @@ export class HandMeshClient {
         } else if (!mesh.indices.length) throw new Error('unknown mesh topology');
       }
       // Topology stays cached per hand, so a result that skips a hand does not force the next one to resend indices.
-      for (const mesh of result.meshes) this.topologies.set(mesh.id, mesh);
-      for (const id of [...this.topologies.keys()]) if (!frame.hands.some(h => h.id === id)) this.topologies.delete(id);
-      for (const mesh of result.meshes) this.held.set(mesh.id, { frame, surface: mesh });
-      this.accepted = { frame, meshes: result.meshes };
+      for (const mesh of meshes) this.topologies.set(mesh.id, mesh);
+      for (const mesh of meshes) this.held.set(mesh.id, { frame, surface: mesh });
+      this.accepted = { frame, meshes };
     // A failed or malformed exchange stops drawing at once; only a valid result that leaves a hand out keeps its held surface.
     })().catch(() => { if (!this.closed) { this.invalidate(); this.status = 'Skeleton fallback: mesh unavailable or invalid'; } }).finally(() => {
       clearTimeout(timer); if (this.inFlight === frame) this.inFlight = null; if (!this.closed) this.pump();

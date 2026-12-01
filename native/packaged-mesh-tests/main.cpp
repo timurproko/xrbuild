@@ -17,13 +17,21 @@ std::string hash(const fs::path& path) {
   BCRYPT_ALG_HANDLE alg; unsigned char digest[32]; BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0); BCryptHash(alg, nullptr, 0, reinterpret_cast<PUCHAR>(bytes.data()), ULONG(bytes.size()), digest, 32); BCryptCloseAlgorithmProvider(alg, 0);
   std::string result; const char* hex = "0123456789abcdef"; for (auto b : digest) { result += hex[b >> 4]; result += hex[b & 15]; } return result;
 }
-std::string request(const json& descriptor, const wchar_t* route, const json& body, int* status = nullptr) {
+std::string request(const json& descriptor, const wchar_t* route, const json& body, int* status = nullptr, json* meshState = nullptr) {
   const auto url = descriptor.at("url").get<std::string>(); const int port = std::stoi(url.substr(url.rfind(':') + 1));
   const auto session = WinHttpOpen(L"mesh-test", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0); WinHttpSetTimeouts(session, 2000, 2000, 2000, 2000);
   const auto connection = WinHttpConnect(session, L"127.0.0.1", INTERNET_PORT(port), 0), request = WinHttpOpenRequest(connection, L"POST", route, nullptr, nullptr, nullptr, 0);
   const auto token = descriptor.at("token").get<std::string>(); const std::wstring headers = L"Origin: https://app.local\r\nContent-Type: application/json\r\nAuthorization: Bearer " + std::wstring(token.begin(), token.end()); const auto data = body.dump();
   if (!WinHttpSendRequest(request, headers.c_str(), DWORD(-1), (void*)data.data(), DWORD(data.size()), DWORD(data.size()), 0) || !WinHttpReceiveResponse(request, nullptr)) { std::wcerr << route << L" WinHTTP " << GetLastError() << L'\n'; throw std::runtime_error("HTTP exchange failed"); }
   DWORD code = 0, size = sizeof(code); WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &size, nullptr); if (status) *status = code;
+  if (meshState) {
+    DWORD bytes = 0;
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, L"x-app-mesh-state", nullptr, &bytes, WINHTTP_NO_HEADER_INDEX);
+    require(GetLastError() == ERROR_INSUFFICIENT_BUFFER, "Current SDK drawing-state header must be exposed");
+    std::vector<wchar_t> header(bytes / sizeof(wchar_t));
+    require(WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, L"x-app-mesh-state", header.data(), &bytes, WINHTTP_NO_HEADER_INDEX), "Drawing-state header must be readable");
+    const std::wstring value(header.data()); *meshState = json::parse(value);
+  }
   std::string result; char buffer[4096]; DWORD count; while (WinHttpReadData(request, buffer, sizeof(buffer), &count) && count) result.append(buffer, count);
   WinHttpCloseHandle(request); WinHttpCloseHandle(connection); WinHttpCloseHandle(session); return result;
 }
@@ -42,6 +50,7 @@ int worker(bool slowReady = false, bool badReady = false) {
     if (j["type"] == "start") { if (slowReady) Sleep(500); start = j; start["type"] = "ready"; if (badReady) start["version"] = "corrupt"; packet(start); }
     else if (j["type"] == "stop") { Sleep(INFINITE); return 0; }
     else if (j["type"] == "frame") {
+      Sleep(start.at("settings").value("delayMs", 0));
       if (j.value("revision", 0) == 7) {
         // The native test releases this exact run after replacing its page, not after a timing guess.
         const auto release = OpenEventW(SYNCHRONIZE, FALSE, releaseName(start).c_str());
@@ -115,6 +124,37 @@ int wmain(int argc, wchar_t** argv) {
       std::cout << "PASS start, negotiation, authenticated mesh result, forced child/grandchild stop\n";
       std::cout << "PASS replacement epochs, retired connects/frames/results, sequence reset and invalid negotiation rollback\n";
     }
+    {
+      auto delayed = manifest; delayed["settings"] = {{"delayMs", 150}};
+      std::ofstream(root / "hand-mesh/mesh.json") << delayed.dump();
+      PackagedMesh run; const auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "Delayed packaged processor must start");
+      const auto hello = json::parse(request(descriptor, L"/connect", {{"epoch", "delayed-page"}, {"protocolVersion", 2}}));
+      for (int i = 0; i < 50 && run.status() != "Ready"; ++i) Sleep(20);
+      require(run.status() == "Ready", "Delayed processor must prepare independently");
+      json points = json::array(); for (int i = 0; i < 21; ++i) points.push_back({0, 0, 0});
+      json frame{{"type", "frame"}, {"epoch", "delayed-page"}, {"version", 2}, {"runId", hello["runId"]}, {"settingsGeneration", 1},
+        {"sequence", 0}, {"revision", 0}, {"sentMs", 0}, {"sampleMs", 0}, {"maxAgeMs", 500},
+        {"hands", json::array({{{"id", 1}, {"handedness", "left"}, {"keypoints", points}}})}};
+      int code; json drawing;
+      for (const auto& age : std::vector<json>{99, 2001, -1, 100.5, true, nullptr, "500", json::object()}) {
+        auto invalid = frame; invalid["maxAgeMs"] = age;
+        request(descriptor, L"/frame", invalid, &code); require(code == 400, "Unsafe client age allowance must be rejected before sequence changes");
+      }
+      const auto bytes = request(descriptor, L"/frame", frame, &code, &drawing);
+      require(code == 200 && bytes.size() > 48, "A 150-ms packaged fit must honor the standard client's 500-ms allowance");
+      require(drawing["drawingGeneration"].is_null(), "Delivery alone cannot claim drawing");
+      Sleep(120); frame["sequence"] = 1; frame["drawingGeneration"] = 1;
+      request(descriptor, L"/frame", frame, &code, &drawing);
+      require(code == 200 && drawing["drawingGeneration"] == 1, "Drawing evidence past 100 ms must use the acknowledged client allowance");
+      Sleep(510); frame["sequence"] = 2;
+      request(descriptor, L"/frame", frame, &code, &drawing);
+      require(code == 200 && drawing["drawingGeneration"].is_null(), "Evidence expires from the prior dispatch, not response receipt or later requests");
+      frame["sequence"] = 3; frame["maxAgeMs"] = 100;
+      request(descriptor, L"/frame", frame, &code); require(code == 204, "An explicit legacy allowance must still discard a 150-ms result");
+      require(run.stop(), "Delayed packaged processor cleanup must verify");
+      std::cout << "PASS delayed packaged fits, bounded client allowance, current SDK headers and source-aged drawing evidence\n";
+    }
+    std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
     // Every consumed manifest field is type-checked before any thread is started.
     const std::vector<std::pair<std::string, json>> invalidMetadata{
       {"preparationTimeoutMs", "corrupt"}, {"preparationTimeoutMs", nullptr}, {"preparationTimeoutMs", true},

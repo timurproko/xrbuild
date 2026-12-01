@@ -60,7 +60,12 @@ without a viewport override. Protocol/service age and the exported motion residu
 
 The client measures age from original local snapshot creation, not refreshed dispatch time, future predicted
 sample time, last render or response receipt. It sends its hard age allowance explicitly so an older service's
-100-ms default cannot silently defeat the shared policy. The existing protocol still accepts explicit legacy
+100-ms default cannot silently defeat the shared policy. The packaged native gateway also honors the client's
+validated allowance for waiting, result acceptance and source-aged drawing evidence; it snapshots the executing
+request's bound so later requests cannot relax an old fit. Its field-absent 100-ms default is only legacy compatibility,
+not another standard-consumer policy. A focused native regression delivers a 150-ms fit with a 500-ms allowance,
+checks drawing evidence past 100 ms and its later expiry, and still rejects that fit with an explicit 100-ms limit.
+The existing protocol still accepts explicit legacy
 100-ms limits; protocol upper bounds and the two-second stuck-work watchdog are not drawing defaults.
 
 Every retained render rechecks the current skeleton and recomputes rigid placement. A single slightly-over-soft
@@ -70,8 +75,10 @@ and drawing-generation evidence expires on the local clock even if rendering pau
 hand preserve its source but renew neither age nor grace. No second global size/offset or finger warping is added.
 
 Degenerate/nonfinite palm frames, changed identity/handedness, explicitly unsupported anchor joints,
-coasting/lost input and retired epoch/revision/pose/settings generations clear retained geometry and hysteresis
-immediately; in-flight pre-invalidation replies cannot revive them. Malformed/failed exchanges and disposal also
+coasting/lost input clear that hand's retained geometry, topology, hysteresis and local in-flight association
+immediately, without resetting a healthy companion's visibility or grace. Whole-session epoch/revision/pose/settings
+generation changes still retire all affected hands. A restored hand needs a new, nonretired fit; old replies cannot
+revive it or fail a healthy companion's topology reuse merely because the retired hand's cache was cleared. Malformed/failed exchanges and disposal also
 clear retention, topology and drawing evidence. Unknown observations remain unknown. Residual measures skeleton
 pose change, not anatomical fit/confidence. Large articulation correctly remains unavailable rather than showing
 a detached surface. Explicit nonstandard `setDrawLimits` callers remain supported, but its legacy `carryMs`
