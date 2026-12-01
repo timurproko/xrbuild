@@ -1311,12 +1311,16 @@ async function openHandsAdjust(presetId, presetName) {
   dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body"><div id="hands-adjust-root"></div></div>`;
   document.body.append(dialog);
   installIcons(dialog);
+  // The body stays hidden until its tabs stand in their saved order with the first one selected: no flash of the
+  // default tab first.
+  const body = dialog.querySelector('.hands-adjust-body');
+  body.style.visibility = 'hidden';
   dialog.showModal();
   let editor = null, mesh = null;
   const close = () => { editor?.dispose(); mesh?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandsPostprocessing }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-postprocessing.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandsPostprocessing }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-postprocessing.js'), import('./tab-reorder.js')]);
   const send = async (method, body, endpoint) => {
     const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; } return data;
@@ -1337,7 +1341,7 @@ async function openHandsAdjust(presetId, presetName) {
   // Mesh: the Hands module's layer editor as a third tab (same settings, saved and delivered the same way).
   const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling;
   const geometryTab = tabs?.querySelector('[data-tab="geometry"]');
-  if (!geometryTab) return;
+  if (!geometryTab) { body.style.visibility = ''; return; }
   const prefix = geometryTab.id.replace(/-tab-geometry$/, '');
   const tab = document.createElement('button');
   Object.assign(tab, { type: 'button', className: 'xrb-tab', id: `${prefix}-tab-mesh`, textContent: 'Mesh', tabIndex: -1 });
@@ -1349,7 +1353,9 @@ async function openHandsAdjust(presetId, presetName) {
   panel.innerHTML = '<div class="hands-adjust-mesh"></div>';
   root.append(panel);
   // Opens on the first tab as the strip is ordered (tabs can be reordered by drag), not on the one first in markup.
-  requestAnimationFrame(() => tabs.querySelector(':scope > [role="tab"]')?.click());
+  applyTabOrder(tabs);
+  tabs.querySelector(':scope > [role="tab"]')?.click();
+  body.style.visibility = '';
   const meshLoad = id => id ? send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/postprocessing') : send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
   mesh = mountHandsPostprocessing(panel.firstElementChild, {
     load: meshLoad,
