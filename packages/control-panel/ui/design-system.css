@@ -618,7 +618,8 @@ dialog.xrb-progress-dialog:focus, dialog.xrb-progress-dialog:focus-visible { out
 .xrb-dialog-header.xrb-dialog-header-compact { align-items: flex-start; gap: 12px; }
 .xrb-dialog-header.xrb-dialog-header-compact h1 { font-size: 1.3rem; }
 .xrb-dialog-title { margin: 0; color: var(--fg); font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: normal; text-transform: none; }
-button.xrb-dialog-close.xrb-dialog-close-corner { margin: -14px -16px 0 auto; }
+/* The corner close lines up with the title: same inset from the right edge as the title from the left, centred on its line. */
+button.xrb-dialog-close.xrb-dialog-close-corner { margin: -7px -6px -7px auto; align-self: center; }
 /* Dialog close: the shared 16px close icon in the same 28px rounded-square hover as every other icon button. */
 button.xrb-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); line-height: 1; }
 button.xrb-dialog-close svg { display: block; }

@@ -1312,11 +1312,11 @@ async function openHandsAdjust(presetId, presetName) {
   document.body.append(dialog);
   installIcons(dialog);
   dialog.showModal();
-  let editor = null;
-  const close = () => { editor?.dispose(); dialog.remove(); };
+  let editor = null, mesh = null;
+  const close = () => { editor?.dispose(); mesh?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandsPostprocessing }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-postprocessing.js')]);
   const send = async (method, body, endpoint) => {
     const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; } return data;
@@ -1331,8 +1331,47 @@ async function openHandsAdjust(presetId, presetName) {
     serialize: operation => (queue = queue.then(operation, operation)),
     apply: body => send('POST', body, '/api/hands/apply'),
   });
-  try { editor.refresh(await load(), { discard: true }); }
-  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); }
+  let appearance = {};
+  try { const data = await load(); appearance = { ...data.appearanceDefaults, ...data.profile?.appearance }; editor.refresh(data, { discard: true }); }
+  catch (error) { toast({ title: 'Hands', message: error.message, tone: 'err' }); dialog.close(); return; }
+  // Mesh: the Hands module's layer editor as a third tab (same settings, saved and delivered the same way).
+  const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling;
+  const geometryTab = tabs?.querySelector('[data-tab="geometry"]');
+  if (!geometryTab) return;
+  const prefix = geometryTab.id.replace(/-tab-geometry$/, '');
+  const tab = document.createElement('button');
+  Object.assign(tab, { type: 'button', className: 'xrb-tab', id: `${prefix}-tab-mesh`, textContent: 'Mesh', tabIndex: -1 });
+  tab.setAttribute('role', 'tab'); tab.dataset.tab = 'mesh'; tab.setAttribute('aria-controls', `${prefix}-panel-mesh`); tab.setAttribute('aria-selected', 'false');
+  tabs.querySelector('[data-tab="appearance"]').after(tab);
+  const panel = document.createElement('section');
+  Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'xrb-sidebar-section', hidden: true });
+  panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
+  panel.innerHTML = '<div class="hands-adjust-mesh"></div>';
+  root.append(panel);
+  const meshLoad = id => id ? send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/postprocessing') : send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
+  mesh = mountHandsPostprocessing(panel.firstElementChild, {
+    load: meshLoad,
+    save: body => send('PUT', body, '/api/hands/postprocessing'),
+    retry: body => send('POST', body, '/api/hands/postprocessing/retry'),
+    serialize: operation => (queue = queue.then(operation, operation)),
+  });
+  // The layer card's colour and brightness are the preset's mesh appearance: edit them through the adjustments form.
+  const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
+  let meshColor = linearHex(appearance.meshColorLinear ?? [.807, .473, .305]), meshLight = appearance.meshBrightness ?? 1;
+  const swatch = panel.querySelector('#hands-mesh-color'), number = panel.querySelector('#hands-mesh-brightness'), range = panel.querySelector('#hands-mesh-brightness-range');
+  const field = key => root.querySelector(`[data-field="appearance.${key}"]`);
+  const commitMesh = commit => {
+    const colorField = field('meshColorLinear'), lightField = field('meshBrightness'); if (!colorField || !lightField) return;
+    colorField.value = meshColor; lightField.value = String(meshLight);
+    for (const f of [colorField, lightField]) { f.dispatchEvent(new Event('input', { bubbles: true })); if (commit) f.dispatchEvent(new Event('change', { bubbles: true })); }
+  };
+  const show = () => { if (swatch) swatch.style.backgroundColor = meshColor; if (number) number.value = String(meshLight); if (range) range.value = String(meshLight); };
+  const light = (value, commit) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
+  range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
+  number?.addEventListener('input', () => light(number.value, false)); number?.addEventListener('change', () => light(number.value, true));
+  swatch?.addEventListener('click', () => openColorPopover(swatch, { value: meshColor,
+    onInput: color => { meshColor = color; show(); commitMesh(false); }, onClose: color => { meshColor = color; show(); commitMesh(true); } }));
+  installNumberSteppers(panel); show();
 }
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-hands-adjust]');
@@ -3002,9 +3041,12 @@ for (const b of document.querySelectorAll('.log-filter[data-level]')) b.addEvent
 $('#log-clear').addEventListener('click', action(async (e) => {
   e.preventDefault();
   if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
-  await api('POST', '/api/run/clear-log');
+  // Clears at once (like Jobs); the server is told afterwards and the lines come back only if that fails.
+  const previous = state.runLog;
   state.runLog = [];
   renderRunLog();
+  try { await api('POST', '/api/run/clear-log'); }
+  catch (error) { state.runLog = [...previous, ...state.runLog]; renderRunLog(); throw error; }
 }));
 
 /**

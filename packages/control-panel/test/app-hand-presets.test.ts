@@ -130,3 +130,13 @@ test('the Hands gear in an app Settings opens the preset Transform and Display a
   const hands = await fs.readFile(new URL('../ui/hands.js', import.meta.url), 'utf8');
   assert.match(hands, /id="hands-display-show"/, 'the Hands Display tab mirrors the viewport Display switches');
 });
+
+test('the Hands dialog adds the Mesh tab, and clearing the log is instant', async () => {
+  const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
+  assert.match(app, /mesh = mountHandsPostprocessing\(panel\.firstElementChild,/);
+  assert.match(app, /textContent: 'Mesh'/);
+  // Log clear: the list empties before the server answers, and comes back only if the request fails.
+  assert.match(app, /state\.runLog = \[\];\n  renderRunLog\(\);\n  try \{ await api\('POST', '\/api\/run\/clear-log'\); \}/);
+  const system = await fs.readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
+  assert.match(system, /button\.xrb-dialog-close\.xrb-dialog-close-corner \{ margin: -7px -6px -7px auto; align-self: center; \}/);
+});
