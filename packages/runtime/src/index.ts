@@ -355,12 +355,8 @@ export class Runtime {
           this.correctionConfiguration = signature;
         }
       }
-      if (geometryChanged) {
-        this.meshClient?.invalidate(); this.handsObject.updateMeshes([], this.view.panel);
-        this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
-        this.interaction.update([], this.metre); this.handIngress.reset(performance.now(), 'geometry');
-        this.handsObject.update([], this.view.panel);
-      }
+      // Ingress owns the single shared pointer/interaction/filter/mesh cleanup boundary.
+      if (geometryChanged) this.handIngress.reset(performance.now(), 'geometry');
       this.handIngress.profile = p; this.handIngress.ready = true;
       this.handsObject.applyAppearance(p.appearance);
     };
@@ -492,9 +488,6 @@ export class Runtime {
 
   private xrEnded(): void {
     this.handIngress.reset();
-    this.pointer?.reset();
-    this.currentHands = []; this.sceneHands = [];
-    this.interaction.update([], this.metre);
     this.renderer.xr.enabled = false;
     if (this.xrButton) this.xrButton.style.display = '';
     this.setSize();

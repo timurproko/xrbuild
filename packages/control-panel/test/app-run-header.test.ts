@@ -95,7 +95,7 @@ test('the runtime holds animation frames while paused and runs them on resume',a
 test('a paused Hands session keeps its last hands on screen',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [view,session]=await Promise.all(['hands-view.js','hands-session.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(view,/if \(!frozen\) \{ currentHands = stream\.active \? input\.sample\(now\) : \[\];/);
+  assert.match(view,/if \(!frozen\) \{ currentHands = stream\.active \? ingress\.sample\(now\) : \[\];/, 'pause gates the shared correction-aware sampler');
   assert.match(view,/setFrozen\(value\) \{ frozen = !!value && stream\.active; \}/);
   assert.match(session,/view\.setFrozen\?\.\(s\.paused\)/);
   assert.match(session,/s\.retired = true; s\.pending = null; view\.setFrozen\?\.\(false\);/);

@@ -22,8 +22,9 @@ export class HandCorrectionStage {
   private readonly boundary: () => void;
   private readonly now: () => number;
   private readonly hasTrack: (id: number) => boolean;
-  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now(), settingsVersion = 1, hasTrack: (id: number) => boolean = () => false) {
-    this.boundary = boundary; this.now = now; this.hasTrack = hasTrack;
+  private readonly expireTracks: (capturePageMs: number) => void;
+  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now(), settingsVersion = 1, hasTrack: (id: number) => boolean = () => false, expireTracks: (capturePageMs: number) => void = () => {}) {
+    this.boundary = boundary; this.now = now; this.hasTrack = hasTrack; this.expireTracks = expireTracks;
     this.policy = correctionFilteringPolicy(privateModule.filteringPolicy);
     try {
       const instance = privateModule.create({ version: 1, settingsVersion, settings: Object.freeze({ ...settings }) });
@@ -41,12 +42,14 @@ export class HandCorrectionStage {
     const seq = context.sequence ?? this.sequence + 1;
     if (!Number.isSafeInteger(seq) || seq < 0 || !Number.isFinite(capturePageMs)) return false;
     if (seq <= this.sequence || capturePageMs === this.capture) return false;
-    if (capturePageMs < this.capture) { this.reset('clock'); return false; }
+    if (capturePageMs < this.capture) { this.reset('clock'); this.boundary(); return false; }
+    // Admission precedes expiry: a stale/duplicate packet cannot retire a live SDK identity.
+    this.expireTracks(capturePageMs);
     this.sequence = seq; this.capture = capturePageMs;
     this.token = { provider: context.provider, epoch: context.epoch, sequence: seq, ingressGeneration: generation, geometryGeneration, configurationGeneration: configuration };
     const present = new Map(frame.hands.map(h => [h.id, h.handedness]));
     for (const [id, side] of this.sides) if (!present.has(id) || present.get(id) !== side) {
-      this.references.delete(id); this.invokeReset('identity', id);
+      this.retireIdentity(id);
       if (present.has(id)) this.boundary();
     }
     // A numeric ID returning during SDK grace must not inherit its retired filter/gesture track.
@@ -115,10 +118,19 @@ export class HandCorrectionStage {
     try { this.instance?.reset({ reason, token: this.token, ...(handId === undefined ? {} : { handId }) }); }
     catch { this.failures = 3; this.output = null; this.retire(); this.state = { state: 'failed', reason: 'Correction reset failed; using raw skeleton', failures: 3 }; }
   }
+  /** Called by SDK retirement, not inferred only from the most recent packet's hand set. */
+  retireIdentity(handId: number): boolean {
+    if (!this.sides.delete(handId)) return false;
+    this.references.delete(handId); this.output = null; this.input = null;
+    if (this.state.state !== 'failed') this.invokeReset('identity', handId);
+    return true;
+  }
   reset(reason: CorrectionReset['reason'] = 'epoch'): void {
-    this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
+    const recovery = reason === 'epoch' || reason === 'source' || reason === 'configuration' || reason === 'stop';
+    // Loss/geometry clears temporal data, never re-enters a latched module's callbacks.
+    if (recovery || this.state.state !== 'failed') this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
     this.owner = ''; this.epoch = '';
-    if (reason === 'epoch' || reason === 'source' || reason === 'configuration' || reason === 'stop') {
+    if (recovery) {
       if (this.instance) { this.failures = 0; this.state = { state: 'off', reason: '', failures: 0 }; }
     }
   }

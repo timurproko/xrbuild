@@ -36,6 +36,8 @@ export class HandFrameIngress {
   private configuration = 0;
   private epoch = 0;
   private geometry = 0;
+  private resettingInput = false;
+  private readonly stopRetirement: () => void;
   onReset: (() => void) | null = null;
   providerIdentity: string | null = null;
   get correctionState(): CorrectionState { return this.correction?.state ?? { state: 'off', reason: '', failures: 0 }; }
@@ -44,12 +46,23 @@ export class HandFrameIngress {
     if (this.closed || !module && !this.correction) return;
     this.correction?.close(); this.correction = null; this.configuration++;
     this.boundary();
-    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id));
+    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), at => { this.input.sample(at); });
   }
-  private boundary(): void { this.onReset?.(); this.generation++; this.input.reset(performance.now()); this.capabilities = ALL_CAPABILITIES; }
+  private resetInput(now: number): void {
+    const previous = this.resettingInput; this.resettingInput = true;
+    try { this.input.reset(now); } finally { this.resettingInput = previous; }
+  }
+  private boundary(): void { this.onReset?.(); this.generation++; this.resetInput(performance.now()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
   readonly policy: HandSourcePolicy;
-  constructor(input: HandInput, policy: HandSourcePolicy) { this.input = input; this.policy = policy; }
+  constructor(input: HandInput, policy: HandSourcePolicy) {
+    this.input = input; this.policy = policy;
+    this.stopRetirement = input.on(event => {
+      if (event.type === 'lost' && !this.resettingInput && this.correction?.retireIdentity(event.hand.id)) {
+        this.onReset?.(); this.generation++;
+      }
+    });
+  }
   push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation, context?: CorrectionContext): boolean {
     if (this.closed || !this.ready || source !== this.policy || generation !== this.generation) return false;
     // Off deliberately remains the original path: no correction capture copy or callback.
@@ -95,6 +108,6 @@ export class HandFrameIngress {
       return { ...h, keypoints, tip: b, pinchPoint: a.map((v, i) => (v + b[i]) / 2) as Vec3 };
     });
   }
-  reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.input.reset(now); this.capabilities = ALL_CAPABILITIES; }
-  close(now = performance.now()): void { this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
+  reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.resetInput(now); this.capabilities = ALL_CAPABILITIES; }
+  close(now = performance.now()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
 }

@@ -179,3 +179,32 @@ test('optional mesh receives the final corrected sample, never the raw compariso
     assert.notDeepEqual(frames[0].hands[0].keypoints, pair.hands[0].rawAdjustedKeypoints);
   } finally { client.close(); f.ingress.close(16); }
 });
+test('SDK expiry retires learned identity state on sampling and before the next admitted capture', () => {
+  for (const sampleDuringGap of [true, false]) {
+    let learned = 0; const resets: CorrectionReset[] = [];
+    const input = new HandInput(), ingress = new HandFrameIngress(input, 'native');
+    ingress.configureCorrection({ filteringPolicy: 'pre-filter', create: () => ({ process(c) { learned++; return output(c); }, sample() { throw Error('unused'); },
+      reset(c) { learned = 0; resets.push(c); }, dispose() {} }) }, {}, () => 0);
+    ingress.push('native', wire(1), 16); ingress.push('native', wire(2), 32); assert.equal(learned, 2);
+    if (sampleDuringGap) { assert.deepEqual(ingress.sample(500), []); assert.equal(input.count, 0); assert.equal(learned, 0); }
+    else {
+      assert.equal(ingress.push('native', wire(2), 516), false, 'duplicate admission must not expire a live track');
+      assert.equal(input.count, 1); assert.equal(learned, 2); assert.equal(resets.length, 0);
+    }
+    assert.ok(ingress.push('native', wire(3), 516)); assert.equal(learned, 1);
+    assert.equal(resets.length, 1); assert.equal(resets[0].reason, 'identity'); assert.equal(resets[0].handId, 1);
+    assert.equal(ingress.sample(516).length, 1); ingress.close(516);
+  }
+});
+test('backwards capture clocks immediately release old gesture/filter tracks and fence comparison output', () => {
+  const f = fixture(); let boundaries = 0; const events: string[] = [];
+  f.ingress.onReset = () => boundaries++; f.input.on(e => events.push(e.type));
+  const push = (seq: number, at: number) => { const raw = wire(seq); raw.hands[0].keypoints[8] = [...raw.hands[0].keypoints[4]]; return f.ingress.push('native', raw, at); };
+  push(1, 100); push(2, 116); assert.ok(f.ingress.sample(116)[0].pinching);
+  const before = boundaries, generation = f.ingress.generation;
+  assert.equal(push(3, 80), false); assert.equal(f.resets.at(-1)?.reason, 'clock');
+  assert.equal(boundaries, before + 1); assert.equal(f.ingress.generation, generation + 1);
+  assert.equal(f.input.count, 0); assert.deepEqual(f.ingress.sample(120), []); assert.equal(f.ingress.comparison(120), null);
+  assert.equal(events.filter(e => e === 'pinchend').length, 1);
+  f.ingress.close(120);
+});

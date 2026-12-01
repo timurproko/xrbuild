@@ -133,7 +133,11 @@ reset fences. It admits a capture once, deeply freezes its provider skeleton/evi
 before user size/offset. Off is the original prepare/push path with no capture copy or callback.
 A returned callback-plus-validation overrun (2 ms), throw, asynchronous result, invalid output or false held
 reference bypasses the **entire current frame** to raw, not a mixture or an old corrected pose. Three consecutive
-execution failures latch correction off; explicit Retry/configuration or a new run is required. Reset/dispose
+execution failures latch correction off; explicit Retry/configuration or a new run is required. Ordinary empty,
+stale or cleared Hands input uses an identity reset, not a new-run epoch reset, and cannot clear that latch or
+re-enter the latched module's callbacks. SDK track expiry also retires the module's per-hand anatomy/support
+history, whether expiry is detected while sampling or before the next admitted capture. A backwards capture
+clock immediately clears downstream tracks/holds and comparison output before rejecting that capture. Reset/dispose
 errors retire the instance. Valid solver budget exhaustion and bounded insufficient-measurement holding are
 separate labelled outcomes, not execution failures. Mode boundaries clear downstream holds without click;
 appearance edits preserve state. Empty/stale source rules take precedence; correction cannot extend grace.
