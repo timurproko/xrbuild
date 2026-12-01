@@ -40,7 +40,7 @@ test('post-compensation residual rejects articulation, unsafe anchors, loss/iden
   const source: MeshPose = { id: 1, handedness: 'right', keypoints: openHand([0, 0, 0]) };
   const current = { ...source, keypoints: moved(source.keypoints, 1) };
   assert.ok(meshMotion(source, current)!.residualM < 1e-12, 'large raw displacement is removed');
-  current.keypoints[8][2] += .02; assert.ok(meshMotion(source, current)!.residualM > MESH_MAX_RESIDUAL_M);
+  current.keypoints[8][2] += MESH_MAX_RESIDUAL_M * 2; assert.ok(meshMotion(source, current)!.residualM > MESH_MAX_RESIDUAL_M);
   for (const unsafe of [{ ...source, id: 2 }, { ...source, handedness: 'left' }, { ...source, handedness: 'unknown' }, { ...source, keypoints: Array(21).fill([0, 0, 0]) }, { ...source, keypoints: source.keypoints.map(p => [p[0], NaN, p[2]] as Vec3) }]) assert.equal(meshMotion(source, unsafe), null);
 });
 

@@ -1,8 +1,9 @@
 import { Matrix4, Vector3 } from 'three';
 import type { MeshPose } from './hand-mesh-protocol.ts';
 
-/** Maximum articulation change after removing rigid wrist motion, not a fit-quality score. */
-export const MESH_MAX_RESIDUAL_M = .01;
+import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
+/** Hard articulation ceiling after removing wrist motion, not a fit-quality score. */
+export const MESH_MAX_RESIDUAL_M = MESH_RETENTION_POLICY.maxResidualM;
 function wristFrame(pose: MeshPose): Matrix4 | null {
   if (pose.keypoints.length !== 21 || pose.keypoints.some(p => p.length !== 3 || p.some(n => !Number.isFinite(n)))) return null;
   // Unknown evidence remains unknown; explicitly unsupported anchor joints cannot orient skin safely.

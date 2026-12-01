@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { HandMeshRun } from '../src/hand-mesh-run.ts';
 import { meshFixtureOutput, stopMeshFixture } from './helpers/mesh-process-fixture.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { decodeMeshResult, type MeshFrame } from '../../sdk/src/hand-mesh-protocol.ts';
+import { decodeMeshResult, MESH_MAX_SOURCE_AGE_MS, type MeshFrame } from '../../sdk/src/hand-mesh-protocol.ts';
 const fixture = fileURLToPath(new URL('./fixtures/hand-mesh-sidecar.mjs', import.meta.url));
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export const frame = (sequence = 0, epoch = 'consumer'): MeshFrame => ({ type: 'frame', epoch, sequence, revision: 0, sentMs: performance.now(), sampleMs: performance.now() + 8,
@@ -16,7 +16,7 @@ export const frame = (sequence = 0, epoch = 'consumer'): MeshFrame => ({ type: '
 const plugin = (mode = 'normal', delay = 0, vertices = 2859) => ({ owner: 'workspace:fixture', id: 'mesh', label: 'Fixture', available: true, reason: 'Installed', program: process.execPath,
   declaration: handMeshDeclaration({ version: 1, id: 'mesh', label: 'Fixture', program: 'runtime.exe', args: [fixture], settingsVersion: 1, settings: [
     { key: 'mode', label: 'Mode', type: 'select', default: mode, options: ['normal', 'crash', 'wrong-epoch', 'malformed'].map(value => ({ value, label: value })) },
-    { key: 'delay', label: 'Delay', type: 'number', min: 0, max: 500, default: delay },
+    { key: 'delay', label: 'Delay', type: 'number', min: 0, max: 2000, default: delay },
     { key: 'vertices', label: 'Vertices', type: 'number', min: 3, max: 2859, default: vertices },
   ] }) });
 async function start(t: any, mode = 'normal', delay = 0, timings: { startupMs?: number; connectMs?: number } = {}) {
@@ -44,14 +44,31 @@ test('actual sidecar carries two mid-detail hands, rejects foreign access and cl
   assert.equal((await f.request('/connect', frame())).status, 409);
   await f.run.stop(); await assert.rejects(fetch(f.descriptor.url));
 });
-test('slow sidecar never blocks a request indefinitely and pending work is newest-only', async t => {
+async function waitForWork(run: HandMeshRun, slot: 'current' | 'pending', sequence: number) {
+  const deadline = performance.now() + 2000;
+  while ((run as any)[slot]?.frame.sequence !== sequence && performance.now() < deadline) await wait(5);
+  assert.equal((run as any)[slot]?.frame.sequence, sequence, `${slot} frame ${sequence} reaches the gateway`);
+}
+for (const maxAgeMs of [100, MESH_MAX_SOURCE_AGE_MS]) {
+  test(`slow sidecar remains bounded and newest-only at ${maxAgeMs} ms`, async t => {
+    // Be slower than the actual allowance; 120 ms is now ordinary valid work under the shared default.
+    const f = await start(t, 'normal', maxAgeMs + 120); await f.request('/connect');
+    const requestFrame = (sequence: number) => ({ ...frame(sequence), ...(maxAgeMs === MESH_MAX_SOURCE_AGE_MS ? {} : { maxAgeMs }) });
+    const a = f.request('/frame', requestFrame(1)); await waitForWork(f.run, 'current', 1);
+    const b = f.request('/frame', requestFrame(2)); await waitForWork(f.run, 'pending', 2);
+    const c = f.request('/frame', requestFrame(3)); await waitForWork(f.run, 'pending', 3);
+    assert.equal((await b).status, 204, 'superseded pending response is released');
+    assert.equal((await a).status, 204, 'executing work beyond the allowance is discarded');
+    assert.equal((await c).status, 204, 'newest pending work cannot extend its original allowance');
+    assert.match(f.run.status, /late/);
+  });
+}
+test('a 120-ms result within the shared allowance is delivered rather than using the retired 100-ms default', async t => {
   const f = await start(t, 'normal', 120); await f.request('/connect');
-  const a = f.request('/frame', frame(1)); await wait(5);
-  const b = f.request('/frame', frame(2)); await wait(5);
-  const c = f.request('/frame', frame(3));
-  assert.equal((await b).status, 204); // Superseded pending response is released immediately.
-  assert.equal((await a).status, 204); assert.equal((await c).status, 204);
-  assert.match(f.run.status, /late/);
+  const response = await f.request('/frame', frame(1));
+  assert.equal(response.status, 200);
+  const result = decodeMeshResult(new Uint8Array(await response.arrayBuffer()));
+  assert.equal(result.sequence, 1); assert.equal(result.meshes.length, 2);
 });
 test('a 50-ms processor result reaches the compensated SDK instead of being dropped at 33 ms', async t => {
   const f = await start(t, 'normal', 50); await f.request('/connect');
