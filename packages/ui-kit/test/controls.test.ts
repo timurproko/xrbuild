@@ -539,3 +539,46 @@ test('slider: a pinch from a few centimetres in front drags the handle anywhere,
   assert.equal(got[0].detail.mode, 'pinch');
   assert.ok(Math.abs((got[1].detail.value as number) - (0.5 + 0.03 / 0.13)) < 1e-9);
 });
+
+test('dialog: modal; a finger already behind the raised sheet finds its button (touch ring) and a further push presses it', () => {
+  const d = new Dialog({ title: 'Glass', text: 'hello' });
+  const behind = new Button({ title: 'b', text: 'behind' });
+  const ix = new Interactor({ now: () => 0 });
+  const scene = new THREE.Scene();
+  scene.add(d, behind);
+  scene.updateMatrixWorld(true);
+  d.attach(ix); behind.attach(ix);
+  const frame = (hands: SceneHand[] = []) => { ix.update(hands, 1); d.update(1 / 60); behind.update(1 / 60); };
+  const got = events(d, ['close']), clicks = events(behind, ['click']);
+  d.open('code');
+  for (let i = 0; i < 60; i++) frame();
+  // The fingertip sits 3 cm behind the Close cap (between the sheet and the board), under the button.
+  const capZ = 0.07 + 0.0075 + 0.02, x = 0, y = -0.032;
+  frame([hand(1, { tip: [x, y, capZ - 0.03] })]);
+  const ring = d.closeButton.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  assert.ok(ring.visible, 'the touch ring shows on the button the finger is behind');
+  assert.equal(got.length, 0, 'being behind it does not press');
+  frame([hand(1, { tip: [x, y, capZ - 0.03 - 0.007] })]);  // a further 7 mm push
+  assert.deepEqual(got.map((e) => e.type), ['close']);
+  assert.equal(clicks.length, 0);
+});
+
+test('dialog: while open, controls outside it ignore fingers; after closing they react again', () => {
+  const d = new Dialog({ title: 'Glass', text: 'hello' });
+  const behind = new Button({ title: 'b', text: 'behind' });
+  behind.position.set(0.3, 0, 0);  // well outside the sheet
+  const ix = new Interactor({ now: () => 0 });
+  const scene = new THREE.Scene();
+  scene.add(d, behind);
+  scene.updateMatrixWorld(true);
+  d.attach(ix); behind.attach(ix);
+  const frame = (hands: SceneHand[] = []) => { ix.update(hands, 1); d.update(1 / 60); behind.update(1 / 60); };
+  const clicks = events(behind, ['click']);
+  const press = () => { frame([hand(1, { tip: [0.3, 0, 0.06] })]); frame([hand(1, { tip: [0.3, 0, 0.004] })]); frame([hand(1, { tip: [0.3, 0, 0.06] })]); };
+  d.open('code');
+  press();
+  assert.equal(clicks.length, 0, 'modal: a button outside the dialog does not click');
+  d.close('code');
+  press();
+  assert.equal(clicks.length, 1, 'closed: it clicks again');
+});

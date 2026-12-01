@@ -1,6 +1,7 @@
 // Dialog: a frosted-glass sheet that floats in front of the board (lifted along +z, toward the
 // viewer, so a 3D display shows it closer than everything behind it). The background shows through
-// blurred, in the style of visionOS panels. It carries a heading, a text and a Close button.
+// blurred, in the style of visionOS panels. It carries a heading, a text and a Close button. While open it is modal:
+// only its own controls react, and a finger already behind the raised sheet still finds and presses them.
 import * as THREE from 'three';
 import { PokeTarget, type Interactor } from '../index.ts';
 import { Button } from './button.ts';
@@ -58,6 +59,7 @@ export class Dialog extends Control {
   }
 
   override dispose(): void {
+    if (this.isOpen) this.interactor?.setModal(null);
     this.offClose();
     super.dispose();
     this.closeButton.dispose();
@@ -69,10 +71,12 @@ export class Dialog extends Control {
     if ('isObject3D' in target) return super.attach(target);
     super.attach(target);
     this.closeButton.attach(target);
+    if (this.isOpen) target.setModal(this);
     return this;
   }
 
   detach(): void {
+    if (this.isOpen) this.interactor?.setModal(null);
     super.detach();
     this.closeButton.detach();
   }
@@ -83,6 +87,8 @@ export class Dialog extends Control {
     this.visible = true;
     this.blocker.enabled = this.enabled;
     this.closeButton.setEnabled(this.enabled);
+    // Modal: only the dialog's own controls take input while it is open.
+    this.interactor?.setModal(this);
     if (source !== 'code') play('on');
     this.emit('open', { source });
   }
@@ -92,6 +98,7 @@ export class Dialog extends Control {
     this.isOpen = false;
     this.blocker.enabled = false;
     this.closeButton.setEnabled(false);
+    this.interactor?.setModal(null);
     if (source !== 'code') play('off');
     this.emit('close', { source });
   }
