@@ -5,13 +5,13 @@
 
 ## 2. Live Hands controls
 
-- [ ] 2.1 Bind existing adjustment/mesh controls to the run independently of editor preset selection; preserve idle behavior and preview.
-- [ ] 2.2 Show the running app and launch preset, lock the selector to that active preset, and retire runtime drafts/preferences at run boundaries.
+- [x] 2.1 Bind existing adjustment/mesh controls to the run independently of editor preset selection; preserve idle behavior and preview.
+- [x] 2.2 Show the running app and launch preset, lock the selector to that active preset, and retire runtime drafts/preferences at run boundaries.
 
 ## 3. Independent runtime drawing
 
 - [x] 3.1 Carry run-only visibility and mesh style through acknowledged envelopes to shared runtime drawing.
-- [ ] 3.2 Wire DISPLAY and mesh color/brightness without changing saved profiles or browser preferences during a run.
+- [x] 3.2 Wire DISPLAY and mesh color/brightness without changing saved profiles or browser preferences during a run.
 
 ## 4. Regression contract and documentation
 
