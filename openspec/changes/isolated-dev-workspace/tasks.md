@@ -9,5 +9,5 @@
 
 ## 3. Development command and acceptance
 
-- [ ] 3.1 Document the exact command, reuse, refresh, settings policy and limits in development docs and README; validate OpenSpec and targeted tests.
-- [ ] 3.2 Inspect the real plugin list and Hands mesh choices in a disposable panel on a free port, record the command and source-preservation evidence, and stop all disposable processes.
+- [x] 3.1 Document the exact command, reuse, refresh, settings policy and limits in development docs and README; validate OpenSpec and targeted tests.
+- [x] 3.2 Inspect the real plugin list and Hands mesh choices in a disposable panel on a free port, record the command and source-preservation evidence, and stop all disposable processes.
