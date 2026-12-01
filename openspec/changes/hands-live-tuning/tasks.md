@@ -1,0 +1,19 @@
+## 1. Run-scoped editor
+
+- [ ] 1.1 Add volatile launch-snapshot state, revision validation, run fencing and a non-persistent writer.
+- [ ] 1.2 Route profile and generic mesh changes to the owning run and reject stale/idle writes during a run.
+
+## 2. Live Hands controls
+
+- [ ] 2.1 Bind existing adjustment/mesh controls to the run independently of editor preset selection; preserve idle behavior and preview.
+- [ ] 2.2 Show the running app and launch preset, lock the selector to that active preset, and retire runtime drafts/preferences at run boundaries.
+
+## 3. Independent runtime drawing
+
+- [ ] 3.1 Carry run-only visibility and mesh style through acknowledged envelopes to shared runtime drawing.
+- [ ] 3.2 Wire DISPLAY and mesh color/brightness without changing saved profiles or browser preferences during a run.
+
+## 4. Regression contract and documentation
+
+- [ ] 4.1 Cover the named mesh acceptance case, independent visibility, live settings, non-persistence and stop/relaunch fencing with focused tests.
+- [ ] 4.2 Document runtime tuning and explicitly identify hardware acceptance still required.
