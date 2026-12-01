@@ -547,9 +547,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (api[0] !== 'update' && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0]))) await panel.synchronizePluginServices(method !== 'GET');
     if (is('GET', 'navigation')) {
       const navigation = await managedTools.navigation();
-      const debug = await debugTools.available() ? (await resolvePluginCatalog(workspace, core)).selected.find(plugin => plugin.meta.exports?.['debug-module']) : null;
       return sendJson(res, 200, { ...navigation, tools: [...navigation.tools,
-        ...(debug ? [{ id: 'debug', label: 'Debug', url: new URL('/debug/', url).href, glyph: debug.meta.glyph }] : []),
+        ...(await debugTools.available() ? [{ id: 'debug', label: 'Debug', url: new URL('/debug/', url).href }] : []),
         ...(opts.developerMode === true ? [{ id: 'design-system', label: 'Design', url: new URL('/design', url).href }] : []),
       ] });
     }

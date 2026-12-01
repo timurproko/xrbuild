@@ -152,9 +152,6 @@ body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-r
 .xrb-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .xrb-product-menu:hover:not(:disabled), .xrb-product-menu[aria-expanded="true"], .panel-menu-button:hover:not(:disabled), .panel-menu-button[aria-expanded="true"] { background: var(--surface-2); border-color: transparent; color: var(--fg); }
 .panel-menu { min-width: 210px; }
-.plugin-symbol-emoji { font: 23px/1 "Segoe UI Emoji", "Apple Color Emoji", sans-serif; transform: translateY(-1px); }
-.plugin-symbol-tinted { filter: var(--xrb-glyph-filter); }
-.xrb-navigation-glyph { display: inline-block; vertical-align: middle; font-size: 16px; }
 .menu.panel-menu a[role="menuitem"] { position: relative; padding-left: 28px; }
 .menu.panel-menu a[role="menuitem"][aria-current="page"]::before { content: "✓"; position: absolute; left: 12px; top: 50%; transform: translateY(-52%); color: var(--accent); font-size: .72rem; font-weight: 700; }
 .panel-menu #host-rebuild, .panel-menu #panel-restart, .panel-menu #panel-update { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

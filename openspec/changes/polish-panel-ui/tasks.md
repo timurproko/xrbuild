@@ -11,8 +11,8 @@
 
 ## 3. Debug chart emoji
 
-- [x] 3.1 Use the manifest chart emoji through the same glyph path as Hands, removing the unused custom SVG.
-- [x] 3.2 Compare Bar Chart and Chart Increasing at list, header and menu sizes, save both candidates, and cover the delivered glyph.
+- [x] 3.1 Use the manifest chart emoji through the same glyph path as Hands in the Plugins list/header only, removing the unused custom SVG and retaining plain-text navigation.
+- [x] 3.2 Compare Bar Chart and Chart Increasing at list/header sizes, save both candidates, and cover the delivered glyph and navigation alignment.
 
 ## 4. Hands without Monitor
 
