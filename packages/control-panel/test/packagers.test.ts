@@ -50,7 +50,7 @@ export const packager = {
   async build(o) {
     await fs.mkdir(o.out, { recursive: true });
     const file = path.join(o.out, o.identity.id + '.app');
-    await fs.writeFile(file, JSON.stringify({ identity: o.identity, runtimeDir: o.runtimeDir, plugins: o.plugins, hasPluginDirs: 'pluginDirs' in o, app: path.basename(o.app), platform: o.selection.platform, launchUrl: o.launchUrl }));
+    await fs.writeFile(file, JSON.stringify({ identity: o.identity, runtimeDir: o.runtimeDir, plugins: o.plugins, hasPluginDirs: 'pluginDirs' in o, app: path.basename(o.app), platform: o.selection.platform, embed: o.embed, launchUrl: o.launchUrl }));
     return { file, sizeBytes: (await fs.stat(file)).size };
   },
 };
@@ -324,8 +324,9 @@ test('a packager with an unknown target is reported, not loaded', async () => {
   assert.ok(d.problems.some((p) => /odd/.test(p) && /target host or webxr/.test(p)));
 });
 
-test('a WebXR headset app is packaged without a host: the packager gets the app and identity only', async () => {
+test('a WebXR headset app embeds by default without a host or published route', async t => {
   const { repo, core, panel, projects } = await fixture(true, false);
+  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
   await fs.rm(path.join(core, 'native'), { recursive: true });  // no host built at all
   const glasses = await describeProject(repo, projects['glasses'], panel);
   assert.equal(glasses.packaging.available, true, glasses.packaging.reason ?? '');
@@ -336,14 +337,31 @@ test('a WebXR headset app is packaged without a host: the packager gets the app 
   assert.equal(glasses.publicationDestinations.fixture.slug, 'glasses');
   assert.equal(glasses.publicationDestinations.fixture.status.state, 'unpublished', 'publisher-specific status is preloaded');
   assert.equal((await finished(panel, panel.webBuild(projects['glasses']).id)).state, 'done');
-  const published = await finished(panel, (await panel.publish(projects['glasses'])).id);
-  assert.equal(published.state, 'done', published.error ?? '');
-  assert.equal(projects['glasses'].manifest?.platform, 'headset', 'publication does not change the package selection');
+  assert.equal(projects['glasses'].manifest?.platform, 'headset');
   const job = await panel.packageBuild(projects['glasses'], {});
   const done = await finished(panel, job.id);
   assert.equal(done.state, 'done', done.error ?? '');
   const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'headset', 'glasses.app'), 'utf8'));
-  assert.deepEqual(out, { identity: { id: 'glasses', version: '0.2.0' }, runtimeDir: '', plugins: [], hasPluginDirs: false, app: 'app', platform: 'headset', launchUrl: 'https://example.test/apps/glasses/' });
+  assert.deepEqual(out, { identity: { id: 'glasses', version: '0.2.0' }, runtimeDir: '', plugins: [], hasPluginDirs: false, app: 'app', platform: 'headset', embed: true });
+});
+
+test('an explicitly online Headset package requires publication and gets its canonical address', async t => {
+  const { repo, core, panel, projects } = await fixture(true, false);
+  t.after(async () => { await panel.dispose(); await fs.rm(repo, { recursive: true, force: true }); await fs.rm(core, { recursive: true, force: true }); });
+  const original = projects.glasses;
+  await saveManifest(original.dir, { ...original.manifest!, plugins: { headset: { ...original.manifest!.plugins?.headset, embed: 'false' } } }, original.manifestMtimeMs);
+  const project = (await discoverAll(repo)).find(p => p.id === 'glasses')!;
+  await assert.rejects(panel.packageBuild(project, {}), /Publish the app first/);
+  panel.publishers.found[0]!.publisher.status = async identity => {
+    assert.equal(identity.slug, 'glasses');
+    return { state: 'published', selectedUrl: 'https://stale.test/', deployedUrl: 'https://stale.test/', deployedSlug: 'glasses' };
+  };
+  const done = await finished(panel, (await panel.packageBuild(project, {})).id);
+  assert.equal(done.state, 'done', done.error ?? '');
+  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'headset', 'glasses.app'), 'utf8'));
+  assert.equal(out.embed, false);
+  assert.equal(out.launchUrl, 'https://example.test/apps/glasses/');
+  assert.equal(out.runtimeDir, '');
 });
 
 test('target and packager must match: a host app cannot use a headset packager', async () => {

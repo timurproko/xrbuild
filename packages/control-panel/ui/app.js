@@ -2305,7 +2305,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${packageEmbedded(m, p.packaging.platform) ? 'checked' : ''}> Embed</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${packageEmbedded(m, p.packaging.platform) ? 'checked' : ''} ${state.savingPlatform === p.id ? 'disabled' : ''}> Embed</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice.
@@ -2484,6 +2484,7 @@ function renderDetail(force = false) {
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
   $('#act-embed')?.addEventListener('change', action(async (event) => {
+    if (state.savingPlatform === p.id) return;
     const previous = p.manifest;
     const next = withPackageEmbed(previous, p.packaging.platform, event.target.checked);
     const saving = settingsWriter.enqueue(p.id, previous, next);
@@ -2608,9 +2609,15 @@ async function savePlatformChoice(p, choice) {
   const previousPublication = p.publication;
   state.savingPlatform = p.id;
   state.queuedPlatform = null;
-  const next = previewPlatformChoice(p, choice);
+  previewPlatformChoice(p, choice);
   try {
-    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: next, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+    // Embed cannot start while this platform save is pending. Conversely, an earlier Embed
+    // write must finish before this whole-manifest write reads its base and starts.
+    while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
+    if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
+    const current = await api('GET', projectUrl(p.id));
+    const { next: savedNext } = platformChoiceManifest(p, current.manifest, choice);
+    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: savedNext, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
     state.fieldErrors = {};
     await loadProjects();
     const queued = state.queuedPlatform?.projectId === p.id ? state.queuedPlatform : null;
