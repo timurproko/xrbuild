@@ -91,6 +91,11 @@ export function cancellableJob(job) {
   return ['host-rebuild', 'update'].includes(job?.kind) || job?.kind === 'desktop-setup' && job.setupAction === 'native-deps';
 }
 
+/** A finished Rebuild whose new host needs the panel restarted: dismissing its dialog restarts right away. */
+export function restartsOnClose(job) {
+  return job?.kind === 'host-rebuild' && job.state === 'done' && !!(job.result?.restart || job.result?.restartRequired);
+}
+
 /** A successful Update that changed loaded code restarts the panel by itself; failures keep the dialog readable. */
 export function autoRestartsAfter(job) {
   return job?.kind === 'update' && job.state === 'done' && job.result?.restartRequired === true;
@@ -165,7 +170,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const autoclose = dialog.querySelector('[data-xrb-rebuild-autoclose]');
   const copyBlock = dialog.querySelector('.xrb-copy-block');
   const close = dialog.querySelector('[data-xrb-rebuild-close]');
-  let currentJob = null, cancelPending = false, cancelError = '';
+  let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false;
   let logReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
   const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => logReader(currentJob, output.textContent));
   let recovery = {};
@@ -184,7 +189,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     }
   });
   retry.addEventListener('click', () => { void recovery.retry?.(); });
-  restart.addEventListener('click', () => { dialog.close(); void recovery.restart?.(); });
+  restart.addEventListener('click', () => { restartOnClose = false; dialog.close(); void recovery.restart?.(); });
+  // Close, Escape and Autoclose all dismiss a rebuild that needs a restart; each one restarts immediately.
+  dialog.addEventListener('close', () => { if (!restartOnClose) return; restartOnClose = false; void recovery.restart?.(); });
 
   autoclose.checked = storedAutoclose(storage);
   autoclose.addEventListener('change', () => saveAutoclose(storage, autoclose.checked));
@@ -213,7 +220,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       output.textContent = presentation.output;
       output.scrollTop = output.scrollHeight;
       actions.classList.toggle('is-building', presentation.running);
-      restart.hidden = presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
+      restartOnClose = !presentation.running && restartsOnClose(job) && !!recovery.restart;
+      if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
+      restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
       close.hidden = presentation.running;
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
@@ -221,7 +230,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       cancel.hidden = !presentation.running;
       cancel.disabled = !cancellable || cancelPending || !!job?.cancelling;
       cancel.textContent = 'Cancel';
-      if ((presentation.cancelled || presentation.succeeded && autoclose.checked) && dialog.open) dialog.close();
+      if ((presentation.cancelled || (presentation.succeeded || restartOnClose) && autoclose.checked) && dialog.open) dialog.close();
       return presentation;
     },
     show(job = null, error = '') {
