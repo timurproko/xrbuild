@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { HostChannel } from './channel.ts';
 import { installFramePause } from './frame-pause.ts';
 import { launchParameters, launchParameterNames } from './launch-parameters.ts';
+import { relayPreviewNotice } from './preview-notice.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
 export { AppDebug, type AppDebugDeclaration } from './debug.ts';
@@ -431,6 +432,8 @@ export class Runtime {
     const detail = { message, notice: null as { remove(): void } | null };
     document.dispatchEvent(new CustomEvent('app-runtime-notice', { detail }));
     if (detail.notice) { this.handProblemNotice = detail.notice; return; }
+    const relayed = relayPreviewNotice(message);
+    if (relayed) { this.handProblemNotice = relayed; return; }
     const notice = document.createElement('p');
     notice.setAttribute('role', 'status');
     Object.assign(notice.style, { position: 'fixed', bottom: '64px', left: '16px', right: '16px', zIndex: '2147483647', padding: '12px', color: '#fff', background: '#20242bee', font: '14px system-ui' });
