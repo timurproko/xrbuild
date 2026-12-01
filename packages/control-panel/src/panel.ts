@@ -49,6 +49,7 @@ import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey,
 import { compatibleLaunchUrl, launchParameters } from '../../runtime/src/launch-parameters.ts';
 import { isNativeLauncherDocument } from '../../runtime/src/launch-context.ts';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
+import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
 import { HAND_APPEARANCE_DEFAULTS, type HandProfile } from '../../runtime/src/hand-profile.ts';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plugins.ts';
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
@@ -259,11 +260,25 @@ export class Panel {
   private savingHands = false;
   private activeHandPresetId = 'default';
   private sessionHandPresetId = 'default';
+  private runHands: HandsRunOverrides | null = null;
+  private currentRunHands(): HandsRunOverrides | null {
+    return this.runner.state().phase === 'running' && this.liveHands === this.runHands?.live ? this.runHands : null;
+  }
+  private requireRunHands(id: unknown): HandsRunOverrides {
+    const run = this.currentRunHands();
+    if (!run || run.id !== id) throw new HttpError(409, 'Running app changed or stopped; reload Hands');
+    return run;
+  }
   private async handsPreset(id?: unknown) {
+    if (isRunHandsId(id)) return this.requireRunHands(id).read();
     return id === undefined ? readSelectedHandPreset(this.repo, this.workspace) : readHandPreset(this.repo, this.workspace, id);
   }
   private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState {
-    return (core, workspace, revision, update) => writeHandPresetState(core, workspace, id, revision, update);
+    return async (core, workspace, revision, update) => {
+      if (isRunHandsId(id)) return this.requireRunHands(id).write(revision, update);
+      if (this.currentRunHands()) throw new HttpError(409, 'Hands is controlling the running app; reload before editing');
+      return writeHandPresetState(core, workspace, id, revision, update);
+    };
   }
   /** Aborts the running post-processing install; its downloads are kept for the next Install. */
   private meshSetupAbort: AbortController | null = null;
@@ -416,18 +431,29 @@ export class Panel {
   }
 
   private handsDelivery(presetId = 'default') {
-    const targets = [this.activeHandPresetId === presetId && this.runner.busy && this.liveHands ? { target: 'App', delivery: this.liveHands.delivery, state: this.liveHands.deliveryState } : null,
+    const targets = [(this.activeHandPresetId === presetId || this.currentRunHands()?.id === presetId) && this.runner.busy && this.liveHands ? { target: 'App', delivery: this.liveHands.delivery, state: this.liveHands.deliveryState } : null,
       this.sessionHandPresetId === presetId && this.handSessions.live ? { target: 'Hands', delivery: this.handSessions.live.delivery, state: this.handSessions.live.deliveryState } : null].filter((v): v is NonNullable<typeof v> => !!v);
     const deliveryState = targets.some(t => t.state === 'failed') ? 'failed' : targets.some(t => t.state === 'pending') ? 'pending' : targets.length ? 'applied' : 'saved';
     return { delivery: targets.length > 1 ? targets.map(t => `${t.target}: ${t.delivery}`).join('; ') : targets[0]?.delivery ?? 'Saved for next launch', deliveryState, targets };
   }
 
   private meshRunForPreset(id: string): HandMeshRun | null {
+    if (isRunHandsId(id)) { this.requireRunHands(id); return this.meshRun; }
     return this.handSessions.busy && this.sessionHandPresetId === id ? this.handSessions.meshRun : this.runner.busy && this.activeHandPresetId === id ? this.meshRun : null;
   }
-  private setLiveHands(live: LiveHands | null): void {
+  private setLiveHands(live: LiveHands | null, postprocessing?: unknown, context?: HandsRunContext): void {
     if (this.liveHands === live) return;
     this.liveHands?.close(); this.nativeHandObserver?.close(); this.nativeHandObserver = null; this.liveHands = live;
+    this.runHands = live ? new HandsRunOverrides(live, this.activeHandSource, postprocessing, context ?? { projectId: '', projectName: 'Running app', presetId: this.activeHandPresetId, presetName: 'Default' }) : null;
+  }
+  private async deliverRunHands(live: LiveHands): Promise<void> {
+    if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
+    const expected = live.envelope;
+    try {
+      const channel = this.runner.state().channelUrl;
+      if (!channel) throw new Error('Running host channel is unavailable. Retry or relaunch.');
+      await sendHandProfile(channel, expected, this.nativeHandSocket); live.acknowledge(expected);
+    } catch (error) { if (live.envelope === expected) live.fail((error as Error).message); }
   }
 
   private syncNativeHandObserver(state: Pick<RunState, 'phase' | 'channelUrl'>): void {
@@ -793,7 +819,7 @@ export class Panel {
   }
 
   /** Disabled display/platform legacy fallbacks; Hand always resolves its one selected source without substitution. */
-  private async effectiveSelection(m: Manifest, context: HandContext): Promise<RoleSelection & { handPresetId: string; handRevision: string; handPostprocessing: ReturnType<typeof meshChoice>; handPolicy: 'off' | 'native' | 'webxr'; handSource: HandProviderKey | null }> {
+  private async effectiveSelection(m: Manifest, context: HandContext): Promise<RoleSelection & { handPresetId: string; handPresetName: string; handRevision: string; handPostprocessing: ReturnType<typeof meshChoice>; handPolicy: 'off' | 'native' | 'webxr'; handSource: HandProviderKey | null }> {
     const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), prefs = catalog.prefs;
     const disabled = new Set(prefs.disabled);
     const all = await this.nativeProviders(this.repo, this.workspace, true);
@@ -814,7 +840,7 @@ export class Panel {
       const saved = await saveHandsState(this.repo, this.workspace, { owner: hands.source.owner, id: hands.source.id }, revision, this.presetWriter(preset.presetId));
       revision = saved.revision;
     }
-    return { ...selected, handPresetId: preset.presetId, handRevision: revision, handPostprocessing: preset.postprocessing, handProfile: preset.profile, input: hands.input, inputs: hands.inputs, handPolicy: hands.policy, handSource: hands.source ? { owner: hands.source.owner, id: hands.source.id } : null,
+    return { ...selected, handPresetId: preset.presetId, handPresetName: preset.presetName, handRevision: revision, handPostprocessing: preset.postprocessing, handProfile: preset.profile, input: hands.input, inputs: hands.inputs, handPolicy: hands.policy, handSource: hands.source ? { owner: hands.source.owner, id: hands.source.id } : null,
       display: disabled.has(selected.display) ? 'desktop' : selected.display,
       platform: disabled.has(selected.platform) ? '' : selected.platform };
   }
@@ -1848,7 +1874,8 @@ export class Panel {
     this.previewProjection = { route, token, session, fullscreen: browser.fullscreen, monitor: browser.monitor, projection,
       projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr' };
     this.activeHandPresetId = selection.handPresetId;
-    this.setLiveHands(new LiveHands(selection.handProfile!, selection.handRevision, session));
+    this.setLiveHands(new LiveHands(selection.handProfile!, selection.handRevision, session), selection.handPostprocessing,
+      { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName });
     let href = '';
     try {
       await this.runner.startPreview({ projectId: p.id, projectName: m.name, projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat }, mode, async (devUrl) => {
@@ -1944,7 +1971,8 @@ export class Panel {
     this.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
     this.activeHandPresetId = selection.handPresetId;
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
-    this.setLiveHands(nativeHands);
+    this.setLiveHands(nativeHands, selection.handPostprocessing,
+      { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName });
     selection.handProfileRun = nativeHands.envelope;
     this.meshStatus = 'None';
     let meshRuntime: import('../../runtime/src/hand-mesh-protocol.ts').MeshRuntime | null = null;
@@ -2338,6 +2366,7 @@ export class Panel {
         : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
         : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
       if (!action) return false;
+      if (this.currentRunHands()) throw new HttpError(409, 'Stop the app before editing workspace presets');
       if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview) throw new HttpError(409, 'Wait for Hands preparation before saving presets');
       this.savingHands = true;
       try {
@@ -2355,6 +2384,19 @@ export class Panel {
       return true;
     }
     switch (key) {
+      case 'GET hands/runtime': {
+        const run = this.currentRunHands();
+        sendJson(res, 200, { presetId: run?.id ?? null }); return true;
+      }
+      case 'POST hands/drawing': {
+        const body = await readJson<{ presetId?: unknown; drawing?: unknown }>(req);
+        const run = this.requireRunHands(body.presetId), saved = run.setDrawing(body.drawing);
+        const drawing = structuredClone(run.drawing);
+        run.live.update(saved.profile, saved.revision, drawing);
+        this.meshRun?.bindRevision(saved.revision);
+        await this.deliverRunHands(run.live);
+        sendJson(res, 200, { presetId: run.id, revision: saved.revision, drawing, ...this.handsDelivery(run.id) }); return true;
+      }
       case 'GET hands/postprocessing': {
         const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined);
         const [registry, state] = await Promise.all([discoverHandMeshPlugins(this.repo, this.workspace), Promise.resolve(preset.state)]);
@@ -2441,7 +2483,7 @@ export class Panel {
           const saved = await saveMeshChoice(this.repo, this.workspace, registry, body, initial, this.presetWriter(preset.id));
           this.hub.send('hands-changed', { revision: saved.revision });
           if (this.handSessions.busy && this.sessionHandPresetId === preset.id) this.applyMeshChoice(saved, registry, this.handSessions.meshRun);
-          if (this.runner.busy && this.activeHandPresetId === preset.id) this.applyMeshChoice(saved, registry, this.meshRun);
+          if (this.runner.busy && (this.activeHandPresetId === preset.id || isRunHandsId(preset.id))) this.applyMeshChoice(saved, registry, this.meshRun);
           sendJson(res, 200, { presetId: preset.id, revision: saved.revision, choice: meshChoice(saved.raw.postprocessing), delivery: this.meshRunForPreset(preset.id)?.state() ?? null });
         } finally { this.savingHands = false; }
         return true;
@@ -2451,7 +2493,10 @@ export class Panel {
         const preset = await this.handsPreset(new URL(req.url!, 'http://localhost').searchParams.get('presetId') ?? undefined), state = preset.state;
         const selected = selectedHandProvider(state, registry, 'native');
         sendJson(res, 200, { ...registry, providers: registry.providers.map(p => ({ ...p, runtimeState: this.handRuntimeStates.get(handProviderKey(p)) ?? null })), registryRevision: registry.revision, selected: selected.key, initial: selected.initial, revision: state.revision,
-          presetId: preset.id, presetProblem: preset.problem ?? null, choiceRequired: !selected.key, applies: 'next-launch', profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery(preset.id) });
+          presetId: preset.id, presetProblem: 'problem' in preset ? preset.problem ?? null : null, choiceRequired: !selected.key, applies: isRunHandsId(preset.id) ? 'runtime' : 'next-launch',
+          runtime: isRunHandsId(preset.id), runningApp: isRunHandsId(preset.id) ? this.requireRunHands(preset.id).context : null,
+          drawing: isRunHandsId(preset.id) ? this.requireRunHands(preset.id).drawing : null,
+          profile: state.profile, appearanceDefaults: HAND_APPEARANCE_DEFAULTS, ...this.handsDelivery(preset.id) });
         return true;
       }
       case 'POST hands/apply': {
@@ -2472,19 +2517,13 @@ export class Panel {
           if (!body.profile) throw new HttpError(400, 'Hands adjustment profile required');
           const saved = await saveHandAdjustments(this.repo, this.workspace, body.profile, body.revision, initial, this.presetWriter(preset.id));
           if (this.sessionHandPresetId === preset.id) this.handSessions.live?.update(saved.profile, saved.revision);
-          const live = this.activeHandPresetId === preset.id ? this.liveHands : null;
-          if (live && this.runner.busy) live.update(saved.profile, saved.revision);
-          this.hub.send('hands-changed', { revision: saved.revision });
+          const live = isRunHandsId(preset.id) ? this.requireRunHands(preset.id).live : this.activeHandPresetId === preset.id ? this.liveHands : null;
           if (live && this.runner.busy) {
-            if (this.nativeHandPolicy !== null) {
-              try {
-                const channel = this.runner.state().channelUrl;
-                if (!channel) throw new Error('Saved; running host channel is unavailable. Retry Apply or relaunch.');
-                const expected = live.envelope;
-                await sendHandProfile(channel, expected, this.nativeHandSocket); live.acknowledge(expected);
-              } catch (error) { live.fail((error as Error).message); }
-            }
+            live.update(saved.profile, saved.revision);
+            if (isRunHandsId(preset.id)) this.meshRun?.bindRevision(saved.revision);
           }
+          this.hub.send('hands-changed', { revision: saved.revision });
+          if (live && this.runner.busy) await this.deliverRunHands(live);
           sendJson(res, 200, { presetId: preset.id, revision: saved.revision, profile: saved.profile, ...this.handsDelivery(preset.id) });
         } finally { this.savingHands = false; }
         return true;

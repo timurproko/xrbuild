@@ -87,7 +87,7 @@ export async function resolveAppHandPreset(core: string, workspace: string, mani
   catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
   let preset = await readHandPreset(core, workspace, manifest.handPreset ?? first);
   if (preset.missing && first !== 'default') preset = { ...await readHandPreset(core, workspace, first), missing: true };
-  return { presetId: preset.id, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), missing: preset.missing,
+  return { presetId: preset.id, presetName: preset.name, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), missing: preset.missing,
     state: { ...preset.state, exists: preset.provider !== null } };
 }
 export async function readSelectedHandPreset(core: string, workspace: string) {

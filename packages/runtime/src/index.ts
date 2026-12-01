@@ -39,7 +39,7 @@ import { type HandCapabilities, type PagePerformance, type PlatformInfo, type St
 import { toSceneHand, type SceneHand } from './scene-hands.ts';
 import { nominalEyes, panelCropPlanes, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
-import { HandProfileReceiver } from './hand-profile-control.ts';
+import { HandProfileReceiver, type HandDrawing } from './hand-profile-control.ts';
 import { previewHandScope, subscribeHandProfile } from './hand-profile-preview.ts';
 import { HandFrameIngress, handSourcePolicy } from './hand-source.ts';
 import { disposeObject } from './dispose-object.ts';
@@ -332,7 +332,7 @@ export class Runtime {
       this.handIngress.ready = false; this.showHandProblem('Rebuild the host and relaunch to use Hands adjustments.', true); return;
     }
     const runId = this.host?.handProfileRunId ?? scope?.runId;
-    const apply = (p: HandProfile, geometryChanged: boolean) => {
+    const apply = (p: HandProfile, geometryChanged: boolean, drawing?: HandDrawing) => {
       if (geometryChanged) {
         this.meshClient?.invalidate(); this.handsObject.updateMeshes([], this.view.panel);
         this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
@@ -341,6 +341,7 @@ export class Runtime {
       }
       this.handIngress.profile = p; this.handIngress.ready = true;
       this.handsObject.applyAppearance(p.appearance);
+      this.handsObject.applyDrawing(drawing);
     };
     if (runId) {
       this.handIngress.ready = false;
