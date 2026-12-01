@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { meshDiagnostics, meshVisualDiagnostic } from './hand-mesh-diagnostics.ts';
+const noMeshTrace = () => {};
 import type { MeshSurface, MeshDrawSurface } from './hand-mesh-protocol.ts';
 import type { PanelFrame } from './stereo.ts';
 import type { HandVisualStyle } from './hand-visual.ts';
@@ -27,6 +29,7 @@ export class HandMeshVisual extends THREE.Group {
     const ids = new Set(surfaces.map(s => s.id));
     for (const [id, r] of this.records) if (!ids.has(id)) { r.mesh.geometry.dispose(); this.remove(r.mesh); this.records.delete(id); }
     for (const surface of surfaces) {
+      meshVisualDiagnostic(surface, 'visual', 'surface-attached');
       let record = this.records.get(surface.id);
       if (record && (record.surface.topology !== surface.topology || record.surface.positions.length !== surface.positions.length)) {
         record.mesh.geometry.dispose(); this.remove(record.mesh); this.records.delete(surface.id); record = undefined;
@@ -42,6 +45,7 @@ export class HandMeshVisual extends THREE.Group {
       // Rigid re-anchoring rotates normals through the normal matrix without per-frame buffer uploads.
       if (surface.transform) record.mesh.matrix.fromArray(surface.transform); else record.mesh.matrix.identity();
       record.mesh.matrixWorldNeedsUpdate = true;
+      record.mesh.onBeforeRender = meshDiagnostics.enabled ? () => meshVisualDiagnostic(surface, 'draw', 'on-before-render') : noMeshTrace;
       if (record.surface.positions !== surface.positions) {
         const geometry = record.mesh.geometry, positions = geometry.getAttribute('position') as THREE.BufferAttribute;
         positions.copyArray(surface.positions); positions.needsUpdate = true;

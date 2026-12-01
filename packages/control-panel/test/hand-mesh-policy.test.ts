@@ -7,7 +7,7 @@ import { encodeMeshResult } from '../../runtime/src/hand-mesh-protocol.ts';
 import { poseAt } from '../../sdk/test/mesh-motion-bench.ts';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-test('actual app and Hands construction snippets keep identical retention, grace and safety', async t => {
+test('actual app and Hands construction snippets share tracked lifetime and retirement fences', async t => {
   const appSource = await readFile(new URL('../../runtime/src/index.ts', import.meta.url), 'utf8');
   const handsSource = await readFile(new URL('../ui/hands-view.js', import.meta.url), 'utf8');
   // Execute the production construction blocks, not two imports of the same policy constant.
@@ -45,5 +45,11 @@ test('actual app and Hands construction snippets keep identical retention, grace
     now = at; const surfaces = clients.map(c => c.update([hand(residual)], at));
     assert.deepEqual(surfaces[0], surfaces[1]); observations.push(surfaces[0].length);
   }
-  assert.deepEqual(observations, [1, 1, 1, 1, 0, 1, 0, 0]);
+  assert.deepEqual(observations, [1, 1, 1, 1, 1, 1, 1, 1]);
+  now = 5000;
+  for (const c of clients) {
+    c.observed([]);
+    assert.equal(c.update([hand(.06)], now).length, 1, 'capture loss does not precede sampled skeleton loss');
+    assert.equal(c.update([], now + 1).length, 0, 'real sampled loss clears retained skin');
+  }
 });

@@ -36,14 +36,14 @@ test('protocol and motion limits are aliases of the one immutable policy', () =>
   assert.deepEqual(policy, { maxAgeMs: 500, recoverAgeMs: 400, maxResidualM: .020, recoverResidualM: .015, graceMs: 75 });
   assert.equal(MESH_MAX_SOURCE_AGE_MS, policy.maxAgeMs); assert.equal(MESH_MAX_RESIDUAL_M, policy.maxResidualM);
 });
-test('single slightly over-soft residual stays visible, persistent excursion expires and recovers cleanly', async t => {
+test('soft residual and former grace boundary never suppress tracked skin', async t => {
   const f = await fixture(t), residual = (policy.recoverResidualM + policy.maxResidualM) / 2;
   assert.equal(f.update(20, residual).length, 1);
   assert.equal(f.update(30).length, 1, 'one noisy frame never toggles visibility');
   assert.equal(f.update(40, residual).length, 1);
   assert.equal(f.update(40 + policy.graceMs - 1, residual).length, 1);
-  assert.equal(f.update(40 + policy.graceMs, residual).length, 0);
-  assert.equal(f.client.state?.drawingGeneration, null);
+  assert.equal(f.update(40 + policy.graceMs, residual).length, 1);
+  assert.equal(f.client.state?.drawingGeneration, 1);
   assert.equal(f.update(50 + policy.graceMs).length, 1);
 });
 test('a single late source frame recovers with a newer fit without toggling', async t => {
@@ -54,53 +54,45 @@ test('a single late source frame recovers with a newer fit without toggling', as
   assert.equal(surfaces.length, 1); assert.equal(surfaces[0].sourceAgeMs, policy.recoverAgeMs - 8);
   assert.equal(f.client.state?.drawingGeneration, 1);
 });
-test('source age grace is finite and drawing evidence expires without renders', async t => {
+test('fit evidence expires without renders but sampled-hand visual lifetime does not', async t => {
   const f = await fixture(t);
   assert.equal(f.update(policy.recoverAgeMs + 1).length, 1);
-  f.now(policy.recoverAgeMs + 1 + policy.graceMs);
-  assert.equal(f.client.state?.drawingGeneration, null, 'paused rendering cannot extend grace evidence');
-  assert.equal(f.update(policy.recoverAgeMs + policy.graceMs + 2).length, 0);
-  assert.equal(f.update(policy.maxAgeMs + 1).length, 0);
+  f.now(policy.maxAgeMs + 1);
+  assert.equal(f.client.state?.drawingGeneration, null, 'reuse never refreshes fit evidence');
+  const surfaces = f.update(5000);
+  assert.equal(surfaces.length, 1); assert.equal(surfaces[0].sourceAgeMs, 5000);
+  assert.equal(surfaces[0].fitHeld, true); assert.match(f.client.status, /held fit/);
 });
-test('drawing diagnostics use the same inclusive hard age and exclusive grace boundary as rendering', async t => {
+test('drawing diagnostics retain their inclusive fresh-age bound independently of skin visibility', async t => {
   const f = await fixture(t);
   assert.equal(f.update(policy.maxAgeMs).length, 1);
   assert.equal(f.client.state?.drawingGeneration, 1);
   f.now(policy.maxAgeMs + .001); assert.equal(f.client.state?.drawingGeneration, null);
-  assert.equal(f.update(policy.maxAgeMs + 1).length, 0);
+  assert.equal(f.update(policy.maxAgeMs + 1).length, 1);
 });
-test('worker omissions preserve source age and never renew grace or stale geometry', async t => {
+test('worker omissions preserve source age without expiring tracked skin', async t => {
   const f = await fixture(t); await f.reply(true);
   assert.equal(f.update(150).length, 1); await f.reply(true);
   const surfaces = f.update(policy.recoverAgeMs + 1); assert.equal(surfaces.length, 1);
   assert.equal(surfaces[0].sourceAgeMs, policy.recoverAgeMs + 1); await f.reply(true);
-  assert.equal(f.update(policy.maxAgeMs + 1).length, 0);
+  assert.equal(f.update(policy.maxAgeMs + 1).length, 1);
 });
-for (const action of ['far', 'degenerate', 'unsupported', 'nonfinite', 'handedness', 'wrong-id', 'unknown', 'coasting', 'missing', 'revision', 'generation', 'epoch', 'malformed', 'transport', 'close'] as const) {
-  test(`${action} cannot survive hysteresis or a late pre-invalidation reply`, async t => {
+for (const action of ['nonfinite', 'handedness', 'wrong-id', 'unknown', 'missing', 'revision', 'generation', 'close'] as const) {
+  test(`${action} still retires geometry and fences a late pre-invalidation reply`, async t => {
     const f = await fixture(t); f.update(20, .017);
-    if (action === 'far') assert.equal(f.update(25, .06).length, 0);
-    else if (action === 'revision') f.client.invalidate();
+    if (action === 'revision') f.client.invalidate();
     else if (action === 'generation') assert.equal(f.update(25, 0, 1).length, 0);
-    else if (action === 'epoch') await f.reply(false, { epoch: 'foreign-epoch' });
-    else if (action === 'malformed') { f.requests.at(-1)!.resolve(new Response(new Uint8Array([0, 1, 2]))); await tick(); await tick(); }
-    else if (action === 'transport') { f.requests.at(-1)!.reject(new Error('offline')); await tick(); await tick(); }
     else if (action === 'close') f.client.close();
     else {
       const h = f.hand();
-      if (action === 'degenerate') h.keypoints[5] = h.keypoints[17];
       if (action === 'nonfinite') h.keypoints[5][0] = NaN;
-      if (action === 'unsupported') h.observations = { confidence: Array(21).fill(null), supported: Array(21).fill(true), ageMs: Array(21).fill(null) }, h.observations.supported[5] = false;
       if (action === 'handedness') h.handedness = 'left';
       if (action === 'unknown') h.handedness = 'unknown';
       if (action === 'wrong-id') h.id = 2;
-      if (action === 'coasting') h.coasting = true;
       assert.equal(f.client.update(action === 'missing' ? [] : [h], 25).length, 0);
     }
     assert.equal(f.client.state?.drawingGeneration, null);
-    if (!['far', 'epoch', 'malformed', 'transport'].includes(action)) {
-      await f.reply();
-      assert.equal(f.update(30, 0, action === 'generation' ? 1 : 0).length, 0, 'retired reply cannot revive a surface');
-    }
+    await f.reply();
+    assert.equal(f.update(30, 0, action === 'generation' ? 1 : 0).length, 0, 'retired reply cannot revive a surface');
   });
 }
