@@ -7,6 +7,7 @@ export function mountPositionPicker(slot, value, onChange) { installControlStyle
 export { enhanceRange, refreshRange, installRanges } from './range-control.js';
 const controllers=new WeakMap();
 const icons=Object.freeze({
+ activity:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 2v12h12M4 10l3-4 3 2 4-5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
  transform:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 9.5v-8m-2 2 2-2 2 2M8 9.5l6 3m-2.5 1 2.5-1-.5-2.5M8 9.5l-6 3m.5-2.5L2 12.5l2.5 1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
  eye:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5 6.5 4.5 6.5 4.5-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
  hand:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 8V4a1 1 0 0 1 2 0V2.5a1 1 0 0 1 2 0v1a1 1 0 0 1 2 0V5a1 1 0 0 1 2 0v4.5c0 3-1.7 5-4.5 5H8c-1.5 0-2.3-.6-3.2-1.8L2.5 9.2c-1.1-1.4.4-2.5 1.5-1.6L5.5 9m2-5v3m2-3.5V7m2-2v2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',

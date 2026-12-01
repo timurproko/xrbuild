@@ -11,5 +11,5 @@
 
 ## 3. Debug chart icon
 
-- [ ] 3.1 Use the shared chart SVG in the plugin list, header and navigation, with a chart fallback glyph.
-- [ ] 3.2 Cover identical chart rendering and capture before/after evidence.
+- [x] 3.1 Use the shared chart SVG in the plugin list, header and navigation, with a chart fallback glyph.
+- [x] 3.2 Cover identical chart rendering and capture before/after evidence.
