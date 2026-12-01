@@ -1,8 +1,8 @@
 ## 1. Browser preview runtime toasts
 
-- [ ] 1.1 Delegate preview runtime notices to the existing shared toast without coupling standalone apps to panel code.
-- [ ] 1.2 Preserve replacement, dismissal and removal while isolating shared styles from app content.
-- [ ] 1.3 Add focused runtime/preview regression coverage and capture before/after evidence.
+- [x] 1.1 Delegate preview runtime notices to the existing shared toast without coupling standalone apps to panel code.
+- [x] 1.2 Preserve replacement, dismissal and removal while isolating shared styles from app content.
+- [x] 1.3 Add focused runtime/preview regression coverage and capture before/after evidence.
 
 ## 2. Empty plugin Settings
 
