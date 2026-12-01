@@ -5,7 +5,7 @@ import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
 import { mountNameEditor } from './name-editor.js';
-import {installJobLogCopy, readJobLog} from './job-log.js';
+import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -212,28 +212,11 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
   const detailsElement = $('#ask-details');
   const detailsBlock = $('#ask-details-block');
   const copyButton = $('#ask-copy');
-  const copyStatus = $('#ask-copy-status');
   detailsElement.textContent = details;
   detailsBlock.hidden = !details;
-  copyButton.setAttribute('aria-label', 'Copy error details');
-  copyStatus.textContent = '';
-  let copyReset = 0;
-  copyButton.onclick = details ? async () => {
-    try {
-      await navigator.clipboard.writeText(details);
-      copyButton.setAttribute('aria-label', 'Copied');
-      copyStatus.textContent = 'Copied to clipboard.';
-    } catch (error) {
-      console.error(error);
-      copyButton.setAttribute('aria-label', 'Copy failed');
-      copyStatus.textContent = 'Could not copy to clipboard.';
-    }
-    clearTimeout(copyReset);
-    copyReset = setTimeout(() => {
-      copyButton.setAttribute('aria-label', 'Copy error details');
-      copyStatus.textContent = '';
-    }, 1800);
-  } : null;
+  detailsBlock.querySelector('.xrb-copy-pill')?.classList.remove('is-shown');
+  // The shared copy confirmation: a "Copied" pill before the icon, as in every copy block.
+  copyButton.onclick = details ? () => copyWithStatus(copyButton, async () => details) : null;
   const field = $('#ask-field');
   field.hidden = !input;
   const inputElement = $('#ask-input');
