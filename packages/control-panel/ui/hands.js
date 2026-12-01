@@ -260,6 +260,17 @@ const showLayer = layer => {
   renderDisplayChoices();
 };
 renderDisplayChoices();
+const correctionRequest = async (method, body, suffix = '') => {
+  const result = await request(method, body, `/api/hands/correction${suffix}`);
+  if (method !== 'GET' && session.active) await session.refreshProfile();
+  return result;
+};
+const correction = mountHandsPostprocessing($('hands-correction-root'), {
+  correction: true,
+  load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
+  save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
+  serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
+});
 const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
   onLayer: showLayer,
   // The layer's preparing/starting/failed state shows after its name in the viewport's Display box.
@@ -272,6 +283,8 @@ const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), 
 async function reloadPreset(data = null) {
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
+  const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
+  correction.refresh(correctionData, { discard: true });
   snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
   renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
   await applyViewProfile(next);
@@ -282,9 +295,10 @@ async function reloadPreset(data = null) {
   if (tabBar) mountHandsPresets(tabBar, [
     { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
     { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
+    { id: 'correction', get: () => correction?.presetReady ? correction : null },
   ], { onSelected: () => reloadPreset(), beforeChange: async () => {
     await enqueue(async () => {});
-    if (sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
+    if ($('hands-correction-root').dataset.dirty === 'true' || $('hands-correction-root').dataset.saving === 'true' || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
   } }); }
 // The viewer's own side of the mesh stream: whether it got the stream address and whether its connection works.
 { let lastMesh = '';
@@ -295,7 +309,8 @@ async function reloadPreset(data = null) {
     if (text !== lastMesh) { lastMesh = text; handsLog(text, { source: 'mesh', level: /fallback|unavailable|refused|failed/i.test(text) ? 'warn' : '' }); }
   }, 1000); }
 // The Post-process tab stays in place; with no post-processing plugin it shows a short empty note.
-const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden; };
+const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden || !$('hands-correction-root').hidden; };
+new MutationObserver(showPostEmpty).observe($('hands-correction-root'), { attributes: true, attributeFilter: ['hidden'] });
 new MutationObserver(showPostEmpty).observe($('hands-postprocessing-root'), { attributes: true, attributeFilter: ['hidden'] }); showPostEmpty();
 /** good / warn / bad colouring shared with the Apps stats dock; a dash is neutral. */
 function rateTone(value, text, good, warn) {
@@ -340,6 +355,6 @@ events.addEventListener('hands-changed', () => { profileGeneration++; void sessi
 events.addEventListener('plugins-changed', () => { void load(); });
 const deliveryTimer = setInterval(() => { if (!writes) void load(); }, 1000);
 addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { event.preventDefault(); event.returnValue = ''; } });
-addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); postprocessing.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
+addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); postprocessing.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 await load();
 void pageLoading.finish();

@@ -59,7 +59,7 @@ export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
 /** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
-const SDK_MODULES = new Set(['host.js', 'channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
+const SDK_MODULES = new Set(['host.js', 'channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-refiner-math.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
 
 export type WorkspaceKind = 'user' | 'repository' | 'explicit';
 
@@ -491,7 +491,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // Exact core dependency closure only; no arbitrary source/package serving or build on navigation.
       const source = await fs.readFile(path.join(core, 'packages', 'runtime', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(stripTypeScriptTypes(source).replace(/(from\s*['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2'));
+      res.end(stripTypeScriptTypes(source).replace(/((?:from\s*|import\(\s*)['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2'));
       return;
     }
     if (parts[0] !== 'api') {
@@ -826,7 +826,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
     if (mutation) activeMutations++;
-    const localRead = /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/component-settings(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
+    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/component-settings(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
     let loopbackOrigin = '';

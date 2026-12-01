@@ -35,14 +35,16 @@ export class HandFrameIngress {
   private correction: HandCorrectionStage | null = null;
   private configuration = 0;
   private epoch = 0;
+  private geometry = 0;
   onReset: (() => void) | null = null;
+  providerIdentity: string | null = null;
   get correctionState(): CorrectionState { return this.correction?.state ?? { state: 'off', reason: '', failures: 0 }; }
   get correctionStage() { return this.correction; }
-  configureCorrection(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number): void {
-    if (this.closed) return;
+  configureCorrection(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
+    if (this.closed || !module && !this.correction) return;
     this.correction?.close(); this.correction = null; this.configuration++;
     this.boundary();
-    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now);
+    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion);
   }
   private boundary(): void { this.onReset?.(); this.generation++; this.input.reset(performance.now()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
@@ -53,7 +55,7 @@ export class HandFrameIngress {
     // Off deliberately remains the original path: no correction capture copy or callback.
     let effective = frame;
     if (this.correction) {
-      const processed = this.correction.process(frame, capturePageMs, context ?? { provider: source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration);
+      const processed = this.correction.process(frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
       if (processed === false) return false;
       effective = processed;
     }
@@ -81,6 +83,6 @@ export class HandFrameIngress {
       return { ...h, keypoints, tip: b, pinchPoint: a.map((v, i) => (v + b[i]) / 2) as Vec3 };
     });
   }
-  reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.input.reset(now); this.capabilities = ALL_CAPABILITIES; }
+  reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.input.reset(now); this.capabilities = ALL_CAPABILITIES; }
   close(now = performance.now()): void { this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
 }

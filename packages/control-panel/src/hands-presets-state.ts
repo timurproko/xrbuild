@@ -4,12 +4,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
 import { handProfile, type HandProfile } from '../../runtime/src/hand-profile.ts';
+import { correctionChoice } from './hand-correction-state.ts';
 import { meshChoice, type MeshChoice } from './hand-mesh-state.ts';
 import { readHandsState, writeHandsState, validHandProviderKey, type HandsState } from './hands-state.ts';
 import type { Manifest } from './projects.ts';
 import type { HandProviderKey } from './hand-providers.ts';
 
-export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice }
+export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction?: MeshChoice }
 export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; order?: string[]; revision: string }
 import { validHandPresetId } from './hand-preset-id.ts';
 export { validHandPresetId } from './hand-preset-id.ts';
@@ -28,7 +29,7 @@ function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
     const name = nameOf(value.name);
     if (names.has(name)) throw new Error('Duplicate preset name');
     ids.add(value.id); names.add(name);
-    return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing) };
+    return { ...value, id: value.id, name, provider: value.provider as HandProviderKey | null, profile: handProfile(value.profile), postprocessing: meshChoice(value.postprocessing), correction: correctionChoice(value.correction) };
   });
   if (!ids.has(raw.selected)) throw new Error('Selected preset is missing');
   if (raw.order !== undefined && (!Array.isArray(raw.order) || raw.order.length !== ids.size || new Set(raw.order).size !== ids.size || !raw.order.every(id => typeof id === 'string' && ids.has(id)))) throw new Error('Invalid preset order');
@@ -76,10 +77,10 @@ export async function readHandPreset(core: string, workspace: string, id: unknow
   if (id !== undefined && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
   if (id && id !== 'default') {
     const store = await readHandPresetsState(core, workspace), preset = store.presets.find(p => p.id === id);
-    if (preset) return { ...structuredClone(preset), missing: false, state: { exists: preset.provider !== null, provider: preset.provider, revision: store.revision, profile: preset.profile, raw: { ...preset.profile, postprocessing: preset.postprocessing } } };
+    if (preset) return { ...structuredClone(preset), missing: false, state: { exists: preset.provider !== null, provider: preset.provider, revision: store.revision, profile: preset.profile, raw: { ...preset.profile, postprocessing: preset.postprocessing, correction: preset.correction } } };
   }
   const state = await readHandsState(core, workspace);
-  return { id: 'default', name: 'Default', provider: state.provider, profile: state.profile, postprocessing: meshChoice(state.raw.postprocessing), missing: !!id && id !== 'default', state };
+  return { id: 'default', name: 'Default', provider: state.provider, profile: state.profile, postprocessing: meshChoice(state.raw.postprocessing), correction: correctionChoice(state.raw.correction), missing: !!id && id !== 'default', state };
 }
 export async function resolveAppHandPreset(core: string, workspace: string, manifest: Pick<Manifest, 'handPreset'>) {
   let first = 'default';
@@ -87,7 +88,7 @@ export async function resolveAppHandPreset(core: string, workspace: string, mani
   catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
   let preset = await readHandPreset(core, workspace, manifest.handPreset ?? first);
   if (preset.missing && first !== 'default') preset = { ...await readHandPreset(core, workspace, first), missing: true };
-  return { presetId: preset.id, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), missing: preset.missing,
+  return { presetId: preset.id, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), correction: structuredClone(preset.correction), missing: preset.missing,
     state: { ...preset.state, exists: preset.provider !== null } };
 }
 export async function readSelectedHandPreset(core: string, workspace: string) {
@@ -103,13 +104,13 @@ export async function writeHandPresetState(core: string, workspace: string, id: 
   const store = await writeHandPresetsState(core, workspace, revision, state => {
     const preset = state.presets.find(p => p.id === id);
     if (!preset) throw new HttpError(409, 'Hand preset was deleted; reload before saving');
-    const raw = { ...preset.profile, provider: preset.provider, postprocessing: preset.postprocessing };
+    const raw = { ...preset.profile, provider: preset.provider, postprocessing: preset.postprocessing, correction: preset.correction };
     const next = { ...raw, ...update({ exists: preset.provider !== null, raw, provider: preset.provider, profile: preset.profile, revision: state.revision }) };
     if (next.provider !== null && !validHandProviderKey(next.provider)) throw new HttpError(400, 'Invalid hand provider');
-    preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing);
+    preset.provider = next.provider; preset.profile = handProfile(next); preset.postprocessing = meshChoice(next.postprocessing); preset.correction = correctionChoice(next.correction);
   });
   const preset = store.presets.find(p => p.id === id)!;
-  return { exists: true, provider: preset.provider, profile: preset.profile, revision: store.revision, raw: { ...preset.profile, postprocessing: preset.postprocessing } };
+  return { exists: true, provider: preset.provider, profile: preset.profile, revision: store.revision, raw: { ...preset.profile, postprocessing: preset.postprocessing, correction: preset.correction } };
 }
 export const handPresetsList = (state: HandPresetsState) => {
   const presets = [{ id: 'default', name: 'Default' }, ...state.presets.map(({ id, name }) => ({ id, name }))];
@@ -132,7 +133,7 @@ export async function mutateHandPresets(core: string, workspace: string, action:
       if (source!.id !== 'default' && source!.state.revision !== state.revision) throw new HttpError(409, 'Preset changed before copying');
       const name = nameOf(body.name);
       if (name === 'Default' || state.presets.some(p => p.name === name)) throw new HttpError(400, 'Preset name is already used');
-      const next = { id: `p-${randomUUID()}`, name, provider: source!.provider, profile: source!.profile, postprocessing: source!.postprocessing };
+      const next = { id: `p-${randomUUID()}`, name, provider: source!.provider, profile: source!.profile, postprocessing: source!.postprocessing, correction: source!.correction };
       state.presets.push(next); state.selected = next.id;
     } else if (action === 'reorder') {
       const ids = new Set(['default', ...state.presets.map(p => p.id)]);

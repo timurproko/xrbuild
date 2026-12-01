@@ -4,6 +4,7 @@ import { type HandProfileEnvelope, MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, e
 export const HAND_PROFILE_ACK_TIMEOUT_MS = 3000;
 export class LiveHands {
   envelope: HandProfileEnvelope;
+  correctionState: { state: string; reason: string } | null = null;
   delivery = 'Applying';
   deliveryState: 'pending' | 'applied' | 'failed' = 'pending';
   private deadline: ReturnType<typeof setTimeout> | null = null;
@@ -23,13 +24,18 @@ export class LiveHands {
     }, HAND_PROFILE_ACK_TIMEOUT_MS);
     this.deadline.unref();
   }
-  update(profile: HandProfile, revision: string): void {
+  update(profile: HandProfile, revision: string, correction = this.envelope.correction): void {
     if (this.closed) return;
-    this.envelope = { ...this.envelope, sequence: this.envelope.sequence + 1, revision, profile }; this.delivery = 'Applying'; this.deliveryState = 'pending'; this.armDeadline();
+    this.envelope = { ...this.envelope, sequence: this.envelope.sequence + 1, revision, profile, ...(correction === undefined ? {} : { correction }) }; this.delivery = 'Applying'; this.deliveryState = 'pending'; this.armDeadline();
   }
   acknowledge(value: unknown): boolean {
     if (this.closed || !matchesProfileAck(value, this.envelope)) return false;
-    this.clearDeadline(); this.delivery = 'Applied'; this.deliveryState = 'applied'; return true;
+    const proof = (value as { correction?: { state: string; reason: string } }).correction;
+    this.correctionState = proof ?? null;
+    this.clearDeadline();
+    if (proof?.state === 'failed' || proof?.state === 'bypassed') { this.delivery = proof.reason || 'Correction bypassed'; this.deliveryState = 'failed'; }
+    else { this.delivery = 'Applied'; this.deliveryState = 'applied'; }
+    return true;
   }
   fail(message: string): void {
     if (this.closed || this.deliveryState === 'applied') return;
@@ -62,14 +68,14 @@ export function observeHandProfile(url: string, live: LiveHands, Socket: typeof 
   return () => { closed = true; if (timer) clearTimeout(timer); socket?.close(); socket = null; };
 }
 /** Resolves only after an SDK acknowledgement relayed by the owning authenticated host. */
-export function sendHandProfile(url: string, envelope: HandProfileEnvelope, Socket: typeof WebSocket = WebSocket): Promise<void> {
+export function sendHandProfile(url: string, envelope: HandProfileEnvelope, Socket: typeof WebSocket = WebSocket): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const ws = new Socket(url); ws.binaryType = 'arraybuffer';
-    const finish = (error?: Error) => { clearTimeout(timer); ws.onclose = null; ws.close(); error ? reject(error) : resolve(); };
+    const finish = (error?: Error, value?: unknown) => { clearTimeout(timer); ws.onclose = null; ws.close(); error ? reject(error) : resolve(value); };
     const timer = setTimeout(() => finish(new Error('Saved; live delivery was not acknowledged. Rebuild/relaunch the app or retry Apply.')), 3000);
     ws.onopen = () => ws.send(encodeProfileControl(MSG_SET_HAND_PROFILE, envelope));
     ws.onmessage = event => {
-      if (event.data instanceof ArrayBuffer && matchesProfileAck(decodeProfileControl(event.data, MSG_HAND_PROFILE_ACK), envelope)) finish();
+      if (event.data instanceof ArrayBuffer) { const value = decodeProfileControl(event.data, MSG_HAND_PROFILE_ACK); if (matchesProfileAck(value, envelope)) finish(undefined, value); }
     };
     ws.onerror = () => finish(new Error('Saved; cannot reach the running app. Retry Apply or relaunch.'));
     ws.onclose = () => finish(new Error('Saved; the running app disconnected before applying. Retry Apply or relaunch.'));

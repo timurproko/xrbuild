@@ -13,6 +13,17 @@ Hands (or Hands (unavailable)); its saved value remains `hand`, so existing app 
 
 ## Post-processing
 
+The Mesh tab also offers one independent **correction** layer before mesh. Remove it for Off (the default), or
+choose an available module and use the same layer on/off, settings and Retry controls as mesh. Experimental
+refiner is available immediately, explicitly opt-in and capture-only (`pre-filter`); its presence is not a quality
+recommendation. Other modules declare whether they own smoothing/prediction or retain SDK filtering with final
+fixed-length restoration; no extra smoothing or timeout controls are exposed. Saved correction/settings belong
+to the selected preset and reach the same shared pipeline in Hands and compatible managed live apps, including
+Launcher children. Opening Hands starts no corrector or device; saves stay quiet and failed processing uses the
+existing layer state/Retry while raw input continues. Older consumers require rebuild/relaunch rather than falsely
+acknowledging correction. See [module contract](hand-correction-plugins.md). Raw recording/replay and portable
+correction snapshots are deferred; raw formats remain unchanged and replay stays correction-off.
+
 Post-processing appears below Skeleton provider only when at least one mesh plugin is installed; otherwise its entire root is hidden, including its heading and empty state, without clearing stored settings. When visible, the selector offers None or an installed mesh plugin, with its settings and status underneath. Committed changes reach the active Hands session or compatible managed desktop app asynchronously; they do not save unfinished adjustment inputs. Selection/settings belong to the selected preset. Saved, processor-applied and actually drawing generations are distinct. Older app bundles may require rebuild/relaunch.
 
 A selected plugin adds only a mesh from the final processed skeleton, never changes input/gestures/interaction, and runs for explicit Hands sessions and desktop apps launched from this panel. The Hands viewport dispatches its final sampled SDK pose after interaction and draws through the same SDK mesh visual as apps. Geometry changes, acquisition loss and retired settings fence old mesh; Stop/page disposal closes its client and releases GPU geometry. Missing, late or failed output leaves skeleton visibility governed by the person's Joints/Bones switches. Mesh uses opaque, single-sided lighting and the existing bone colour; Skeleton opacity affects only the skeleton. Joints and Bones never automatically hide mesh or one another. Hosted offline packages freeze the chosen layer, settings and declared redistributable runtime; browser previews and published web builds remain skeleton-only. No processor or model is bundled by default; see [plugin setup and contract](hand-mesh-plugins.md).
@@ -93,7 +104,7 @@ storage operations use `/api/hands/tools/`. No device/model/inference/fusion mod
 
 ## Data
 
-Default's source, adjustments and mesh selection/settings stay in workspace `config/hands/profile.json`, unchanged
+Default's source, adjustments, correction and mesh selection/settings stay in workspace `config/hands/profile.json`, unchanged
 by introducing presets. Named presets and the shared editor selection live in `config/hands/presets.json`.
 Saves are bounded, validated, revision-checked atomic replacements. A malformed preset store is reported, never
 automatically reset; Default remains usable. Provider calibration is never copied into a preset.

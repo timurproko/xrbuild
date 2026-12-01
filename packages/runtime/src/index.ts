@@ -39,7 +39,8 @@ import { type HandCapabilities, type PagePerformance, type PlatformInfo, type St
 import { toSceneHand, type SceneHand } from './scene-hands.ts';
 import { nominalEyes, panelCropPlanes, StereoRenderer, type AppCamera, type EyePair, type PanelMapping } from './stereo.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
-import { HandProfileReceiver } from './hand-profile-control.ts';
+import { HandProfileReceiver, type HandProfileAck, type HandProfileEnvelope } from './hand-profile-control.ts';
+import { HandCorrectionLoader } from './hand-correction-loader.ts';
 import { previewHandScope, subscribeHandProfile } from './hand-profile-preview.ts';
 import { HandFrameIngress, handSourcePolicy } from './hand-source.ts';
 import { disposeObject } from './dispose-object.ts';
@@ -201,6 +202,9 @@ export class Runtime {
   private readonly xrPanel: VirtualPanel;
   private readonly xrHands = new XrHands();
   private readonly handIngress: HandFrameIngress;
+  private correctionLoader: HandCorrectionLoader | null = null;
+  private correctionConfiguration = '';
+  private correctionReported = '';
   private handProfileReceiver: HandProfileReceiver | null = null;
   private meshClient: HandMeshClient | null = null;
   get handMeshStatus(): string { return this.meshClient?.status ?? 'None'; }
@@ -337,7 +341,19 @@ export class Runtime {
       this.handIngress.ready = false; this.showHandProblem('Rebuild the host and relaunch to use Hands adjustments.', true); return;
     }
     const runId = this.host?.handProfileRunId ?? scope?.runId;
-    const apply = (p: HandProfile, geometryChanged: boolean) => {
+    const panel = launchParameters(new URLSearchParams(globalThis.location?.search ?? '')).get('app-panel');
+    let correctionOrigin = globalThis.location?.origin ?? '';
+    try { if (panel) correctionOrigin = new URL(panel).origin; } catch { /* Invalid metadata cannot supply a loader origin. */ }
+    this.correctionLoader = new HandCorrectionLoader(correctionOrigin);
+    const apply = (p: HandProfile, geometryChanged: boolean, envelope?: HandProfileEnvelope) => {
+      if (envelope?.correction !== undefined) {
+        const signature = JSON.stringify(envelope.correction);
+        if (signature !== this.correctionConfiguration) {
+          this.handIngress.configureCorrection(this.correctionLoader?.module ?? null, envelope.correction?.settings, undefined, envelope.correction?.settingsVersion);
+          this.handIngress.providerIdentity = envelope.correction?.provider ?? null;
+          this.correctionConfiguration = signature;
+        }
+      }
       if (geometryChanged) {
         this.meshClient?.invalidate(); this.handsObject.updateMeshes([], this.view.panel);
         this.pointer?.reset(); this.currentHands = []; this.sceneHands = [];
@@ -350,7 +366,12 @@ export class Runtime {
     if (runId) {
       this.handIngress.ready = false;
       this.handProfileReceiver = new HandProfileReceiver(runId, apply, e => {
-        this.channel?.ackHandProfile(e); this.handProfileTransport?.ack(e);
+        const ack = this.correctionAck(e);
+        this.channel?.ackHandProfile(ack); this.handProfileTransport?.ack(ack);
+      }, e => {
+        // Initial profile is safe to use while optional module preparation is pending.
+        if (!this.handProfileReceiver?.applied) apply(e.profile, false);
+        return this.correctionLoader!.load(e.correction ?? null);
       });
       this.channel?.onHandProfile(value => this.handProfileReceiver?.receive(value));
       if (scope) this.handProfileTransport = subscribeHandProfile(scope.endpoint, value => this.handProfileReceiver?.receive(value));
@@ -358,6 +379,21 @@ export class Runtime {
       try { apply(handProfile(this.host?.handProfileJson ? JSON.parse(this.host.handProfileJson) : g.__APP_HAND_PROFILE__), false); }
       catch (error) { this.handIngress.ready = false; this.showHandProblem(`Hands profile: ${(error as Error).message}`, true); }
     }
+  }
+
+  private correctionAck(ack: HandProfileAck): HandProfileAck {
+    const envelope = this.handProfileReceiver?.applied;
+    if (!envelope?.correction) return ack;
+    const state = this.handIngress.correctionState, problem = this.correctionLoader?.problem;
+    return { ...ack, correction: { version: 1, key: envelope.correction.key, generation: envelope.sequence,
+      state: problem ? 'failed' : state.state === 'off' ? 'ready' : state.state, reason: problem || state.reason } };
+  }
+  private reportCorrection(): void {
+    const e = this.handProfileReceiver?.applied;
+    if (!e?.correction) return;
+    const ack = this.correctionAck({ runId: e.runId, sequence: e.sequence, revision: e.revision }), signature = JSON.stringify(ack);
+    if (signature === this.correctionReported) return;
+    this.correctionReported = signature; this.channel?.ackHandProfile(ack); this.handProfileTransport?.ack(ack);
   }
 
   /** true: the page shows two eyes side by side in 3D (or a headset session runs); false: one view in 2D. Can change at run time (onView). */
@@ -661,6 +697,7 @@ export class Runtime {
     // Headset joints are already predicted to the frame's display time by the headset.
     const handSampleMs = xr ? now : now + this.displayLatencyMs;
     this.currentHands = this.handIngress.sample(handSampleMs);
+    this.reportCorrection();
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);
     this.returnControl?.attach(scene, this.view.panel, this.visibleDisplay(), isOrthographicCamera(camera) ? 'orthographic' : 'perspective');
@@ -887,6 +924,7 @@ export class Runtime {
     this.iconStage = null;
     this.handProfileReceiver?.close(); this.handProfileTransport?.close();
     this.meshClient?.close(); this.handsObject.disposeMeshes();
+    this.correctionLoader?.close();
     this.handIngress.close();
     this.pointer?.reset();
     this.currentHands = []; this.sceneHands = [];

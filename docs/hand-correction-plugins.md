@@ -1,15 +1,17 @@
-# Hand skeleton correction: declaration and contract
+# Hand skeleton correction
 
-This is the **first slice only**: metadata parsing, passive catalog discovery, checked static module closure and
-an immutable runtime capture contract. Installing a declaration does not enable correction. No module is loaded,
-no preset/settings UI is added, and existing hand input, recording, mesh and build behavior remains unchanged.
+Hands → Mesh offers an independent correction layer before mesh, using the existing layer picker, on/off,
+remove, declared settings and Retry controls. Off is the default. Presets save correction independently of
+source/adjustments/mesh; committed changes reach only compatible live consumers of that preset. Opening the
+page or discovering/installing a declaration never enables correction or starts capture. Apps and Hands share
+the same ingress and sampling policies. Existing raw recordings and portable build behavior remain unchanged.
 
 ## Approved execution and temporal ownership
 
-The approved later pipeline runs a trusted synchronous TypeScript-authored module at shared hand ingress,
+The live pipeline runs a trusted synchronous TypeScript-authored module at shared hand ingress,
 before user wrist-relative size/offset and SDK input. A **soft 2 ms** callback-plus-validation allowance leads to
 latched bypass to current raw input on returned overruns/failures. It cannot interrupt an infinite loop, module
-evaluation or other same-thread hang. The exported allowance constant is not active runtime enforcement.
+evaluation or other same-thread hang. The core enforces the returned soft allowance; it is not a hard deadline.
 
 A module declares `filteringPolicy`, never a user smoothing option:
 
@@ -29,7 +31,7 @@ safe reset, once, without rerunning process or manufacturing additional gesture 
 
 **Required follow-up:** the independently developed `@app/runtime/hand-refiner` / `refineHandStep` currently
 returns corrected capture-time joints, provenance and residuals only. A temporal adapter supplying smoothing,
-constraint-preserving display prediction, sample validation and reset/evidence/budget tests is still required.
+constraint-preserving display prediction and module-specific temporal evidence is still required for owns-smoothing.
 It must not be advertised as supplied by capture-only refinement. The **Experimental refiner** adapter
 truthfully declares `pre-filter`, not plugin-owned prediction. It is not enabled by default or a quality claim.
 `handCorrectionModules()` lists lazy metadata/factories. `registerHandCorrection({owner,id,label,filteringPolicy,load})`
@@ -62,7 +64,8 @@ The qualified catalog owner plus local ID identifies the correction, for example
 `workspace:example/anatomy`. Labels are not identities. Disabled, ambiguous, malformed, missing and unsafe
 modules do not win by directory order or borrow another owner's module. Availability means declaration/closure
 checked, **not runtime ready**, selected in a preset or active. `discoverHandCorrectionPlugins` and
-`handCorrectionRegistry` are server-side passive APIs; they are not mounted as new UI or routes here.
+`handCorrectionRegistry` remain server-side passive APIs. The live catalog adds explicit lazy core registrations,
+including Experimental refiner. A module exports its `HandCorrectionModule` as the ES-module default export.
 
 Settings reuse the existing mesh **data** schema only: at most eight boolean, finite bounded number or select
 fields with valid defaults, 1–16 unique select choices, and at most 2 KiB of supplied values. Unknown keys,
@@ -79,15 +82,20 @@ in an ambient package tree. Existing contained-file checks reject symlinks/junct
 
 `checkCorrectionModuleClosure(root, entry, expectedHash?)` returns a sorted relative file inventory with sizes,
 SHA-256 hashes and a closure hash binding the entry and inventory. Rechecking against an expected hash refuses
-changed dependencies. A future snapshot builder must recheck before copying/activation; discovery is not an
+changed dependencies. Live activation rechecks before and after copying the closure, bundles only those checked
+owned bytes into a bounded immutable working artifact, and serves a run-scoped content-hashed descriptor.
+The consumer verifies its hash and imports a document-origin blob; no ambient dependency, arbitrary URL or raw
+source path is imported. Local native/dev consumers fetch only from their launch-bound panel origin. Retired
+runs cannot fetch artifacts; late preparation cannot reactivate a replaced configuration. Async preparation has
+a three-second allowance, without pretending to interrupt synchronous evaluation. Discovery alone is not an
 authorization to execute a stale source path. These are consistency checks for **trusted code**, not a sandbox
 against malicious code, global APIs, same-user writers or arbitrary side effects. Nothing installs, downloads,
 executes or writes user state during discovery.
 
 ## Runtime contract
 
-Import types/helpers from `@app/runtime/hand-correction`. This dependency-free entry is not imported into the
-live ingress path by this slice.
+Import types/helpers from `@app/runtime/hand-correction`; lazy registration is available through
+`@app/runtime/hand-correction-modules`. Module factories and settings are checked before active configuration.
 
 - `CorrectionCaptureInput`: version 1, provider identity, consumer epoch, source sequence, ingress/geometry/
   configuration generations, original provider capture/publication clocks, mapped capture and arrival times,
@@ -96,8 +104,8 @@ live ingress path by this slice.
   stays null. Original native optional fields/flags remain in the provider packet outside this editable skeleton
   contract; correction output cannot overwrite them.
 - `correctionCaptureInput(value)`: validates, owns copies and deeply freezes input. It does not perform live
-  sequence/epoch admission, source freshness, hand score gating or history management; those remain required
-  integration work at ingress. Zero-score joints can have finite coordinates, but cannot claim current support.
+  sequence/epoch admission, source freshness, hand score gating or history management itself; shared ingress
+  owns those checks. Zero-score joints can have finite coordinates, but cannot claim current support.
 - `CorrectionCaptureOutput`: matching token and same hand order/identities/count, 21 corrected joints preserving
   the capture wrist, and 21 joint provenance entries. It cannot return scores, gesture decisions or native fields.
 - `correctionCaptureOutput(input, value)`: validates/copies/freezes capture results, checks identity/token/wrist,
@@ -116,8 +124,9 @@ live ingress path by this slice.
 - `HandCorrectionModule.create({version:1, settingsVersion, settings})` returns a synchronous instance with
   `process(capture)`, `sample({token,samplePageMs})`, `reset(context)` and `dispose()`. `process` owns capture
   correction/smoothing; `sample` owns constraint-preserving prediction and returns its target sample time
-  separately from source/capture identity. Repeated sampling cannot refresh evidence. Runtime call scheduling,
-  output sample validation, soft-budget enforcement, latched bypass and safe no-click mode resets are later work.
+  separately from source/capture identity in owns-smoothing mode. Pre-filter never invokes module.sample.
+  Repeated sampling cannot refresh evidence. Runtime scheduling, sample validation, returned soft-budget checks,
+  latched bypass and safe no-click resets are shared by Hands and apps.
 
 The shared ingress now owns source/epoch/clock/hand-identity, geometry/configuration, failure and Stop
 reset fences. It admits a capture once, deeply freezes its provider skeleton/evidence, and runs one callback
@@ -139,4 +148,13 @@ raw recording format or mesh protocol is changed by publishing this contract.
 node --test packages/runtime/test/hand-correction-contract.test.ts packages/control-panel/test/hand-correction-plugins.test.ts packages/control-panel/test/hand-mesh-plugins.test.ts
 ```
 
-Fixtures use fake modules and isolated files; no camera, refiner, model, server or application starts.
+Contract/catalog fixtures are passive. Ingress/loader and isolated local API/browser fixtures additionally cover
+live composition without devices or private sources; the explicit adapter fixture runs the experimental refiner.
+
+## Live-only boundary
+
+Recording/replay of corrected frames and frozen correction snapshots in Desktop/headset packages, source exports
+and web publications remain later slices. Existing raw packets/readers are untouched and retained replay is
+correction-off. Portable output contains no live correction descriptor, author path or credential. Rebuilds do
+not promise correction in those outputs. The full refiner temporal adapter, broad performance/physical-quality
+acceptance and unrelated production mesh validity-limit drift also remain separate work.

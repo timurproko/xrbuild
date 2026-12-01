@@ -21,24 +21,28 @@ export class HandCorrectionStage {
   private token: CorrectionToken = { provider: 'unstarted', epoch: 'unstarted', sequence: 0, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 0 };
   private readonly boundary: () => void;
   private readonly now: () => number;
-  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now()) {
+  constructor(privateModule: HandCorrectionModule, settings: Readonly<Record<string, boolean | number | string>>, boundary: () => void, now = () => performance.now(), settingsVersion = 1) {
     this.boundary = boundary; this.now = now;
     this.policy = correctionFilteringPolicy(privateModule.filteringPolicy);
-    try { this.instance = privateModule.create({ version: 1, settingsVersion: 1, settings: Object.freeze({ ...settings }) }); }
+    try {
+      const instance = privateModule.create({ version: 1, settingsVersion, settings: Object.freeze({ ...settings }) });
+      if (!instance || ['process', 'sample', 'reset', 'dispose'].some(k => typeof instance[k as keyof HandCorrectionInstance] !== 'function')) throw new Error('Invalid synchronous correction instance');
+      this.instance = instance;
+    }
     catch { this.state = { state: 'failed', reason: 'Correction could not start', failures: 3 }; }
   }
   get captureInput() { return this.input; }
   /** False means duplicate/retired capture; null means current raw fallback. */
-  process(frame: HandsMessage, capturePageMs: number, context: CorrectionContext, generation: number, configuration: number): HandsMessage | false {
+  process(frame: HandsMessage, capturePageMs: number, context: CorrectionContext, generation: number, configuration: number, geometryGeneration = generation): HandsMessage | false {
     if (this.owner && this.owner !== context.provider) this.reset('source');
     else if (this.epoch && this.epoch !== context.epoch) this.reset('epoch');
     this.owner = context.provider; this.epoch = context.epoch;
     const seq = context.sequence ?? this.sequence + 1;
     if (!Number.isSafeInteger(seq) || seq < 0 || !Number.isFinite(capturePageMs)) return false;
-    if (seq <= this.sequence) return false;
+    if (seq <= this.sequence || capturePageMs === this.capture) return false;
     if (capturePageMs < this.capture) { this.reset('clock'); return false; }
     this.sequence = seq; this.capture = capturePageMs;
-    this.token = { provider: context.provider, epoch: context.epoch, sequence: seq, ingressGeneration: generation, geometryGeneration: generation, configurationGeneration: configuration };
+    this.token = { provider: context.provider, epoch: context.epoch, sequence: seq, ingressGeneration: generation, geometryGeneration, configurationGeneration: configuration };
     const present = new Map(frame.hands.map(h => [h.id, h.handedness]));
     for (const [id, side] of this.sides) if (!present.has(id) || present.get(id) !== side) {
       this.references.delete(id); this.invokeReset('identity', id);
@@ -106,14 +110,13 @@ export class HandCorrectionStage {
   }
   private invokeReset(reason: CorrectionReset['reason'], handId?: number): void {
     try { this.instance?.reset({ reason, token: this.token, ...(handId === undefined ? {} : { handId }) }); }
-    catch { this.failures = 3; this.retire(); }
+    catch { this.failures = 3; this.output = null; this.retire(); this.state = { state: 'failed', reason: 'Correction reset failed; using raw skeleton', failures: 3 }; }
   }
   reset(reason: CorrectionReset['reason'] = 'epoch'): void {
     this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
     this.owner = ''; this.epoch = '';
     if (reason === 'epoch' || reason === 'source' || reason === 'configuration' || reason === 'stop') {
-      this.failures = 0;
-      if (this.instance) this.state = { state: 'off', reason: '', failures: 0 };
+      if (this.instance) { this.failures = 0; this.state = { state: 'off', reason: '', failures: 0 }; }
     }
   }
   private retire(): void { const instance = this.instance; this.instance = null; try { instance?.dispose(); } catch { this.failures = 3; } }

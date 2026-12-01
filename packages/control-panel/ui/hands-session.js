@@ -100,12 +100,16 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
       while (s.nextProfile && !s.retired && current === s) {
         const expected = s.nextProfile; s.nextProfile = null;
         if (expected.sequence > s.profileSequence) {
-          const applied = await view.setProfile(expected.profile, { isCurrent: () => !s.retired && current === s && (!s.nextProfile || s.nextProfile.sequence <= expected.sequence) });
+          const applied = await view.setProfile(expected.profile, { isCurrent: () => !s.retired && current === s && (!s.nextProfile || s.nextProfile.sequence <= expected.sequence), correction: expected.correction });
           if (s.retired || current !== s) return false;
           if (!applied) { if (s.nextProfile) continue; return false; }
           s.profileSequence = expected.sequence;
         }
-        if (expected.sequence === s.profileSequence) await request('/ack', { sessionId: s.sessionId, profile: expected });
+        if (expected.sequence === s.profileSequence) {
+          const state = view.correctionState ?? { state: 'failed', reason: 'Rebuild the SDK to use correction' };
+          const profile = expected.correction ? { ...expected, correction: { version: 1, key: expected.correction.key, generation: expected.sequence, state: state.state, reason: state.reason ?? '' } } : expected;
+          await request('/ack', { sessionId: s.sessionId, profile });
+        }
       }
       return !s.retired && s.profileSequence >= 0;
     })().finally(() => { s.profileWork = null; });

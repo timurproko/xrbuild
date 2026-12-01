@@ -23,11 +23,11 @@
 
 ## 4. Existing-style correction selection and checked live delivery apply the same preset configuration to Hands and managed apps
 
-- [ ] 4.1 Add independent per-preset Off/default, identity, enabled and schema-versioned settings through existing revision-safe atomic writers; targeted state tests cover missing defaults, unknown-field preservation, duplicate/reset, retained missing selections and same-field conflicts.
-- [ ] 4.2 Build bounded checked content-addressed working artifacts and run-scoped same-origin loading for selected modules, including the experimental registration; targeted loader tests refuse changed hashes/unsafe paths, avoid unselected evaluation and fence late preparation/disposal without source-path leakage.
-- [ ] 4.3 Extend existing run/session configuration and acknowledgement/status payloads, not message kinds, with correction configuration and frame-boundary application; targeted delivery tests cover own-preset routing, Launcher inheritance, older consumers, stale acknowledgements, retry and no idle capture/module starts.
-- [ ] 4.4 Reuse the current layer picker/card, on/off/remove, declared setting controls and inline status/Retry before mesh; targeted browser fixtures cover Off, experimental label, quiet autosave, conflict recovery and no new control/message/option types.
-- [ ] 4.5 Update docs/hands.md and docs/hand-correction-plugins.md for live app/Hands support and explicit replay/distribution exclusions; targeted boundary tests assert retained raw recording/replay behavior and no live correction descriptors or paths in portable output.
+- [x] 4.1 Add independent per-preset Off/default, identity, enabled and schema-versioned settings through existing revision-safe atomic writers; targeted state tests cover missing defaults, unknown-field preservation, duplicate/reset, retained missing selections and same-field conflicts.
+- [x] 4.2 Build bounded checked content-addressed working artifacts and run-scoped same-origin loading for selected modules, including the experimental registration; targeted loader tests refuse changed hashes/unsafe paths, avoid unselected evaluation and fence late preparation/disposal without source-path leakage.
+- [x] 4.3 Extend existing run/session configuration and acknowledgement/status payloads, not message kinds, with correction configuration and frame-boundary application; targeted delivery tests cover own-preset routing, Launcher inheritance, older consumers, stale acknowledgements, retry and no idle capture/module starts.
+- [x] 4.4 Reuse the current layer picker/card, on/off/remove, declared setting controls and inline status/Retry before mesh; targeted browser fixtures cover Off, experimental label, quiet autosave, conflict recovery and no new control/message/option types.
+- [x] 4.5 Update docs/hands.md and docs/hand-correction-plugins.md for live app/Hands support and explicit replay/distribution exclusions; targeted boundary tests assert retained raw recording/replay behavior and no live correction descriptors or paths in portable output.
 
 ## 5. Hands offers a faint paired raw skeleton through its existing Display checkbox without changing interaction or mesh
 
