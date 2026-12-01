@@ -18,6 +18,8 @@
 using nlohmann::json;
 namespace {
 constexpr uint32_t magic = 0x314d5258, maxPacket = 2 * 1024 * 1024;
+// Compatibility for older clients only. Standard runtime clients send their shared policy explicitly.
+constexpr uint64_t legacySourceAgeMs = 100, maxSourceAgeMs = 2000;
 std::wstring wide(const std::string& s) {
   const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), int(s.size()), nullptr, 0);
   if (!n && !s.empty()) throw std::runtime_error("Invalid mesh path");
@@ -59,6 +61,7 @@ std::vector<char> packet(const json& j) { auto s = j.dump(); if (s.size() > 1638
 bool safeInteger(const json& v) { return v.is_number_integer() && v.get<double>() >= 0 && v.get<double>() <= 9007199254740991.; }
 bool validFrame(const json& f) {
   if (!f.is_object() || f.value("type", "") != "frame" || !safeInteger(f.at("sequence")) || !safeInteger(f.at("revision")) || !f.at("sentMs").is_number() || !f.at("sampleMs").is_number() || !f.at("hands").is_array() || f["hands"].size() > 2) return false;
+  if (f.contains("maxAgeMs") && (!safeInteger(f["maxAgeMs"]) || f["maxAgeMs"].get<double>() < legacySourceAgeMs || f["maxAgeMs"].get<double>() > maxSourceAgeMs)) return false;
   std::vector<int64_t> ids;
   for (const auto& hand : f["hands"]) {
     if (!safeInteger(hand.at("id"))) return false;
@@ -175,6 +178,7 @@ struct PackagedMesh::Impl {
   std::string token, runId, epoch, phase = "Stopped", reason;
   std::vector<char> result;
   uint64_t lastRequest = 0, started = 0, dispatched = 0, deliveredAt = 0;
+  uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
   bool executing = false, connected = false, ready = false;
   bool modern() const noexcept { return metadata.protocol == 2; }
@@ -222,7 +226,7 @@ struct PackagedMesh::Impl {
           executing = false;
           // A replaced consumer can leave one old processor request in flight. Drain it,
           // but never attribute its geometry or drawing evidence to the replacement epoch.
-          if (frame.value("epoch", "") == epoch && GetTickCount64() - dispatched <= 100) result = std::move(bytes);
+          if (frame.value("epoch", "") == epoch && GetTickCount64() - dispatched <= executingMaxAgeMs) result = std::move(bytes);
           cv.notify_all();
         } else throw std::runtime_error("Mesh processor failed or sent invalid output");
       }
@@ -230,7 +234,7 @@ struct PackagedMesh::Impl {
     if (running) fail("Mesh processor exited");
   }
   void reply(SOCKET s, int code, const std::string& body, const std::string& origin, const std::string& extra = "") {
-    const auto header = "HTTP/1.1 " + std::to_string(code) + " OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: " + std::to_string(body.size()) + "\r\nAccess-Control-Allow-Origin: " + origin + "\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: authorization, content-type\r\nAccess-Control-Expose-Headers: x-xrb-mesh-state, x-xrb-mesh-status\r\n" + extra + "\r\n";
+    const auto header = "HTTP/1.1 " + std::to_string(code) + " OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: " + std::to_string(body.size()) + "\r\nAccess-Control-Allow-Origin: " + origin + "\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: authorization, content-type\r\nAccess-Control-Expose-Headers: x-app-mesh-state, x-app-mesh-status, x-xrb-mesh-state, x-xrb-mesh-status\r\n" + extra + "\r\n";
     socketWrite(s, header.data(), header.size()); socketWrite(s, body.data(), body.size());
   }
   void serve(SOCKET s) {
@@ -268,19 +272,26 @@ struct PackagedMesh::Impl {
     if (!validFrame(request) || !connected || request.value("epoch", "") != epoch || !request.contains("hands") || !request["hands"].is_array() || request["hands"].size() > 2 || request.value("sequence", -1LL) <= sequence
       || modern() && (request.value("version", 0) != 2 || request.value("runId", "") != runId || request.value("settingsGeneration", 0) != 1)) { reply(s, 400, "", origin); return; }
     sequence = request["sequence"].get<int64_t>(); lastRequest = GetTickCount64();
-    const bool drawing = ready && !request["hands"].empty() && deliveredAt && GetTickCount64() - deliveredAt <= 100 && request.value("drawingGeneration", json()) == 1;
+    const auto allowanceMs = request.contains("maxAgeMs") ? request["maxAgeMs"].get<uint64_t>() : legacySourceAgeMs;
+    const auto drawingSourceAt = deliveredAt, drawingAllowanceMs = std::min(allowanceMs, deliveredMaxAgeMs);
+    const bool drawingRequested = ready && !request["hands"].empty() && drawingSourceAt && request.value("drawingGeneration", json()) == 1;
     result.clear();
     if (ready && !executing && !request["hands"].empty()) {
       frame = request; frame.erase("drawingStatus"); frame.erase("drawingGeneration"); frame.erase("maxAgeMs");
       if (!metadata.observations) for (auto& hand : frame["hands"]) hand.erase("observations");
-      executing = true; dispatched = GetTickCount64(); lock.unlock();
+      executing = true; executingMaxAgeMs = allowanceMs; dispatched = GetTickCount64(); lock.unlock();
       const bool sent = sendPacket(frame); lock.lock();
       if (!sent) { lock.unlock(); fail("Mesh processor unavailable"); lock.lock(); }
-      cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return !running || !executing; });
+      cv.wait_for(lock, std::chrono::milliseconds(allowanceMs), [&] { return !running || !executing; });
     }
     const auto outputBytes = std::move(result); result.clear();
-    if (!outputBytes.empty()) deliveredAt = GetTickCount64();
-    const auto extra = "x-xrb-mesh-state: " + state(drawing).dump() + "\r\nx-xrb-mesh-status: " + (ready ? "Skeleton fallback: mesh not current" : reason.empty() ? "Preparing" : "Skeleton fallback: " + reason) + "\r\nContent-Type: application/octet-stream\r\n";
+    if (!outputBytes.empty()) { deliveredAt = dispatched; deliveredMaxAgeMs = executingMaxAgeMs; }
+    const bool drawing = drawingRequested && GetTickCount64() - drawingSourceAt <= drawingAllowanceMs;
+    const auto stateJson = state(drawing).dump();
+    const auto status = ready ? std::string("Skeleton fallback: mesh not current") : reason.empty() ? "Preparing" : "Skeleton fallback: " + reason;
+    // Current standalone runtimes use neutral headers; retain legacy aliases for older packaged clients.
+    const auto extra = "x-app-mesh-state: " + stateJson + "\r\nx-app-mesh-status: " + status
+      + "\r\nx-xrb-mesh-state: " + stateJson + "\r\nx-xrb-mesh-status: " + status + "\r\nContent-Type: application/octet-stream\r\n";
     lock.unlock(); reply(s, outputBytes.empty() ? 204 : 200, std::string(outputBytes.begin(), outputBytes.end()), origin, extra);
   }
   void serverLoop(SOCKET socket) noexcept {

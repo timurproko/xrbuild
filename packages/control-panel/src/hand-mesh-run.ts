@@ -135,6 +135,11 @@ export class HandMeshRun {
     }
     this.kickControl();
   }
+  /** An unrelated profile/drawing edit retains this exact desired mesh configuration and generation. */
+  bindRevision(revision: string): void {
+    if (this.closed || !this.desired) return;
+    this.desired.savedRevision = revision; this.data.savedRevision = revision;
+  }
   retry(): void { const d = this.desired; if (d) this.configure(d.plugin, d.values, d.savedRevision, true); }
   /** An unavailable saved choice must not leave old mesh masquerading as the new selection. */
   unavailable(savedRevision: string, reason = 'Selected mesh plugin is unavailable'): void {

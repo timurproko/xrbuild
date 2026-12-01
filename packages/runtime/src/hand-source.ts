@@ -1,5 +1,7 @@
 import { launchParameters } from './launch-parameters.ts';
-import { HandInput } from './hands.ts';
+import { HandInput, type Hand } from './hands.ts';
+import { HandCorrectionStage, type CorrectionContext, type CorrectionState } from './hand-correction-stage.ts';
+import type { HandCorrectionModule, CorrectionReset } from './hand-correction.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
 import { ALL_CAPABILITIES, type Vec3, type HandCapabilities, type HandsMessage } from './protocol.ts';
 
@@ -30,16 +32,82 @@ export class HandFrameIngress {
   profile: HandProfile = handProfile();
   ready = true;
   private closed = false;
+  private correction: HandCorrectionStage | null = null;
+  private configuration = 0;
+  private epoch = 0;
+  private geometry = 0;
+  private resettingInput = false;
+  private readonly stopRetirement: () => void;
+  onReset: (() => void) | null = null;
+  providerIdentity: string | null = null;
+  get correctionState(): CorrectionState { return this.correction?.state ?? { state: 'off', reason: '', failures: 0 }; }
+  get correctionStage() { return this.correction; }
+  configureCorrection(module: HandCorrectionModule | null, settings: Readonly<Record<string, boolean | number | string>> = {}, now?: () => number, settingsVersion = 1): void {
+    if (this.closed || !module && !this.correction) return;
+    this.correction?.close(); this.correction = null; this.configuration++;
+    this.boundary();
+    if (module) this.correction = new HandCorrectionStage(module, settings, () => this.boundary(), now, settingsVersion, id => this.input.hasIdentity(id), at => { this.input.sample(at); });
+  }
+  private resetInput(now: number): void {
+    const previous = this.resettingInput; this.resettingInput = true;
+    try { this.input.reset(now); } finally { this.resettingInput = previous; }
+  }
+  private boundary(): void { this.onReset?.(); this.generation++; this.resetInput(performance.now()); this.capabilities = ALL_CAPABILITIES; }
   private readonly input: HandInput;
   readonly policy: HandSourcePolicy;
-  constructor(input: HandInput, policy: HandSourcePolicy) { this.input = input; this.policy = policy; }
-  push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation): boolean {
+  constructor(input: HandInput, policy: HandSourcePolicy) {
+    this.input = input; this.policy = policy;
+    this.stopRetirement = input.on(event => {
+      if (event.type === 'lost' && !this.resettingInput && this.correction?.retireIdentity(event.hand.id)) {
+        this.onReset?.(); this.generation++;
+      }
+    });
+  }
+  push(source: 'native' | 'webxr', frame: HandsMessage, capturePageMs: number, generation = this.generation, context?: CorrectionContext): boolean {
     if (this.closed || !this.ready || source !== this.policy || generation !== this.generation) return false;
-    const prepared = prepareHandFrame(frame, this.profile);
+    // Off deliberately remains the original path: no correction capture copy or callback.
+    let effective = frame;
+    if (this.correction) {
+      const processed = this.correction.process(frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
+      if (processed === false) return false;
+      effective = processed;
+    }
+    const prepared = prepareHandFrame(effective, this.profile);
     this.capabilities = prepared.capabilities ?? ALL_CAPABILITIES;
-    this.input.push(prepared, capturePageMs);
+    const corrected = this.correction?.output;
+    if (corrected) this.input.push(prepared, capturePageMs, { policy: this.correction!.policy,
+      held: new Map(corrected.hands.map(h => [h.id, h.provenance.map(p => p.kind === 'held')])) });
+    else this.input.push(prepared, capturePageMs);
     return true;
   }
-  reset(now = performance.now()): void { this.generation++; this.input.reset(now); this.capabilities = ALL_CAPABILITIES; }
-  close(now = performance.now()): void { this.closed = true; this.reset(now); }
+  /** Only the current accepted pair; original provider coordinates stay distinct from SDK rawKeypoints. */
+  comparison(samplePageMs = performance.now()) {
+    const stage = this.correction, input = stage?.captureInput, output = stage?.output;
+    if (!input || !output || !stage?.raw || !this.input.hasCapture(input.capturePageMs, samplePageMs)) return null;
+    const rawAdjusted = prepareHandFrame(stage.raw, this.profile), correctedAdjusted = prepareHandFrame(stage.poseFrame(output.hands), this.profile);
+    const points = (values: readonly Vec3[]) => Object.freeze(values.map(p => Object.freeze([...p] as Vec3)));
+    return Object.freeze({ token: input.token, capturePageMs: input.capturePageMs, hands: Object.freeze(input.hands.map((h, i) => Object.freeze({
+      id: h.id, handedness: h.handedness, providerKeypoints: h.keypoints, correctedKeypoints: output.hands[i].keypoints,
+      rawAdjustedKeypoints: points(rawAdjusted.hands[i].keypoints), correctedAdjustedKeypoints: points(correctedAdjusted.hands[i].keypoints),
+      provenance: output.hands[i].provenance,
+    }))) });
+  }
+  sample(samplePageMs: number): Hand[] {
+    const hands = this.input.sample(samplePageMs), stage = this.correction;
+    if (!stage?.output || stage.policy !== 'owns-smoothing' || !hands.length) return hands;
+    const sampled = stage.sample(samplePageMs);
+    if (!sampled) {
+      if (stage.raw && stage.captureInput) this.input.push(prepareHandFrame(stage.raw, this.profile), stage.captureInput.capturePageMs);
+      return this.input.sample(samplePageMs);
+    }
+    const prepared = prepareHandFrame(sampled, this.profile);
+    return hands.map(h => {
+      const keypoints = prepared.hands.find(w => w.id === h.id)?.keypoints;
+      if (!keypoints) return h;
+      const a = keypoints[4], b = keypoints[8];
+      return { ...h, keypoints, tip: b, pinchPoint: a.map((v, i) => (v + b[i]) / 2) as Vec3 };
+    });
+  }
+  reset(now = performance.now(), reason: CorrectionReset['reason'] = 'epoch'): void { this.epoch++; if (reason === 'geometry') this.geometry++; this.correction?.reset(reason); this.onReset?.(); this.generation++; this.resetInput(now); this.capabilities = ALL_CAPABILITIES; }
+  close(now = performance.now()): void { this.stopRetirement(); this.closed = true; this.correction?.close(); this.correction = null; this.reset(now, 'stop'); }
 }

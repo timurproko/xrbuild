@@ -70,10 +70,10 @@ Only Hands sessions, panel-managed desktop Hand runs and hosted offline Hand pac
 - **AND** the package uses only its frozen selection and package-relative runtime, without installation or following later preset edits
 
 ### Requirement: Bounded fresh geometry only
-The path SHALL hold at most one frame in flight and one newest pending frame. Results SHALL pass finite-value, size, index and identity checks. Compensated mesh SHALL have a finite source-age bound of at most 100 ms and pass a current-pose residual check after compensation. Retired epochs/revisions, changed identity, empty/no-hand input and disposal SHALL invalidate mesh immediately. Negotiated configuration generations SHALL fence results and cached topology.
+The path SHALL hold at most one frame in flight and one newest pending frame. Results SHALL pass finite-value, size, index and identity checks. Compensated mesh SHALL obey one shared 500-ms hard source-age and 20-mm hard residual policy, with bounded hysteresis. Retired epochs/revisions, changed identity, empty/no-hand input and disposal SHALL invalidate mesh immediately. Negotiated configuration generations SHALL fence results and cached topology.
 
 #### Scenario: Late or malformed result
-- **WHEN** a result exceeds its compensated source-age bound, is oversized or invalid, or belongs to another pose epoch
+- **WHEN** a result exceeds the shared hard source-age bound, is oversized or invalid, or belongs to another pose epoch
 - **THEN** it is discarded, skeleton visibility remains governed by appearance settings and status identifies the unavailable mesh
 
 #### Scenario: Retired configuration
@@ -85,11 +85,11 @@ The path SHALL hold at most one frame in flight and one newest pending frame. Re
 - **THEN** raw displacement alone does not discard it and the surface follows the current wrist every render frame
 
 #### Scenario: Unsafe articulation or degenerate anchor
-- **WHEN** the source-to-current anchor cannot be established safely or the post-compensation joint residual exceeds the bounded tolerance
+- **WHEN** the source-to-current anchor cannot be established safely or the post-compensation joint residual exceeds the shared hard tolerance
 - **THEN** mesh is not drawn rather than displaying detached skin, inventing observation confidence or changing skeleton joints
 
 #### Scenario: Paused processor or page
-- **WHEN** no replacement result arrives within the source-age bound
+- **WHEN** no replacement result arrives within the hard source-age bound
 - **THEN** previous geometry and drawing-generation evidence expire without refreshing age from render or dispatch activity
 
 ### Requirement: Standard SDK mesh drawing
@@ -202,11 +202,11 @@ Between processor results standard mesh drawing SHALL re-anchor the last valid s
 
 #### Scenario: Same source in Hands and managed app
 - **WHEN** both consumers process equivalent final poses, profile generations and delayed results
-- **THEN** they use the same compensation and validity policy rather than diverging viewport-specific mesh logic
+- **THEN** they use the same runtime-owned retention, compensation, hysteresis and validity policy without viewport-specific overrides
 
 #### Scenario: Delayed motion acceptance
 - **WHEN** an isolated realistic-latency processor is exercised with still, normal and fast translation/rotation plus articulation fixtures
-- **THEN** before/after reporting includes mesh-unavailable render fraction, visible source-age percentiles, render cadence and residuals, with a fast-motion target well below five percent unavailability and any visual attachment limitations stated honestly
+- **THEN** before/after reporting includes mesh-unavailable render fraction split by age and residual, processor omissions distinguished from client drops, visible source-age and residual percentiles, render cadence, a fast-motion target well below five percent unavailability, and honest visual attachment limitations
 
 ### Requirement: Layer card prerequisite state
 
@@ -237,12 +237,15 @@ A setup plan SHALL be able to name one local file the person must choose, by lab
 - **THEN** the person chooses it in the Install dialog, no command is needed, and no copy remains after the install
 
 ### Requirement: Per-hand held mesh between results
-
-The SDK mesh client SHALL keep each hand's latest valid surface with the pose it was fitted for and draw it, compensated to the current skeleton every render, until that source sample passes the source-age bound or the residual check fails. A valid result that omits a hand SHALL NOT clear that hand's surface, and cached topology SHALL stay per hand. A failed or malformed exchange, a retired configuration or revision, or hands leaving SHALL still clear it at once.
+The SDK mesh client SHALL keep each hand's latest valid surface with its source pose and compensate it to the current skeleton every render within the shared hard age and residual bounds. A valid result omitting a hand SHALL NOT itself clear that hand's surface or cached topology. A failed or malformed exchange, retired configuration or revision, wrong identity, unsafe anchor, coasting/lost hand or disposal SHALL clear related retained geometry and hysteresis immediately.
 
 #### Scenario: Processor skips repeated samples
 - **WHEN** a processor answers renders that repeat the same provider sample with no mesh for a hand
-- **THEN** the hand keeps its mesh following the current wrist without flicker, and it expires on its source age rather than on render activity
+- **THEN** the hand keeps its safe compensated mesh without refreshing its source age, until the shared retention policy expires it
+
+#### Scenario: Omission cannot renew stale geometry
+- **WHEN** successive valid results omit a still-present hand beyond the retained surface's hard source-age bound
+- **THEN** that hand falls back to the skeleton and repeated omission cannot refresh age or drawing-generation evidence
 
 ### Requirement: Mesh selection per hand preset
 
@@ -262,7 +265,7 @@ Each hand preset SHALL carry its own mesh selection, on/off state and schema-ver
 
 ### Requirement: Separate passive correction declaration
 
-Plugins SHALL support one version-one handCorrection entry identifying a contained built JavaScript module with stable owner-qualified identity, label and settings version. Its bounded data settings SHALL allow only boolean, finite bounded number or select values with valid defaults. Provider, mesh execution, stage-order and bypass-policy fields SHALL NOT become correction fields.
+Plugins SHALL support one v1 handCorrection entry with a contained built JavaScript module, stable owner-qualified identity, label and settings version. Settings SHALL allow only bounded boolean, finite bounded number or select values with valid defaults. Optional filteringPolicy SHALL be owns-smoothing or pre-filter; omission SHALL mean owns-smoothing. Provider, mesh execution, stage-order and bypass-policy fields SHALL NOT be correction fields.
 
 #### Scenario: Bounded settings
 - **WHEN** a declaration contains at most eight valid settings and supported bounded values
@@ -271,6 +274,14 @@ Plugins SHALL support one version-one handCorrection entry identifying a contain
 #### Scenario: Invalid setting or role field
 - **WHEN** metadata contains unknown fields, invalid defaults, duplicate keys or program/args/runtime/stage-order fields
 - **THEN** correction parsing fails instead of interpreting the entry as a provider or mesh process
+
+#### Scenario: Filtering policy
+- **WHEN** a module declares pre-filter or owns-smoothing
+- **THEN** discovery exposes that policy and activation checks it against the module's policy without making it a user tuning option
+
+#### Scenario: Earlier declaration
+- **WHEN** an existing version-one declaration omits filteringPolicy
+- **THEN** it keeps the original owns-smoothing semantics and passive discovery remains nonexecuting
 
 ### Requirement: Passive correction catalog availability
 
@@ -295,3 +306,95 @@ Discovery SHALL check a bounded regular unlinked JavaScript closure of static re
 #### Scenario: Unsafe dependency or excessive closure
 - **WHEN** an import escapes containment, resolves through a link, uses ambient/dynamic loading or exceeds closure bounds
 - **THEN** the module is unavailable without evaluating it
+
+### Requirement: Bounded mesh visibility hysteresis
+Standard mesh drawing SHALL use one per-hand hysteresis policy in managed apps and Hands. A single soft-limit excursion SHALL NOT drop an already-visible safe mesh. Persistent excursions SHALL fall back within 75 ms; return SHALL require current valid geometry aged at most 400 ms with residual at most 15 mm. Grace SHALL never bypass hard age, residual, identity, observation-support or generation checks, or reuse a frozen transform.
+
+#### Scenario: Brief threshold excursion
+- **WHEN** a visible hand has one late or slightly over-soft-residual render within hard safety bounds, followed by a valid render
+- **THEN** its mesh stays visible with current-pose compensation and original source age
+
+#### Scenario: Persistent excursion and recovery
+- **WHEN** soft-limit excursions persist through the grace allowance and later a current valid fit arrives inside recovery limits
+- **THEN** mesh first falls back and then returns cleanly, without oscillating at the dropout threshold or resurrecting retired geometry
+
+#### Scenario: Unsafe input during grace
+- **WHEN** a hand changes handedness or identity, loses supported palm anchors, becomes coasting/lost, has degenerate/nonfinite geometry, changes epoch or generation, exceeds a hard limit, or the client closes
+- **THEN** grace ends immediately and no retained surface can survive that invalidation
+
+### Requirement: Independent per-preset correction choice
+
+Each hand preset SHALL store Off by default or one correction identity, enabled state and schema-versioned per-module settings independently of mesh. Revision-safe writes SHALL preserve source, adjustments, unrelated fields and unselected settings. Missing/disabled selections SHALL remain saved without substitution. Reading or saving an idle preset SHALL NOT start a module, provider or installation.
+
+#### Scenario: Existing workspace
+- **WHEN** an existing preset has no correction choice
+- **THEN** correction is Off and reading the preset does not create or rewrite state
+
+#### Scenario: Layer disabled or replaced
+- **WHEN** a correction layer is switched off or another module is chosen
+- **THEN** per-module settings survive and mesh/provider choices remain unchanged
+
+#### Scenario: Concurrent edits
+- **WHEN** two editors change unrelated fields or the same correction field
+- **THEN** unrelated changes are preserved and same-field conflicts require explicit recovery rather than overwriting either intention
+
+### Requirement: Checked live correction activation
+
+Only an explicitly selected, enabled trusted module SHALL activate through a bounded checked content-addressed closure and run-scoped same-origin artifact. Closure hashes SHALL be rechecked before activation; absolute author paths and arbitrary URLs SHALL NOT reach consumers. Import/create SHALL happen outside capture processing. Late preparation and retired descriptors SHALL NOT reactivate a consumer.
+
+#### Scenario: Dependency changes before activation
+- **WHEN** a selected module dependency no longer matches the checked closure hash
+- **THEN** activation fails visibly to raw input without evaluating unchecked source or substituting another module
+
+#### Scenario: Unselected module
+- **WHEN** a module is merely discovered or another module is selected
+- **THEN** the unselected module is not imported, created or invoked
+
+#### Scenario: Late import completion
+- **WHEN** a module finishes preparation after its run, preset or configuration was retired
+- **THEN** it is disposed rather than becoming the active correction
+
+### Requirement: Shared live correction delivery
+
+Hands and managed live apps SHALL share validated correction delivery and processing. Idle edits SHALL target their preset's Hands consumer; managed-run edits SHALL target only that run without writing presets. Source binding and frame-boundary application SHALL remain intact. Existing status SHALL distinguish saved, preparing, applied and failed; older consumers SHALL receive rebuild/relaunch guidance, never false active acknowledgement.
+
+#### Scenario: Hands and managed app use one preset
+- **WHEN** both admit equivalent provider captures with the same applied correction configuration, clocks and profile
+- **THEN** they produce equivalent corrected input, gestures and final sampled skeletons
+
+#### Scenario: Stale preset edit during a managed run
+- **WHEN** an editor tries to save correction to a workspace preset while Hands controls an app
+- **THEN** the write is rejected rather than retargeting the run or changing the preset
+
+#### Scenario: Managed correction overrides
+- **WHEN** correction is changed while Hands controls a managed app
+- **THEN** only that run receives the change and Stop discards it without saving presets
+- **AND** retired run reads, writes and Retry requests cannot modify the idle preset or a replacement run
+
+#### Scenario: Configuration saved before preparation
+- **WHEN** a choice saves while loading is pending or fails
+- **THEN** status does not claim it applied and ordinary raw skeleton input remains available
+
+### Requirement: Extensible experimental correction module
+
+The shared registration path SHALL expose the existing capture-only refiner as Experimental refiner with pre-filter policy and allow another module to register without provider-specific ingress code. Off SHALL remain the default. Experimental availability SHALL NOT claim improved physical accuracy, acceptable visual quality or plugin-owned temporal behavior.
+
+#### Scenario: First available module
+- **WHEN** the person explicitly selects Experimental refiner in a compatible live consumer
+- **THEN** its adapter runs through the same validated ingress as other modules, subject to the same runtime allowance and raw-bypass policy
+
+#### Scenario: Independent corrector registration
+- **WHEN** another available module registers with pre-filter policy and fixed capture lengths
+- **THEN** it can be selected without rewriting source-specific transport or adding a new control
+
+### Requirement: Correction distribution remains explicitly deferred
+
+This live integration SHALL NOT serialize corrected frames, change raw recording bytes or activate correction implicitly in retained replay. Correction package/export/publication snapshots SHALL remain unsupported until separately delivered. Portable output SHALL NOT contain live correction descriptors, author paths or credentials, and SHALL NOT claim correction active.
+
+#### Scenario: Existing recording or replay
+- **WHEN** raw recording continues or an older recording is replayed
+- **THEN** raw samples retain their existing format and replay stays correction-off rather than adopting the live preset
+
+#### Scenario: Build with a live correction selected
+- **WHEN** an app is packaged, exported or published during this slice
+- **THEN** existing output behavior remains unchanged, no live module handle leaks and correction is not advertised as part of that output

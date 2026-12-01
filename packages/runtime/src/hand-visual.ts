@@ -83,6 +83,11 @@ export class HandVisual extends THREE.Group {
   private meshViewStyle: { color: string; brightness: number } | null = null;
   /** View-only mesh color and brightness (null returns to the bone color). */
   setMeshStyle(style: { color: string; brightness: number } | null): void { this.meshViewStyle = style; this.meshVisual?.setViewStyle(style); }
+  /** Apply run-only rendering state without altering skeleton input, mesh generation or gestures. */
+  applyDrawing(drawing?: { skeleton: boolean; mesh: boolean; meshStyle: { color: string; brightness: number } | null }): void {
+    if (!drawing) return;
+    this.setDisplay(drawing); this.setMeshStyle(drawing.meshStyle);
+  }
   setDisplay({ skeleton, mesh }: { skeleton?: boolean; mesh?: boolean }): void {
     if (skeleton !== undefined) this.displaySkeleton = skeleton;
     if (mesh !== undefined) this.displayMesh = mesh;

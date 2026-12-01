@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
-import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets, handPresetsList, resolveAppHandPreset } from '../src/hands-presets-state.ts';
+import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets, handPresetsList, appHandPresetsList, resolveAppHandPreset } from '../src/hands-presets-state.ts';
 import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -18,6 +18,9 @@ test('passive Default, stable ids, copies, missing fallback and revision conflic
   const { core, workspace } = await fixture(t);
   assert.equal((await readHandPresetsState(core, workspace)).selected, 'default');
   assert.equal((await readHandPreset(core, workspace)).profile.sizeFactor, 1);
+  assert.deepEqual(appHandPresetsList(await readHandPresetsState(core, workspace)), []);
+  assert.equal((await resolveAppHandPreset(core, workspace, {})).presetId, 'default');
+  assert.equal((await resolveAppHandPreset(core, workspace, { handPreset: 'default' })).presetId, 'default');
   await assert.rejects(fs.stat(workspace), /ENOENT/);
   await saveHandAdjustments(core, workspace, { sizeFactor: 1.2 }, (await readHandsState(core, workspace)).revision);
   const original = await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8');
@@ -43,11 +46,15 @@ test('preset order is revisioned, preserves selection and makes the first preset
   store=await mutateHandPresets(core,workspace,'reorder',undefined,{order,revision:before});
   assert.deepEqual(handPresetsList(await readHandPresetsState(core,workspace)).presets.map(p=>p.id),order);assert.equal(store.selected,selected);
   assert.equal((await resolveAppHandPreset(core,workspace,{})).presetId,first);
-  assert.equal((await resolveAppHandPreset(core,workspace,{handPreset:'default'})).presetId,'default','an explicit built-in choice remains explicit');
+  assert.deepEqual(appHandPresetsList(store).map(p=>p.id),[first,selected]);
+  assert.equal((await resolveAppHandPreset(core,workspace,{handPreset:'default'})).presetId,first,'legacy Default follows the visible Hands order');
   assert.equal((await resolveAppHandPreset(core,workspace,{handPreset:'p-missing'})).presetId,first);
   await assert.rejects(mutateHandPresets(core,workspace,'reorder',undefined,{order:order.toReversed(),revision:before}),/changed/);
   for(const invalid of [[first,first,selected],[first,'default'],[first,'unknown',selected]])await assert.rejects(mutateHandPresets(core,workspace,'reorder',undefined,{order:invalid,revision:store.revision}),/exactly once/);
   store=await mutateHandPresets(core,workspace,'delete',first,{revision:store.revision});assert.equal(handPresetsList(store).presets[0].id,'default');assert.equal(store.selected,selected);
+  const file=path.join(workspace,'config/hands/presets.json'),bytes=await fs.readFile(file,'utf8'),legacy={handPreset:'default'};
+  for(const reference of [{},legacy,{handPreset:'p-missing'}])assert.equal((await resolveAppHandPreset(core,workspace,reference)).presetId,selected,'the hidden base entry never changes the visible first-preset fallback');
+  assert.equal(legacy.handPreset,'default');assert.equal(await fs.readFile(file,'utf8'),bytes,'resolution never writes preset storage');
 });
 test('import handles names and flattened browser values; invalid store is never replaced and Default stays usable', async t => {
   const { core, workspace } = await fixture(t);

@@ -1,4 +1,4 @@
-/** Passive correction contract. Nothing here installs or invokes a plugin at ingress. */
+/** Immutable correction contract, independent of provider ABI and transport. */
 export const HAND_CORRECTION_VERSION = 1;
 /** Soft wall allowance for a returned callback plus validation; cannot preempt trusted code. */
 export const HAND_CORRECTION_ALLOWANCE_MS = 2;
@@ -47,7 +47,20 @@ export interface CorrectionPoseHand {
   readonly keypoints: readonly CorrectionPoint[];
   readonly provenance: readonly CorrectionJointProvenance[];
 }
+export type CorrectionFilteringPolicy = 'owns-smoothing' | 'pre-filter';
+export type CorrectionOutcome = 'converged' | 'stalled' | 'budget-exhausted' | 'insufficient-measurements';
+export function correctionFilteringPolicy(value: unknown = 'owns-smoothing'): CorrectionFilteringPolicy {
+  if (value !== 'owns-smoothing' && value !== 'pre-filter') throw new Error('Invalid hand correction filtering policy');
+  return value;
+}
+export interface CorrectionUnavailable {
+  readonly version: 1;
+  readonly token: CorrectionToken;
+  readonly available: false;
+  readonly status: 'insufficient-measurements';
+}
 export interface CorrectionCaptureOutput {
+  readonly status?: CorrectionOutcome;
   readonly version: 1;
   readonly token: CorrectionToken;
   readonly hands: readonly CorrectionPoseHand[];
@@ -68,13 +81,14 @@ export interface CorrectionReset {
 }
 export interface HandCorrectionInstance {
   /** Capture-time anatomical correction and plugin-owned constrained temporal smoothing. */
-  process(input: CorrectionCaptureInput): CorrectionCaptureOutput;
+  process(input: CorrectionCaptureInput): CorrectionCaptureOutput | CorrectionUnavailable;
   /** Plugin-owned constraint-preserving display-time prediction. Not SDK per-axis extrapolation. */
   sample(request: CorrectionSampleRequest): CorrectionSampleOutput;
   reset(context: CorrectionReset): void;
   dispose(): void;
 }
 export interface HandCorrectionModule {
+  readonly filteringPolicy?: CorrectionFilteringPolicy;
   create(context: { readonly version: 1; readonly settingsVersion: number; readonly settings: Readonly<Record<string, boolean | number | string>> }): HandCorrectionInstance;
 }
 
@@ -135,8 +149,12 @@ export interface CheckedCorrectionHand extends CorrectionPoseHand {
 export interface CheckedCorrectionCapture extends CorrectionCaptureOutput { readonly hands: readonly CheckedCorrectionHand[] }
 /** Capture results only, not predicted samples: preserves the raw wrist and all acquisition evidence. */
 export function correctionCaptureOutput(input: CorrectionCaptureInput, value: unknown): CheckedCorrectionCapture {
+  return checkedPose(input, value, false);
+}
+function checkedPose(input: CorrectionCaptureInput, value: unknown, predicted: boolean): CheckedCorrectionCapture {
   if (!object(value)) return fail();
-  keys(value, ['version', 'token', 'hands']);
+  keys(value, ['version', 'token', 'hands', 'status']);
+  if (value.status !== undefined && !['converged', 'stalled', 'budget-exhausted', 'insufficient-measurements'].includes(value.status as string)) return fail();
   const resultToken = token(value.token);
   if (value.version !== 1 || !tokenKeys.every(k => resultToken[k] === input.token[k]) || !items(value.hands, input.hands.length)) return fail();
   const hands = value.hands.map((raw, i) => {
@@ -145,7 +163,7 @@ export function correctionCaptureOutput(input: CorrectionCaptureInput, value: un
     const source = input.hands[i], id = identity(raw);
     if (id.id !== source.id || id.handedness !== source.handedness || !items(raw.keypoints, 21) || !items(raw.provenance, 21)) return fail();
     const keypoints = raw.keypoints.map(point);
-    if (!keypoints[0].every((v, a) => v === source.keypoints[0][a])) return fail();
+    if (!predicted && !keypoints[0].every((v, a) => v === source.keypoints[0][a])) return fail();
     const displacementM = keypoints.map((p, j) => Math.hypot(...p.map((v, a) => v - source.keypoints[j][a])));
     if (!displacementM.every(finite)) return fail();
     const provenance = raw.provenance.map((v, j) => {
@@ -153,7 +171,7 @@ export function correctionCaptureOutput(input: CorrectionCaptureInput, value: un
       keys(v, ['kind', 'reason', 'residualM', 'heldFrom']);
       if (!['unchanged', 'constrained', 'inferred', 'held'].includes(v.kind as string) || typeof v.reason !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(v.reason)
         || v.residualM !== null && (!finite(v.residualM) || v.residualM < 0)
-        || v.kind === 'unchanged' && displacementM[j] !== 0) return fail();
+        || !predicted && v.kind === 'unchanged' && displacementM[j] !== 0) return fail();
       let heldFrom: { sequence: number; capturePageMs: number } | undefined;
       if (v.kind === 'held') {
         if (!object(v.heldFrom)) return fail();
@@ -165,5 +183,20 @@ export function correctionCaptureOutput(input: CorrectionCaptureInput, value: un
     });
     return Object.freeze({ ...id, keypoints: Object.freeze(keypoints), provenance: Object.freeze(provenance), displacementM: Object.freeze(displacementM) });
   });
-  return Object.freeze({ version: 1, token: resultToken, hands: Object.freeze(hands) });
+  return Object.freeze({ version: 1, token: resultToken, hands: Object.freeze(hands), ...(value.status === undefined ? {} : { status: value.status as CorrectionOutcome }) });
+}
+export function correctionProcessOutput(input: CorrectionCaptureInput, value: unknown): CheckedCorrectionCapture | CorrectionUnavailable {
+  if (object(value) && value.available === false) {
+    keys(value, ['version', 'token', 'available', 'status']);
+    const t = token(value.token);
+    if (value.version !== 1 || value.status !== 'insufficient-measurements' || !tokenKeys.every(k => t[k] === input.token[k])) return fail();
+    return Object.freeze({ version: 1, token: t, available: false, status: 'insufficient-measurements' });
+  }
+  return correctionCaptureOutput(input, value);
+}
+/** Display prediction may move the wrist, but may not change capture identity or evidence. */
+export function correctionSampleOutput(input: CorrectionCaptureInput, value: unknown, samplePageMs: number): CorrectionSampleOutput {
+  if (!object(value) || !finite(samplePageMs) || value.samplePageMs !== samplePageMs) return fail();
+  const { samplePageMs: at, ...pose } = value;
+  return Object.freeze({ ...checkedPose(input, pose, true), samplePageMs: at as number });
 }

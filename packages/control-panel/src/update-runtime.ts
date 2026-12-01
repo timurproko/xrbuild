@@ -10,10 +10,10 @@ export async function setupUpdatedCore(core: string, ctx: JobContext): Promise<v
 
 /** Service preparation also loads post-pull code rather than the panel's cached modules. */
 export async function rebuildUpdatedServices(core: string, workspace: string, ctx: JobContext): Promise<void> {
-  await ctx.run(process.execPath, [path.join(core, 'packages/control-panel/src/update-services.ts'), `--workspace=${workspace}`], { cwd: core });
+  await ctx.run(process.execPath, [path.join(core, 'packages/control-panel/src/update-services.ts'), `--workspace=${workspace}`], { cwd: core, cancellation: 'ipc' });
 }
 
-export async function updatedSourceOutputsReady(core: string, workspace: string, scope: BuildScope, run = runProcess): Promise<boolean> {
+export async function updatedSourceOutputsReady(core: string, workspace: string, scope: BuildScope, run = runProcess, signal?: AbortSignal): Promise<boolean> {
   let ready: boolean | null = null, invalid = false;
   const code = await run(process.execPath, [path.join(core, 'packages/control-panel/src/update-rebuild.ts'), `--workspace=${workspace}`, `--scope=${scope}`, '--check'], line => {
     if (!line.startsWith('XRB_UPDATE_READY_RESULT ')) return;
@@ -22,7 +22,7 @@ export async function updatedSourceOutputsReady(core: string, workspace: string,
       if (ready !== null || typeof value !== 'boolean') invalid = true;
       else ready = value;
     } catch { invalid = true; }
-  }, { cwd: core });
+  }, { cwd: core, cancellation: 'ipc' }, signal);
   return code === 0 && !invalid && ready === true;
 }
 
@@ -38,7 +38,7 @@ export async function rebuildUpdatedSources(core: string, workspace: string, ctx
         else rebuilt = value;
       } catch { invalid = true; }
     } else ctx.line(line);
-  }, { cwd: core });
+  }, { cwd: core, cancellation: 'ipc' }, ctx.signal);
   if (code !== 0) throw new Error(`Native rebuild process exited with ${code}`);
   if (invalid || !rebuilt) throw new Error('Native rebuild did not report valid completion');
   return rebuilt;

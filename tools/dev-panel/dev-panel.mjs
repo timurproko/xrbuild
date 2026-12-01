@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// Safe, opt-in development launch. Core/workspace source is never updated by this command.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot } from '../../packages/control-panel/src/dev-workspace.ts';
+import { probe } from '../../packages/control-panel/src/server.ts';
+
+const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+async function main() {
+  const args = process.argv.slice(2), values = new Map(), flags = new Set();
+  for (const arg of args) {
+    if (['--help', '--refresh', '--open'].includes(arg)) { if (flags.has(arg)) throw Error(`Duplicate ${arg}`); flags.add(arg); continue; }
+    const match = /^(--from|--workspace|--source-user-root)=(.+)$/.exec(arg);
+    if (!match || values.has(match[1])) throw Error(`Invalid or duplicate option: ${arg}. Use --help.`);
+    values.set(match[1], match[2]);
+  }
+  if (flags.has('--help')) {
+    console.log('Usage: node tools/dev-panel/dev-panel.mjs --from=<existing-workspace> [--workspace=<snapshot-storage>] [--refresh] [--open] [--source-user-root=<installed-runtime-home>]\n' +
+      'Defaults: snapshot .artifacts/dev-panel in this core; port 5192 (override XRB_PANEL_PORT).\n' +
+      'Reuse keeps local settings; --refresh replaces them from source and retains the previous snapshot as a backup.\n' +
+      'Copies declared installed runtimes from ~/.xrbuild by default. Never pulls, installs or writes back to the source.');
+    return;
+  }
+  if (!values.has('--from')) throw Error('--from=<existing-workspace> is required');
+  const port = Number(process.env.XRB_PANEL_PORT ?? 5192);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('XRB_PANEL_PORT must be an integer from 1 to 65535');
+  if (await probe(port) !== 'free') throw Error(`Port ${port} is occupied. No panel was stopped or switched; choose another XRB_PANEL_PORT.`);
+  const options = { core, source: path.resolve(values.get('--from')), root: path.resolve(values.get('--workspace') ?? path.join(core, '.artifacts/dev-panel')),
+    sourceUserRoot: values.has('--source-user-root') ? path.resolve(values.get('--source-user-root')) : undefined,
+    refresh: flags.has('--refresh'), log: console.log };
+  const { root } = await devSnapshotPaths(options);
+  const unlock = await lockDevSnapshot(root);
+  try {
+    const snapshot = await prepareDevSnapshot(options);
+    const env = { ...devSnapshotEnv(snapshot), XRB_PANEL_PORT: String(port) };
+    const server = path.join(core, 'packages/control-panel/src/server.ts');
+    const childArgs = [server, `--workspace=${snapshot.workspace}`, `--projects=${snapshot.workspace}`, ...(flags.has('--open') ? ['--open'] : [])];
+    // The wrapper keeps the lease through in-panel restarts. Exit 75 is reserved for that handoff.
+    let code;
+    do {
+      console.log(`[dev-panel] Running this core on http://127.0.0.1:${port}/; settings/home isolated under ${snapshot.root}`);
+      const child = spawn(process.execPath, childArgs, { cwd: core, env, stdio: 'inherit' });
+      const quit = async () => {
+        try {
+          const ping = await fetch(`http://127.0.0.1:${port}/api/ping`).then(r => r.json());
+          if (path.resolve(ping.workspace) !== snapshot.workspace || ping.pid !== child.pid) throw Error('The port is not owned by this child');
+          const result = await fetch(`http://127.0.0.1:${port}/api/quit`, { method: 'POST', headers: { origin: `http://127.0.0.1:${port}`, 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+          if (!result.ok) throw Error(await result.text());
+        } catch (error) { console.error(`[dev-panel] Clean quit not available yet: ${error.message}. Use Quit in this panel; no other process was stopped.`); }
+      };
+      process.on('SIGINT', quit); process.on('SIGTERM', quit);
+      try {
+        code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', (value) => resolve(value ?? 1)); });
+      } finally { process.off('SIGINT', quit); process.off('SIGTERM', quit); }
+    } while (code === 75);
+    process.exitCode = code;
+  } finally { await unlock(); }
+}
+main().catch(error => { console.error(`[dev-panel] ${error.stack ?? error}`); process.exitCode = 1; });

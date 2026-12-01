@@ -2,11 +2,12 @@ import { pageLoading } from './page-loading.js';
 import { handsLog } from './hands-log.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
-import { openColorPopover, installNumberSteppers } from './design-system.js';
+import { openColorPopover, closeColorPopover, installNumberSteppers } from './design-system.js';
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandsPostprocessing } from './hands-postprocessing.js';
 import { handsWriteQueue, commitHandsFields } from './hands-commits.js';
+import { handsRuntimeRequests } from './hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from './hands-layout.js';
 const $ = id => document.getElementById(id), key = p => p ? `${p.owner}/${p.id}` : '';
 // Same key as HANDS_TAB_KEY in hands-adjustments.js (loaded later): show the remembered tab from the first paint.
@@ -22,7 +23,7 @@ try {
 mountPanelSplitter($('hands-workspace'), $('hands-splitter'));
 mountTabOverflow(document.querySelector('.hands-adjustment-tabs'));
 let snapshot = null, view = null, adjustments = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
-let sourceEdit = null, sourceConflict = null, sourceBusy = false, sourceReadError = false;
+let sourceEdit = null, sourceConflict = null, sourceBusy = false, sourceReadError = false, presetsMenu = null;
 const enqueue = handsWriteQueue();
 const beginWrite = () => { writes++; profileGeneration++; readGeneration++; };
 const endWrite = () => { writes--; profileGeneration++; };
@@ -34,7 +35,8 @@ function message(text = '') {
     { label: 'Retry', onClick: () => $('hands-source-retry').click() },
     ...(sourceConflict ? [{ label: 'Use saved', onClick: () => $('hands-source-discard').click() }] : [])] });
 }
-async function request(method, body, endpoint = '/api/hands') {
+const request = handsRuntimeRequests(sendRequest);
+async function sendRequest(method, body, endpoint = '/api/hands') {
   const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
   const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; } return data;
 }
@@ -57,7 +59,10 @@ function renderSource() {
     }
     select.dataset.options = signature;
   }
-  select.value = selected; select.disabled = sourceBusy;
+  select.value = selected; select.disabled = sourceBusy || snapshot.runtime;
+  select.title = snapshot.runtime ? 'The running source is fixed. Stop the app before choosing another provider.' : '';
+  document.body.toggleAttribute('data-hands-runtime', !!snapshot.runtime);
+  presetsMenu?.setRuntime(snapshot.runtime ? snapshot.runningApp : null);
   $('hands-source-recovery').hidden = true; // Recovery actions live in the toast.
   $('hands-source-discard').hidden = !sourceConflict;
 }
@@ -91,11 +96,15 @@ async function load(discard = false) {
     const data = await request('GET'); if (disposed || read !== readGeneration || writes) return;
     if (data.presetProblem) toast({ title: 'Hand presets', message: data.presetProblem, tone: 'err', id: 'hands-presets-state' }); else closeToast('hands-presets-state');
     if (snapshot?.presetId && data.presetId !== snapshot.presetId) {
+      // A run boundary always retires its drafts. They must never leak into an idle preset or another app.
+      if (snapshot.runtime || data.runtime) { await reloadPreset(data); return; }
       // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
-      if (!sourceEdit && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
+      if (!sourceEdit && $('hands-correction-root').dataset.dirty !== 'true' && $('hands-correction-root').dataset.saving !== 'true' && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') await reloadPreset(data);
       return;
     }
+    const drawingChanged = data.runtime && JSON.stringify(snapshot?.drawing) !== JSON.stringify(data.drawing);
     snapshot = data;
+    if (drawingChanged) refreshDrawing(data);
     if (sourceReadError && !sourceEdit) { sourceReadError = false; message(); }
     renderSource();
     await mountAdjustments(data); if (disposed || read !== readGeneration) return;
@@ -126,7 +135,7 @@ async function saveSource(review = false) {
   } finally { sourceBusy = false; if (!disposed) { renderSource(); void load(); } }
 }
 $('hands-provider').addEventListener('change', () => {
-  if (!snapshot || sourceBusy) return;
+  if (!snapshot || sourceBusy || snapshot.runtime) return;
   const value = $('hands-provider').value;
   if (value && !snapshot.providers.some(p => key(p) === value && p.available)) { renderSource(); return; }
   sourceEdit = { base: snapshot, value }; sourceConflict = null; void saveSource();
@@ -135,32 +144,41 @@ $('hands-form').addEventListener('submit', event => event.preventDefault());
 $('hands-source-retry').addEventListener('click', () => { if (sourceEdit) void saveSource(true); else { message(); void load(); } });
 $('hands-source-discard').addEventListener('click', () => { sourceEdit = sourceConflict = null; message(); void load(); });
 const navigation = mountToolNavigation($('hands-menu-button'), $('hands-menu'), { origin: location.origin, current: 'hands' });
-// Screen frame from the resolution the tracking treats the screen as: 4K (default), 2K or a custom size, drawn at one
-// fixed pixel size (a 27-inch 4K panel, 0.1554 mm per pixel) so 4K is 597 x 336 mm. Remembered in this browser only.
-const PIXEL_MM = 597 / 3840, RESOLUTIONS = { '4k': [3840, 2160], '2k': [2560, 1440] };
-function mountResolution() {
-  const select = $('hands-resolution'), custom = $('hands-custom-resolution'), width = $('hands-resolution-width'), height = $('hands-resolution-height');
-  let size = [1920, 1080];
-  try { const saved = JSON.parse(localStorage.getItem('xrb.hands.customResolution') || 'null'); if (Number.isFinite(saved?.[0]) && Number.isFinite(saved?.[1])) size = saved; } catch { /* Defaults stay. */ }
-  let choice = ''; try { choice = localStorage.getItem('xrb.hands.resolution') ?? ''; } catch { /* Storage may be blocked. */ }
-  select.value = RESOLUTIONS[choice] || choice === 'custom' ? choice : '4k';
-  width.value = String(size[0]); height.value = String(size[1]);
-  const apply = (options = {}) => {
-    custom.hidden = select.value !== 'custom';
-    const [w, h] = select.value === 'custom' ? size : RESOLUTIONS[select.value];
-    view?.setMonitor({ widthMm: w * PIXEL_MM, heightMm: h * PIXEL_MM }, options);
-  };
-  const save = () => { try { localStorage.setItem('xrb.hands.resolution', select.value); localStorage.setItem('xrb.hands.customResolution', JSON.stringify(size)); } catch { /* Storage may be blocked. */ } };
-  select.addEventListener('change', () => { save(); apply({ keepView: true }); });
-  for (const [field, index, min, max] of [[width, 0, 320, 15360], [height, 1, 240, 8640]]) {
-    const update = commit => { const value = Number.parseFloat(field.value); if (!Number.isFinite(value)) return; size[index] = Math.round(Math.min(max, Math.max(min, value))); if (commit) { field.value = String(size[index]); save(); } apply({ keepView: true }); };
-    field.addEventListener('input', () => update(false)); field.addEventListener('change', () => update(true));
-  }
-  apply();
-}
 // Object shape and grid color are viewer preferences, remembered in this browser only.
 const stored = key => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
-const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Storage may be blocked. */ } };
+const store = (key, value) => { if (snapshot?.runtime) return; try { localStorage.setItem(key, value); } catch { /* Storage may be blocked. */ } };
+let refreshMeshStyle = () => {};
+function refreshDrawing(data) {
+  const drawing = data.runtime ? data.drawing : null;
+  $('hands-display-options').value = drawing ? JSON.stringify(['skeleton', 'mesh'].filter(k => drawing[k])) : stored('xrb.hands.display') || '["skeleton","mesh"]';
+  const linear = data.profile?.appearance?.boneColorLinear ?? [0, .482, 1];
+  const color = '#' + linear.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
+  applyDisplay(); renderDisplayChoices(); refreshMeshStyle(drawing?.meshStyle ?? (data.runtime ? { color, brightness: 1 } : null));
+}
+let pendingDrawing = null, drawingFlush = null;
+function tuneDrawing(drawing) {
+  const presetId = snapshot?.runtime ? snapshot.presetId : null;
+  if (!presetId) return;
+  pendingDrawing = { presetId, drawing: { ...(pendingDrawing?.presetId === presetId ? pendingDrawing.drawing : {}), ...drawing } };
+  if (drawingFlush) return;
+  drawingFlush = enqueue(async () => {
+    beginWrite();
+    try {
+      while (pendingDrawing && !disposed) {
+        const next = pendingDrawing; pendingDrawing = null;
+        if (snapshot?.presetId !== next.presetId) continue;
+        try {
+          const result = await request('POST', next, '/api/hands/drawing');
+          if (!disposed && snapshot?.presetId === next.presetId) {
+            snapshot = { ...snapshot, ...result };
+            if (result.deliveryState === 'failed') throw new Error(result.delivery);
+            closeToast('hands-live-drawing');
+          }
+        } catch (error) { if (!disposed && snapshot?.presetId === next.presetId) toast({ title: 'Live hand drawing', message: error.message, tone: 'err', id: 'hands-live-drawing' }); }
+      }
+    } finally { endWrite(); drawingFlush = null; }
+  });
+}
 function mountViewPreferences() {
   const object = $('hands-object'), swatch = $('hands-grid-color');
   object.value = ['cube', 'sphere', 'suzanne'].includes(stored('xrb.hands.object')) ? stored('xrb.hands.object') : 'cube';
@@ -196,26 +214,40 @@ function mountViewPreferences() {
     const savedMesh = Number.parseFloat(stored('xrb.hands.meshBrightness'));
     let meshColor = /^#[0-9a-f]{6}$/i.test(stored('xrb.hands.meshColor')) ? stored('xrb.hands.meshColor') : '#e8b796';
     let meshLight = Number.isFinite(savedMesh) ? Math.min(2, Math.max(0, savedMesh)) : 1;
-    const applyMesh = () => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); };
+    const applyMesh = (tune = true) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
+    refreshMeshStyle = style => {
+      meshColor = style?.color ?? (/^#[0-9a-f]{6}$/i.test(stored('xrb.hands.meshColor')) ? stored('xrb.hands.meshColor') : '#e8b796');
+      const saved = Number.parseFloat(stored('xrb.hands.meshBrightness'));
+      meshLight = style?.brightness ?? (Number.isFinite(saved) ? Math.min(2, Math.max(0, saved)) : 1);
+      applyMesh(false);
+    };
     const setMeshLight = (value, save) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(); if (save) store('xrb.hands.meshBrightness', String(meshLight)); };
     meshRange.addEventListener('input', () => setMeshLight(meshRange.value, true));
     meshBrightness.addEventListener('input', () => setMeshLight(meshBrightness.value, false));
     meshBrightness.addEventListener('change', () => setMeshLight(meshBrightness.value, true));
-    meshSwatch.addEventListener('click', () => openColorPopover(meshSwatch, { value: meshColor,
-      onInput: color => { meshColor = color; applyMesh(); }, onClose: color => { meshColor = color; store('xrb.hands.meshColor', color); applyMesh(); } }));
+    meshSwatch.addEventListener('click', () => {
+      const owner = snapshot?.presetId;
+      openColorPopover(meshSwatch, { value: meshColor,
+        onInput: color => { if (snapshot?.presetId !== owner) return; meshColor = color; applyMesh(); },
+        onClose: color => { if (snapshot?.presetId !== owner) return; meshColor = color; store('xrb.hands.meshColor', color); applyMesh(); } });
+    });
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
-    applyMesh();
+    applyMesh(false);
   }
-  swatch.addEventListener('click', () => openColorPopover(swatch, { value: gridColor,
-    onInput: color => { gridColor = color; applyGrid(); }, onClose: color => { gridColor = color; store('xrb.hands.gridColor', color); applyGrid(); } }));
+  swatch.addEventListener('click', () => {
+    const owner = snapshot?.presetId;
+    openColorPopover(swatch, { value: gridColor,
+      onInput: color => { if (snapshot?.presetId !== owner) return; gridColor = color; applyGrid(); },
+      onClose: color => { if (snapshot?.presetId !== owner) return; gridColor = color; store('xrb.hands.gridColor', color); applyGrid(); } });
+  });
 }
 const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setViewOptions: options => view?.setViewOptions(options) });
 // Display (viewer toolbar): show or hide the skeleton and the active mesh layer in the view only; remembered per browser.
 const displayValue = () => { try { return JSON.parse($('hands-display-options').value); } catch { return ['skeleton', 'mesh']; } };
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
-const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); };
-$('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); });
-let displayLayer, displayActivity = null, displayTracking = null;
+const applyDisplay = () => { const value = displayValue(); view?.setDisplay?.({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh'), raw: value.includes('raw') }); };
+$('hands-display-options').addEventListener('change', () => { store('xrb.hands.display', $('hands-display-options').value); applyDisplay(); renderDisplayChoices(); const value = displayValue(); tuneDrawing({ skeleton: value.includes('skeleton'), mesh: value.includes('mesh') }); });
+let displayLayer, displayCorrection = null, displayActivity = null, displayTracking = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
@@ -225,7 +257,7 @@ const renderDisplayChoices = () => {
   // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
   const value = displayValue();
-  const groups = [['Skeleton', [['skeleton', skeletonName(), true]]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
+  const groups = [['Skeleton', [['skeleton', skeletonName(), true], ...(displayCorrection ? [['raw', 'Raw skeleton', true]] : [])]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
   const root = $('hands-display-choices'); root.replaceChildren();
   let shown = 0, on = 0;
   for (const [heading, choices] of groups) {
@@ -243,7 +275,7 @@ const renderDisplayChoices = () => {
       pill.append(box, name);
       // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
       // keeps one width as states come and go.
-      const badge = choice === 'mesh' ? displayActivity : displayTracking;
+      const badge = choice === 'mesh' ? displayActivity : choice === 'raw' ? null : displayTracking;
       { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
       root.append(pill);
     }
@@ -260,7 +292,22 @@ const showLayer = layer => {
   renderDisplayChoices();
 };
 renderDisplayChoices();
+const correctionRequest = async (method, body, suffix = '') => {
+  const result = await request(method, body, `/api/hands/correction${suffix}`);
+  if (method !== 'GET' && session.active) await session.refreshProfile();
+  return result;
+};
+const correction = mountHandsPostprocessing($('hands-correction-root'), {
+  correction: true,
+  onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(displayCorrection)) return; displayCorrection = layer; renderDisplayChoices(); },
+  load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
+  save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
+  serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
+});
 const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
+  load: presetId => request('GET', null, presetId ? `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}` : '/api/hands/postprocessing'),
+  save: body => request('PUT', body, '/api/hands/postprocessing'),
+  retry: body => request('POST', body, '/api/hands/postprocessing/retry'),
   onLayer: showLayer,
   // The layer's preparing/starting/failed state shows after its name in the viewport's Display box.
   onActivity: activity => { if (activity?.text === displayActivity?.text && activity?.tone === displayActivity?.tone) return; displayActivity = activity; renderDisplayChoices(); },
@@ -272,19 +319,25 @@ const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), 
 async function reloadPreset(data = null) {
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
+  const correctionData = await correctionRequest('GET', null, `?presetId=${encodeURIComponent(next.presetId)}`);
+  correction.refresh(correctionData, { discard: true });
   snapshot = next; sourceEdit = sourceConflict = null; profileKey = '';
   renderSource(); adjustments?.refresh(next, { discard: true }); postprocessing.refresh(mesh, { discard: true });
+  closeColorPopover(); refreshDrawing(next);
   await applyViewProfile(next);
 }
 // One presets menu for Setup, Transform, Display and Mesh, at the end of the side panel's tab bar.
 { const { mountHandsPresets } = await import('./hands-presets.js');
   const tabBar = document.querySelector('.hands-adjustment-tabs');
-  if (tabBar) mountHandsPresets(tabBar, [
+  if (tabBar) presetsMenu = mountHandsPresets(tabBar, [
     { id: 'adjust', get: () => adjustments?.presetReady ? adjustments : null },
     { id: 'mesh', get: () => postprocessing?.presetReady ? postprocessing : null },
-  ], { onSelected: () => reloadPreset(), beforeChange: async () => {
+    { id: 'correction', get: () => correction?.presetReady ? correction : null },
+  ], { canImport: async () => !(await sendRequest('GET', null, '/api/hands/runtime')).presetId,
+    onSelected: () => reloadPreset(), beforeChange: async () => {
+    if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
-    if (sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
+    if ($('hands-correction-root').dataset.dirty === 'true' || $('hands-correction-root').dataset.saving === 'true' || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
   } }); }
 // The viewer's own side of the mesh stream: whether it got the stream address and whether its connection works.
 { let lastMesh = '';
@@ -295,7 +348,8 @@ async function reloadPreset(data = null) {
     if (text !== lastMesh) { lastMesh = text; handsLog(text, { source: 'mesh', level: /fallback|unavailable|refused|failed/i.test(text) ? 'warn' : '' }); }
   }, 1000); }
 // The Post-process tab stays in place; with no post-processing plugin it shows a short empty note.
-const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden; };
+const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden || !$('hands-correction-root').hidden; };
+new MutationObserver(showPostEmpty).observe($('hands-correction-root'), { attributes: true, attributeFilter: ['hidden'] });
 new MutationObserver(showPostEmpty).observe($('hands-postprocessing-root'), { attributes: true, attributeFilter: ['hidden'] }); showPostEmpty();
 /** good / warn / bad colouring shared with the Apps stats dock; a dash is neutral. */
 function rateTone(value, text, good, warn) {
@@ -315,10 +369,9 @@ try {
       if (status.phase === 'idle') { profileKey = ''; $('hands-tracking-fps').textContent = '—'; }
     },
   });
-  // Grid, axes and the monitor frame follow the View menu from the first frame (all on by default).
+  // Grid and axes follow the View menu from the first frame; the object starts hidden.
   view.setViewOptions(JSON.parse($('hands-view-options').value));
   applyDisplay();
-  mountResolution();
   mountViewPreferences();
 } catch (error) { $('hands-view-error').hidden = false; $('hands-view-error').textContent = `3D view unavailable: ${error.message}`; }
 // Retained integration API only: no recorder nodes or legacy tools enter the simplified page.
@@ -338,8 +391,9 @@ const events = new EventSource('/api/events');
 listenForToasts(events);
 events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); });
 events.addEventListener('plugins-changed', () => { void load(); });
+events.addEventListener('run', () => { void load(); });
 const deliveryTimer = setInterval(() => { if (!writes) void load(); }, 1000);
 addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { event.preventDefault(); event.returnValue = ''; } });
-addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); postprocessing.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
+addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 await load();
 void pageLoading.finish();
