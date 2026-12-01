@@ -1297,6 +1297,23 @@ const isHeadset = (m) => m?.target === 'webxr';
  * `xrb-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
+const SETTINGS_COLLAPSED_KEY = 'panel.appSettingsCollapsed';
+const settingsCollapsed = () => { try { return localStorage.getItem(SETTINGS_COLLAPSED_KEY) === '1'; } catch { return false; } };
+// The Settings card folds to its header for more room; the choice is remembered for every app in this browser.
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-settings-collapse]');
+  if (!button) return;
+  const next = !settingsCollapsed();
+  try { localStorage.setItem(SETTINGS_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
+  animateDetailHeights(() => {
+    const card = button.closest('.component-settings-card');
+    card.toggleAttribute('data-collapsed', next);
+    card.querySelector('#component-settings').hidden = next;
+    button.setAttribute('aria-expanded', String(!next));
+    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} settings`);
+    button.dataset.tooltip = next ? 'Expand' : 'Collapse';
+  });
+});
 const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
 
 /** Readiness of one Hands preset, as its mesh layer reports it on the Hands page (Ready, Prerequisite, Unavailable). */
@@ -2082,7 +2099,8 @@ function renderDetail(force = false) {
   if (usesHands) refreshHandPresetStatus(presetId);
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group"><h2>Hands</h2><div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
   const appSettings = handsField || componentFields;
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title"><div class="row xrb-card-heading"><h2 id="component-settings-title">Settings</h2></div><form id="component-settings" class="xrb-stack">${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const collapsed = settingsCollapsed();
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
