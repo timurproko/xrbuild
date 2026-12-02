@@ -723,6 +723,9 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 dialog.xrb-progress-dialog.xrb-progress-dialog-compact-details .xrb-progress-status { min-height: 0; }
 dialog.xrb-progress-dialog.xrb-progress-dialog-compact-details .xrb-progress-status-icon { margin-bottom: 0; }
 dialog.xrb-progress-dialog.xrb-progress-dialog-compact-details > .xrb-copy-block > .log { height: auto; min-height: 112px; max-height: 168px; overflow: auto; }
+@media (max-width: 400px) {
+  dialog.xrb-progress-dialog.xrb-progress-dialog-compact-details { padding-inline: var(--xrb-dialog-gap); }
+}
 /* A trailing action slot can share a row with fields or stand alone, with the same centered captions. */
 .xrb-progress-action { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
 .xrb-progress-status-icon > * { grid-area: 1 / 1; }

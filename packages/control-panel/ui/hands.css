@@ -149,9 +149,9 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 .hands-adjustment-tabs > .hands-tab-more[hidden], .hands-adjustment-tabs > .xrb-tab[hidden] { display: none; }
 /* Install dialog: the description stays one line so nothing moves between states. */
 .hands-mesh-setup [data-setup-message] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hands-mesh-setup .hands-mesh-setup-file { margin-top: 16px; display: grid; gap: 8px; }
-.hands-mesh-setup .hands-mesh-setup-file-row { align-items: center; gap: 12px; flex-wrap: nowrap; min-width: 0; }
-.hands-mesh-setup .hands-mesh-setup-file-row > button { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+.hands-mesh-setup .hands-mesh-setup-file { margin: 0; display: grid; gap: calc(2 * var(--xrb-space-field)); }
+.hands-mesh-setup .hands-mesh-setup-file-row { align-items: center; gap: var(--xrb-space-stack); flex-wrap: nowrap; min-width: 0; }
+.hands-mesh-setup .hands-mesh-setup-file-row > button { flex: none; display: inline-flex; align-items: center; gap: calc(2 * var(--xrb-space-field)); }
 .hands-mesh-setup .hands-mesh-setup-file-row > button svg { width: 16px; height: 16px; }
 .hands-mesh-setup .hands-mesh-setup-file-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Layer on/off sits in the card's top-right corner; an off layer dims its settings. */

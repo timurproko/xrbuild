@@ -34,7 +34,7 @@ async function post(route, body) {
 export function openMeshSetup({ owner, label, document: doc = globalThis.document }) {
   return new Promise(resolve => {
     const dialog = doc.createElement('dialog');
-    dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog hands-mesh-setup';
+    dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog xrb-progress-dialog-compact-details hands-mesh-setup';
     dialog.setAttribute('aria-labelledby', 'hands-mesh-setup-title');
     dialog.innerHTML = `<div class="xrb-progress-status"><span class="xrb-progress-status-icon" data-state="idle" aria-hidden="true">
       <span class="xrb-progress-idle">${iconSvg('settings')}</span>
@@ -44,17 +44,17 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
     </span><div><h3 id="hands-mesh-setup-title">Install prerequisites</h3><p class="muted" data-setup-message role="status">Reading the setup plan…</p></div>
       <button type="button" data-setup-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
     <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
-    <div class="hands-mesh-setup-file" data-setup-file hidden><span class="xrb-field-label" data-setup-file-label></span>
-      <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
-      <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
-      <input type="file" data-setup-file-input hidden></div>
-    <div class="row ask-buttons"><span class="spacer"></span>
-      <button type="button" class="action-button" data-setup-cancel hidden>Cancel</button>
-      <button type="button" class="action-button primary" data-setup-install disabled>Install</button></div>`;
+    <div class="hands-mesh-setup-file" data-setup-controls><span class="xrb-field-label" data-setup-file-label hidden></span>
+      <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose hidden>${iconSvg('folder')}<span>Choose file…</span></button>
+      <span class="muted hands-mesh-setup-file-name" data-setup-file-name hidden>No file chosen</span>
+      <button type="button" class="action-button xrb-progress-action" data-setup-cancel hidden>Cancel</button>
+      <button type="button" class="action-button primary xrb-progress-action" data-setup-install disabled>Install</button></div>
+      <input type="file" data-setup-file-input hidden></div>`;
     doc.body.append(dialog);
     const status = dialog.querySelector('.xrb-progress-status-icon'), message = dialog.querySelector('[data-setup-message]');
     const output = dialog.querySelector('[data-setup-output]'), cancel = dialog.querySelector('[data-setup-cancel]'), install = dialog.querySelector('[data-setup-install]');
-    const fileRow = dialog.querySelector('[data-setup-file]'), fileInput = dialog.querySelector('[data-setup-file-input]');
+    const controls = dialog.querySelector('[data-setup-controls]'), fileInput = dialog.querySelector('[data-setup-file-input]');
+    const fileLabel = dialog.querySelector('[data-setup-file-label]'), close = dialog.querySelector('[data-setup-x]');
     // Install waits for the file a setup asks for (for example a licensed archive that cannot be downloaded).
     const choose = dialog.querySelector('[data-setup-choose]'), fileName = dialog.querySelector('[data-setup-file-name]');
     const fileReady = () => {
@@ -72,17 +72,21 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
     const state = value => { status.dataset.state = value; };
     const finish = () => { if (running) return; if (dialog.open) dialog.close(); dialog.remove(); resolve(done); };
     // While installing, Cancel stops the install (its downloads are kept); afterwards it closes the dialog.
-    let cancelling = false;
+    let cancelling = false, focusAfterCancel = false;
     cancel.addEventListener('click', async () => {
       if (!running) { finish(); return; }
       if (cancelling) return;
+      focusAfterCancel = doc.activeElement === cancel;
       cancelling = true; cancel.disabled = true; message.textContent = `Cancelling ${label}…`;
-      try { await post('/api/hands/postprocessing/setup/cancel', {}); } catch { cancelling = false; cancel.disabled = false; }
+      try { await post('/api/hands/postprocessing/setup/cancel', {}); } catch {
+        cancelling = false; cancel.disabled = false;
+        if (focusAfterCancel && dialog.open && doc.activeElement === doc.body) cancel.focus();
+      }
     });
     // Same rule as every job dialog: the corner X and Escape only hide it (a running install keeps going and stays in
     // Jobs); the bottom button reads Cancel only while a job runs, and stops it.
     const hide = () => { if (dialog.open) dialog.close(); dialog.remove(); resolve(done); };
-    dialog.querySelector('[data-setup-x]').addEventListener('click', hide);
+    close.addEventListener('click', hide);
     dialog.addEventListener('cancel', event => { event.preventDefault(); hide(); });
     state('idle');
     (async () => {
@@ -93,8 +97,8 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
         output.textContent = [`Destination: ${plan.destination}`, '', ...plan.items.map(i => `${i.publisher} · ${i.name} ${i.version} · ${size(i.bytes)} · ${i.licence}`),
           '', 'Files come from their publishers under the licences listed above.'].join('\n');
         if (plan.input) {
-          fileRow.hidden = false; fileInput.accept = plan.input.accept;
-          dialog.querySelector('[data-setup-file-label]').textContent = plan.input.label;
+          fileLabel.hidden = choose.hidden = fileName.hidden = false; fileInput.accept = plan.input.accept;
+          fileLabel.textContent = plan.input.label;
           message.textContent = `${what}: choose ${plan.input.label}. It is copied to your user folder only for this install.`;
         }
         fileReady();
@@ -105,8 +109,10 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
     })();
     install.addEventListener('click', async () => {
       if (!plan || running) return;
+      const focusAction = doc.activeElement === install;
       running = true; install.hidden = true; fileInput.disabled = choose.disabled = true; state('running');
-      cancel.hidden = false; cancel.classList.remove('primary');
+      cancel.hidden = false;
+      if (focusAction) cancel.focus();
       let stepLine = '', stepStarted = Date.now();
       message.textContent = `Installing ${label}…`; output.textContent = 'Starting…';
       try {
@@ -141,9 +147,12 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
         message.textContent = rebuild ? 'Rebuild first, then install.' : 'Install could not start.';
         output.textContent = rebuild ? 'Application components changed since the last Rebuild. Choose Rebuild from the XR Build menu, then press Install again.' : error.message;
       }
-      const again = !install.hidden;
-      running = false; cancelling = false; cancel.disabled = false;
+      const focusControls = controls.contains(doc.activeElement) || focusAfterCancel && (doc.activeElement === doc.body || doc.activeElement === dialog);
+      running = false; cancelling = false; focusAfterCancel = false; cancel.disabled = false;
       cancel.hidden = true;
+      if (done) controls.hidden = true;
+      // A completed or resumed install must not leave keyboard focus on an action that just disappeared.
+      if (focusControls && dialog.open) (done || install.hidden ? close : install).focus();
     });
     dialog.showModal();
   });
