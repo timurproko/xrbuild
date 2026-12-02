@@ -50,7 +50,7 @@ export async function toolchainSteps(context){
  let d=null;
  try{if(context.config.values.toolchainConfigured===true){const paths=await contextPaths(context);d=JSON.parse(await read(path.join(paths.config,relative(context.config.values.toolchainFile))));}}catch{}
  const present=async p=>typeof p==='string'&&path.isAbsolute(p)&&await plain(p).then(()=>true,()=>false);
- let library=false;try{await toolchainDescriptor(context,{quick:true});library=true;}catch{}
+ let library=false;try{const descriptor=await toolchainDescriptor(context,{quick:true});library=descriptor.embeddedWebViewVersion===1;}catch{}
  const ready={jdk:await present(d?.jdkPath)||!!await installedJdk(context),'android-sdk':await present(d?.sdkPath)||!!await installedAndroidSdk(context),gradle:await present(d?.gradleCommand)||!!await installedGradle(context),library};
  // Installable rows carry their upstream license; the checklist asks before downloading.
  const jdk={id:'jdk',label:'Java JDK',installable:process.platform==='win32',termsUrl:JDK.license,detail:`Eclipse Temurin ${JDK.version}, about ${Math.round(JDK.size/1048576)} MB`};
@@ -59,6 +59,6 @@ export async function toolchainSteps(context){
  const sdk={id:'android-sdk',label:'Android SDK',installable:sdkInstallable,...(sdkInstallable?{termsUrl:ANDROID_SDK.license}:{}),detail:jdkReady?`CLI tools ${ANDROID_SDK.version}, platform tools, build tools ${ANDROID_SDK.buildTools} and Android 16, about ${Math.round(ANDROID_SDK.installedSize/1048576)} MB`:'Install Java JDK first'};
  const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
  const toolsReady=ready.jdk&&ready['android-sdk']&&ready.gradle,libraryInstallable=process.platform==='win32'&&toolsReady;
- const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:toolsReady?`Bubblewrap core ${LIBRARY.version} and an offline Gradle cache, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`:'Install Java JDK, Android SDK and Gradle first'};
+ const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:toolsReady?`Bubblewrap core ${LIBRARY.version} and offline caches for published and embedded apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`:'Install Java JDK, Android SDK and Gradle first'};
  return[jdk,sdk,gradle,libraryStep].map(step=>({...step,state:ready[step.id]?'ready':'missing'}));
 }

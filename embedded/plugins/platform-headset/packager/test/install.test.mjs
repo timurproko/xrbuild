@@ -92,12 +92,12 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  const offered=(await p.setupStatus()).steps.find(s=>s.id==='library');
  assert.equal(offered.state,'missing');assert.match(offered.detail,/Bubblewrap core 1\.27\.0/);
  await assert.rejects(p.setup({log(){},acceptTerms:false,step:'library'}),/Accept the packaging library license/);
- const lines=[],saved=[];
+ const lines=[],saved=[],modes=[];
  await installLibrary(f.context,{log:l=>lines.push(l),serveIcon:async()=>({url:'http://127.0.0.1/icon.png',close:async()=>{}}),saveConfig:async v=>{saved.push(v);Object.assign(f.context.config.values,v);},
   npm:async(args,{cwd,env})=>{assert.deepEqual(args.slice(1),['ci','--ignore-scripts','--no-audit','--no-fund','--loglevel=warn']);assert.ok(env.npm_config_cache.startsWith(path.join(f.config,'tools')),'npm cache stays in tools/');
    const core=path.join(cwd,'node_modules','@bubblewrap','core');await fs.mkdir(path.join(core,'dist'),{recursive:true});await fs.writeFile(path.join(core,'dist','index.js'),'module.exports={};');await fs.writeFile(path.join(core,'LICENSE'),'Apache License 2.0');},
   gradle:async(command,dir,env)=>{const jar=path.join(env.GRADLE_USER_HOME,'caches','modules-2','files-2.1','agp.jar');await fs.mkdir(path.dirname(jar),{recursive:true});await fs.writeFile(jar,'jar');await fs.writeFile(path.join(env.GRADLE_USER_HOME,'caches','modules-2','modules-2.lock'),'');},
-  buildApk:async(o,toolchain,run)=>{assert.equal(toolchain.gradleCommand,path.join(f.config,'tools',`gradle-${GRADLE.version}`,'bin','gradle.bat'));await run(toolchain.gradleCommand,o.projectDir,{GRADLE_USER_HOME:o.cacheDir},()=>{});}});
+  buildApk:async(o,toolchain,run)=>{modes.push(o.embed);assert.equal(toolchain.gradleCommand,path.join(f.config,'tools',`gradle-${GRADLE.version}`,'bin','gradle.bat'));await run(toolchain.gradleCommand,o.projectDir,{GRADLE_USER_HOME:o.cacheDir},()=>{});}});
  // Tools moved; toolchain/ holds only the library.
  assert.ok(await fs.stat(path.join(f.config,'tools',path.basename(jdk))));await assert.rejects(fs.stat(jdk));
  // An earlier root layout moves back to cmdline-tools/latest (no package file at the SDK root, which hid its platforms
@@ -109,6 +109,8 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  const descriptor=JSON.parse(await fs.readFile(path.join(f.config,'toolchain.json'),'utf8'));
  assert.equal(descriptor.source.sha256,LIBRARY.sha256);assert.deepEqual(descriptor.manifestOptions,{minSdkVersion:24},'builds target the browser helper minimum Android version');assert.ok(descriptor.files.some(file=>file.path===LIBRARY.module));
  assert.ok(await fs.stat(path.join(descriptor.gradleReadOnlyCache,'modules-2','files-2.1','agp.jar')));await assert.rejects(fs.stat(path.join(descriptor.gradleReadOnlyCache,'modules-2','modules-2.lock')),'no lock files in the read-only cache');
+ assert.deepEqual(modes,[false,true],'setup warms both Android templates before claiming offline readiness');
+ assert.equal(descriptor.embeddedWebViewVersion,1);
  assert.deepEqual(saved,[{toolchainConfigured:true,toolchainFile:'toolchain.json'}]);
  const status=await p.setupStatus();
  assert.equal(status.state,'ready');assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready']);

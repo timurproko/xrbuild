@@ -44,6 +44,25 @@ test('stages a runnable host, app, config, icon and only selected plugins', asyn
   await assert.rejects(fs.access(path.join(out, 'xrb-host.pdb')));
 });
 
+test('online desktop keeps the runtime and URL but leaves out the built app', async t => {
+  const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'desktop-online-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const runtime = path.join(root, 'runtime'), app = path.join(root, 'dist');
+  await fs.mkdir(runtime); await fs.mkdir(app);
+  await fs.writeFile(path.join(runtime, 'xrb-host.exe'), 'host');
+  await fs.writeFile(path.join(app, 'index.html'), 'local app must not ship');
+  const options = { app, runtimeDir: runtime, embed: false, launchUrl: 'https://example.test/apps/sample/',
+    plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' },
+    config: { input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} },
+    projectName: 'Sample', identity: { id: 'Sample', title: 'Sample', version: '1.0.0' },
+    out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
+  await stageDesktopPackage(options, options.out);
+  assert.equal(await fs.readFile(path.join(options.out, 'xrb-host.exe'), 'utf8'), 'host');
+  assert.equal(JSON.parse(await fs.readFile(path.join(options.out, 'xrb-app.json'), 'utf8')).url, options.launchUrl);
+  await assert.rejects(fs.access(path.join(options.out, 'app')));
+  await assert.rejects(stageDesktopPackage({ ...options, launchUrl: undefined, out: path.join(root, 'missing') }, path.join(root, 'missing')), /Publish the app first/);
+});
+
 test('build creates a versioned ZIP', { skip: process.platform !== 'win32' }, async t => {
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'desktop-archive-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

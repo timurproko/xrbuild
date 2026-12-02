@@ -284,7 +284,9 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs`.
 
 ## Package
 
-Build a package from the panel (Build package). Every package runs **resolve → stage → verify → target**: only the
+Build a package from the panel (Build package). Build's **Embed** checkbox is saved per app/platform and checked by default. Checked packages run the built app locally; unchecked packages open its selected published HTTPS address and require publication first. Desktop omits `app/` in online mode; Headset's embedded mode uses a secure-origin Android WebView (actual WebXR support depends on the device's system WebView). Private Station packaging needs its corresponding workspace plugin update.
+
+Every package runs **resolve → stage → verify → target**: only the
 selected app/runtime/plugin closure enters a fresh neutral tree, and missing dependencies, author paths or non-app
 build-tool leaks stop delivery before output. App branding is blocking too; the real built Launcher passes with zero branding warnings and its authored scripts unchanged. Plugins declare runtime libraries, models and configuration in a
 [version 2 payload manifest](docs/embedded-extensions.md#desktop-package-content-boundary); older inventories warn.

@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { packager } from '../../desktop-package/src/packager.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+test('Build preserves Embed across deliberately overlapping platform/settings writes and blocks unpublished packages', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(scratch, 'embed-browser-'));
+  const project = path.join(workspace, 'projects/Apps/embed-proof');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Embed proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Embed proof</title>');
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  server.panel.packagers = { found: [{ dir: repo, packager }, ...(['station', 'headset'] as const).map(name => ({ dir: repo, packager: {
+    ...packager, name, label: name === 'station' ? 'Station' : 'Headset', target: name === 'headset' ? 'webxr' as const : 'host' as const, standalone: false, validate: () => [],
+  } }))], problems: [] };
+  server.panel.publishers = { found: [], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      // Hold actual manifest requests at the browser transport boundary. This makes both
+      // orderings deterministic without relying on a slow machine or adding settle delays.
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const originalFetch = window.fetch;
+        window.__manifestWrites = [];
+        window.fetch = async (...args) => {
+          if (String(args[0]).endsWith('/api/projects/embed-proof/manifest') && args[1]?.method === 'PUT') {
+            window.__manifestWrites.push(JSON.parse(args[1].body).manifest);
+            if (window.__holdNextManifest) {
+              window.__holdNextManifest = false;
+              await new Promise(resolve => window.__releaseManifest = resolve);
+            }
+          }
+          return originalFetch(...args);
+        };
+      ` });
+      const until = async (expression: string) => { for (let i=0;i<100;i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(expression); };
+      await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+      // Project row markup is not part of this test's contract: select by its accessible text.
+      await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Embed proof').click()`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      for (const [choice, platform] of [['host:', 'desktop-package'], ['host:station', 'station'], ['webxr:headset', 'headset']]) {
+        const switching = choice !== 'host:';
+        const beforeWrites: any = await evaluate(`window.__manifestWrites.length`);
+        await evaluate(`window.__holdNextManifest = ${switching}; document.querySelector('[data-choice="${choice}"]').click()`);
+        if (switching) {
+          await until(`!!window.__releaseManifest`);
+          assert.equal(await evaluate(`document.querySelector('#act-embed').disabled`), true, 'Embed locks before the platform PUT completes');
+          await evaluate(`document.querySelector('#act-embed').click()`);
+          assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), true, 'a click during platform save cannot enqueue a stale Embed write');
+          assert.equal(await evaluate(`window.__manifestWrites.length`), beforeWrites + 1, 'only the held platform request has started');
+          await evaluate(`{ const release = window.__releaseManifest; window.__releaseManifest = null; release(); }`);
+        }
+        await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]') && !!document.querySelector('#act-embed:checked:not(:disabled)')`);
+        await evaluate(`document.querySelector('#act-embed').click()`);
+        await until(`!!document.querySelector('[data-package-publication]') && document.querySelector('#act-package').disabled`);
+        await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof')?.manifest.plugins?.['${platform}']?.embed === 'false')`);
+      }
+      await navigate(server.url, `!!document.querySelector('#act-embed')`);
+      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false);
+      const response: any = await evaluate(`fetch('/api/projects/embed-proof/package',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(async r=>({status:r.status,text:await r.text()}))`);
+      assert.equal(response.status, 409); assert.match(response.text, /Publish the app first/);
+      // Reverse ordering: hold an Embed write, then select Station. The platform request
+      // must not start until SettingsWriter completes, and must preserve its saved fields.
+      const beforeWrites: any = await evaluate(`window.__manifestWrites.length`);
+      await evaluate(`window.__holdNextManifest = true; document.querySelector('#act-embed').click()`);
+      await until(`!!window.__releaseManifest`);
+      await evaluate(`document.querySelector('[data-choice="host:station"]').click()`);
+      assert.equal(await evaluate(`document.querySelector('#act-embed').disabled`), true);
+      await sleep(100);
+      assert.equal(await evaluate(`window.__manifestWrites.length`), beforeWrites + 1, 'the platform writer must wait for the pending Embed request');
+      await evaluate(`{ const release = window.__releaseManifest; window.__releaseManifest = null; release(); }`);
+      await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]') && !!document.querySelector('#act-embed:not(:disabled)')`);
+      await until(`fetch('/api/projects').then(r=>r.json()).then(data=>{ const m=data.projects.find(p=>p.id==='embed-proof').manifest; return m.platform==='station' && !Object.hasOwn(m.plugins.headset,'embed') && m.plugins.station.embed==='false'; })`);
+      await navigate(server.url, `!!document.querySelector('#act-embed')`);
+      assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'Station keeps its saved online mode after the overlapping Headset save and reload');
+    });
+  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});

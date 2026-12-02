@@ -41,7 +41,10 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   const version = o.identity.version || '0.1.0';
   if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Package version must be dotted numbers');
   const runtime = stagedContent(o, 'runtime'), app = stagedContent(o, 'app');
-  assertDebugAssets(app, config.debug);
+  const embed = o.embed !== false;
+  if (!embed && !o.launchUrl) throw new Error('Publish the app first');
+  if (embed) assertDebugAssets(app, config.debug);
+  else config.url = o.launchUrl;
   const plugins = o.plugins.map(name => ({ name, content: stagedContent(o, `plugins/${name}`) }));
   const sources = [o.runtimeDir, o.app, ...plugins.map(plugin => plugin.content.root), ...(o.icon ? [o.icon] : [])];
   await assertPackageDestination(folder, sources);
@@ -49,7 +52,7 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   // Reserve an entirely new folder. Never reset or recursively delete caller data.
   await fs.mkdir(folder);
   await copyContent(runtime, folder);
-  await copyContent(app, path.join(folder, 'app'));
+  if (embed) await copyContent(app, path.join(folder, 'app'));
   for (const plugin of plugins) await copyContent(plugin.content, path.join(folder, 'plugins', plugin.name));
   await fs.writeFile(path.join(folder, 'xrb-app.json'), JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
   await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ id, title, version, executable: 'xrb-host.exe' }, null, 2) + '\n', { flag: 'wx' });

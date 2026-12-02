@@ -8,6 +8,11 @@ import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
 
 export async function prepareDelivery(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
+  if (options.embed === false) {
+    if (!options.launchUrl) throw new Error('Publish the app first');
+    const url = new URL(options.launchUrl);
+    if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Published app requires an HTTPS address');
+  }
   for (const output of [options.out, options.workDir]) {
     const a = path.relative(path.resolve(folder), path.resolve(output)), b = path.relative(path.resolve(output), path.resolve(folder));
     const nested = (relative: string) => !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -53,7 +58,7 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
     if (target.needs) {
       const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
         project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
-          selection: staged.selection, config: staged.config, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
+          selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
       const tools = target.prepare ? bindTargetTools(target.name, await target.prepare(input)) : undefined;
       await checkTrees('preparation ');
       return await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(tools ? Object.freeze({ ...input, tools }) : input), tools);

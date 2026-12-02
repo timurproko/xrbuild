@@ -24,6 +24,9 @@ bool loadFile(const std::wstring& path, nlohmann::json* out, std::string* error)
 
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args);
 
+// Explicit URL/app folder overrides the package's published address. Empty means local/default page.
+std::string selectUrl(const nlohmann::json& file, const HostArgs& args);
+
 // "8000" -> 8000, "true" -> true, "[1,2]" -> [1,2], "\"x\"" -> "x", anything else -> the string itself.
 nlohmann::json inferValue(const std::string& text);
 

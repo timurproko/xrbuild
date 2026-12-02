@@ -52,7 +52,8 @@ export async function resolvePackagerInputs(options: PackagerBuildOptions, stati
 export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof resolvePackagerInputs>>, folder: string, neutral = true): Promise<PackagerBuildOptions> {
   const { options, hosted, snapshot, config, app, runtime, plugins, libraries, iconHash, sources, generatedIcon } = closure;
   // Normalize only generated overlay paths; app and library source bytes stay untouched.
-  const stagedConfig = neutral && config?.debug ? { ...config, debug: { ...config.debug, module: './app-debug/cards.mjs', charts: './app-debug/charts/index.js' } } : config;
+  const baseConfig = config && options.embed === false ? { ...config, url: options.launchUrl } : config;
+  const stagedConfig = neutral && baseConfig?.debug ? { ...baseConfig, debug: { ...baseConfig.debug, module: './app-debug/cards.mjs', charts: './app-debug/charts/index.js' } } : baseConfig;
   const debugRoot = stagedConfig?.debug?.module === './app-debug/cards.mjs' ? 'app-debug' : 'xrb-debug';
   await assertPackageDestination(folder, sources);
   await fs.mkdir(path.dirname(folder), { recursive: true }); await fs.mkdir(folder);
@@ -102,6 +103,6 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   ]));
   return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
-    handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig, launchUrl: options.launchUrl,
+    handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig, embed: options.embed !== false, launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
 }

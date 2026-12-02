@@ -70,6 +70,9 @@ test('source refresh reserves consumers, publishes services together and refuses
   assert.equal(f.panel.publishers.found.length, 0); assert.equal(f.panel.packagers.found.length, 0, 'new packager cannot be visible before new publisher');
   const p = {} as any;
   await assert.rejects(f.panel.packageBuild(p, {}), /changing/);
+  const online = { id: 'online', manifest: { name: 'Online', kind: 'app', platform: 'fixture',
+    plugins: { fixture: { embed: 'false' } }, publication: { publisher: 'fixture', id: 'online', slug: 'online' } } } as any;
+  await assert.rejects(f.panel.packageBuild(online, {}), /changing/, 'service admission wins over the online publication preflight against temporarily empty catalogs');
   await assert.rejects(f.panel.publish(p), /changing/);
   await assert.rejects(f.panel.run(p, 'built'), /Plugin services are being updated/);
   await assert.rejects(f.panel.saveRunSettings(p, {}, 'revision'), /Plugin services are being updated/);
