@@ -59,6 +59,7 @@ import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plug
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
+import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
@@ -1686,6 +1687,7 @@ export class Panel {
       if (m.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
       return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
+        await this.checkHandPackageSupport(m);
         const selection = await this.effectiveSelection(m, buildTargetOf(m) === 'webxr' ? 'webxr' : 'native');
         const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
         let native: import('./packagers.ts').PackagerBuildOptions | undefined;
@@ -1698,17 +1700,18 @@ export class Panel {
           if (plugins.some(name => !built[name])) throw new HttpError(409, 'A selected provider is not built; rebuild the host first');
           const pluginDirs = Object.fromEntries(plugins.map(name => [name, built[name]]));
           const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-          const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string }> = {};
+          const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
           for (const name of plugins) {
             const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-            if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
+            if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
           }
           await this.ensureBrowserBuild(p, m, ctx);
           const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
           native = { app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
-            handPolicy: selection.handPolicy, config: await this.runtimeConfig(m, selection),
+            handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
+            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config: await this.runtimeConfig(m, selection),
             mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
-            projectName: m.name, identity: {}, out, workDir, log: ctx.line };
+            projectName: m.name, identity: {}, out, workDir, signal: ctx.signal, log: ctx.line };
         }
         const inputRoot = path.join(this.workspace, 'build', 'source-inputs');
         assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
@@ -1720,6 +1723,15 @@ export class Panel {
     });
   }
 
+  private async checkHandPackageSupport(m: Manifest) {
+    if (buildTargetOf(m) === 'webxr' || !selectionOf(m).inputs?.includes('hand')) return;
+    const preset = await resolveAppHandPreset(this.repo, this.workspace, m);
+    const catalog = await resolvePluginCatalog(this.workspace, this.repo);
+    const support = handPackageSupport(preset.postprocessing, catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
+    const reason = support.reason;
+    if (reason) throw new HttpError(409, reason);
+  }
+
   async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
     validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
     // During refresh the service catalogs are deliberately empty: refuse admission before
@@ -1727,7 +1739,9 @@ export class Panel {
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     const manifest = this.manifestOf(p);
     if (manifest) {
-      try { await packagePublication(manifest, this.packagingOf(manifest).platform, this.publishers); }
+      const platform = this.packagingOf(manifest).platform;
+      await this.checkHandPackageSupport(manifest);
+      try { await packagePublication(manifest, platform, this.publishers); }
       catch (error) { throw new HttpError(409, (error as Error).message); }
     }
     if (await this.preparationNeeded(buildTargetOf(this.manifestOf(p)) !== 'webxr')) {
@@ -1767,7 +1781,7 @@ export class Panel {
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
     let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];
-    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string }> = {};
+    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
     const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
     if (!headset) {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
@@ -1783,7 +1797,7 @@ export class Panel {
       const catalog = await resolvePluginCatalog(this.workspace, this.repo);
       for (const name of plugins) {
         const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
+        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
       }
     }
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
@@ -1812,8 +1826,9 @@ export class Panel {
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const options: import('./packagers.ts').PackagerBuildOptions = {
-        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, mesh, debug, projectName: m.name, identity, config, embed, launchUrl,
-        icon: packageIcon, iconColor: m.iconColor,
+        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
+        handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl,
+        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
         out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
@@ -2552,11 +2567,18 @@ export class Panel {
         const run = this.meshRunForPreset(preset.id), delivery = run?.state() ?? null;
         const active = delivery?.owner && delivery.id ? { owner: delivery.owner, id: delivery.id,
           label: registry.plugins.find(p => p.owner === delivery.owner && p.id === delivery.id)?.label ?? delivery.id } : null;
+        let packageSupport;
+        try {
+          // A run: editor is volatile; packageability always belongs to its persisted launch preset.
+          const savedId = isRunHandsId(preset.id) ? this.requireRunHands(preset.id).context.presetId : preset.id;
+          const savedPreset = await readHandPreset(this.repo, this.workspace, savedId);
+          packageSupport = handPackageSupport(savedPreset.state.raw.postprocessing, registry.plugins);
+        } catch { packageSupport = { reason: 'Hand preset package support could not be checked. Reload the preset before building.', meshEnabled: false }; }
         const setups = await meshSetupOwners(this.repo, this.workspace);
         // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
         const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
         sendJson(res, 200, { plugins: registry.plugins.map(({ program, launch, ...p }) => ({ ...p, setup: setups.has(p.owner), setupNeeded: needed.get(p.owner) ?? null, declaration: { ...p.declaration, program: undefined, args: undefined } })),
-          presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, status: run?.status ?? 'Saved for next launch',
+          presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, packageSupport, status: run?.status ?? 'Saved for next launch',
           running: !!run, active, delivery });
         return true;
       }

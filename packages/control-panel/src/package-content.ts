@@ -4,10 +4,11 @@ import { validShortcut } from '../ui/shortcut.js';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
 import fs from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { readPluginPayload } from './plugin-payload.ts';
+import { assertRuntimePayloadFile, readPluginPayload } from './plugin-payload.ts';
 import { PANEL_DIR } from './env.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
@@ -30,16 +31,23 @@ export async function plainPath(file: string, allowMissing = false): Promise<str
 export function portableFile(relative: unknown): asserts relative is string {
   if (typeof relative !== 'string' || relative.length > 240 || !relative || relative.includes('\\') || relative.split('/').some(part => !/^[a-zA-Z0-9_@][a-zA-Z0-9_@ .+-]*$/.test(part) || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part) || BAD_SEGMENT.test(part)) || BAD_FILE.test(path.posix.basename(relative))) throw new Error('Package inventory contains a forbidden or nonportable path');
 }
-export interface ContentFile { relative: string; hash: string; source?: string }
+// Runtime privileges are capabilities, never manifest booleans. All structural/secret rules remain mandatory.
+const SENSITIVE_SEGMENT = /^(?:\..*|node_modules|recordings|logs|coverage|credentials?|secrets?|private|keys?|certificates?|id_rsa|id_ed25519)$/i;
+const SENSITIVE_FILE = /(?:\.(?:pem|key|pfx|p12|jks|keystore|crt|cer|der)$|(?:^|[-_.])(?:secret|credentials?|password|signing)(?:[-_.]|$)|^(?:app\.json|package(?:-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|xrb-[a-z-]+\.json|run\.json|(?:vite|webpack|rollup|tsconfig|jsconfig)[.-].*|build\.(?:js|mjs|cjs))$)/i;
+export function runtimePortableFile(relative: unknown): asserts relative is string {
+  if (typeof relative !== 'string' || relative.length > 240 || !relative || relative.includes('\\') || relative.split('/').some(part => !/^[a-zA-Z0-9_@][a-zA-Z0-9_@ .+-]*$/.test(part) || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part) || SENSITIVE_SEGMENT.test(part)) || SENSITIVE_FILE.test(path.posix.basename(relative))) throw new Error('Runtime payload contains a forbidden sensitive or nonportable path');
+}
+export interface ContentFile { relative: string; hash: string; source?: string; /** Internal, never serialized. */ runtimeProof?: object }
 export interface ContentPlan { root: string; files: ContentFile[] }
-export async function digest(file: string) {
+export async function digest(file: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   await plainPath(file);
   const handle = await fs.open(file, 'r');
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.nlink !== 1) throw new Error('Package input must be a regular unlinked file');
     const hash = createHash('sha256');
-    for await (const bytes of handle.createReadStream({ autoClose: false })) hash.update(bytes);
+    for await (const bytes of handle.createReadStream({ autoClose: false })) { signal?.throwIfAborted(); hash.update(bytes); }
     const after = await handle.stat();
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.nlink !== 1) throw new Error('Package input changed during reading');
     return hash.digest('hex');
@@ -165,30 +173,37 @@ export async function assertPackageDestination(folder: string, sources: string[]
     if (inside(canonical, target) || inside(target, canonical)) throw new Error('Package output must not overlap its inputs');
   }
 }
-export async function copyContent(content: ContentPlan, destination: string) {
+export async function copyContent(content: ContentPlan, destination: string, signal?: AbortSignal) {
   await plainPath(destination, true); await fs.mkdir(destination, { recursive: true });
   for (const file of content.files) {
+    signal?.throwIfAborted();
+    assertRuntimePayloadFile(file);
     const source = file.source ?? path.join(content.root, file.relative), target = path.join(destination, file.relative);
-    if (await digest(source) !== file.hash) throw new Error('Package inputs changed before copying');
+    if (await digest(source, signal) !== file.hash) throw new Error('Package inputs changed before copying');
     await plainPath(target, true); await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.copyFile(source, target, constants.COPYFILE_EXCL);
-    if (await digest(target) !== file.hash || await digest(source) !== file.hash) throw new Error('Package inputs changed during copying');
+    if (signal) await pipeline(createReadStream(source, { highWaterMark: 256 * 1024 }), createWriteStream(target, { flags: 'wx' }), { signal }).catch(error => { signal.throwIfAborted(); throw error; });
+    else await fs.copyFile(source, target, constants.COPYFILE_EXCL);
+    if (await digest(target, signal) !== file.hash || await digest(source, signal) !== file.hash) throw new Error('Package inputs changed during copying');
   }
 }
-export async function verifyContent(content: ContentPlan) {
-  for (const file of content.files) if (await digest(file.source ?? path.join(content.root, file.relative)) !== file.hash) throw new Error('Package input changed during staging');
+export async function verifyContent(content: ContentPlan, signal?: AbortSignal) {
+  for (const file of content.files) {
+    assertRuntimePayloadFile(file);
+    if (await digest(file.source ?? path.join(content.root, file.relative), signal) !== file.hash) throw new Error('Package input changed during staging');
+  }
 }
 
 /** Fingerprint staged bytes/membership, including only the metadata generated by the packager. */
-export async function stagedContentFingerprint(root: string): Promise<string> {
+export async function stagedContentFingerprint(root: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash('sha256');
   const visit = async (directory: string, relative = '') => {
     await plainPath(directory);
     for (const name of (await fs.readdir(directory)).sort()) {
+      signal?.throwIfAborted();
       const file = path.join(directory, name), next = relative ? `${relative}/${name}` : name;
       await plainPath(file); const stat = await fs.lstat(file);
       hash.update(`${next}\0${stat.isDirectory() ? 'd' : 'f'}\0`);
-      if (stat.isDirectory()) await visit(file, next); else hash.update(await digest(file));
+      if (stat.isDirectory()) await visit(file, next); else hash.update(await digest(file, signal));
     }
   };
   await visit(root); return hash.digest('hex');

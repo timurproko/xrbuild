@@ -116,15 +116,24 @@ Standard drawing SHALL display valid optional mesh with common scene mapping, no
 - **THEN** skeleton opacity changes independently and mesh remains opaque with back faces culled
 
 ### Requirement: Excluded contexts remain skeleton-only
-Browser previews, published web builds and unmanaged launches SHALL not use the optional mesh sidecar. Offline packages SHALL include the committed post-processing selection, its runtime and its supervisor through the build pipeline, with package-relative paths only. The global mesh selection SHALL not block excluded operations or be implicitly erased. Credentials and machine-local paths SHALL not enter portable output. Hands SHALL disclose the remaining limitation in one line.
+
+Browser previews, published web builds and unmanaged launches without verified portable metadata SHALL NOT use the optional sidecar. Hosted packages SHALL carry the selected CPU mesh runtime/supervisor and provider prerequisites with relative paths regardless of Embed. Embed SHALL choose app content only. Credentials and author paths SHALL NOT enter output. Mesh SHALL NOT block excluded operations or erase choices; Hands SHALL disclose the limitation in one line.
 
 #### Scenario: Publication with a saved mesh selection
 - **WHEN** a Hand app is previewed or published as a web build with a mesh plugin selected globally
 - **THEN** the existing operation proceeds without mesh processing or mesh runtime credentials
 
 #### Scenario: Package with a saved mesh selection
-- **WHEN** a Hand app is packaged with a mesh layer selected
-- **THEN** the package contains the layer runtime and supervisor and runs the mesh on a machine without the author's workspace
+- **WHEN** a Hand app is packaged with a supported CPU mesh selected, with either Embed value
+- **THEN** the pipeline requires its declared runtime and supervisor so the verified package can run without the author's workspace
+
+#### Scenario: Embed off with an enabled mesh
+- **WHEN** a Hand app requests a package with Embed off and a supported CPU mesh
+- **THEN** its selected tracker and mesh closure is included exactly as for Embed on, alongside the canonical published app URL, without a mesh-specific refusal
+
+#### Scenario: Embed off without mesh
+- **WHEN** a package requests Embed off with mesh None or disabled
+- **THEN** the existing published-address precondition remains and output does not claim an offline app guarantee
 
 ### Requirement: Negotiated final-pose observations
 A capable processor SHALL receive 21 final panel-metre joints with aligned provider confidence, explicit observation support and nonnegative observation age on the consumer's mapped monotonic clock. Prediction SHALL not refresh observation evidence. Unknown confidence or timing SHALL remain explicitly unknown; fit residuals SHALL not substitute for acquisition support. Legacy processors SHALL receive only their negotiated contract.
@@ -261,7 +270,7 @@ The SDK SHALL retain each hand's last validated surface throughout that sampled 
 
 ### Requirement: Mesh selection per hand preset
 
-Each hand preset SHALL carry its own mesh selection, on/off state and schema-versioned per-plugin settings, validated like the global selection; Default's SHALL be the global Hands profile's. A managed desktop run SHALL use the mesh selection of the preset it started with. Existing exclusions SHALL remain: browser previews, published web builds and offline packages stay skeleton-only whatever the preset selects.
+Each hand preset SHALL carry its own mesh selection, on/off state and schema-versioned per-plugin settings, validated like the global selection; Default's SHALL be the global Hands profile's. Managed desktop runs SHALL use their starting preset. Hosted packages SHALL freeze that preset's declared verified CPU mesh closure independently of Embed. Browser previews and published web builds SHALL remain skeleton-only for mesh.
 
 #### Scenario: Two presets with different layers
 - **WHEN** one preset selects a mesh plugin and another selects None
@@ -272,8 +281,17 @@ Each hand preset SHALL carry its own mesh selection, on/off state and schema-ver
 - **THEN** that plugin and that preset's settings are used for the run
 
 #### Scenario: Package with a mesh preset
-- **WHEN** an app whose preset selects a mesh plugin is packaged or published
-- **THEN** the operation proceeds without mesh processing or mesh runtime files
+- **WHEN** an app whose preset selects an enabled mesh plugin is packaged as a Desktop or station app with either Embed value
+- **THEN** the pipeline resolves its complete declared runtime, service and notice closure for supported CPU execution without changing preset settings
+- **AND** unavailable distributed prerequisites block Build instead of silently omitting payloads; optional first-run user-supplied data is a separate later contract
+
+#### Scenario: Publish with a mesh preset
+- **WHEN** an app whose preset selects a mesh plugin is published as a web build
+- **THEN** the operation proceeds without mesh processing or mesh runtime files and does not erase the saved selection
+
+#### Scenario: No Hand or mesh off
+- **WHEN** the app does not use Hand or the resolved preset selects None or disables mesh
+- **THEN** no mesh runtime or mesh supervisor is resolved for delivery
 
 ### Requirement: Separate passive correction declaration
 
@@ -405,15 +423,23 @@ The shared registration path SHALL expose the existing capture-only refiner as E
 
 ### Requirement: Correction distribution remains explicitly deferred
 
-This live integration SHALL NOT serialize corrected frames, change raw recording bytes or activate correction implicitly in retained replay. Correction package/export/publication snapshots SHALL remain unsupported until separately delivered. Portable output SHALL NOT contain live correction descriptors, author paths or credentials, and SHALL NOT claim correction active.
+This live integration SHALL NOT serialize corrected frames, change raw recordings or activate correction implicitly in replay. Correction snapshots SHALL remain unsupported. Hand packaging/native export with enabled correction SHALL proceed without correction and report that omission through an isolated policy. Output SHALL NOT contain live correction descriptors, author paths or credentials or claim correction active.
 
 #### Scenario: Existing recording or replay
 - **WHEN** raw recording continues or an older recording is replayed
 - **THEN** raw samples retain their existing format and replay stays correction-off rather than adopting the live preset
 
 #### Scenario: Build with a live correction selected
-- **WHEN** an app is packaged, exported or published during this slice
-- **THEN** existing output behavior remains unchanged, no live module handle leaks and correction is not advertised as part of that output
+- **WHEN** a Hand app is packaged or natively exported with an enabled correction selected
+- **THEN** Build proceeds without correction and its report explicitly names the omitted correction and states that the packaged app runs without it, without disabling Build
+
+#### Scenario: Publication with a live correction selected
+- **WHEN** a Hand app is published with an enabled live correction selected
+- **THEN** web publication retains existing correction-off output without a live module handle or correction claim
+
+#### Scenario: Correction disabled
+- **WHEN** a Hand package or native export uses correction Off or a disabled correction choice
+- **THEN** ordinary frozen skeleton profile processing remains supported and no correction module or live descriptor is included
 
 ### Requirement: Opt-in mesh visibility diagnostics
 Explicitly enabled bounded diagnostics SHALL distinguish sampled skeleton presence, processor supply, result acceptance, retained fit state and actual mesh drawing per hand-render, with exact omission or retirement reasons. Diagnostics SHALL be off by default and SHALL NOT record authorization secrets, private paths or raw joint coordinates.
@@ -429,3 +455,23 @@ Explicitly enabled bounded diagnostics SHALL distinguish sampled skeleton presen
 #### Scenario: Diagnostics disabled or bounded
 - **WHEN** diagnostics are disabled or an enabled recording reaches its capacity
 - **THEN** disabled recording creates no per-frame log, enabled storage stays bounded and neither case blocks hand input or rendering
+
+### Requirement: Build-only packageability feedback
+
+Build SHALL disable its action and show the shared pipeline reason in its tooltip for an unbuildable Hand preset. Non-CPU mesh guidance SHALL ask to change the preset's mesh to CPU or choose another preset. The existing Hands preset status pill SHALL remain unchanged, with no new pill/state/label. Run and Publish SHALL NOT consult packageability policy.
+
+#### Scenario: Unsupported mesh mode
+- **WHEN** Build displays a preset whose mesh is not set to a declared CPU value
+- **THEN** Build is disabled with the same CPU-guidance tooltip as the authoritative pipeline error, while the existing preset pill behaves unchanged
+
+#### Scenario: Correction and Embed are independent of CPU support
+- **WHEN** a supported CPU preset has correction enabled or the package selects Embed off
+- **THEN** neither condition creates a preset refusal or disabled-Build tooltip; correction omission is reported and the ordinary publication precondition remains
+
+#### Scenario: Support pending or changed
+- **WHEN** package support is unknown, its read fails, or the preset/settings change
+- **THEN** Build stays disabled until the current support answer permits it and its tooltip explains the current reason
+
+#### Scenario: Run and Publish
+- **WHEN** a non-CPU preset is used for Run or Publish
+- **THEN** existing action/readiness behavior remains unchanged by packageability checks

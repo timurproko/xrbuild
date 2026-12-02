@@ -1,13 +1,17 @@
 // Delivery orchestration. Targets get only resolved, staged inputs, never the caller's source options.
 import path from 'node:path';
+import fs from 'node:fs/promises';
+import { PrerequisiteError } from './delivery-prerequisites.ts';
+import { logDeliveryDecisions } from './delivery-report.ts';
 import type { DeliveryTarget, PackagerBuildOptions, PackagerBuildResult, TargetBuildOptions } from './packagers.ts';
-import { resolvePackagerInputs, stageResolvedInputs } from './package-staging.ts';
-import { assertPackageDestination, stagedContentFingerprint } from './package-content.ts';
+import { packagerHandUse, resolvePackagerInputs, stageResolvedInputs } from './package-staging.ts';
+import { assertPackageDestination, plainPath, stagedContentFingerprint } from './package-content.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
 
 export async function prepareDelivery(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
+  packagerHandUse(options);
   if (options.embed === false) {
     if (!options.launchUrl) throw new Error('Publish the app first');
     const url = new URL(options.launchUrl);
@@ -19,12 +23,19 @@ export async function prepareDelivery(options: PackagerBuildOptions, folder: str
     if (nested(a) || nested(b)) throw new Error('Package target working/output folders must not overlap the verified tree');
   }
   options.log('pipeline: resolve');
-  const closure = await resolvePackagerInputs(options, staticProjectRoot);
-  options.log('pipeline: stage');
+  let started = performance.now();
+  const closure = await resolvePackagerInputs(options, staticProjectRoot).catch(error => {
+    if (error instanceof PrerequisiteError) logDeliveryDecisions(error.decisions, options.log);
+    throw error;
+  });
+  options.log(`measurement: resolve completed in ${Math.round(performance.now() - started)} ms`);
+  options.log('pipeline: stage'); started = performance.now();
   const staged = await stageResolvedInputs(closure, folder);
-  options.log('pipeline: verify');
-  await verifyDelivery(folder, staged.stagedTree!.files, options.log);
-  const fingerprint = await stagedContentFingerprint(folder);
+  options.log(`measurement: stage completed in ${Math.round(performance.now() - started)} ms`);
+  options.log('pipeline: verify'); started = performance.now();
+  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal);
+  const fingerprint = await stagedContentFingerprint(folder, options.signal);
+  options.log(`measurement: verify completed in ${Math.round(performance.now() - started)} ms`);
   return { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) };
 }
 
@@ -53,7 +64,10 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
     }));
     if (findings.some(Boolean)) throw new Error(findings.filter(Boolean).join('\n'));
   };
+  options.signal?.throwIfAborted();
   options.log(`pipeline: target ${target.name}`);
+  const started = performance.now();
+  let result: PackagerBuildResult;
   try {
     if (target.needs) {
       const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
@@ -61,12 +75,22 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
           selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
       const tools = target.prepare ? bindTargetTools(target.name, await target.prepare(input)) : undefined;
       await checkTrees('preparation ');
-      return await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(tools ? Object.freeze({ ...input, tools }) : input), tools);
+      result = await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(tools ? Object.freeze({ ...input, tools }) : input), tools);
+    } else {
+      options.log(`warning: Target ${target.name} uses the previous packager contract; migrate to needs.built before the next release`);
+      result = await withTargetAccess(target.name, folder, [staged.out, staged.workDir], () => target.build(staged));
     }
-    options.log(`warning: Target ${target.name} uses the previous packager contract; migrate to needs.built before the next release`);
-    return await withTargetAccess(target.name, folder, [staged.out, staged.workDir], () => target.build(staged));
   } finally {
     await checkTrees('');
   }
+  options.log(`measurement: target completed in ${Math.round(performance.now() - started)} ms`);
+  const relative = path.relative(path.resolve(staged.out), path.resolve(result.file));
+  let measured: number | null = null;
+  if (relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+    const stat = await plainPath(result.file).then(file => fs.stat(file)).catch(() => null);
+    if (stat?.isFile()) measured = stat.size;
+  }
+  options.log(measured === null ? 'target archive bytes: unavailable (no regular artifact measured)' : `target archive bytes: ${measured} measured bytes; installed and peak disk measurements unavailable`);
+  return measured === null ? result : { ...result, sizeBytes: measured };
 }
 

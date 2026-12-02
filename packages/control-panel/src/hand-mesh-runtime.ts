@@ -8,6 +8,13 @@ import type { HandMeshDeclaration } from './hand-mesh-contract.ts';
 export const MESH_RUNTIME_RECEIPT = '.xrb-hand-mesh-runtime.json';
 export const meshUserRoot = () => path.join(os.homedir(), '.xrbuild');
 export interface MeshRuntimeOwner { owner: string; sourceRoot: string; declaration: HandMeshDeclaration }
+export interface VerifiedMeshGeneration { root: string; sourceRoot: string; owner: string; generation: string; receipt: string; inputs: string; declaration: string; files: MeshRuntimeReceipt['files'] }
+const verifiedGenerations = new WeakMap<object, VerifiedMeshGeneration>();
+/** Only a completed full receipt check can mint this non-serializable resolver capability. */
+export function verifiedMeshGeneration(proof: object | undefined): VerifiedMeshGeneration | undefined {
+  const value = proof && verifiedGenerations.get(proof);
+  return value ? structuredClone(value) : undefined;
+}
 /** `inputs` passively compares only the receipt's source fingerprint (a plugin update), without hashing the runtime output. */
 export interface MeshRuntimeOptions { userRoot?: string; verify?: boolean; inputs?: boolean; signal?: AbortSignal }
 /** The plugin source changed since its runtime was prepared, for example after a plugin update. */
@@ -87,7 +94,7 @@ async function readMeshReceipt(root: string): Promise<Buffer> {
     return raw.subarray(0, count);
   } finally { await handle.close(); }
 }
-export async function resolveMeshRuntime(owner: MeshRuntimeOwner, options: MeshRuntimeOptions = {}): Promise<{ program: string; cwd: string }> {
+export async function resolveMeshRuntime(owner: MeshRuntimeOwner, options: MeshRuntimeOptions = {}): Promise<{ program: string; cwd: string; verification?: object }> {
   const d = owner.declaration;
   if (!d.runtime) {
     await plainAncestors(owner.sourceRoot);
@@ -115,6 +122,12 @@ export async function resolveMeshRuntime(owner: MeshRuntimeOwner, options: MeshR
     if (r.inputs !== await meshSourceFingerprint(owner.sourceRoot, options.signal)) throw new Error('Mesh source changed during verification');
     if (digest(raw) !== digest(await readMeshReceipt(root))) throw new Error('Mesh runtime receipt changed during verification');
     if (program !== await containedModule(root, root, d.program)) throw new Error('Mesh runtime program changed');
+  }
+  if (options.verify) {
+    const verification = Object.freeze({});
+    verifiedGenerations.set(verification, { root, sourceRoot: source, owner: owner.owner, generation: d.runtime.generation, receipt: digest(raw), inputs: r.inputs, declaration: r.declaration,
+      files: structuredClone(r.files) });
+    return { program, cwd: root, verification };
   }
   return { program, cwd: root };
 }

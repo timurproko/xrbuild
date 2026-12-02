@@ -6,6 +6,8 @@ Extract the entire ZIP into a writable folder. Install Node.js 22+ and Corepack,
 
 Browser mode opens the app's development server. A Windows app requiring native input, display or platform automatically builds its web output and runs `native/app-host.exe` with its frozen `config.json`. `start.cmd --browser` explicitly chooses a browser-only preview; `--native` explicitly chooses an included native runtime. The shell launcher is browser-only. No panel, core checkout, native compiler or device SDK is needed on the receiving machine.
 
+Native Hand prerequisites use the same [delivery graph](delivery-prerequisites.md) as embedded packages, independent of the app's package Embed setting. Enabled correction does not block export: it is omitted and the build report explicitly states that the packaged app runs without it. Non-CPU mesh choices are refused without projecting settings. Offline native built-app launch without a source rebuild remains a separate consumer delivery; a first source install is not offline.
+
 ## Portable boundary
 
 The ZIP root contains the app source, generated launchers/README, `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml`. The app's original README is retained as `README.app.md`. Canonical local runtime/package dependencies live under `vendor/`; original nested source paths are retained and nested selected packages keep their installation scope. Package and lock metadata are updated together without changing authored JavaScript/TypeScript. Only the selected importers and their pinned registry closure remain in the lock. Hand delivery policy/profile metadata is frozen in the staged HTML, not in author source. Native files, when required, live in `native/`, with selected providers in `native/plugins/`.

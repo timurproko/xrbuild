@@ -1,0 +1,71 @@
+# Delivery prerequisites
+
+Build freezes the effective app/provider/profile and committed hand choices once. A selected plugin can declare a bounded data-only graph in `xrb-delivery.json` at its source root. This references existing version 2 payload manifests instead of introducing a second file-inventory format. Build never installs, downloads or evaluates plugin code to resolve it.
+
+```json
+{
+  "version": 1,
+  "nodes": [
+    { "id": "terms", "label": "Tracker notices", "kind": "notice", "payload": "notices.json", "redistributable": true },
+    { "id": "models", "label": "Current models", "kind": "payload", "payload": "models.json", "notices": ["terms"], "redistributable": true,
+      "when": { "hand": true, "settings": { "profile": "current" } } },
+    { "id": "driver", "label": "Camera driver", "kind": "external", "check": "Compatible camera driver", "guidance": "Install the supported camera driver", "when": { "hand": true } }
+  ]
+}
+```
+
+A payload manifest is `{ "version": 2, "files": [{ "from": "bin", "include": ["models/current.bin"], "redistributable": true }] }`. `payload` is a contained relative JSON path; `to` optionally prefixes its destinations. Selected provider graphs must also include their DLL. Model, configuration, selected rig-calibration and notice files are independent prerequisites; missing any required item blocks output. No author config-folder lookup is a substitute for a portable snapshot.
+
+Node IDs become origin-qualified identities such as `workspace:tracker/models`. `requires` and `notices` accept local node IDs or explicit origin-qualified references to other selected owners. Notice references must resolve to notice nodes. Graphs have at most 128 nodes per owner, 512 total, 64 edges per list and depth 64; cycles, unknown owners/fields/versions, collisions and excessive bounds fail. A declaration/payload JSON is at most 64 KiB. Existing plugin payload compatibility retains warnings and ordinary filename restrictions when no graph is supplied.
+
+`when` supports only `hand`, `mesh`, `contexts` (embedded, online, desktop-export), and up to eight exact `settings` comparisons. Provider comparisons use the frozen effective provider configuration. A catalog plugin may supply multiple selected providers: its graph resolves once and includes the union requested by their separate setting snapshots. Each predicate must match one complete snapshot; settings from different providers are never merged. Each selected provider retains its own configuration and staging destination. Duplicate owner records must agree on source/dependency/bin/user roots, and repeated records for the same consumer must agree on settings; inconsistent records fail even without a graph. No scripts, dynamic expressions or environment discovery are allowed. All eligible nodes are roots; dependencies cannot contradict their own conditions. Unselected payload storage is never inspected or prepared. Filesystem paths and credentials are not labels/checks/guidance; these are bounded plain display text.
+
+Every selected software node needs `redistributable: true`; every payload entry must also explicitly approve redistribution. Non-notice payloads require notice references. A receipt proves consistency, not legal rights. External device/driver checks and setup guidance remain destination requirements, not a claim that the build machine certifies another machine.
+
+## Correction and Embed
+
+Embed chooses only whether app content is local or opened from its published address. Both modes carry the same selected tracker and CPU mesh closure; Embed off still requires the canonical published address. It never adds a mesh packageability restriction.
+
+Portable correction snapshots are not supported. An enabled correction does not block Build: one isolated policy logs that correction is not carried into the package and the packaged app runs without it. The portable closure report records this omission and no live correction descriptor/credentials are included.
+
+No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embed checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.
+
+Graphs and selected payloads are rechecked through staging. Errors name the qualified prerequisite, failed condition and explicit preparation/rebuild recovery; prior published output is untouched. No private integration is made distributable simply by this core contract.
+
+## CPU packageability
+
+A version 2 `handMesh` declaration must explicitly declare `packagePolicy`. A processor with no execution choice attests fixed CPU execution with `{ "version": 1 }`. A selectable processor identifies its own setting and the schema-valid values that execute on CPU:
+
+```json
+{ "packagePolicy": { "version": 1, "execution": { "setting": "compute", "values": ["threaded"] } } }
+```
+
+The core knows neither integration names nor a required setting name/value. It validates settings without changing them, compares against the declared CPU values and refuses anything else. No non-CPU generation, target execution-mode probing, settings projection or mode fallback is packaged. Missing CPU policy also refuses delivery rather than guessing. A policy may declare `launch: { program, cwd, args }` for portable boots and isolated native engines. Program is relative to the mesh package root; cwd is an inventoried directory there (or `.`). Otherwise the checked declared CPU program is used.
+
+Launch arguments distinguish literal switches/scalars from filesystem operands. Strings permit bounded switches/scalars such as `-u`, `--quality=cpu` or `0.5`, not path-looking strings. Declare every file/directory operand explicitly, including file-valued flags:
+
+```json
+{ "launch": { "program": "python/python.exe", "cwd": "service", "args": ["-u", { "file": "boot.py" }, { "file": "models/weights.bin", "flag": "--model" }, "--models", { "directory": "models" }] } }
+```
+
+This emits `-u boot.py --model=models/weights.bin --models models`. File operands must exactly match a packaged inventory entry **relative to packaged cwd**; directory operands need an inventoried descendant. Existing files in the author's runtime that are not shipped do not qualify. Only canonical forward-slash relative paths are admitted: Windows/POSIX rooted paths, UNC/device/drive-relative paths, backslashes, traversal, URLs and unsafe segments fail, including flag values. The implicit development `args` fallback receives the same package-only validation; a path-bearing development launch needs an explicit package launch mapping. Run's development arguments remain unchanged.
+
+The Build button is disabled with the same reason as the resolver; a non-CPU preset says: “Hand mesh is not supported in packages unless it runs on CPU. Change the preset's mesh to CPU or choose another preset.” Correction and Embed do not add disabled-Build reasons. The existing Hands preset status pill is unchanged: no new pill, state or label. Run and Publish do not use packageability checks. Support is checked against the saved preset, not live run overrides; pending/failed reads cannot enable Build.
+
+## Prepared runtime name exceptions
+
+Only a full checked prepared-generation receipt can grant operational-name relief for its exact files. Runtime entries require explicit `redistributable: true` and checked notices, either graph notice dependencies or top-level payload `notices: ["LICENSE.txt"]` paths that are actually included. Declaring a notice path without its bytes fails. Consistency and legal approval remain separate.
+
+A `runtime` graph node declares `runtime: { id, generation, program }` and a v2 `payload` reference. Any selected owner (including a provider with no mesh) can use a prepared payload generation: setup produces the existing checked receipt using `deliveryRuntimeDeclaration(node)` and `meshRuntimeReceipt`, and Build verifies that descriptor and source/output inventory without executing it. Here `program` is the contained receipt anchor; a data/library payload is never launched by resolution. A mesh's own runtime uses its actual declared processor receipt. No arbitrary runtime-source string substitutes for preparation.
+
+The resolver mints non-serializable capabilities binding source/generation/receipt/declaration, exact bytes and destination mapping. Neither `from: "runtime"`, a legacy source root, a destination prefix nor a manifest flag grants that privilege. Plugin-source boots and ordinary dependency files retain the normal gate. Copying/reverification reject forged tokens, replacement bytes and unsafe remappings.
+
+Required source/header/library/test/build/config names may pass, but dot-files/directories, credentials, private keys/certificates/keystores, reserved/unsafe paths, links, case collisions, author receipts/paths and build-tool markers remain refused. Author receipts are verification inputs only; no runtime-wide leak waiver exists. Existing hidden app-source dependency support is unchanged.
+
+## Reports and current delivery boundary
+
+`closure-summary.json` accompanies the verified host runtime (or root of a web-only staged tree). It records included/excluded/blocked/external prerequisite reasons, dependency chains, checked generation/digests, counts and bytes. Totals count unique staged paths and exclude the summary itself to avoid self-reference. Per-node logical attribution can overlap shared dependencies; totals are deduplicated by actual destination. Excluded unvisited inventory sizes are unknown, not fabricated; their shipped bytes are zero. Source paths, author receipts and live credentials never enter the summary. Target code reads the same verified tree, not original plugin folders.
+
+The job log separately records actual resolve/stage/verify/target durations and the actual regular archive file size when available, not a packager estimate. Install and peak-disk figures remain explicitly unavailable until measured. Abort signals stop inventory/hash/copy/scan work between bounded chunks/files; incomplete staging never publishes output.
+
+First-run user-supplied prerequisites, shared neutral setup-dialog reuse, final target reconciliation, neutral offline built-app exports and host verification-time budgeting are separate follow-on deliveries. Current graphs do not claim to implement user provisioning or grant distribution permission for model data. The current native mesh startup and gateway still admit only local app content: published-content mesh execution needs the separate C2 authenticated top-frame/origin/page-bridge work even though C1 already carries the complete closure for Embed off. Do not equate packaged bytes to tested remote execution.

@@ -9,6 +9,7 @@ import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { handBuildReason } from './hand-package-support.js';
 import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -1521,14 +1522,18 @@ const presetStatusHtml = id => {
 function refreshHandPresetStatus(id) {
   const entry = handPresetStatus.get(id);
   if (!id || entry?.pending || entry && Date.now() - entry.at < 1500) return;
-  handPresetStatus.set(id, { ...entry, pending: true });
-  void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(snapshot => handPresetReadiness(snapshot), () => entry?.value ?? null).then(value => {
+  const request = { ...entry, pending: true };
+  handPresetStatus.set(id, request);
+  void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(snapshot => ({ ...handPresetReadiness(snapshot), packageSupport: snapshot.packageSupport ?? null }), () => ({ ...entry?.value, packageSupport: null })).then(value => {
+    if (handPresetStatus.get(id) !== request) return;
     handPresetStatus.set(id, { value, at: Date.now(), pending: false });
     for (const badge of document.querySelectorAll('[data-hands-preset-status]')) {
       if (badge.dataset.handsPresetStatus !== id) continue;
-      badge.hidden = !value; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}`;
-      if (value) badge.dataset.tooltip = value.tip;
+      badge.hidden = !value?.label; badge.textContent = value?.label ?? ''; badge.className = `state ${value?.tone ?? 'neutral'}`;
+      if (value?.tip) badge.dataset.tooltip = value.tip;
     }
+    const p = selected();
+    if (JSON.stringify(value.packageSupport) !== JSON.stringify(entry?.value?.packageSupport) && p?.manifest && projectSurface(p) === 'build' && appHandPresetId(p, p.manifest) === id) renderDetail(true);
   });
 }
 
@@ -1536,6 +1541,8 @@ function refreshHandPresetStatus(id) {
 setInterval(() => {
   if (document.hidden) return;
   for (const badge of document.querySelectorAll('[data-hands-preset-status]')) refreshHandPresetStatus(badge.dataset.handsPresetStatus);
+  const p = selected();
+  if (p?.manifest && projectSurface(p) === 'build' && appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest)) refreshHandPresetStatus(appHandPresetId(p, p.manifest));
 }, 2000);
 
 /** The app's Hands preset as runs resolve it: its own while it exists, else the first named one, else Default. */
@@ -2086,6 +2093,13 @@ function packageAction(p) {
   // A pending component rebuild locks Build; the notice above the content offers the rebuild itself.
   if (componentsPending(p)) return { button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>', details: '' };
   if (!pk?.available) return { button: '', details: '' };
+  const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
+  const preset = appHandPresetId(p, p.manifest);
+  if (usesHands) refreshHandPresetStatus(preset);
+  const handReason = handBuildReason({ usesHands, support: handPresetStatus.get(preset)?.value?.packageSupport });
+  if (handReason) return {
+    button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
+  };
   if (!packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
     button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>',
     details: '<span class="field-error" data-package-publication>Publish the app first</span>',
@@ -4175,7 +4189,7 @@ function connect() {
   });
   on('remote-update', status => { state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
-  on('hands-changed', () => loadPlugins().catch(report));
+  on('hands-changed', () => { handPresetStatus.clear(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
     state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear(); state.publicationEffects.clear();
