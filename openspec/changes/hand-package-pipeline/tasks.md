@@ -1,13 +1,13 @@
 # Tasks
 
-These four groups match this PR's Implementation outcomes in order and cover C1 only. C2, P0–P4 and A1 are separate deliverables described in design.md, not completed by ticking this change. All tasks remain open pending plan approval. The latest owner decision is CPU as authored, GPU as authored with verified GPU plus CPU base; no build-time GPU-to-CPU projection.
+These four groups match this PR's Implementation outcomes in order and cover C1 only. C2, P0–P4 and A1 are separate deliverables described in design.md, not completed by ticking this change. C1 implementation is approved; completion is recorded per task below. The latest owner decision is CPU as authored, GPU as authored with verified GPU plus CPU base; no build-time GPU-to-CPU projection.
 
 ## 1. Build resolves only the prerequisites selected by the app and delivery context
 
-- [ ] 1.1 Add bounded versioned delivery declaration parsing and v2 payload adapters with owner-qualified dependency/notice/external requirement references; add neutral fixtures covering invalid versions, cycles, bounds, collisions and unknown owners, and document the declaration in the plugin contract.
-- [ ] 1.2 Freeze input methods, effective provider, resolved preset/profile, mesh/correction settings, Embed and target capabilities once; add resolver tests for no Hand, None/off, concrete provider prerequisites, selected profile models/portable rig calibration and source-change rejection without preset mutation.
-- [ ] 1.3 Add dependency-ordered prerequisite checks for present/prepared/verified/explicitly redistributable/portable and required notices, with named recovery errors before target entry; fixtures must independently remove a provider model, config, library, notice and prepared generation and preserve previous output.
-- [ ] 1.4 Enforce Embed-off enabled-mesh and portable enabled-correction preflight refusal, leave web exclusions unchanged, and treat Desktop-native export as an embedded context; add focused call-site tests and document explicit Embed/None/Off recovery in Hands and export docs.
+- [x] 1.1 Add bounded versioned delivery declaration parsing and v2 payload adapters with owner-qualified dependency/notice/external requirement references; add neutral fixtures covering invalid versions, cycles, bounds, collisions and unknown owners, and document the declaration in the plugin contract.
+- [x] 1.2 Freeze input methods, effective provider, resolved preset/profile, mesh/correction settings, Embed and target capabilities once; add resolver tests for no Hand, None/off, concrete provider prerequisites, selected profile models/portable rig calibration and source-change rejection without preset mutation.
+- [x] 1.3 Add dependency-ordered prerequisite checks for present/prepared/verified/explicitly redistributable/portable and required notices, with named recovery errors before target entry; fixtures must independently remove a provider model, config, library, notice and prepared generation and preserve previous output.
+- [x] 1.4 Enforce Embed-off enabled-mesh and portable enabled-correction preflight refusal, leave web exclusions unchanged, and treat Desktop-native export as an embedded context; add focused call-site tests and document explicit Embed/None/Off recovery in Hands and export docs.
 
 ## 2. Package policies freeze authored CPU or GPU generations and portable capability metadata
 

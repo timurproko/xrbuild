@@ -155,7 +155,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   await write('pnpm-lock.yaml', stringify({ lockfileVersion: '9.0', settings: lock.settings, importers, packages: resolutions, snapshots }));
   if (options.native) {
     const generation = await fs.mkdtemp(path.join(path.dirname(folder), 'native-'));
-    const staged = await prepareDelivery(options.native, path.join(generation, 'inputs'));
+    const staged = await prepareDelivery({ ...options.native, embed: true, launchUrl: undefined, deliveryContext: 'desktop-export' }, path.join(generation, 'inputs'));
     for (const name of Object.keys(staged.stagedTree!.files)) {
       const debugAsset = name.startsWith('app/app-debug/');
       if (name.startsWith('app/') && !debugAsset || name === 'app-icon.png') continue;

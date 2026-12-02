@@ -22,13 +22,14 @@ async function inventory(root: string, prefix = ''): Promise<string[]> {
 }
 
 /** No environment variables, external paths, implicit dependency discovery or executable CMake. */
-export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string): Promise<ContentPlan> {
+export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string, options: { assetsOnly?: boolean; signal?: AbortSignal } = {}): Promise<ContentPlan> {
   const label = path.basename(context?.sourceRoot ?? path.dirname(bin));
   try {
     if (Object.keys(value).some(k => !['version', 'files'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
     const files: ContentPlan['files'] = [];
     const seen = new Set<string>();
     for (const [index, entry] of value.files.entries()) {
+      options.signal?.throwIfAborted();
       try {
         if (!entry || typeof entry !== 'object' || Object.keys(entry).some(k => !['from', 'include', 'to', 'redistributable'].includes(k)) || !Array.isArray(entry.include) || !entry.include.length || entry.include.length > 1024) throw new Error('invalid payload entry');
         if (entry.redistributable !== undefined && entry.redistributable !== true) throw new Error('runtime payload is not approved for redistribution');
@@ -72,7 +73,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
         }
       } catch (error) { throw new Error(`entry ${index}: ${(error as Error).message}`); }
     }
-    if (!meshRuntime && !files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
+    if (!meshRuntime && !options.assetsOnly && !files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
     return { root: bin, files: files.sort((a, b) => a.relative.localeCompare(b.relative)) };
   } catch (error) { throw new Error(`Plugin ${label}: ${(error as Error).message}`); }
 }

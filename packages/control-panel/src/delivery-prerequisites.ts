@@ -1,0 +1,197 @@
+// Resolve-only, data-only prerequisite graphs. No plugin code, installation or machine discovery.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { digest, plainPath, portableFile, type ContentPlan } from './package-content.ts';
+import { readPluginPayload } from './plugin-payload.ts';
+import { meshChoice } from './hand-mesh-state.ts';
+import { correctionChoice } from './hand-correction-state.ts';
+
+export const DELIVERY_MANIFEST = 'xrb-delivery.json';
+export type DeliveryContext = 'embedded' | 'online' | 'desktop-export';
+export interface DeliveryUse {
+  hand: boolean; mesh: boolean; context: DeliveryContext;
+  settings: Record<string, Record<string, unknown>>;
+}
+export interface DeliveryNode {
+  id: string; label: string; kind: 'payload' | 'notice' | 'runtime' | 'external';
+  requires: string[]; notices: string[];
+  when?: { hand?: boolean; mesh?: boolean; contexts?: DeliveryContext[]; settings?: Record<string, string | number | boolean> };
+  payload?: string; to: string; redistributable?: boolean;
+  runtime?: { id: string; generation: string; program: string };
+  check?: string; guidance?: string;
+}
+export interface DeliveryDeclaration { version: 1; nodes: DeliveryNode[]; packagePolicy?: unknown }
+export interface DeliveryOwner { key: string; sourceRoot: string; dependencyRoot: string; bin: string; settings: Record<string, unknown> }
+export interface DeliveryDecision {
+  id: string; label: string; status: 'included' | 'excluded' | 'external'; reason: string;
+  files: number; bytes: number | null; generation?: string; digest?: string; check?: string; guidance?: string;
+}
+export const deliveryHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const deliveryObject = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
+const localId = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/;
+const ownerId = /^(workspace|bundled):[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+export const deliveryLabel = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9 .(),+_-]{0,199}$/.test(v);
+function keys(v: Record<string, unknown>, allowed: string[]) { if (Object.keys(v).some(k => !allowed.includes(k))) throw new Error('unknown declaration field'); }
+function ref(v: unknown): v is string { return typeof v === 'string' && (localId.test(v) || /^(workspace|bundled):[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(v)); }
+function refs(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 64 || !value.every(ref) || new Set(value).size !== value.length) throw new Error('invalid prerequisite references');
+  return [...value];
+}
+export function deliveryDeclaration(value: unknown): DeliveryDeclaration {
+  if (!deliveryObject(value)) throw new Error('invalid delivery declaration');
+  keys(value, ['version', 'nodes', 'packagePolicy']);
+  if (value.version !== 1 || !Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > 128) throw new Error('unsupported or oversized delivery declaration');
+  const nodes = value.nodes.map((raw: unknown): DeliveryNode => {
+    if (!deliveryObject(raw)) throw new Error('invalid prerequisite');
+    keys(raw, ['id', 'label', 'kind', 'requires', 'notices', 'when', 'payload', 'to', 'redistributable', 'runtime', 'check', 'guidance']);
+    if (typeof raw.id !== 'string' || !localId.test(raw.id) || !deliveryLabel(raw.label) || !['payload', 'notice', 'runtime', 'external'].includes(raw.kind)) throw new Error('invalid prerequisite identity or kind');
+    if (raw.redistributable !== undefined && typeof raw.redistributable !== 'boolean') throw new Error('invalid redistribution approval');
+    if (raw.to !== undefined && raw.to !== '.') portableFile(raw.to);
+    if (raw.when !== undefined) {
+      if (!deliveryObject(raw.when)) throw new Error('invalid prerequisite condition');
+      keys(raw.when, ['hand', 'mesh', 'contexts', 'settings']);
+      for (const key of ['hand', 'mesh']) if (raw.when[key] !== undefined && typeof raw.when[key] !== 'boolean') throw new Error('invalid use condition');
+      if (raw.when.contexts !== undefined && (!Array.isArray(raw.when.contexts) || !raw.when.contexts.length || raw.when.contexts.length > 3 || raw.when.contexts.some((v: unknown) => !['embedded', 'online', 'desktop-export'].includes(v as string)))) throw new Error('invalid delivery contexts');
+      if (raw.when.settings !== undefined && (!deliveryObject(raw.when.settings) || Object.keys(raw.when.settings).length > 8 || Object.entries(raw.when.settings).some(([k, v]) => !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(k) || !['string', 'number', 'boolean'].includes(typeof v) || typeof v === 'number' && !Number.isFinite(v) || typeof v === 'string' && !deliveryLabel(v)))) throw new Error('invalid setting predicate');
+    }
+    if (raw.kind === 'external') {
+      if (!deliveryLabel(raw.check) || !deliveryLabel(raw.guidance) || raw.payload !== undefined || raw.runtime !== undefined || raw.to !== undefined || raw.redistributable !== undefined) throw new Error('invalid external prerequisite');
+    } else {
+      if (typeof raw.payload !== 'string') throw new Error('missing payload manifest reference');
+      portableFile(raw.payload);
+      if (!raw.payload.endsWith('.json') || raw.check !== undefined || raw.guidance !== undefined) throw new Error('invalid payload reference');
+      if (raw.kind === 'runtime') {
+        if (!deliveryObject(raw.runtime)) throw new Error('missing prepared generation');
+        keys(raw.runtime, ['id', 'generation', 'program']);
+        if (!localId.test(raw.runtime.id) || !localId.test(raw.runtime.generation)) throw new Error('invalid prepared generation');
+        portableFile(raw.runtime.program);
+      } else if (raw.runtime !== undefined) throw new Error('unexpected prepared generation');
+    }
+    return { ...structuredClone(raw), requires: refs(raw.requires), notices: refs(raw.notices), to: raw.to ?? '.' } as DeliveryNode;
+  });
+  if (new Set(nodes.map(n => n.id)).size !== nodes.length) throw new Error('duplicate prerequisite identity');
+  return { version: 1, nodes, ...(value.packagePolicy === undefined ? {} : { packagePolicy: structuredClone(value.packagePolicy) }) };
+}
+export async function readDeliveryDeclaration(owner: DeliveryOwner) {
+  if (!ownerId.test(owner.key)) throw new Error('Invalid delivery owner');
+  const file = path.join(owner.sourceRoot, DELIVERY_MANIFEST);
+  const exists = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+  if (!exists) return null;
+  const { value, hash } = await readDeliveryJson(file);
+  return { declaration: deliveryDeclaration(value), hash, file };
+}
+export async function readDeliveryJson(file: string) {
+  await plainPath(file);
+  if ((await fs.stat(file)).size > 65536) throw new Error('oversized delivery or payload manifest');
+  const hash = await digest(file), value: unknown = JSON.parse(await fs.readFile(file, 'utf8'));
+  if (await digest(file) !== hash) throw new Error('declaration changed during resolution');
+  return { value, hash };
+}
+
+/** Provisional product defaults, isolated from dependency resolution for future owner decisions. */
+export function checkPortableHandContext(use: Pick<DeliveryUse, 'hand' | 'context'>, mesh: unknown, correction: unknown): void {
+  if (!use.hand) return;
+  const layer = meshChoice(mesh), corrector = correctionChoice(correction);
+  if (corrector.selected && corrector.enabled !== false) throw new Error(`Correction ${corrector.selected.owner}/${corrector.selected.id} cannot be packaged: portable correction snapshots are not supported. Choose correction Off explicitly (current build policy).`);
+  if (use.context === 'online' && layer.selected && layer.enabled !== false) throw new Error('An enabled mesh cannot be packaged with Embed off. Enable Embed or explicitly choose mesh None/off (current build policy).');
+}
+function exclusion(node: DeliveryNode, owner: DeliveryOwner, use: DeliveryUse): string | null {
+  const w = node.when;
+  if (w?.hand !== undefined && w.hand !== use.hand) return use.hand ? 'Hand input selected' : 'No Hand input';
+  if (w?.mesh !== undefined && w.mesh !== use.mesh) return use.mesh ? 'Mesh selected' : 'Mesh None or off';
+  if (w?.contexts && !w.contexts.includes(use.context)) return 'Delivery context not selected';
+  if (w?.settings && Object.entries(w.settings).some(([k, v]) => owner.settings[k] !== v)) return 'Setting or execution mode not requested';
+  return null;
+}
+export interface ResolvedDeliveryNode { content: ContentPlan; generation?: string; identity?: string; verify?(): Promise<void> }
+export type RuntimeNodeResolver = (owner: DeliveryOwner, node: DeliveryNode, dependencies: ReadonlyMap<string, ResolvedDeliveryNode>) => Promise<ResolvedDeliveryNode>;
+
+export async function resolvePrerequisites(owners: DeliveryOwner[], use: DeliveryUse, runtime?: RuntimeNodeResolver, signal?: AbortSignal) {
+  const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode }>(), manifests: { file: string; hash: string }[] = [];
+  const declaredOwners = new Set<string>();
+  for (const owner of owners) {
+    signal?.throwIfAborted();
+    if (declaredOwners.has(owner.key)) throw new Error(`Conflicting delivery owner ${owner.key}`);
+    declaredOwners.add(owner.key);
+    const parsed = await readDeliveryDeclaration(owner);
+    if (!parsed) continue;
+    manifests.push(parsed);
+    for (const node of parsed.declaration.nodes) all.set(`${owner.key}/${node.id}`, { owner, node });
+  }
+  if (all.size > 512) throw new Error('Too many delivery prerequisites');
+  const qualified = (owner: DeliveryOwner, id: string) => id.includes('/') ? id : `${owner.key}/${id}`;
+  const ordered: string[] = [], visiting = new Set<string>(), visited = new Set<string>();
+  // Validate all graph structure (including unused nodes), but never walk unused payload storage.
+  const visit = (id: string, depth = 0) => {
+    if (depth > 64 || visiting.has(id)) throw new Error(`Prerequisite ${id}: cyclic or excessive dependency depth`);
+    if (visited.has(id)) return;
+    const item = all.get(id); if (!item) throw new Error(`Prerequisite ${id}: unknown owner or dependency`);
+    visiting.add(id);
+    for (const dep of [...item.node.requires, ...item.node.notices]) {
+      const target = qualified(item.owner, dep);
+      if (item.node.notices.includes(dep) && all.get(target)?.node.kind !== 'notice') throw new Error(`Prerequisite ${id}: missing notice ${target}`);
+      visit(target, depth + 1);
+    }
+    visiting.delete(id); visited.add(id); ordered.push(id);
+  };
+  for (const id of all.keys()) visit(id);
+  const resolved = new Map<string, ResolvedDeliveryNode>(), decisions: DeliveryDecision[] = [], plans = new Map<string, ContentPlan>();
+  const checks: (() => Promise<void>)[] = [], destinations = new Map<string, { id: string; hash: string; owner: string; kind: string }>();
+  for (const id of ordered) {
+    signal?.throwIfAborted();
+    const { owner, node } = all.get(id)!;
+    const reason = exclusion(node, owner, use);
+    if (reason) { decisions.push({ id, label: node.label, status: 'excluded', reason, files: 0, bytes: null }); continue; }
+    try {
+      for (const dep of [...node.requires, ...node.notices]) if (!resolved.has(qualified(owner, dep))) throw new Error(`required prerequisite ${qualified(owner, dep)} is excluded by its conditions`);
+      if (node.kind === 'external') {
+        resolved.set(id, { content: { root: owner.bin, files: [] } });
+        decisions.push({ id, label: node.label, status: 'external', reason: 'Destination requirement - not certified on build machine', files: 0, bytes: 0, check: node.check, guidance: node.guidance });
+        continue;
+      }
+      if (node.redistributable !== true) throw new Error('redistribution approval missing; review the payload and notices');
+      if (node.kind !== 'notice' && !node.notices.length) throw new Error('required notice reference missing');
+      const file = path.join(owner.sourceRoot, node.payload!);
+      const payload = await readDeliveryJson(file); manifests.push({ file, hash: payload.hash });
+      if (!deliveryObject(payload.value) || payload.value.version !== 2 || !Array.isArray(payload.value.files) || payload.value.files.some((f: any) => f?.redistributable !== true)) throw new Error('payload needs version 2 and explicit redistribution approval for every entry');
+      const read = async (): Promise<ResolvedDeliveryNode> => node.kind === 'runtime'
+        ? runtime ? runtime(owner, node, resolved) : Promise.reject(new Error('prepared generation unavailable; prepare the declared runtime explicitly'))
+        : { content: await readPluginPayload(owner.bin, payload.value, owner, undefined, { assetsOnly: true, signal }) };
+      const result = await read();
+      if (!result.content.files.length) throw new Error('empty required payload');
+      let bytes = 0;
+      for (const item of result.content.files) {
+        signal?.throwIfAborted();
+        const source = item.source ?? path.join(result.content.root, item.relative);
+        bytes += (await fs.stat(await plainPath(source))).size;
+        const relative = node.to === '.' ? item.relative : `${node.to}/${item.relative}`;
+        const key = `${owner.key}/${relative}`.toLowerCase(), prior = destinations.get(key);
+        if (prior && (prior.hash !== item.hash || prior.owner !== owner.key || prior.kind !== node.kind)) throw new Error(`destination collision between ${prior.id} and ${id}`);
+        if (!prior) {
+          destinations.set(key, { id, hash: item.hash, owner: owner.key, kind: node.kind });
+          const plan = plans.get(owner.key) ?? { root: owner.bin, files: [] };
+          plan.files.push({ ...item, source, relative }); plans.set(owner.key, plan);
+        }
+      }
+      resolved.set(id, result);
+      checks.push(async () => {
+        const again = await read();
+        if (deliveryHash(again.content.files) !== deliveryHash(result.content.files)) throw new Error(`Prerequisite ${id}: payload membership or bytes changed during staging`);
+        await result.verify?.();
+      });
+      decisions.push({ id, label: node.label, status: 'included', reason: 'Selected by app use and declared dependencies', files: result.content.files.length, bytes,
+        ...(result.generation ? { generation: result.generation } : {}), digest: deliveryHash(result.content.files.map(f => [f.relative, f.hash])) });
+    } catch (e) {
+      // Do not leak absolute receipt/source paths from filesystem errors into portable diagnostics.
+      const detail = (e as NodeJS.ErrnoException).code ? 'declared file or prepared generation missing or unreadable' : (e as Error).message;
+      throw new Error(`Prerequisite ${id} (${node.label}) blocked: ${detail}. Prepare or rebuild this prerequisite and its notices before Build.`);
+    }
+  }
+  return { plans, decisions, resolved, declaredOwners: new Set([...all.values()].map(v => v.owner.key)), async verify() {
+    signal?.throwIfAborted();
+    for (const manifest of manifests) if (await digest(manifest.file) !== manifest.hash) throw new Error('Delivery declaration or payload changed during staging');
+    for (const check of checks) { signal?.throwIfAborted(); await check(); }
+  } };
+}

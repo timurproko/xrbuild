@@ -543,6 +543,8 @@ runtime allowlist includes runtime files, locale packs and license/notice text; 
 packaged configuration and adjacent source/state do not enter the package. Only explicitly selected provider directories
 are staged. By default those contribute root DLLs and license/notice text, not arbitrary neighboring files.
 
+Plugins with conditional/transitive prerequisites can declare an origin-qualified [delivery graph](delivery-prerequisites.md) in source-root `xrb-delivery.json`, referencing v2 payload manifests and explicit notice approvals. It selects only actual app use and rechecks declarations and payloads through staging; it does not install missing dependencies.
+
 Native plugins provide one bounded `xrb-runtime.json` beside their binaries (install it with the DLL):
 
 ```json

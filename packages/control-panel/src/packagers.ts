@@ -105,7 +105,12 @@ export interface PackagerBuildOptions {
   /** Resolve-time only: committed mesh selection and catalog; never forwarded to targets. */
   mesh?: import('./hand-mesh-package.ts').MeshPackageInput;
   /** Resolve-time only: owning plugin sources and pinned dependency storage. Never forwarded to targets. */
-  pluginPayloads?: Record<string, { sourceRoot: string; dependencyRoot: string }>;
+  pluginPayloads?: Record<string, { sourceRoot: string; dependencyRoot: string; owner?: string }>;
+  /** Resolve-time committed hand snapshot; never a live correction handle. */
+  handCorrection?: unknown;
+  handSelection?: { presetId: string; revision: string };
+  deliveryContext?: import('./delivery-prerequisites.ts').DeliveryContext;
+  signal?: AbortSignal;
   /** plugin names to ship (the selected ones that are plugins, not built-ins); empty for a `webxr` packager */
   plugins: string[];
   selection: RoleSelection;

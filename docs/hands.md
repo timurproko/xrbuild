@@ -28,7 +28,7 @@ the same shared pipeline in Hands and compatible managed live apps, including
 Launcher children. Opening Hands starts no corrector or device; saves stay quiet and failed processing uses the
 existing layer state/Retry while raw input continues. Older consumers require rebuild/relaunch rather than falsely
 acknowledging correction. See [module contract](hand-correction-plugins.md). Raw recording/replay and portable
-correction snapshots are deferred; raw formats remain unchanged and replay stays correction-off.
+correction snapshots are deferred; raw formats remain unchanged and replay stays correction-off. The current isolated Build policy refuses enabled correction in Hand packages/native exports with guidance to explicitly choose Off, rather than silently changing the tested preset. Embed off with an enabled mesh is likewise refused; enable Embed or explicitly select mesh None/off. See [delivery prerequisites](delivery-prerequisites.md).
 
 Post-processing appears below Skeleton provider only when at least one mesh plugin is installed; otherwise its entire root is hidden, including its heading and empty state, without clearing stored settings. When visible, the selector offers None or an installed mesh plugin, with its settings and status underneath. Committed changes reach the active Hands session or compatible managed desktop app asynchronously; they do not save unfinished adjustment inputs. Selection/settings belong to the selected preset when idle; while controlling an app they are runtime-only overrides. Saved, processor-applied and actually drawing generations are distinct. Older app bundles may require rebuild/relaunch.
 

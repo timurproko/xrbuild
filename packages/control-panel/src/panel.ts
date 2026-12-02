@@ -1698,15 +1698,16 @@ export class Panel {
           if (plugins.some(name => !built[name])) throw new HttpError(409, 'A selected provider is not built; rebuild the host first');
           const pluginDirs = Object.fromEntries(plugins.map(name => [name, built[name]]));
           const catalog = await resolvePluginCatalog(this.workspace, this.repo);
-          const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string }> = {};
+          const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
           for (const name of plugins) {
             const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-            if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
+            if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
           }
           await this.ensureBrowserBuild(p, m, ctx);
           const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
           native = { app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
-            handPolicy: selection.handPolicy, config: await this.runtimeConfig(m, selection),
+            handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
+            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config: await this.runtimeConfig(m, selection),
             mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
             projectName: m.name, identity: {}, out, workDir, log: ctx.line };
         }
@@ -1767,7 +1768,7 @@ export class Panel {
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
     let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];
-    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string }> = {};
+    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
     const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
     if (!headset) {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
@@ -1783,7 +1784,7 @@ export class Panel {
       const catalog = await resolvePluginCatalog(this.workspace, this.repo);
       for (const name of plugins) {
         const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
-        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
+        if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
       }
     }
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
@@ -1812,7 +1813,8 @@ export class Panel {
       assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
       const inputGeneration = await fs.mkdtemp(path.join(inputRoot, 'p-'));
       const options: import('./packagers.ts').PackagerBuildOptions = {
-        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, mesh, debug, projectName: m.name, identity, config, embed, launchUrl,
+        app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
+        handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl,
         icon: packageIcon, iconColor: m.iconColor,
         out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
