@@ -89,9 +89,18 @@ const state = {
 
 // ---- API ----------------------------------------------------------------------------------
 
+/** Setting names as the panel labels them, for one-line save errors. */
+const FIELD_LABELS = { display: 'Display', inputs: 'Input', input: 'Input', platform: 'Platform', handPreset: 'Hands preset', name: 'Name', description: 'Description', icon: 'Icon', iconColor: 'Icon colour', iconShape: 'Icon shape', target: 'Platform', fullscreen: 'Fullscreen' };
+/** The first rejected setting as one short sentence: "Display must be a provider name (…)". */
+function fieldErrorSentence(fields) {
+  const first = Array.isArray(fields) ? fields.find(f => f && typeof f.field === 'string' && typeof f.message === 'string') : null;
+  if (!first) return null;
+  const label = FIELD_LABELS[first.field] ?? FIELD_LABELS[first.field.split('.')[0]] ?? first.field;
+  return first.message.startsWith(`${first.field} `) ? `${label} ${first.message.slice(first.field.length + 1)}` : `${label}: ${first.message}`;
+}
 class ApiError extends Error {
   constructor(status, data) {
-    super(data?.error ?? `HTTP ${status}`);
+    super(fieldErrorSentence(data?.fields) ?? data?.error ?? `HTTP ${status}`);
     this.status = status;
     this.data = data;
   }
@@ -1214,13 +1223,35 @@ async function applyRuntimeSettings(p, values) {
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 const LIVE_SETTINGS = /^componentSettings\./;
+/**
+ * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
+ * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
+ * once the app stops, without waiting for a full re-render.
+ */
 function lockSavedSettingsWhileRunning(p) {
-  if (!projectRunning(p)) return;
+  const running = !!p && projectRunning(p);
+  const lock = (element, tooltipOwner) => {
+    if (element.dataset.runLocked !== undefined) return;
+    element.dataset.runLocked = element.disabled ? 'was-disabled' : '';
+    element.disabled = true; tooltipOwner?.setAttribute('data-tooltip', 'Stop the app to change this');
+  };
+  if (!running) {
+    for (const element of document.querySelectorAll('[data-run-locked]')) {
+      if (element.dataset.runLocked !== 'was-disabled') element.disabled = false;
+      delete element.dataset.runLocked;
+      element.closest('label, .field, .dropdown')?.removeAttribute('data-tooltip');
+      if (element.title === 'Stop the app to change this') element.title = '';
+    }
+    return;
+  }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
     if (LIVE_SETTINGS.test(input.name)) continue;
-    input.disabled = true; input.closest('label, .field, .dropdown')?.setAttribute('data-tooltip', 'Stop the app to change this');
+    const owner = input.closest('label, .field, .dropdown');
+    lock(input, owner);
+    const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
+    if (dropdownButton) lock(dropdownButton, owner);
   }
-  for (const button of document.querySelectorAll('#detail [data-choice]')) { button.disabled = true; button.title = 'Stop the app to change this'; }
+  for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
 function runButtons(p, busy) {
@@ -2551,6 +2582,8 @@ function renderDetail(force = false) {
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
       if (!event.target.name) return;
+      // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
+      if (event.target.disabled) { renderDetail(false); return; }
       if (event.target.name?.endsWith('.title') && !event.target.value.trim())
         return showFieldErrors({ [event.target.name]: 'package title is required' });
       await saveSettings(p, new FormData(form), event.target.name);
@@ -4493,6 +4526,8 @@ function connect() {
     if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; }
     renderRun();
     renderDetail(toggled);
+    // Whatever the render kept, the saved-settings lock follows the run state.
+    lockSavedSettingsWhileRunning(selected());
   });
   on('status', (s) => {
     const wasUp = state.status?.pageFps != null;

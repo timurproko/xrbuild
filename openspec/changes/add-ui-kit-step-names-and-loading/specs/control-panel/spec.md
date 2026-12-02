@@ -37,3 +37,15 @@ The header fps and Hz meters SHALL read – while no app runs and SHALL stay –
 #### Scenario: Starting an app
 - **WHEN** an app starts after a previous run and first reports warm-up rates
 - **THEN** both meters read – until it has drawn steadily for a second, then show its current rates
+
+### Requirement: Saved settings lock with the run
+
+While an app runs, its saved settings and their dropdowns SHALL be locked, and they SHALL unlock as soon as it stops. A locked field SHALL never send a save. A rejected save SHALL name the setting and the reason in one sentence instead of a generic "invalid settings".
+
+#### Scenario: Choosing a display after a run
+- **WHEN** an app has stopped and the user chooses another Display
+- **THEN** the field is unlocked and its choice saves, never an empty display
+
+#### Scenario: Rejected setting
+- **WHEN** the server rejects a saved setting
+- **THEN** the Not saved toast names it and why, such as "Display must be a provider name"

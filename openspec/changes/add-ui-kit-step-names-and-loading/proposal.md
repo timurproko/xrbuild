@@ -16,6 +16,7 @@ progress, and a way to reuse the UI Kit layout with their own stepper, for examp
 - Rebuild refreshes an app completely: it reinstalls so replaced local file: dependencies are copied again, and clears the dev server's dependency cache so the next dev start uses current code.
 - A component rebuild interrupted by a stopped panel no longer blocks Rebuild: its leftover lock is recovered, and other lock errors say in one line what to do.
 - The header fps and Hz meters stay at – until a started app draws steadily, so neither the last run's numbers nor warm-up readings flash up.
+- Saved settings lock and unlock with the run, dropdowns included, so a locked field can no longer save an empty value; a rejected save names the setting and why.
 - Stopping reads yellow like Starting, in the header run status and the Apps list dot; red stays for failures.
 - UI Kit stepped sliders accept step names: the names set the step count, appear above the track and read as status.
 - UI Kit dialogs can show loading progress (a bar filled from its left edge, or a round spinner while unknown), omit the Close button and update their text.
