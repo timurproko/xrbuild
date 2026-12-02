@@ -20,7 +20,7 @@ The Apps Input dropdown SHALL display Hands for the existing hand-input option w
 
 ### Requirement: Interrupted component rebuild recovers
 
-An application component lock whose recorded process is no longer running SHALL count as left by an interrupted rebuild: readers SHALL report that Rebuild is needed without changing it, and Rebuild SHALL remove it if unchanged and continue. A lock held by a running process, or one that cannot be read, SHALL stay untouched and its error SHALL say in one line what to do next.
+An application component or embedded operation lock whose recorded process is no longer running SHALL count as left by an interrupted run: readers SHALL report that Rebuild is needed without changing it, and Rebuild or Retry SHALL remove it if unchanged and continue. A lock held by a running process, or one that cannot be read, SHALL stay untouched; the error SHALL fit one line and the job output SHALL say what to do.
 
 #### Scenario: Panel stopped during a component rebuild
 - **WHEN** Rebuild runs after a panel was stopped while rebuilding application components
@@ -28,4 +28,4 @@ An application component lock whose recorded process is no longer running SHALL 
 
 #### Scenario: Lock held or unreadable
 - **WHEN** another running process holds the lock, or the lock cannot be read
-- **THEN** the lock stays untouched and the error says to wait and Retry, or names the lock file to delete before Retry
+- **THEN** the lock stays untouched, the one-line error says to wait and Retry or to read the output, and the output names the lock file to delete before Retry

@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { takeOwnedLock } from './owned-lock.ts';
 import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
@@ -169,14 +170,11 @@ export async function runEmbeddedWorkspace(core: string, workspace: string, oper
   const plan = await embeddedWorkspacePlan(core), before = await embeddedInputs(core, plan.excluded);
   if (before.sourceFingerprint !== plan.sourceFingerprint) throw new Error('Embedded inputs changed during planning');
   const root = await buildStateDirectory(core, workspace, embeddedStateRoot(core, workspace), true), lockFile = path.join(root, EMBEDDED_LOCK);
-  const lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'EEXIST') throw new Error('Embedded operation lock exists; verify the previous writer stopped before recovery'); throw error;
-  });
+  const lock = await takeOwnedLock(lockFile, 'embedded workspace operation', text => ctx.line(text));
   const identity = { version: 1, core: canonicalFuturePath(core), source: plan.root, inputs: before.fingerprint, operation };
   let started = false;
   let stage: Awaited<ReturnType<typeof prepareEmbeddedSnapshot>> | undefined;
   try {
-    await lock.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'running' }, core, workspace); started = true;
     stage = await prepareEmbeddedSnapshot(core, workspace, root, before, plan.excluded);
     await writeBuildReceipt(root, EMBEDDED_RECEIPT, { ...identity, status: 'running', working: path.basename(stage.work) }, core, workspace);

@@ -1,0 +1,57 @@
+import fs from 'node:fs/promises';
+
+/**
+ * Exclusive lock files that record their writer as `{ pid, started }`. A lock whose process is no longer running was
+ * left by an interrupted operation (a closed or restarted panel): readers may treat it as "needs a retry" and the next
+ * writer replaces it. A lock held by a running process, or one that cannot be read, is never touched.
+ */
+export type OwnedLock = { kind: 'none' } | { kind: 'stale' | 'active'; pid: number; text: string } | { kind: 'unknown' };
+
+export async function readOwnedLock(file: string): Promise<OwnedLock> {
+  const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!stat) return { kind: 'none' };
+  if (!stat.isFile()) return { kind: 'unknown' };
+  const text = await fs.readFile(file, 'utf8').catch(() => null);
+  if (text === null) return { kind: 'unknown' };
+  let pid: unknown;
+  try { pid = JSON.parse(text)?.pid; } catch { return { kind: 'unknown' }; }
+  if (!Number.isSafeInteger(pid) || (pid as number) <= 0) return { kind: 'unknown' };
+  let running = true;
+  try { process.kill(pid as number, 0); } catch (error) { running = (error as NodeJS.ErrnoException).code === 'EPERM'; }
+  return { kind: running ? 'active' : 'stale', pid: pid as number, text };
+}
+
+/**
+ * The error a job shows as its one-line summary (kept short enough for the dialog's single line). Details that do
+ * not fit, such as the lock's path, go to the job output through `ownedLockAdvice`.
+ */
+export function ownedLockError(lock: OwnedLock): Error {
+  return new Error(lock.kind === 'active'
+    ? 'Another XR Build panel is rebuilding; wait, then choose Retry'
+    : 'An unreadable lock blocks Rebuild; the output says what to do');
+}
+export function ownedLockAdvice(lock: OwnedLock, file: string): string {
+  return lock.kind === 'active'
+    ? `Process ${lock.pid} holds ${file}; it is released when that panel finishes.`
+    : `Close other XR Build panels, delete ${file}, then choose Retry.`;
+}
+
+/**
+ * Takes the lock exclusively and records this process. A leftover from a process that is no longer running is replaced
+ * (only if it is still that same file), with a line in the job output; anything else fails with `ownedLockError`.
+ */
+export async function takeOwnedLock(file: string, work: string, line: (text: string) => void): Promise<fs.FileHandle> {
+  const open = () => fs.open(file, 'wx', 0o600);
+  const refuse = (lock: OwnedLock) => { line(ownedLockAdvice(lock, file)); return ownedLockError(lock); };
+  const handle = await open().catch(async (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error;
+    const held = await readOwnedLock(file);
+    if (held.kind !== 'stale') throw refuse(held);
+    if (await fs.readFile(file, 'utf8').catch(() => null) !== held.text) throw refuse({ kind: 'unknown' });
+    await fs.unlink(file);
+    line(`Removed a leftover lock from an interrupted ${work} (process ${held.pid} is no longer running).`);
+    return open().catch((again: NodeJS.ErrnoException) => { if (again.code === 'EEXIST') throw refuse({ kind: 'unknown' }); throw again; });
+  });
+  await handle.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+  return handle;
+}
