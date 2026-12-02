@@ -52,6 +52,8 @@ const state = {
   selected: localStorage.getItem('panel.selected'),
   run: null,
   status: null,
+  /** performance.now() when the current run began drawing steadily (null: not yet); the header meters wait on it. */
+  statsSince: null,
   runLog: [],
   jobs: new Map(),
   publicationOverrides: new Map(),
@@ -480,6 +482,8 @@ async function loadRun() {
   const r = await api('GET', '/api/run');
   state.run = r.state;
   state.status = r.state.status;
+  // Opened on an app that is already drawing: its rates are settled, show them at once.
+  state.statsSince = r.state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
   state.runLog = r.log;
   renderRun();
 }
@@ -3099,16 +3103,28 @@ $('#run-debug-profile').addEventListener('change', (e) => {
 // rebinding the current action and when it crosses above the sticky bar.
 let runDockVisible = false;
 
+/** The meters wait until the app has drawn frames for this long, so the first warm-up readings never flash up. */
+const STATS_SETTLE_MS = 1000;
+const statsSettled = () => state.statsSince != null && performance.now() - state.statsSince >= STATS_SETTLE_MS;
+let statsSettleTimer = 0;
+
 function renderStatsDock(running) {
   const dock = $('#stats-dock');
   // Always shown beside the run control; without a run its rates read – instead of disappearing.
   dock.hidden = !runDockVisible;
   if (dock.hidden) return;
-  const s = running ?? { pageFps: null, handsHz: null, handState: null };
+  // Until the run has really started (steady frames for STATS_SETTLE_MS) both rates read –; Hz also waits for hand
+  // tracking to run. Failed hand states still show at once.
+  const settled = !!running && statsSettled();
+  if (running && !settled && state.statsSince != null && !statsSettleTimer)
+    statsSettleTimer = setTimeout(() => { statsSettleTimer = 0; renderStatsDock(state.run && state.run.phase !== 'idle' ? state.status : null); }, STATS_SETTLE_MS);
+  const live = running && settled ? running : null;
+  const s = live ? { ...live, handsHz: live.handState === 'running' ? live.handsHz : null }
+    : { pageFps: null, handsHz: null, handState: running?.handState ?? null, frameMs: null };
   const fpsCls = s.pageFps == null ? '' : s.pageFps >= 55 ? 'good' : s.pageFps >= 40 ? 'warn' : 'bad';
   const handsOff = s.handState === 'off';
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
-  const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
+  const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
   // Values update in place; rebuilding the dock several times a second made its hover tooltip flash.
   if (dock.dataset.shape !== String(handsOff)) {
     dock.dataset.shape = String(handsOff);
@@ -4469,17 +4485,21 @@ function connect() {
   listenForToasts(es);
   const on = (type, fn) => es.addEventListener(type, (e) => fn(JSON.parse(e.data)));
   on('run', (r) => {
-    if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) state.runLog = [];
+    // A new run starts from blank meters: nothing from the previous run, and no warm-up values (see statsSettled).
+    if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) { state.runLog = []; state.status = null; state.statsSince = null; }
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
-    if (r.phase === 'idle') { state.status = null; state.runtime = {}; }
+    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; }
     renderRun();
     renderDetail(toggled);
   });
   on('status', (s) => {
     const wasUp = state.status?.pageFps != null;
     state.status = s;
+    // When the app began drawing steadily; a gap in frames starts the wait again.
+    if (!(s.pageFps > 0)) state.statsSince = null;
+    else state.statsSince ??= performance.now();
     renderRun();
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }

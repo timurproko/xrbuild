@@ -29,3 +29,11 @@ An application component or embedded operation lock whose recorded process is no
 #### Scenario: Lock held or unreadable
 - **WHEN** another running process holds the lock, or the lock cannot be read
 - **THEN** the lock stays untouched, the one-line error says to wait and Retry or to read the output, and the output names the lock file to delete before Retry
+
+### Requirement: Run rates show once the run has started
+
+The header fps and Hz meters SHALL read – while no app runs and SHALL stay – when a run starts until the app has drawn frames steadily for one second, never showing the previous run's or warm-up values. Hz SHALL also wait for hand tracking to run; failed hand states SHALL still show at once.
+
+#### Scenario: Starting an app
+- **WHEN** an app starts after a previous run and first reports warm-up rates
+- **THEN** both meters read – until it has drawn steadily for a second, then show its current rates
