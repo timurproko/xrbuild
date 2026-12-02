@@ -8,7 +8,7 @@ Provides a stable Hands configuration surface centred on the selected skeleton s
 
 ### Requirement: Core-owned Hands surface
 
-Hands SHALL remain accessible without optional input/tool plugins or compiled viewers. `/hands/` SHALL be the sole Hands page, titled Hands, with the 3D viewer beside one side panel of Setup, Transform, Display, Post-process and Log tabs, present with Start and status from the first paint, and no recording section. Old diagnostic routes and `/hand-tracking/` SHALL return normal not-found responses without redirects, and no separate diagnostic page or link SHALL remain.
+Hands SHALL remain accessible without optional input/tool plugins or compiled viewers. `/hands/` SHALL be the sole Hands page, titled Hands, with the 3D viewer beside one side panel of Setup, Transform, Display and Post-process tabs, present with Start and status from the first paint, and no recording section. Old diagnostic routes and `/hand-tracking/` SHALL return normal not-found responses without redirects, and no separate diagnostic page or link SHALL remain.
 
 #### Scenario: Diagnostic plugin absent
 - **WHEN** the user opens Hands without the optional hand tools plugin or checked tool build
@@ -25,10 +25,11 @@ Hands SHALL remain accessible without optional input/tool plugins or compiled vi
 #### Scenario: Reload keeps the selected tab
 - **WHEN** the page reloads or the panel restarts
 - **THEN** the previously selected tab shows from the first paint and Start appears disabled, never hidden, until live controls load
+- **AND** a remembered Log tab, which no longer exists, opens the first tab instead
 
 ### Requirement: Minimal provider picker with availability
 
-Hands SHALL lead the viewer toolbar with Start/Stop and show the session status in the header. The Setup tab SHALL hold the autosaving Skeleton provider, listing only workspace-installed trackers. Selection SHALL save silently, retain missing identities and offer inline retry. Acquisition SHALL keep its launch source until Stop. Diagnostics SHALL go to the Log tab, with no viewer centre text, Save/Reload, recording UI or generated substitutes.
+Hands SHALL lead the viewer toolbar with Start/Stop and show the session status in the header. The Setup tab SHALL hold the autosaving Skeleton provider, listing only workspace-installed trackers. Selection SHALL save silently, retain missing identities and offer inline retry. Acquisition SHALL keep its launch source until Stop. Diagnostics SHALL go to the console's Logs under Hands, with no viewer centre text, Save/Reload, recording UI or generated substitutes.
 
 #### Scenario: Saved source unavailable
 - **WHEN** the chosen provider is disabled, missing or failed
@@ -44,7 +45,7 @@ Hands SHALL lead the viewer toolbar with Start/Stop and show the session status 
 
 #### Scenario: Standalone live session not available
 - **WHEN** the standalone session runtime is missing, outdated or unsupported on this platform
-- **THEN** the hand view stays idle and Start stays disabled with the concrete reason in the Log tab, without starting a full host or fabricating provider frames
+- **THEN** the hand view stays idle and Start stays disabled with the concrete reason in the console's Logs under Hands, without starting a full host or fabricating provider frames
 
 #### Scenario: Explicit live delivery replaces page-only idle
 - **WHEN** the person starts the saved selected provider and valid session frames arrive
@@ -559,11 +560,11 @@ View SHALL offer only Grid, Axes and Object, with no monitor overlay or resoluti
 
 ### Requirement: Hands log tab
 
-The Log tab SHALL list provider start and stop events, diagnostics and failure reasons as rows with a source badge, message and time, newest last and bounded, with a clear action.
+Hands SHALL have no Log tab. Session start, running provider, diagnostics, failure and stop reasons SHALL be recorded by the panel, and lines only the page knows (mesh stream, mesh layer states, another page owning acquisition) SHALL be sent by the page, all as source Hands in the panel console's Logs, time-ordered, bounded and clearable.
 
 #### Scenario: Provider lifecycle
 - **WHEN** a session starts, runs and stops
-- **THEN** the log shows one starting, one started, one stopping and one stopped row
+- **THEN** the console's Logs show, under Hands, one starting, one running and one stopped line for that session
 
 ### Requirement: Post-processing layers
 
@@ -588,7 +589,7 @@ The Mesh tab SHALL follow Display and offer an Add layer single-choice picker of
 
 ### Requirement: Resizable side panel
 
-Hands and Debug SHALL share a 340-pixel default sidebar width independent of initial stacked layout measurements and retain independent saved widths, with the shared 270-pixel compact minimum. Hands tabs SHALL use labels when they fit, then gear, 3D-axes, eye, hand and console icons for Setup, Transform, Display, Mesh and Log. Only when icons cannot fit SHALL tabs overflow into the more menu, retaining the selected tab and accessible names.
+Hands and Debug SHALL share a 340-pixel default sidebar width independent of initial stacked layout measurements and retain independent saved widths, with the shared 270-pixel compact minimum. Hands tabs SHALL use labels when they fit, then gear, 3D-axes, eye and hand icons for Setup, Transform, Display and Mesh. Only when icons cannot fit SHALL tabs overflow into the more menu, retaining the selected tab and accessible names.
 
 #### Scenario: Narrow side panel
 - **WHEN** the person drags the splitter until not every tab fits
@@ -596,11 +597,11 @@ Hands and Debug SHALL share a 340-pixel default sidebar width independent of ini
 
 #### Scenario: Icon identities
 - **WHEN** Hands tabs switch from labels to icons
-- **THEN** Setup uses a gear, Transform uses 3D axes, Display uses an eye, Mesh uses a hand and Log uses a console
+- **THEN** Setup uses a gear, Transform uses 3D axes, Display uses an eye and Mesh uses a hand
 
 #### Scenario: Compact tabs
 - **WHEN** the sidebar narrows past the space needed by text labels
-- **THEN** all five icons remain available without a more button until even the icons cannot fit
+- **THEN** all four icons remain available without a more button until even the icons cannot fit
 
 ### Requirement: Viewer display menu
 
@@ -646,7 +647,7 @@ Hands SHALL offer one presets menu from an outlined-sliders icon at the end of t
 
 #### Scenario: Where the presets menu shows
 - **WHEN** side-panel tabs change while idle
-- **THEN** the shared icon shows on Setup, Transform, Display and Mesh, stays hidden on Log and retains its Presets accessible label
+- **THEN** the shared icon shows on Setup, Transform, Display and Mesh, the only side-panel tabs, and retains its Presets accessible label
 
 #### Scenario: Older presets
 - **WHEN** the idle page has legacy browser presets, including per-tab presets
