@@ -15,3 +15,17 @@ The Apps Input dropdown SHALL display Hands for the existing hand-input option w
 #### Scenario: Busy dropdown
 - **WHEN** a dropdown shows its busy spinner while a choice saves
 - **THEN** the spinner is vertically centred in the dropdown button
+
+## ADDED Requirements
+
+### Requirement: Interrupted component rebuild recovers
+
+An application component lock whose recorded process is no longer running SHALL count as left by an interrupted rebuild: readers SHALL report that Rebuild is needed without changing it, and Rebuild SHALL remove it if unchanged and continue. A lock held by a running process, or one that cannot be read, SHALL stay untouched and its error SHALL say in one line what to do next.
+
+#### Scenario: Panel stopped during a component rebuild
+- **WHEN** Rebuild runs after a panel was stopped while rebuilding application components
+- **THEN** it removes the leftover lock, notes that in its output and finishes the rebuild
+
+#### Scenario: Lock held or unreadable
+- **WHEN** another running process holds the lock, or the lock cannot be read
+- **THEN** the lock stays untouched and the error says to wait and Retry, or names the lock file to delete before Retry

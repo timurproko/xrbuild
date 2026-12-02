@@ -33,6 +33,30 @@ export async function installedFingerprint(root: string): Promise<string> {
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Installed service workspace must be a plain directory');
   await visit(root); return hash.digest('hex');
 }
+/**
+ * Who holds the application component lock. The writer records its process; a lock whose process is no longer running
+ * was left by an interrupted rebuild (a closed or restarted panel) and is safe to replace. Anything else stays untouched.
+ */
+type ServiceLock = { kind: 'none' } | { kind: 'stale' | 'active'; pid: number; text: string } | { kind: 'unknown' };
+async function serviceLock(file: string): Promise<ServiceLock> {
+  const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (!stat) return { kind: 'none' };
+  if (!stat.isFile()) return { kind: 'unknown' };
+  const text = await fs.readFile(file, 'utf8').catch(() => null);
+  if (text === null) return { kind: 'unknown' };
+  let pid: unknown;
+  try { pid = JSON.parse(text)?.pid; } catch { return { kind: 'unknown' }; }
+  if (!Number.isSafeInteger(pid) || (pid as number) <= 0) return { kind: 'unknown' };
+  let running = true;
+  try { process.kill(pid as number, 0); } catch (error) { running = (error as NodeJS.ErrnoException).code === 'EPERM'; }
+  return { kind: running ? 'active' : 'stale', pid: pid as number, text };
+}
+function serviceLockError(lock: ServiceLock, file: string): Error {
+  return new Error(lock.kind === 'active'
+    ? `Application components are being rebuilt by another XR Build process (${lock.pid}); wait for it to finish, then choose Retry`
+    : `An unreadable lock blocks the application component rebuild: close other XR Build panels, delete ${file}, then choose Retry`);
+}
+
 async function sourceFingerprint(core: string) {
   const plan = await embeddedWorkspacePlan(core), inputs = await embeddedInputs(core, plan.excluded);
   if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new Error('Embedded service inputs changed during validation');
@@ -40,8 +64,17 @@ async function sourceFingerprint(core: string) {
 }
 export async function setupEmbeddedServices(core: string, workspace: string, ctx: JobContext) {
   const inputs = await sourceFingerprint(core), root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
-  const lockFile = path.join(root, SERVICE_LOCK), lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'EEXIST') throw new Error('Service setup lock exists; verify the previous writer stopped before recovery'); throw error;
+  const lockFile = path.join(root, SERVICE_LOCK);
+  const open = () => fs.open(lockFile, 'wx', 0o600);
+  const lock = await open().catch(async (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error;
+    const held = await serviceLock(lockFile);
+    if (held.kind !== 'stale') throw serviceLockError(held, lockFile);
+    // Left by an interrupted rebuild. Remove it only if it is still that same lock, then take it.
+    if (await fs.readFile(lockFile, 'utf8').catch(() => null) !== held.text) throw serviceLockError({ kind: 'unknown' }, lockFile);
+    await fs.unlink(lockFile);
+    ctx.line(`Removed a leftover lock from an interrupted application component rebuild (process ${held.pid} is no longer running).`);
+    return open().catch((again: NodeJS.ErrnoException) => { if (again.code === 'EEXIST') throw serviceLockError({ kind: 'unknown' }, lockFile); throw again; });
   });
   const identity = { version: 1, core: canonicalFuturePath(core), source: canonicalFuturePath(path.join(core, 'embedded')), inputs };
   let started = false;
@@ -70,7 +103,10 @@ export async function embeddedServiceReadiness(core: string, workspace: string):
     return { root: null, installed: false, needsBuild: false };
   const state = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace));
   if (!await fs.lstat(state).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) return { root: null, installed: false, needsBuild: false };
-  if (await fs.lstat(path.join(state, SERVICE_LOCK)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) throw new Error('Application component rebuild is active or has a leftover lock; verify the previous writer stopped before retrying Rebuild');
+  const lockFile = path.join(state, SERVICE_LOCK), held = await serviceLock(lockFile);
+  // An interrupted rebuild's lock only means the components need rebuilding; Rebuild clears it. Read-only here.
+  if (held.kind === 'stale') return { root: null, installed: true, needsBuild: true };
+  if (held.kind !== 'none') throw serviceLockError(held, lockFile);
   const saved = await buildJson(await containedPath(state, SERVICE_RECEIPT));
   if (saved?.version !== 1 || saved.core !== canonicalFuturePath(core) || saved.source !== canonicalFuturePath(path.join(core, 'embedded'))
     || typeof saved.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(saved.inputs)) throw new Error('Application component state is invalid or belongs to another source; preserve it for recovery before retrying Rebuild');

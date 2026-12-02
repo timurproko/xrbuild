@@ -167,3 +167,26 @@ test('declared components reject undeclared aliases, disabled owners and travers
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core), /symbolic|junction/);
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core, undefined, { runtime: 'source' }), /symbolic|junction/);
 });
+
+test('a lock left by an interrupted rebuild is recovered by Rebuild; a live or unreadable lock explains what to do', { timeout: 60000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const state = serviceStateRoot(f.core, f.user), lock = path.join(state, SERVICE_LOCK);
+  // A process that has already exited: its lock is a leftover.
+  const { spawnSync, spawn } = await import('node:child_process');
+  const gone = spawnSync(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' });
+  await fs.writeFile(lock, JSON.stringify({ pid: Number(gone.stdout.trim()), started: new Date().toISOString() }));
+  await assert.rejects(embeddedServiceRuntime(f.core, f.user), /choose Rebuild/, 'readers ask for Rebuild instead of failing on the leftover');
+  assert.ok(await fs.readFile(lock, 'utf8'), 'reading never removes it');
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  await assert.rejects(fs.access(lock), 'Rebuild removed the leftover and finished');
+  // A running process still owns its lock.
+  const live = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']); t.after(() => live.kill());
+  await fs.writeFile(lock, JSON.stringify({ pid: live.pid, started: new Date().toISOString() }));
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), /being rebuilt by another XR Build process .*wait for it to finish, then choose Retry/);
+  // An unreadable lock is left alone and named, with what to do.
+  await fs.writeFile(lock, 'foreign');
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), (error: Error) => error.message.includes(lock) && /delete .* then choose Retry/.test(error.message));
+  assert.equal(await fs.readFile(lock, 'utf8'), 'foreign');
+  await fs.unlink(lock);
+});

@@ -14,6 +14,7 @@ progress, and a way to reuse the UI Kit layout with their own stepper, for examp
 - Panel dialogs close and answer again: Cancel closes them and confirming (such as Delete project) runs the action.
 - Delete project keeps its dialog open with both buttons disabled until the folder is gone and the list is refreshed, then closes as the project leaves the list; a running delete cannot be cancelled.
 - Rebuild refreshes an app completely: it reinstalls so replaced local file: dependencies are copied again, and clears the dev server's dependency cache so the next dev start uses current code.
+- A component rebuild interrupted by a stopped panel no longer blocks Rebuild: its leftover lock is recovered, and other lock errors say in one line what to do.
 - Stopping reads yellow like Starting, in the header run status and the Apps list dot; red stays for failures.
 - UI Kit stepped sliders accept step names: the names set the step count, appear above the track and read as status.
 - UI Kit dialogs can show loading progress (a bar filled from its left edge, or a round spinner while unknown), omit the Close button and update their text.
