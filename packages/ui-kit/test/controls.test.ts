@@ -626,3 +626,13 @@ test('dialog: a loading sheet has no Close button, shows progress and updates it
   assert.equal(d.isOpen, false);
   assert.equal((new Dialog({ title: 'Plain', text: '' }) as unknown as { bar: unknown }).bar, null, 'a dialog made without progress has no bar');
 });
+
+test('stepped slider: a finger over the track puts the touch ring on the centre of the nearest step dot', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  // Over the track near the left end, off-centre in x and y, hovering just in front of it.
+  for (let i = 0; i < 5; i++) frame([hand(1, { tip: [-0.058, 0.003, 0.012] })]);
+  const ring = s.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  assert.ok(ring.visible, 'the ring shows over the track');
+  assert.ok(Math.abs(ring.position.x - -0.065) < 1e-9 && ring.position.y === 0, 'centred on the first dot, not under the fingertip');
+});

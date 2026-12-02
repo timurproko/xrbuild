@@ -165,6 +165,11 @@ export class Slider extends Control {
     const heldPoke = [this.touch, this.track].find(t => t.state.held && t.state.holder !== -1);
     const poke = heldPoke ?? (this.track.state.proximity > this.touch.state.proximity ? this.track : this.touch);
     placeCursor(this.cursor, poke, poke === this.track ? TRACK_D : HANDLE_TOP, this.enabled);
+    // A stepped slider's track: the ring sits on the centre of the step dot the finger is over, like the switch's knob.
+    if (this.steps && poke === this.track && this.cursor.visible) {
+      this.cursor.position.x = this.xOf(this.snap((this.cursor.position.x + this.length / 2) / this.length));
+      this.cursor.position.y = 0;
+    }
     const pinched = this.pinch.state.held && this.pinch.state.holder !== -1;
     if (this.enabled && (heldPoke || pinched)) {
       this.cursor.visible = true;

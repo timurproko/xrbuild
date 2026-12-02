@@ -8,6 +8,10 @@ A stepped slider SHALL accept step names. The number of names SHALL set the numb
 - **WHEN** a slider is made with the names Pose, Mesh and Both and its handle moves to the last step
 - **THEN** it has three steps, its change event reports step 2 and its status reads Both
 
+#### Scenario: Finger over a step
+- **WHEN** a finger hovers or presses on a stepped slider's track
+- **THEN** the touch ring sits on the centre of the nearest step dot rather than under the fingertip
+
 ### Requirement: Dialogs can show loading progress
 
 A dialog SHALL optionally show loading progress: a bar in the theme's slider styles filled from its left edge to a value from 0 to 1, or a round turning spinner while progress is unknown. A dialog made not closable SHALL have no Close button and close only from code. Its body text SHALL be replaceable while open.
