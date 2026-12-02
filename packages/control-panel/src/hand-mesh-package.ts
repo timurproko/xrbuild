@@ -26,7 +26,11 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const inputs = await meshSourceFingerprint(owner.sourceRoot);
   const launch = await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, options);
   const root = declaration.runtime ? launch.cwd : owner.sourceRoot;
-  const file = await plainPath(path.join(owner.sourceRoot, 'xrb-mesh-payload.json'));
+  // A mesh layer is packaged only from the files its plugin declares it may ship; without that list it cannot go in a package.
+  const declared = path.join(owner.sourceRoot, 'xrb-mesh-payload.json');
+  if (!await fs.lstat(declared).then(() => true, () => false))
+    throw new Error(`${owner.meta.title ?? owner.id} cannot be packaged: its plugin declares no package files (xrb-mesh-payload.json). Package with a Hands preset without a mesh, or add that file to the plugin.`);
+  const file = await plainPath(declared);
   if ((await fs.stat(file)).size > 65536) throw new Error('Oversized mesh payload manifest');
   const payload = JSON.parse(await fs.readFile(file, 'utf8'));
   if (payload?.version !== 2) throw new Error('Mesh package needs a version 2 payload manifest');

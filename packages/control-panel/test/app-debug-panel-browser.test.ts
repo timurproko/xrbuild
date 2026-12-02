@@ -779,6 +779,8 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
       const box=await evaluate(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:r.height,top:r.top,max:parseFloat(s.maxHeight),scroll:e.scrollHeight,client:e.clientHeight}})()`);
       assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
       assert.ok(box.top+box.height<=1400,`${route} stays within the viewport`);
+      const barTop=await evaluate(`document.querySelector('.xrb-status-bar')?.getBoundingClientRect().top ?? innerHeight`);
+      assert.ok(box.top+box.height<=barTop,`${route||'Apps'} sidebar stays clear of the status bar: ${JSON.stringify({box,barTop})}`);
       if(route==='hands/'){
         await evaluate(`document.querySelector('[data-tab="post"]').click()`);await sleep(250);
         const meshHeight=await evaluate(`document.querySelector('.hands-panel').getBoundingClientRect().height`);
@@ -801,7 +803,9 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
       }
       if(route.startsWith('design')){
         await evaluate(`import('/navigation.js').then(({renderRemoteUpdate})=>renderRemoteUpdate(document.querySelector('#panel-menu'),{available:true,core:{available:true,before:'abc',after:'def'}},()=>{}))`);
-        assert.ok(await evaluate(`(()=>{const h=document.querySelector('h1').getBoundingClientRect(),b=document.querySelector('[data-maintenance="update"]').getBoundingClientRect(),p=document.querySelector('.design-case-picker').getBoundingClientRect();return b.left>=h.right&&b.right<p.left})()`),'Design update is beside the title, before the right-hand picker');
+        assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="update"]').dataset.needed`),'true','Design shows Update as needed in the status bar');
+        assert.equal(await evaluate(`!!document.querySelector('.xrb-app-bar [data-maintenance], .xrb-app-bar [data-status-item]')`),false,'the Design header carries no maintenance label');
+        assert.ok(await evaluate(`(()=>{const b=document.querySelector('.xrb-status-bar').getBoundingClientRect(),p=document.querySelector('.design-case-picker').getBoundingClientRect();return Math.abs(b.bottom-innerHeight)<1&&b.left===0&&Math.abs(b.right-document.documentElement.clientWidth)<1&&p.bottom<=b.top})()`),'the status bar spans the bottom of the viewport, clear of the header picker');
       }
     }
     assert.equal(server.panel.jobs.list().length,0);

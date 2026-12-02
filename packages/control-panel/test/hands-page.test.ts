@@ -16,7 +16,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.doesNotMatch(html, /hands-save|hands-reload|hands-availability|hands-session-status|hands-previous-session|hands-record/);
   assert.match(html, /id="hands-postprocessing-root" hidden/);
   // The header's maintenance chips (Restart, Rebuild, Update) are shared navigation, not Hands controls.
-  assert.match(html, /<span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>Restart<\/span>/);
+  assert.doesNotMatch(html, /data-maintenance=/, 'Restart, Rebuild and Update live in the shared status bar');
   const handsOwn = html.replace(/<span [^>]*data-maintenance="[a-z]+"[^>]*>[^<]*<\/span>/g, '');
   assert.doesNotMatch(handsOwn, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Restart|Capture|Calibration/);
   assert.equal((html.match(/Pause/g) ?? []).length, 1, 'the only Pause is the run control\'s');

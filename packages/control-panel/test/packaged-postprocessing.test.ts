@@ -72,6 +72,10 @@ test('missing, stale and nonredistributable mesh payloads fail before output', a
   await f.write('layer/xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['missing.exe'], redistributable: true }] });
   await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
   await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'missing')), /missing declared payload/);
+  // A layer that declares no package files says so and what to do, instead of a missing-file error.
+  await fs.rm(path.join(f.root, 'layer/xrb-mesh-payload.json'));
+  await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+  await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'undeclared')), /cannot be packaged: its plugin declares no package files \(xrb-mesh-payload\.json\)\. Package with a Hands preset without a mesh/);
   await assert.rejects(fs.access(f.options.out));
 });
 test('disabled selections, missing containment and author paths remain blocking', async t => {

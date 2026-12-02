@@ -12,11 +12,12 @@ import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './pa
 import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
+import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -105,6 +106,10 @@ class ApiError extends Error {
     this.data = data;
   }
 }
+
+// Restart, Rebuild and Update along the bottom. This page pushes its live states and runs its own actions, so their
+// jobs appear in Jobs here; the bar also refreshes itself from the status routes.
+const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), update: () => updateBoth() } });
 
 const settingsWriter = new SettingsWriter({
   read: (id) => api('GET', projectUrl(id)),
@@ -1691,7 +1696,8 @@ function identityFields(p, titleOnly = false) {
     && !f.hidden).map((f) => {
     const fixed = f.fixed && id.lastPackaged;
     const label = f.key === 'title' ? 'Package title' : f.label;
-    return field(label, `plugins.${pk.platform}.${f.key}`, f.key === 'title' && !fixed ? m.name : (id[f.key] ?? ''), {
+    // The saved package title, as packaging uses it; the app name until one is set.
+    return field(label, `plugins.${pk.platform}.${f.key}`, f.key === 'title' ? (id.title || m.name) : (id[f.key] ?? ''), {
       readonly: fixed, title: fixed ? `${label} is fixed after the first package` : (f.hint ?? ''),
     });
   }).join('');
@@ -2937,39 +2943,22 @@ function showFieldErrors(errors) {
 
 // ---- host, run, jobs, packages ------------------------------------------------------------
 
+/** The status bar's Rebuild: in its colour while the host, plugins or components need rebuilding, with the reason. */
 function renderHost() {
   const h = state.host;
-  const chip = $('#host-chip');
   if (!h) return;
-  const needsRebuild = updateRebuildChip(chip, h, `rebuilt ${ago(h.exeMs)}`);
-  const rebuildReason = chip.title;
-  chip.title = h.componentsNeedRebuild ? 'Rebuild prepares changed application components and any outdated native output.' : h.hostProblem ?? (h.exists && h.staleHostPlugins?.length ? `plugins from an older build sit next to xrb-host.exe (${h.staleHostPlugins.join(', ')}): rebuild to use selected plugin roots`
-    : h.exists && h.outdated ? `host sources or plugins changed (${h.newestSource ?? 'source membership'}): ${h.exe}` : `xrb-host.exe (${h.runtimeOrigin === 'cache' ? 'user cache' : 'product/source build'}): ${h.exe}`);
-  if (rebuildReason) chip.title = [rebuildReason, chip.title].filter(Boolean).join(': ');
-  // Only a problem is worth a chip; the matching dot identifies its action in the menu.
-  const rebuildDot = $('#host-rebuild-dot');
-  rebuildDot.hidden = !needsRebuild;
+  const staleNeighbours = h.exists && h.staleHostPlugins?.length ? `plugins from an older build sit next to xrb-host.exe (${h.staleHostPlugins.join(', ')})` : '';
+  statusBar.set('rebuild', { needed: rebuildNeeded(h), reason: rebuildReason(h) || staleNeighbours });
 }
 
 /** Local eligibility stays separate from the cached passive remote indication. */
 function renderUpdate() {
-  const status = state.update, item = $('#panel-update');
-  renderRemoteUpdate($('#panel-menu'), state.remoteUpdates, () => void updateBoth());
-  if (item) {
-    // Always allow the explicit attempt: an unsafe workspace must not prevent a safe core update (or vice versa).
-    if (status?.updating) item.setAttribute('aria-disabled', 'true'); else item.removeAttribute('aria-disabled');
-    item.title = updateTooltip(status);
-  }
+  renderRemoteUpdate($('#panel-menu'), state.remoteUpdates);
 }
 
 /** Panel server code changed after this process started: the chip and the Restart dot say a restart loads it. */
 function renderPanelFreshness() {
-  const f = state.panel;
-  const outdated = !!f?.outdated;
-  const chip = $('#panel-chip');
-  updateRestartChip(chip, outdated);
-  chip.title = outdated ? `${f.newestSource} changed after the control panel started: restart to load it` : '';
-  $('#panel-restart-dot').hidden = !outdated;
+  statusBar.set('restart', { needed: !!state.panel?.outdated, reason: restartReason(state.panel) });
 }
 
 function tile(k, v, cls = '') {
@@ -4650,14 +4639,14 @@ function syncPluginServicesToast(problem) {
   syncPluginServicesToast.shown = problem;
   const restart = /restart/i.test(problem) && !/rebuild/i.test(problem);
   toast({ id: 'plugin-services', title: restart ? 'Restart needed' : 'Rebuild needed', message: problem, tone: restart ? 'err' : 'rebuild',
-    actions: [{ label: restart ? 'Restart' : 'Rebuild', onClick: () => $(restart ? '#panel-restart' : '#host-rebuild')?.click() }] });
+    actions: [{ label: restart ? 'Restart' : 'Rebuild', onClick: () => void (restart ? restartPanel() : rebuildHost()).catch(report) }] });
 }
 
 // A maintenance link is an explicit one-shot action; shared tool navigation normally handles it in place.
 if(navigationRequest.maintenance){
-  if(navigationRequest.maintenance==='rebuild')$('#host-rebuild').click();
-  else if(navigationRequest.maintenance==='update')$('#panel-update').click();
-  else $('#panel-restart').click();
+  if(navigationRequest.maintenance==='rebuild')void rebuildHost().catch(report);
+  else if(navigationRequest.maintenance==='update')void updateBoth().catch(report);
+  else void restartPanel().catch(report);
 }
 setInterval(() => { renderProjects(); loadHost().catch(() => {}); loadPanelFreshness().catch(() => {}); loadRemoteUpdates().catch(() => {}); }, 30000);
 addEventListener('focus', () => loadPanelFreshness().catch(() => {}));
