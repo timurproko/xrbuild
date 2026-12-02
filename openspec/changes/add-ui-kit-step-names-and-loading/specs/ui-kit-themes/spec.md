@@ -10,7 +10,7 @@ A stepped slider SHALL accept step names. The number of names SHALL set the numb
 
 #### Scenario: Tapping a step
 - **WHEN** a finger or the mouse taps a step dot on a stepped slider's track, away from the thumb
-- **THEN** the thumb moves to that step without lifting into its held state or emitting grab, and dragging from the track does not move it
+- **THEN** the thumb moves to that step without lifting into its held state, showing a touch ring or emitting grab, and dragging from the track does not move it
 
 #### Scenario: Finger over a step
 - **WHEN** a finger hovers or presses on a stepped slider's track

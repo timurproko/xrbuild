@@ -179,7 +179,9 @@ export class Slider extends Control {
       this.cursor.position.y = 0;
     }
     const pinched = this.pinch.state.held && this.pinch.state.holder !== -1;
-    if (this.enabled && (heldPoke || pinched)) {
+    // A tap on a stepped track is a choice, not a hold: the thumb arriving at the step is the feedback, without a ring.
+    if (this.steps && heldPoke === this.track && !pinched) this.cursor.visible = false;
+    else if (this.enabled && (heldPoke || pinched)) {
       this.cursor.visible = true;
       this.cursor.position.set(this.shownX, 0, this.handle.position.z + HANDLE_D + 0.0016);
       this.cursor.scale.setScalar(1);

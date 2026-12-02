@@ -652,3 +652,14 @@ test('stepped slider: tapping a step on the track moves the thumb there without 
   assert.equal(s.step, 2, 'dragging from the track does not move it');
   ix.pointerUp();
 });
+
+test('stepped slider: after a finger taps a step, the thumb moves there without a touch ring on it', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const ring = s.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  // Approach the left dot, then press onto the track and stay there.
+  for (let i = 0; i < 5; i++) frame([hand(1, { tip: [-0.065, 0, 0.012] })]);
+  for (let i = 0; i < 40; i++) frame([hand(1, { tip: [-0.065, 0, 0.001] })]);
+  assert.equal(s.step, 0, 'the tap chose the left step');
+  assert.equal(ring.visible, false, 'no ring on the thumb after a tap');
+});
