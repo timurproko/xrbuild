@@ -5,6 +5,7 @@ import type { PackagerBuildOptions } from '../../control-panel/src/packagers.ts'
 import { copyContent, plainPath, assertDebugAssets, assertPackageDestination, stagedContentFingerprint, type ContentPlan } from '../../control-panel/src/package-content.ts';
 import { buildDelivery } from '../../control-panel/src/build-pipeline.ts';
 import { archiveVerifiedFolder } from '../../control-panel/src/target-access.ts';
+import { stagedHostConfig } from '../../control-panel/src/host-package-config.ts';
 
 const invalidFile = /[\\/:*?"<>|\x00-\x1f]/g;
 const safeName = (value: string) => {
@@ -35,7 +36,8 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
     await buildDelivery({ name: 'desktop-package', async build(staged) { metadata = await stageDesktopPackage(staged, folder); return { file: folder, sizeBytes: 0 }; } }, { ...o, out: folder }, await inputFolder(o));
     return metadata;
   }
-  const config = JSON.parse(await fs.readFile(path.join(o.stagedTree.root, 'config.json'), 'utf8'));
+  if (!o.config) throw new Error('Desktop target requires the complete frozen host configuration');
+  const { config, bytes: configBytes } = await stagedHostConfig(o.stagedTree, o.config);
   const title = o.identity.title || o.projectName;
   const id = o.identity.id || safeName(title);
   const version = o.identity.version || '0.1.0';
@@ -44,7 +46,7 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   const embed = o.embed !== false;
   if (!embed && !o.launchUrl) throw new Error('Publish the app first');
   if (embed) assertDebugAssets(app, config.debug);
-  else config.url = o.launchUrl;
+  else if (config.url !== o.launchUrl) throw new Error('Published address disagrees with frozen configuration');
   const plugins = o.plugins.map(name => ({ name, content: stagedContent(o, `plugins/${name}`) }));
   const sources = [o.runtimeDir, o.app, ...plugins.map(plugin => plugin.content.root), ...(o.icon ? [o.icon] : [])];
   await assertPackageDestination(folder, sources);
@@ -54,7 +56,7 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   await copyContent(runtime, folder);
   if (embed) await copyContent(app, path.join(folder, 'app'));
   for (const plugin of plugins) await copyContent(plugin.content, path.join(folder, 'plugins', plugin.name));
-  await fs.writeFile(path.join(folder, 'xrb-app.json'), JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
+  await fs.writeFile(path.join(folder, 'xrb-app.json'), configBytes, { flag: 'wx' });
   await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ id, title, version, executable: 'xrb-host.exe' }, null, 2) + '\n', { flag: 'wx' });
   if (o.icon) {
     await fs.copyFile(o.icon, path.join(folder, 'app-icon.png'), constants.COPYFILE_EXCL);

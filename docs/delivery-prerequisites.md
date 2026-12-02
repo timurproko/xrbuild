@@ -30,6 +30,8 @@ Portable correction snapshots are not supported. An enabled correction does not 
 
 No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embed checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.
 
+The staged host `config.json` is the authoritative portable snapshot. Targets copy its checked bytes, not a reconstruction of provider role names: selected provider settings, skeleton profile, mesh descriptor and auxiliary configuration remain coupled to the same inventoried payloads. Both target signatures receive its deeply frozen metadata counterpart.
+
 Graphs and selected payloads are rechecked through staging. Errors name the qualified prerequisite, failed condition and explicit preparation/rebuild recovery; prior published output is untouched. No private integration is made distributable simply by this core contract.
 
 ## CPU packageability

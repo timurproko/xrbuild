@@ -123,8 +123,8 @@ export interface PackagerBuildOptions {
   projectName: string;
   /** the manifest's `plugins.<platform>` section: the declared identity fields, version included */
   identity: Record<string, string>;
-  /** Complete effective host configuration; unset for a `webxr` package. */
-  config?: RoleSelection & { plugins: Record<string, unknown>; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
+  /** Complete frozen host configuration, identical to staged config.json; never serialize selection instead. */
+  config?: RoleSelection & { plugins: Record<string, unknown>; url?: string; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
   /** Include and run the built app; omitted by older callers means true. */
   embed?: boolean;
   /** Canonical published app route, required when embed is false. */

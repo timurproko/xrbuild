@@ -4,9 +4,9 @@ These three groups match the draft PR's Implementation outcomes in order. They c
 
 ## 1. Hosted targets preserve the complete frozen hand configuration
 
-- [ ] 1.1 Make verified config bytes and the corresponding deeply frozen target metadata one authority for provider settings, skeleton profile, mesh descriptor/settings and supported auxiliary config; regression-test Desktop and modern/legacy target fixtures against roles-only serialization without changing the existing complete Desktop behavior.
-- [ ] 1.2 Preserve config bytes and relative mesh/provider paths through Desktop/native-source mapping, removing target-time config rewriting; cover both Embed values, saved-preset mutation after freeze, multiple selected providers, None/off/no-Hand exclusions and explicit correction omission in staging/source/package tests.
-- [ ] 1.3 Document authoritative config consumption in the packager and prerequisite contracts; compare installed/config fixture hashes to the staged snapshot and retain existing Run/Publish, source-export, UI and public web-target behavior checks.
+- [x] 1.1 Make verified config bytes and the corresponding deeply frozen target metadata one authority for provider settings, skeleton profile, mesh descriptor/settings and supported auxiliary config; regression-test Desktop and modern/legacy target fixtures against roles-only serialization without changing the existing complete Desktop behavior.
+- [x] 1.2 Preserve config bytes and relative mesh/provider paths through Desktop/native-source mapping, removing target-time config rewriting; cover both Embed values, saved-preset mutation after freeze, multiple selected providers, None/off/no-Hand exclusions and explicit correction omission in staging/source/package tests.
+- [x] 1.3 Document authoritative config consumption in the packager and prerequisite contracts; compare installed/config fixture hashes to the staged snapshot and retain existing Run/Publish, source-export, UI and public web-target behavior checks.
 
 ## 2. Final hosted hand artifacts reconcile installed paths and SHA-256 before publication
 
