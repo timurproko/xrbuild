@@ -12,8 +12,8 @@
 
 - [x] 3.1 Leave out `app/` and record `url` in `xrb-app.json`; make the host open it; verify with desktop-package tests and host-tests.
 
-## 4. Headset packages embed the built app in a WebView app when Embed is checked
+## 4. Headset Embed provides a WebView template, inventoried assets and an existing-key signing flow
 
-- [ ] 4.1 Add the embedded Android template, asset serving and build path beside today's published app; verify with Headset plugin tests and one real build.
+- [x] 4.1 Add the embedded Android WebView template and generation path beside the published-app path, with asset inventory and existing-key signing flow covered by synthetic Headset plugin and pipeline tests.
 
-Implementation and synthetic pipeline/signing tests are written and passing. The required real Android build remains unverified: this task has no explicitly provisioned JDK, Android SDK, Gradle cache or existing signing identity. No tools/licenses/keys were adopted implicitly. Real-headset WebXR also remains unverified. Keep this task and the last PR outcome open until the real-build requirement is satisfied.
+Completion records the delivered implementation and synthetic coverage only, not a real Android build or device result. The person approved merging without those checks and owns the real signed APK build and connected-headset follow-up recorded in design.md under Known limits and person-owned follow-up.

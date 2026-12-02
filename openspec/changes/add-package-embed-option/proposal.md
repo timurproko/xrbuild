@@ -18,6 +18,13 @@ embedded for offline kiosks and demos, published for apps that must always show 
 - Headset gains an embedded mode: an Android app that serves the built app from inside the APK through a WebView.
   Unembedded Headset packages keep today's published-address app.
 
+## Validation boundary
+
+The person approved delivery of the Headset WebView template/generation, asset inventory and existing-key signing
+flow with synthetic test coverage only. A real signed APK build and on-headset rendering, immersive WebXR,
+hands/controllers and offline launch remain unverified, person-owned follow-up after updating the headset-connected
+machine. These checks are no longer completion prerequisites for this PR; design.md records the known limits.
+
 ## Impact
 
 Control panel Build tab, package pipeline options, desktop package and host start-up, the Headset plugin (new embedded
