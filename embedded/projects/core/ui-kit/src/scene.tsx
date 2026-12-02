@@ -12,13 +12,18 @@ import { uiKitTheme } from './theme.ts';
 const MIDDLE_TITLE = 0.05;
 
 /** Scene content only: importing this module never starts an app or changes the page. */
-export interface UiKitSceneProps { theme?: UiKitThemeSelection; accentColor?: string }
-export function UiKitScene({ theme, accentColor }: UiKitSceneProps = {}) {
+export interface UiKitSceneProps {
+  theme?: UiKitThemeSelection; accentColor?: string;
+  /** Replaces the bottom-left stepped slider in place: named steps, the initial one and a callback with the chosen index. */
+  stepper?: UiKitStepper;
+}
+export interface UiKitStepper { title: string; labels: readonly string[]; initialStep?: number; onStep?: (step: number) => void }
+export function UiKitScene({ theme, accentColor, stepper }: UiKitSceneProps = {}) {
   // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
-  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent /></UiKitThemeProvider>;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} /></UiKitThemeProvider>;
 }
-function UiKitContent() {
+function UiKitContent({ stepper }: { stepper?: UiKitStepper }) {
   const app = useRuntime();
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
@@ -51,7 +56,10 @@ function UiKitContent() {
         controls.current.get('interactable')?.status.set(on ? 'On' : 'Off: other controls ignore input');
         setEnabled(on);
       }} />
-    <Slider ref={remember('stepped')} title="Stepped slider" steps={5} value={0.25} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled} />
+    {stepper
+      ? <Slider ref={remember('stepped')} title={stepper.title} labels={stepper.labels} value={(stepper.initialStep ?? 0) / Math.max(1, stepper.labels.length - 1)} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled}
+        onChange={event => stepper.onStep?.(event.step as number)} />
+      : <Slider ref={remember('stepped')} title="Stepped slider" steps={5} value={0.25} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled} />}
     <Slider ref={remember('slider')} title="Slider" value={0.5} length={0.13} position={[0.19, -0.105, 0]} enabled={enabled} />
     <Trackball ref={value => { trackball.current = value; remember('trackball')(value); }} title="Trackball" radius={0.05} titleOffset={MIDDLE_TITLE} position={[0, 0.018, 0.02]} enabled={enabled} />
     {/* The trackball's axis switcher is its own control, titled by its kind like the others, with its status below it. */}

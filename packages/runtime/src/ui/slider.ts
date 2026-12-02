@@ -14,12 +14,15 @@ import { pitchOf, play } from './sound.ts';
 import { sliderVisual } from './default-visuals.ts';
 import { approach } from './theme.ts';
 import { replaceStyledGeometry, type ThemeOptions } from './visual-theme.ts';
+import { Label } from './label.ts';
 
 export interface SliderOptions extends ThemeOptions {
   title: string;
   length?: number;
   /** number of positions (>= 2) for a stepped slider; omit for a continuous one */
   steps?: number;
+  /** names of a stepped slider's positions, shown above the track and as its status; their count sets `steps` */
+  labels?: readonly string[];
   value?: number;
 }
 
@@ -29,6 +32,8 @@ const HANDLE_W = 0.022, HANDLE_H = 0.032, HANDLE_D = 0.014;
 const HANDLE_Z = 0.004;
 const HANDLE_TOP = HANDLE_Z + HANDLE_D;
 const TOUCH_TRAVEL = 0.006;
+/** Step names sit this far above the track centre, clear of the handle. */
+const STEP_LABEL_Y = 0.026;
 /** A touch drag lets go only once the fingertip is this far in front of the surface (an unsteady finger keeps dragging). */
 export const SLIDER_HOLD_LIFT = 0.015;
 
@@ -38,7 +43,10 @@ export class Slider extends Control {
   /** 0..1 (stepped: step / (steps - 1)) */
   value: number;
   readonly steps: number | null;
+  /** names of the stepped positions, or null */
+  readonly labels: readonly string[] | null;
   readonly length: number;
+  private readonly stepLabels: Label[] = [];
   private readonly handle: THREE.Group;
   private readonly handleMaterial: THREE.MeshStandardMaterial;
   private readonly fill: THREE.Mesh;
@@ -56,7 +64,8 @@ export class Slider extends Control {
   constructor(options: SliderOptions) {
     super(options.title, -0.032);
     this.length = options.length ?? 0.15;
-    this.steps = options.steps && options.steps >= 2 ? options.steps : null;
+    this.labels = options.labels && options.labels.length >= 2 ? [...options.labels] : null;
+    this.steps = this.labels ? this.labels.length : options.steps && options.steps >= 2 ? options.steps : null;
     this.value = this.snap(options.value ?? 0);
     const L = this.length;
     const visual = sliderVisual(L, this.steps, TRACK_H, TRACK_D, HANDLE_W, HANDLE_H, HANDLE_D, HANDLE_Z);
@@ -65,6 +74,11 @@ export class Slider extends Control {
     this.fill = visual.fill;
     this.add(...visual.root.children.slice());
     this.shownX = this.xOf(this.value);
+    for (const [i, text] of (this.labels ?? []).entries()) {
+      const label = new Label(text, { size: 0.0062, weight: 600, tone: 'muted' });
+      label.position.set(this.xOf(i / (this.steps! - 1)), STEP_LABEL_Y, 0.001);
+      this.stepLabels.push(label); this.add(label);
+    }
 
     // Targets in the slider's frame; the handle ones follow the value.
     const hx = () => this.xOf(this.value);
@@ -116,7 +130,7 @@ export class Slider extends Control {
   }
 
   private showStatus(): void {
-    this.status.set(this.steps ? `Step: ${this.step + 1} / ${this.steps}` : `Value: ${this.value.toFixed(2)}`);
+    this.status.set(this.labels ? this.labels[this.step] : this.steps ? `Step: ${this.step + 1} / ${this.steps}` : `Value: ${this.value.toFixed(2)}`);
   }
 
   /** Moves to the value under local x; emits change (and a tick per step). */
@@ -174,6 +188,8 @@ export class Slider extends Control {
 
   protected refreshTheme(): void {
     const colors = this.theme.colors;
+    // The chosen step's name reads in the accent; the others stay muted.
+    for (const [i, label] of this.stepLabels.entries()) label.set(this.labels![i], i === this.step ? colors.accent : colors.muted);
     this.handleMaterial.color.set(colors.cap).lerp(new THREE.Color(colors.accent), this.press * 0.5 + this.hover * 0.2);
     this.handleMaterial.emissive.set(colors.accent).multiplyScalar(this.press * 0.2 + this.hover * 0.08);
     this.fade(0);

@@ -1,0 +1,21 @@
+# UI Kit step names, loading sheets and a swappable stepper; Hands hidden where it cannot run
+
+## Why
+
+Apps showed "Hands (unavailable)" in the Input dropdown on platforms where the chosen hand source cannot run; users
+do not need that choice there. Apps built on the UI Kit also need named stepper positions, a modal loading sheet with
+progress, and a way to reuse the UI Kit layout with their own stepper, for example to switch what the hands draw.
+
+## What changes
+
+- The Apps Input dropdown lists Hands only where it can run. Elsewhere Hands is not listed or named in the summary and
+  no explanation is shown; a saved Hands choice stays saved and returns on a platform that runs it.
+- The dropdown's busy spinner is vertically centred.
+- UI Kit stepped sliders accept step names: the names set the step count, appear above the track and read as status.
+- UI Kit dialogs can show a progress bar (determinate or indeterminate), omit the Close button and update their text.
+- The UI Kit scene accepts a replacement for its bottom-left stepper, keeping its layout.
+
+## Impact
+
+Control panel Apps Input field and dropdown style; runtime UI Kit Slider and Dialog; UI Kit app scene and public
+entry. An app that uses these lives in the private workspace and is delivered separately.

@@ -582,3 +582,37 @@ test('dialog: while open, controls outside it ignore fingers; after closing they
   press();
   assert.equal(clicks.length, 1, 'closed: it clicks again');
 });
+
+test('stepped slider: named steps set the count, read as the status and follow the chosen step', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  assert.equal(s.steps, 3);
+  assert.equal(s.step, 1);
+  assert.equal((s.status as unknown as { text: string }).text, 'Mesh');
+  const { ix, frame } = board(s);
+  const got = events(s, ['change']);
+  frame();
+  ix.pointerDown(rayAt(0.065, 0));
+  ix.pointerUp();
+  assert.equal(got.at(-1)!.detail.step, 2);
+  assert.equal((s.status as unknown as { text: string }).text, 'Both');
+  assert.equal(new Slider({ title: 'plain', steps: 5, value: 0.25 }).labels, null, 'a stepped slider without names keeps Step n / N');
+});
+
+test('dialog: a loading sheet has no Close button, shows progress and updates its text', () => {
+  const d = new Dialog({ title: 'Loading', text: 'Connecting', closable: false, progress: null });
+  const { ix, frame } = board(d);
+  const got = events(d, ['close']);
+  d.open();
+  for (let i = 0; i < 60; i++) frame();
+  assert.equal(d.closeButton.visible, false);
+  assert.equal(d.closeButton.enabled, false, 'nothing closes it but the app');
+  ix.pointerDown(rayAt(0, -0.032)); ix.pointerUp();
+  assert.equal(got.length, 0);
+  d.setProgress(0.5); d.setText('Loading models  50%'); frame();
+  const fill = (d as unknown as { bar: { fill: THREE.Mesh; width: number } }).bar;
+  assert.ok(Math.abs((fill.fill.position.x + fill.width / 2) * 2 - fill.width * 0.5) < 0.001, 'half the bar is filled');
+  assert.equal((d as unknown as { body: { text: string } }).body.text, 'Loading models  50%');
+  d.close();
+  assert.equal(d.isOpen, false);
+  assert.equal((new Dialog({ title: 'Plain', text: '' }) as unknown as { bar: unknown }).bar, null, 'a dialog made without progress has no bar');
+});
