@@ -59,6 +59,7 @@ import { discoverHandMeshPlugins, type HandMeshRegistry } from './hand-mesh-plug
 import { meshChoice, meshKey, saveMeshChoice } from './hand-mesh-state.ts';
 import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
+import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
@@ -1686,6 +1687,7 @@ export class Panel {
       if (m.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
       return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
+        await this.checkHandPackageSupport(m, true);
         const selection = await this.effectiveSelection(m, buildTargetOf(m) === 'webxr' ? 'webxr' : 'native');
         const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
         let native: import('./packagers.ts').PackagerBuildOptions | undefined;
@@ -1721,6 +1723,15 @@ export class Panel {
     });
   }
 
+  private async checkHandPackageSupport(m: Manifest, embed: boolean) {
+    if (buildTargetOf(m) === 'webxr' || !selectionOf(m).inputs?.includes('hand')) return;
+    const preset = await resolveAppHandPreset(this.repo, this.workspace, m);
+    const catalog = await resolvePluginCatalog(this.workspace, this.repo);
+    const support = handPackageSupport(preset.postprocessing, preset.correction, catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
+    const reason = support.reason ?? (!embed ? support.onlineReason : null);
+    if (reason) throw new HttpError(409, reason);
+  }
+
   async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
     validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
     // During refresh the service catalogs are deliberately empty: refuse admission before
@@ -1728,7 +1739,9 @@ export class Panel {
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     const manifest = this.manifestOf(p);
     if (manifest) {
-      try { await packagePublication(manifest, this.packagingOf(manifest).platform, this.publishers); }
+      const platform = this.packagingOf(manifest).platform;
+      await this.checkHandPackageSupport(manifest, manifest.plugins?.[platform]?.embed !== 'false');
+      try { await packagePublication(manifest, platform, this.publishers); }
       catch (error) { throw new HttpError(409, (error as Error).message); }
     }
     if (await this.preparationNeeded(buildTargetOf(this.manifestOf(p)) !== 'webxr')) {
@@ -2554,11 +2567,15 @@ export class Panel {
         const run = this.meshRunForPreset(preset.id), delivery = run?.state() ?? null;
         const active = delivery?.owner && delivery.id ? { owner: delivery.owner, id: delivery.id,
           label: registry.plugins.find(p => p.owner === delivery.owner && p.id === delivery.id)?.label ?? delivery.id } : null;
+        const savedPreset = await readHandPreset(this.repo, this.workspace, preset.id);
+        let packageSupport;
+        try { packageSupport = handPackageSupport(savedPreset.state.raw.postprocessing, savedPreset.state.raw.correction, registry.plugins); }
+        catch { packageSupport = { reason: 'Hand preset package support could not be checked. Reload the preset before building.', meshEnabled: false, onlineReason: null }; }
         const setups = await meshSetupOwners(this.repo, this.workspace);
         // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
         const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));
         sendJson(res, 200, { plugins: registry.plugins.map(({ program, launch, ...p }) => ({ ...p, setup: setups.has(p.owner), setupNeeded: needed.get(p.owner) ?? null, declaration: { ...p.declaration, program: undefined, args: undefined } })),
-          presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, status: run?.status ?? 'Saved for next launch',
+          presetId: preset.id, revision: state.revision, registryRevision: registry.revision, choice, problem, packageSupport, status: run?.status ?? 'Saved for next launch',
           running: !!run, active, delivery });
         return true;
       }

@@ -6,6 +6,7 @@ import { digest, plainPath, portableFile, type ContentPlan } from './package-con
 import { readPluginPayload } from './plugin-payload.ts';
 import { meshChoice } from './hand-mesh-state.ts';
 import { correctionChoice } from './hand-correction-state.ts';
+import { correctionPackageReason, ONLINE_MESH_REASON } from './hand-package-support.ts';
 
 export const DELIVERY_MANIFEST = 'xrb-delivery.json';
 export type DeliveryContext = 'embedded' | 'online' | 'desktop-export';
@@ -21,7 +22,7 @@ export interface DeliveryNode {
   runtime?: { id: string; generation: string; program: string };
   check?: string; guidance?: string;
 }
-export interface DeliveryDeclaration { version: 1; nodes: DeliveryNode[]; packagePolicy?: unknown }
+export interface DeliveryDeclaration { version: 1; nodes: DeliveryNode[] }
 export interface DeliveryOwner { key: string; sourceRoot: string; dependencyRoot: string; bin: string; settings: Record<string, unknown> }
 export interface DeliveryDecision {
   id: string; label: string; status: 'included' | 'excluded' | 'external'; reason: string;
@@ -41,7 +42,7 @@ function refs(value: unknown): string[] {
 }
 export function deliveryDeclaration(value: unknown): DeliveryDeclaration {
   if (!deliveryObject(value)) throw new Error('invalid delivery declaration');
-  keys(value, ['version', 'nodes', 'packagePolicy']);
+  keys(value, ['version', 'nodes']);
   if (value.version !== 1 || !Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > 128) throw new Error('unsupported or oversized delivery declaration');
   const nodes = value.nodes.map((raw: unknown): DeliveryNode => {
     if (!deliveryObject(raw)) throw new Error('invalid prerequisite');
@@ -72,7 +73,7 @@ export function deliveryDeclaration(value: unknown): DeliveryDeclaration {
     return { ...structuredClone(raw), requires: refs(raw.requires), notices: refs(raw.notices), to: raw.to ?? '.' } as DeliveryNode;
   });
   if (new Set(nodes.map(n => n.id)).size !== nodes.length) throw new Error('duplicate prerequisite identity');
-  return { version: 1, nodes, ...(value.packagePolicy === undefined ? {} : { packagePolicy: structuredClone(value.packagePolicy) }) };
+  return { version: 1, nodes };
 }
 export async function readDeliveryDeclaration(owner: DeliveryOwner) {
   if (!ownerId.test(owner.key)) throw new Error('Invalid delivery owner');
@@ -94,8 +95,8 @@ export async function readDeliveryJson(file: string) {
 export function checkPortableHandContext(use: Pick<DeliveryUse, 'hand' | 'context'>, mesh: unknown, correction: unknown): void {
   if (!use.hand) return;
   const layer = meshChoice(mesh), corrector = correctionChoice(correction);
-  if (corrector.selected && corrector.enabled !== false) throw new Error(`Correction ${corrector.selected.owner}/${corrector.selected.id} cannot be packaged: portable correction snapshots are not supported. Choose correction Off explicitly (current build policy).`);
-  if (use.context === 'online' && layer.selected && layer.enabled !== false) throw new Error('An enabled mesh cannot be packaged with Embed off. Enable Embed or explicitly choose mesh None/off (current build policy).');
+  if (corrector.selected && corrector.enabled !== false) throw new Error(correctionPackageReason(`${corrector.selected.owner}/${corrector.selected.id}`));
+  if (use.context === 'online' && layer.selected && layer.enabled !== false) throw new Error(ONLINE_MESH_REASON);
 }
 function exclusion(node: DeliveryNode, owner: DeliveryOwner, use: DeliveryUse): string | null {
   const w = node.when;

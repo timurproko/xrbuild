@@ -1,13 +1,14 @@
 // Delivery orchestration. Targets get only resolved, staged inputs, never the caller's source options.
 import path from 'node:path';
 import type { DeliveryTarget, PackagerBuildOptions, PackagerBuildResult, TargetBuildOptions } from './packagers.ts';
-import { resolvePackagerInputs, stageResolvedInputs } from './package-staging.ts';
+import { packagerHandUse, resolvePackagerInputs, stageResolvedInputs } from './package-staging.ts';
 import { assertPackageDestination, stagedContentFingerprint } from './package-content.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
 
 export async function prepareDelivery(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
+  packagerHandUse(options);
   if (options.embed === false) {
     if (!options.launchUrl) throw new Error('Publish the app first');
     const url = new URL(options.launchUrl);

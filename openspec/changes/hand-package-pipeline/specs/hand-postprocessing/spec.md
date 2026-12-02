@@ -2,7 +2,7 @@
 
 ### Requirement: Mesh selection per hand preset
 
-Each hand preset SHALL carry its own mesh selection, on/off state and schema-versioned per-plugin settings, validated like the global selection; Default's SHALL be the global Hands profile's. Managed desktop runs SHALL use their starting preset. Embedded hosted packages SHALL freeze that preset's declared verified mesh closure and authored execution mode. Browser previews and published web builds SHALL remain skeleton-only for mesh.
+Each hand preset SHALL carry its own mesh selection, on/off state and schema-versioned per-plugin settings, validated like the global selection; Default's SHALL be the global Hands profile's. Managed desktop runs SHALL use their starting preset. Embedded hosted packages SHALL freeze that preset's declared verified mesh closure and supported CPU execution. Browser previews and published web builds SHALL remain skeleton-only for mesh.
 
 #### Scenario: Two presets with different layers
 - **WHEN** one preset selects a mesh plugin and another selects None
@@ -14,7 +14,7 @@ Each hand preset SHALL carry its own mesh selection, on/off state and schema-ver
 
 #### Scenario: Package with a mesh preset
 - **WHEN** an app whose preset selects an enabled mesh plugin is packaged as an embedded Desktop or station app
-- **THEN** the pipeline resolves its complete declared runtime, service and notice closure for the authored CPU or GPU mode, with CPU base included when GPU depends on it
+- **THEN** the pipeline resolves its complete declared runtime, service and notice closure for supported CPU execution without changing preset settings
 - **AND** unavailable prerequisites block Build instead of silently producing a skeleton-only package
 
 #### Scenario: Publish with a mesh preset
@@ -65,3 +65,25 @@ This live integration SHALL NOT serialize corrected frames, change raw recording
 #### Scenario: Correction disabled
 - **WHEN** a Hand package or native export uses correction Off or a disabled correction choice
 - **THEN** ordinary frozen skeleton profile processing remains supported and no correction module or live descriptor is included
+
+## ADDED Requirements
+
+### Requirement: Build-only packageability feedback
+
+Build SHALL disable its action and show the shared pipeline reason in its tooltip for an unbuildable Hand preset. Non-CPU mesh guidance SHALL ask to change the preset's mesh to CPU or choose another preset. The existing Hands preset status pill SHALL remain unchanged, with no new pill/state/label. Run and Publish SHALL NOT consult packageability policy.
+
+#### Scenario: Unsupported mesh mode
+- **WHEN** Build displays a preset whose mesh is not set to a declared CPU value
+- **THEN** Build is disabled with the same CPU-guidance tooltip as the authoritative pipeline error, while the existing preset pill behaves unchanged
+
+#### Scenario: Provisional refusals
+- **WHEN** enabled correction or Embed off with an enabled mesh makes a Hand package unbuildable
+- **THEN** only Build's action is disabled with that isolated refusal's own message, with no new status label
+
+#### Scenario: Support pending or changed
+- **WHEN** package support is unknown, its read fails, or the preset/Embed choice changes
+- **THEN** Build stays disabled until the current support answer permits it and its tooltip explains the current reason
+
+#### Scenario: Run and Publish
+- **WHEN** a non-CPU preset is used for Run or Publish
+- **THEN** existing action/readiness behavior remains unchanged by packageability checks

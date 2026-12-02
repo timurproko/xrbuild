@@ -1,26 +1,30 @@
 ## ADDED Requirements
 
-### Requirement: Desktop export resolves the same native hand prerequisites
+### Requirement: Desktop export resolves the same native CPU hand prerequisites
 
-A Desktop-native export SHALL resolve the same frozen hand provider, profile, authored mesh mode and prerequisite closure as embedded hosted delivery, through the shared resolver. Native payload bytes SHALL retain their verified inventory independently of app-source pruning. Unsupported context, correction, missing prerequisite or non-neutral native content SHALL block export rather than produce a degraded working-hand claim.
+Desktop-native export SHALL resolve the same frozen hand provider/profile, supported CPU mesh and prerequisites as embedded hosted delivery through the shared resolver. Native payload bytes SHALL retain their verified inventory independently of app-source pruning. Unsupported mode/context/correction, missing distributed prerequisites or non-neutral native content SHALL block export rather than claim a degraded working hand.
 
-#### Scenario: GPU hand export
-- **WHEN** a Desktop-native export requests a Hand preset with GPU mesh and correction Off
-- **THEN** its selected native closure requires verified GPU generation, compatible CPU base, provider models/config/libraries and notices with package-relative mode/launch metadata
-- **AND** unavailable or nonportable prerequisites prevent a ZIP from being published
+#### Scenario: Supported hand export
+- **WHEN** a Desktop-native export requests a supported CPU mesh with correction Off
+- **THEN** its selected native closure requires the provider/config/calibration/libraries, distributable CPU mesh runtime and notices with relative launch metadata
+- **AND** unavailable or nonportable distributed prerequisites prevent publishing a ZIP
+
+#### Scenario: Non-CPU export
+- **WHEN** a Desktop-native export requests a non-CPU mesh preset
+- **THEN** the shared resolver refuses with CPU/other-preset guidance without projecting settings
 
 #### Scenario: Export is not online packaging
-- **WHEN** a Desktop-native export is requested while the app's package Embed setting is off
-- **THEN** the export resolves an embedded local native hand context rather than inheriting the published-URL package mode
+- **WHEN** the saved package Embed setting is off
+- **THEN** Desktop-native export resolves an embedded local context independent of that package choice
 
-#### Scenario: Runtime test-folder dependency
-- **WHEN** a verified approved native runtime requires operational files under a test or build folder
-- **THEN** app-source pruning does not remove those inventoried runtime files after native verification
+#### Scenario: Runtime operational folders
+- **WHEN** an approved verified native runtime requires test/build-folder files
+- **THEN** app-source pruning does not remove them after verification
 
 #### Scenario: Renamed branded binary
-- **WHEN** a native binary is renamed but retains prohibited build-tool markers or author paths
-- **THEN** export still fails the source leak gate without binary string rewriting or a new branding waiver
+- **WHEN** a native binary is renamed but retains prohibited author paths/markers
+- **THEN** export still fails without binary patching or a source-branding waiver
 
 #### Scenario: Source rebuild versus offline runtime
-- **WHEN** source-export delivery reports its prerequisite readiness
-- **THEN** it distinguishes included native runtime prerequisites from the separately documented JavaScript source-rebuild requirements and does not claim that a fresh registry installation is offline
+- **WHEN** export reports prerequisite readiness
+- **THEN** included runtime prerequisites and separate JavaScript rebuild requirements remain distinct, without claiming a fresh registry install is offline

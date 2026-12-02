@@ -32,3 +32,17 @@ These two isolated preflight checks are current product defaults, not architectu
 No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embed checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.
 
 Graphs and selected payloads are rechecked through staging. Errors name the qualified prerequisite, failed condition and explicit preparation/rebuild recovery; prior published output is untouched. No private integration is made distributable simply by this core contract.
+
+## CPU packageability
+
+A version 2 `handMesh` declaration must explicitly declare `packagePolicy`. A processor with no execution choice attests fixed CPU execution with `{ "version": 1 }`. A selectable processor identifies its own setting and the schema-valid values that execute on CPU:
+
+```json
+{ "packagePolicy": { "version": 1, "execution": { "setting": "compute", "values": ["threaded"] } } }
+```
+
+The core knows neither integration names nor a required setting name/value. It validates settings without changing them, compares against the declared CPU values and refuses anything else. No non-CPU generation, target execution-mode probing, settings projection or mode fallback is packaged. Missing CPU policy also refuses delivery rather than guessing. A policy may declare `launch: { program, cwd, args }` using contained inventoried relative package paths, for portable boots and isolated native engines. Otherwise the checked declared CPU program is used.
+
+The Build button is disabled with the same reason as the resolver; a non-CPU preset says: “Hand mesh is not supported in packages unless it runs on CPU. Change the preset's mesh to CPU or choose another preset.” Correction and Embed refusals have their own tooltips. The existing Hands preset status pill is unchanged: no new pill, state or label. Run and Publish do not use packageability checks. Support is checked against the saved preset, not live run overrides; pending/failed reads cannot enable Build.
+
+First-run user-supplied prerequisites, shared neutral setup-dialog reuse, final target reconciliation, neutral offline built-app exports and host verification-time budgeting are separate follow-on deliveries. Current graphs do not claim to implement that user-provisioning flow or grant distribution permission for model data.

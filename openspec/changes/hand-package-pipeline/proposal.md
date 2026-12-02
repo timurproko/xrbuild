@@ -2,33 +2,33 @@
 
 ## Why
 
-A portable hand app needs its complete skeleton and selected mesh prerequisites, not merely a mesh executable. Existing staging and offline supervision are reusable, but declarations, package-only execution policy, safety provenance and target preservation do not yet establish a working relocated hand across Desktop, station and Desktop export.
+A portable hand app needs its complete skeleton and selected CPU mesh prerequisites, not merely a mesh executable. Existing staging and offline supervision are reusable, but declarations, packageability checks, safety provenance and target preservation do not yet establish a working relocated hand across Desktop, station and Desktop export.
 
 ## What Changes
 
-- Supersede the plan in PR #107 (`package-mesh-runtime`); recommend that the maintainer close it as superseded after accepting this replacement. Do not modify that PR. Reuse its verified-closure approach and narrow name-gate principle, not its CPU-only distribution or incomplete integration assumptions.
-- Build from current main, including PR #108's existing missing-mesh-payload diagnostic and regression; preserve rather than reimplement them.
-- Deliver the first of two core steps in this PR: analyze actual app use, resolve declared transitive prerequisites for the authored execution mode without editing presets, retain verified provenance through staging, and explain closure decisions and measured sizes.
-- Require generic plugin-declared mode/dependency policy. CPU presets carry the CPU generation only; GPU presets carry the verified GPU generation plus its CPU base and run GPU as authored. Declare target GPU/driver checks and an explicit CPU-base fallback with a clear runtime log line, then skeleton-only fallback if CPU cannot run.
-- Permit required runtime operational filenames only with checked prepared-generation provenance and explicit redistribution approval; continue rejecting credentials, keys, dot-files, unsafe paths and content leaks.
+- Supersede PR #107 (`package-mesh-runtime`); recommend maintainer closure after accepting this replacement, without editing/commenting/closing it here. Reuse its verified-closure and narrow name-gate principles. Preserve PR #108's existing missing-payload diagnostic/regression.
+- Deliver C1 in this PR: analyze actual app use, resolve declared transitive prerequisites, require a plugin-declared CPU package policy without modifying presets, retain verified provenance through staging, and explain closure decisions and measured sizes.
+- The owner's latest decision replaces all earlier execution-mode proposals: packages carry CPU mesh runtime only. A non-CPU mesh preset is unbuildable; there is no settings projection, optional generation packaging, target accelerator probing or execution fallback feature in this change.
+- Disable Build with an explanatory tooltip for an unbuildable preset, using the same message as pipeline refusal. Keep the existing Hands preset status pill exactly unchanged. Run and Publish remain unaffected. The correction-enabled and Embed-off-with-mesh refusals use the same disabled-button/tooltip pattern as isolated provisional product defaults.
+- Permit required runtime operational filenames only with checked prepared-generation provenance and explicit distribution approval; continue rejecting credentials, keys, dot-files, unsafe paths and content leaks.
 - Fail before target execution for missing, stale, unverified, unapproved or nonportable prerequisites; never install, download, select another provider or silently omit a selected feature.
-- Make boundaries explicit: no Hand means no hand closure; mesh None/off means no mesh closure but retains a selected skeleton provider. Embedded hosted output supports frozen declared mesh closure; Embed off with an enabled mesh and portable builds with enabled correction are refused with recovery guidance.
-- Follow with the second core step for target-output reconciliation, genuinely neutral native exports and bounded startup verification, then separate private tracker, both mesh runtime and station target deliveries. The full feature is not accepted until all steps pass relocated offline acceptance; this first PR alone does not claim that result.
+- No Hand means no hand closure; mesh None/off means no mesh closure but retains a selected skeleton provider. Correction Off supports ordinary frozen skeleton processing; portable correction snapshots remain unsupported.
+- Follow C1 with C2 for target-output reconciliation, neutral native exports and bounded startup verification, then separate private tracker, both CPU mesh runtime and station target deliveries. C1 alone does not claim end-to-end working-hand acceptance.
 
 ## Capabilities
 
 ### New Capabilities
 
-None; extend the existing delivery and hand contracts.
+None; extend existing delivery and hand contracts.
 
 ### Modified Capabilities
 
-- `build-pipeline`: selected-use prerequisite graph, checked runtime provenance, package execution policy, exclusions and decision/size reporting.
-- `hand-postprocessing`: remove contradictory package exclusions, define unsupported correction and online mesh boundaries without changing live mesh processing.
-- `source-export`: use the same selected native hand closure and distinguish a source rebuild from offline native execution.
+- `build-pipeline`: selected-use prerequisite graph, receipt-backed runtime provenance, CPU packageability policy and decision/size reporting.
+- `hand-postprocessing`: consistent CPU package boundary, unchanged preset status pill, disabled Build with shared refusal messages, provisional correction/online checks.
+- `source-export`: same selected native CPU hand closure, independent of package Embed, with native/source-rebuild requirements distinguished.
 
 ## Impact
 
-Core work is centered on control-panel plugin/mesh declaration validation, `hand-mesh-package.ts`, `plugin-payload.ts`, `package-content.ts`, `package-staging.ts`, delivery/source resolver call sites, focused tests and owner documentation. The following core step also touches native packaged-mesh startup, portable host/provider artifacts and target/output verification. No application edits or wire/provider ABI changes are intended.
+Core work is centered on control-panel declaration validation, mesh/package/payload resolvers, staging/source call sites, Build-button support metadata, focused tests and owner documentation. C2 separately covers native startup, genuinely neutral artifacts and output reconciliation. No application edits or wire/provider ABI changes are intended.
 
-Concrete integrations remain in their separate private repository and are not changed here. The owner has authorized both mesh families, including licensed model redistribution and the full roughly 1.2 GB interpreter-based CPU runtime without trimming; the latest decision requires GPU runtimes too when the preset requests GPU, superseding the original CPU-only instruction. Exact model/reference and GPU-runtime redistribution wording, transitive notices, measured CPU-only versus GPU sizes and hardware acceptance remain explicit deliverables, not inferred from a manifest flag. Public artifacts use roles only; the private task handoff contains the concrete ordered plugin work and wording for confirmation.
+Private integrations remain in their separate repository and are not changed here. The full roughly 1.2 GB interpreter-based CPU runtime is accepted without trimming, subject to measured delivery sizes. The native licensed-model integration packages its engine only, never models or model-derived data. A later generic first-run user-prerequisite contract reuses validated per-user models, or asks for the user's own originals and converts locally with a packaged native converter; skeleton input continues until provisioned. Model redistribution permission is unnecessary; each machine's user supplies models under their own account. This is P3/follow-on core work, not C1; no machine-only Build label or pill. Applicable notices/authorization and hardware acceptance remain later open items, not blockers to implementing this generic core step. Public artifacts use roles only; the private task handoff names the concrete ordered plugin work.

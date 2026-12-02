@@ -20,7 +20,7 @@ async function fixture(t: TestContext) {
   const sourceRoot = path.join(root, 'layer'), runtime = path.join(root, 'user/plugins/surface/g1');
   await write('layer/xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['worker.exe', 'models/*.bin'], redistributable: true }] });
   await write('user/plugins/surface/g1/worker.exe', 'WORKER'); await write('user/plugins/surface/g1/models/weights.bin', 'WEIGHTS');
-  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'g1' }, capabilities: [], settingsVersion: 1, settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 0, max: 2, default: 1 }] });
+  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'g1' }, capabilities: [], packagePolicy: { version: 1 }, settingsVersion: 1, settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 0, max: 2, default: 1 }] });
   const owner = { key: 'workspace:surface', sourceRoot, dependencyRoot: path.join(root, 'dependencies'), meta: { handMesh: declaration } };
   const receipt = () => meshRuntimeReceipt({ owner: owner.key, sourceRoot, declaration }, runtime);
   await write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await receipt());

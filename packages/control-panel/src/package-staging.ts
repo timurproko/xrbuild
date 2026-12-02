@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { handPackageSupport } from './hand-package-support.ts';
 import { checkPortableHandContext, resolvePrerequisites, type DeliveryUse } from './delivery-prerequisites.ts';
 import { meshChoice } from './hand-mesh-state.ts';
 import { resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
@@ -10,6 +11,20 @@ import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, copyContent, verifyContent, RUNTIME_MANIFEST } from './package-content.ts';
+
+/** Pure admission check, also used before URL/setup work. Product defaults live outside the graph. */
+export function packagerHandUse(options: PackagerBuildOptions): DeliveryUse {
+  const hand = !!options.runtimeDir && (options.handPolicy === 'native' || options.handPolicy === undefined && (options.selection.inputs ?? [options.selection.input]).some(id => !['', 'none', 'mouse', 'keyboard'].includes(id)));
+  const selectedMesh = meshChoice(options.mesh?.choice);
+  const use: DeliveryUse = { hand, mesh: hand && !!selectedMesh.selected && selectedMesh.enabled !== false,
+    context: options.deliveryContext ?? (options.embed === false ? 'online' : 'embedded'), settings: {} };
+  if (use.hand && options.mesh) {
+    const support = handPackageSupport(options.mesh.choice, options.handCorrection, options.mesh.catalog.selected.flatMap(p => p.meta.handMesh ? [{ owner: p.key, id: p.meta.handMesh.id, declaration: p.meta.handMesh }] : []));
+    if (support.reason) throw new Error(support.reason);
+  }
+  checkPortableHandContext(use, options.mesh?.choice, options.handCorrection);
+  return use;
+}
 
 /** Legacy publication preparation; publication adapters are not package targets. */
 export async function stagePackagerInputs(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
@@ -27,11 +42,7 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
     mesh: input.mesh && { ...input.mesh, choice: structuredClone(input.mesh.choice) } };
   options.signal?.throwIfAborted();
   const hosted = !!options.runtimeDir;
-  const hand = hosted && (options.handPolicy === 'native' || options.handPolicy === undefined && (options.selection.inputs ?? [options.selection.input]).some(id => !['', 'none', 'mouse', 'keyboard'].includes(id)));
-  const selectedMesh = meshChoice(options.mesh?.choice);
-  const use: DeliveryUse = { hand, mesh: hand && !!selectedMesh.selected && selectedMesh.enabled !== false,
-    context: options.deliveryContext ?? (options.embed === false ? 'online' : 'embedded'), settings: {} };
-  checkPortableHandContext(use, options.mesh?.choice, options.handCorrection);
+  const use = packagerHandUse(options);
   const profile = options.handProfile ?? options.selection.handProfile;
   const snapshot = profile ? handProfile(profile) : undefined;
   if (!hosted && (options.plugins.length || Object.keys(options.pluginDirs ?? {}).length || options.config || options.debug || options.mesh)) throw new Error('WebXR package inputs must not contain host runtime state');

@@ -2,132 +2,112 @@
 
 ### Requirement: Resolve prerequisites from actual app use
 
-Build SHALL freeze actual input methods, effective provider, resolved hand preset/profile, mesh and correction choices/settings, Embed mode and target capabilities once. It SHALL resolve selected transitive prerequisites from bounded versioned plugin declarations before staging, without modifying saved presets, installing dependencies or substituting another provider.
+Build SHALL freeze actual input methods, effective provider, resolved hand preset/profile, mesh/correction choices/settings, Embed and target context once. It SHALL resolve selected transitive prerequisites from bounded versioned plugin declarations before staging, without modifying presets, installing dependencies or substituting providers.
 
-#### Scenario: Full selected hand closure
-- **WHEN** an embedded Hand app selects an enabled mesh and correction Off
-- **THEN** resolution includes its concrete provider, required models/configuration/libraries, selected mesh generations, supervisor and all required notices through declared dependency edges
+#### Scenario: Full selected CPU hand closure
+- **WHEN** an embedded Hand app selects a supported CPU mesh and correction Off
+- **THEN** resolution includes its provider, required models/config/calibration/libraries, distributable CPU mesh runtime, supervisor and notices through declared edges
 
 #### Scenario: No Hand input
 - **WHEN** an app uses no Hand input but its unused preset selects a mesh
-- **THEN** no hand provider, hand model, correction, mesh runtime or mesh supervisor prerequisite is included or prepared
+- **THEN** no hand provider/model/correction/mesh/supervisor is included or prepared
 
 #### Scenario: Mesh None or disabled
-- **WHEN** a Hand app selects mesh None or disables its mesh
-- **THEN** its selected skeleton provider and prerequisites remain, but no mesh runtime, mesh model, mesh service, GPU overlay or mesh supervisor is included
+- **WHEN** a Hand app selects None or disables mesh
+- **THEN** skeleton provider prerequisites remain but no mesh runtime/models/service/supervisor enters the closure
 
 #### Scenario: Invalid dependency graph
-- **WHEN** selected declarations contain cycles, conflicting owners, invalid settings, unsupported versions or excessive bounds
-- **THEN** Build fails with the selected prerequisite and reason before target execution
+- **WHEN** declarations contain cycles, conflicting/unknown owners, unsupported versions or excessive bounds
+- **THEN** Build fails naming the prerequisite and reason before target entry
 
-#### Scenario: Snapshot changes during staging
-- **WHEN** source declarations, pinned inputs or runtime contents change after resolution
-- **THEN** Build refuses the changed snapshot and leaves published output unchanged rather than rereading a newer preset
+#### Scenario: Snapshot changes
+- **WHEN** declarations, pins, payload membership or bytes change after resolution
+- **THEN** Build refuses the snapshot without adopting newer preset/settings or changing published output
 
-### Requirement: Every selected prerequisite is checked
+### Requirement: Every selected distributed prerequisite is checked
 
-Each selected prerequisite SHALL be present, prepared, integrity-verified, explicitly approved for redistribution and portable for the requested context before target execution. Required notices and external destination requirements SHALL be declared independently. Missing or unsupported requirements SHALL produce a named actionable failure, not a successful incomplete package.
+Each selected distributed prerequisite SHALL be present, prepared, integrity-verified, explicitly approved for its declared distribution and portable before target entry. Notices and external destination requirements SHALL be independent declarations. Missing or unsupported requirements SHALL produce actionable named failures, not successful incomplete packages.
 
-#### Scenario: Missing provider model
-- **WHEN** a selected provider's declared model or configuration is missing even though its DLL exists
-- **THEN** Build names the provider, prerequisite, dependent feature and recovery action and does not enter the target
+#### Scenario: Missing provider prerequisite
+- **WHEN** a selected provider model/config/calibration/library is missing although its DLL exists
+- **THEN** Build names owner, prerequisite, dependent feature and recovery and does not enter the target
 
-#### Scenario: Missing notice or redistribution approval
-- **WHEN** a selected runtime lacks a required notice or explicit redistribution approval
-- **THEN** Build refuses that runtime with the failed condition rather than treating a verified receipt as legal permission
+#### Scenario: Notice or approval missing
+- **WHEN** a selected runtime lacks a required notice or distribution approval
+- **THEN** Build refuses instead of treating a verified receipt as legal permission
 
-#### Scenario: External driver or calibration
-- **WHEN** a provider declares destination driver, accelerator or calibration requirements that cannot be bundled
-- **THEN** Build reports them as external destination prerequisites with checks and guidance rather than claiming that files alone establish destination readiness
+#### Scenario: External physical requirement
+- **WHEN** a provider declares destination camera/driver/accelerator requirements
+- **THEN** Build reports their checks/guidance as external, not as certified by the build machine
 
-### Requirement: Package the authored execution mode
+### Requirement: CPU-only mesh packageability is plugin-declared
 
-A generic plugin-declared policy SHALL map validated preset settings to package runtime generations, dependency edges and contained launch descriptors. CPU selection SHALL include CPU only; GPU selection SHALL include its verified GPU generation and compatible CPU base. Build SHALL preserve the authored mode and saved preset, never project GPU to CPU or silently drop a missing GPU requirement.
+A versioned generic plugin policy SHALL attest fixed CPU execution or identify schema-valid execution-setting values that run on CPU. Build SHALL refuse unsupported values or missing policy without changing settings. Only the declared CPU runtime SHALL be resolved; no additional execution generation, settings projection, target execution-mode probe or execution fallback SHALL be introduced.
 
-#### Scenario: CPU with installed GPU overlay
-- **WHEN** a preset requests CPU and an optional GPU generation is installed
-- **THEN** only the CPU generation and its prerequisites enter the mesh closure and the optional GPU generation is excluded with a reason
+#### Scenario: Supported CPU value
+- **WHEN** a preset's validated setting matches its plugin's declared CPU packageability values
+- **THEN** only the CPU runtime and its prerequisites are resolved and preset bytes/revision remain unchanged
 
-#### Scenario: CPU without GPU installation
-- **WHEN** a preset requests CPU and no GPU generation is installed
-- **THEN** GPU absence does not block a valid CPU package
+#### Scenario: Non-CPU setting
+- **WHEN** a preset's mesh setting is not among declared CPU values
+- **THEN** Build refuses with the shared message explaining CPU is required and asking to change the preset's mesh to CPU or choose another preset
 
-#### Scenario: GPU with compatible generations
-- **WHEN** a preset requests GPU and its declared GPU and CPU base generations pass all checks
-- **THEN** both verified closures and their notices are staged, the portable settings still request GPU and the saved preset remains byte-identical
+#### Scenario: Unknown mode policy
+- **WHEN** a selected mesh lacks valid CPU package support
+- **THEN** Build refuses with plugin-update/other-preset guidance rather than guessing from installed files
 
-#### Scenario: Missing GPU or base
-- **WHEN** GPU is requested but either required generation is missing, stale, unapproved or not bound to the compatible base
-- **THEN** Build names that prerequisite and fails instead of producing a CPU-only package
-
-#### Scenario: Mode policy is not implemented by a consumer
-- **WHEN** a selected target or host lacks the declared execution-policy capability
-- **THEN** Build refuses with migration guidance rather than writing a manifest that the consumer could silently ignore
-
-### Requirement: Freeze target capability and fallback policy
-
-Portable mode metadata SHALL declare target GPU/driver requirements and an ordered plugin-owned fallback policy using only packaged verified launches and validated settings. Requested mode and fallback eligibility SHALL remain distinct. The declaration SHALL NOT authorize ambient tool discovery, destination installation or use of unverified bytes.
-
-#### Scenario: GPU destination requirements
-- **WHEN** a GPU package is resolved
-- **THEN** its portable descriptor names required GPU features/architecture, driver compatibility checks and CPU-base fallback without embedding author machine paths or core integration-specific rules
-
-#### Scenario: Invalid fallback
-- **WHEN** fallback refers to an unstaged generation, ambient executable, undeclared setting or unbounded retry
-- **THEN** Build fails before target execution
+#### Scenario: Package launch mapping
+- **WHEN** a plugin declares a portable package launch
+- **THEN** program/cwd/arguments must be contained and refer only to inventoried paths, without ambient executables or author paths
 
 ### Requirement: Verified runtime operational names
 
-Only exact files backed by resolver-verified prepared-generation provenance and explicit redistribution approval SHALL bypass operational filename bans on required sources, headers, libraries, tests, builds or runtime configuration. Provenance SHALL bind receipt identity, generation, declaration, membership, hashes and destination mapping; ordinary source or dependency entries SHALL keep the full name gate.
+Only exact files backed by resolver-verified prepared-generation provenance and explicit distribution approval SHALL bypass required operational source/header/library/test/build/config filename bans. Proof SHALL bind receipt, owner/generation, declaration, membership, hashes and destination mapping; ordinary source/dependency entries SHALL keep full restrictions.
 
-#### Scenario: Required runtime header and library
-- **WHEN** a selected prepared runtime includes checked required header, library or test-folder files with approved notice coverage
-- **THEN** their operational names do not prevent staging and their hashes remain verified through target delivery
+#### Scenario: Runtime operational files
+- **WHEN** checked required runtime headers/libraries/config/test folders have approved notice coverage
+- **THEN** operational names do not block staging and hashes remain checked through delivery
 
-#### Scenario: Runtime string without proof
-- **WHEN** a legacy declaration resolves runtime files from a source root without a complete checked receipt
-- **THEN** a runtime source label or destination prefix grants no filename exception
+#### Scenario: Runtime label without proof
+- **WHEN** legacy runtime resolution points at source without a complete checked receipt
+- **THEN** a runtime label or destination prefix grants no exception
 
 #### Scenario: Proof laundering
-- **WHEN** a plugin source boot or ordinary dependency claims the prepared generation's privileges, or verified bytes change during copying
-- **THEN** Build refuses rather than admitting it through runtime provenance
+- **WHEN** source/dependency files claim a runtime proof or verified bytes change during copying
+- **THEN** Build refuses instead of carrying the privilege onto replacement bytes
 
 ### Requirement: Runtime exceptions never bypass safety
 
-Runtime filename exceptions SHALL NOT admit credentials, keys, dot-files, author receipts, unsafe or reserved paths, links, duplicate destinations, author-machine paths or non-app build-tool markers. Source and destination containment, exact membership and hashes SHALL remain blocking. No plugin flag or receipt SHALL waive content leak checks.
+Runtime exceptions SHALL NOT admit dot-files/directories, credentials, keys/certificates/keystores, author receipts, unsafe/reserved paths, links, duplicate destinations, author paths or non-app markers. Both containment directions, exact membership and hashes SHALL remain blocking. No plugin flag or receipt SHALL waive content leak checks.
 
 #### Scenario: Sensitive runtime names
-- **WHEN** a runtime selects a dot-prefixed file/directory, credential, private key, certificate or keystore name
-- **THEN** Build refuses the selected file even when its receipt and redistribution flag are otherwise valid
+- **WHEN** a selected runtime file has a dot/credential/key/certificate/keystore name
+- **THEN** Build refuses despite a valid receipt and approval
 
 #### Scenario: Unsafe or changed runtime
-- **WHEN** a selected source or destination traverses containment, uses a reserved name, link or case-insensitive collision, or contains an author path or prohibited marker
-- **THEN** Build names the file and reason and leaves output unchanged
+- **WHEN** a source/destination traverses containment, uses links/reserved names/collisions or contains an author path/marker
+- **THEN** Build names the file/reason and preserves output
 
-#### Scenario: Author runtime receipt
-- **WHEN** a prepared generation is resolved for packaging
-- **THEN** its author receipt is used only for verification and is excluded from portable payload and metadata
+#### Scenario: Author receipt
+- **WHEN** a prepared runtime is packaged
+- **THEN** the author receipt is verification input only and never portable payload
 
-#### Scenario: App-source compatibility
-- **WHEN** an existing source export includes a valid hidden local dependency entry outside native runtime payloads
-- **THEN** this scoped runtime safety rule does not remove that already supported app-source behavior
+#### Scenario: Existing hidden app-source payload
+- **WHEN** an app-source dependency has a supported hidden entry outside native runtime payloads
+- **THEN** scoped runtime rules do not remove existing source-export support
 
-### Requirement: Explain closure decisions and measured sizes
+### Requirement: Explain decisions and measured sizes
 
-Build SHALL report included, excluded, blocked and external prerequisites with reasons, authored mode, generation/digest, file count and measured included bytes. It SHALL expose deduplicated totals and distinguish unknown excluded inventory sizes from zero shipped bytes. CPU-only and GPU-plus-base costs SHALL be identified without leaking author paths, receipts or credentials.
+Build SHALL report included/excluded/blocked/external prerequisite reasons, generation/digest, counts and measured included bytes with deduplicated totals. Unvisited excluded inventory sizes SHALL be unknown, not invented; shipped bytes SHALL be zero. Portable summaries SHALL omit author paths, receipts and secrets and distinguish measured stage/archive/install/peak values from unavailable measurements.
 
-#### Scenario: GPU package summary
-- **WHEN** a GPU closure is resolved
-- **THEN** job output identifies GPU and CPU-base contributions, required notices, total measured staged bytes and excluded unrelated runtimes, without claiming estimates as final archive measurements
+#### Scenario: CPU closure summary
+- **WHEN** a supported hand closure resolves
+- **THEN** output identifies provider/CPU runtime/notices contributions and excludes unrelated runtimes with reasons
 
-#### Scenario: Unselected runtime
-- **WHEN** a prerequisite is excluded because its feature or execution mode is not used
-- **THEN** output explains the exclusion and zero shipped bytes without scanning unrelated installations or inventing an inventory size
+#### Scenario: Excluded storage
+- **WHEN** a feature is not used
+- **THEN** output explains zero shipped bytes without scanning unrelated installations or inventing inventory size
 
-#### Scenario: Delivery phase measurements
-- **WHEN** staging and a target complete their respective phases
-- **THEN** reporting distinguishes measured logical staged bytes from actual archive/installed bytes and measured peak disk footprint where available, and labels unavailable measurements honestly
-
-#### Scenario: Portable summary
-- **WHEN** the verified closure is handed to a target
-- **THEN** its neutral summary contains only safe identities, authored policy and inventory digests/counts/sizes, never author-home receipt data or live secrets
+#### Scenario: Phase measurements
+- **WHEN** stage or target phases finish
+- **THEN** reporting labels actually measured logical/archive bytes and timings separately from unavailable install/peak measurements

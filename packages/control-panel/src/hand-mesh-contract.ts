@@ -2,6 +2,13 @@ import type { PluginSetting, SettingValue } from './plugin-manager.ts';
 import { validMeshCapabilities, type MeshCapability } from '../../runtime/src/hand-mesh-protocol.ts';
 export interface HandMeshSetting extends PluginSetting { changeMode?: 'live' | 'reprepare' }
 
+export interface MeshPackagePolicy {
+  version: 1;
+  /** Values the plugin attests execute on CPU; omission attests a fixed CPU processor. */
+  execution?: { setting: string; values: SettingValue[] };
+  launch?: { program: string; cwd: string; args: string[] };
+}
+
 /** One optional mesh producer, never an input provider or skeleton modifier. */
 export interface HandMeshDeclaration {
   version: 1 | 2;
@@ -15,6 +22,7 @@ export interface HandMeshDeclaration {
   args: string[];
   settingsVersion: number;
   settings: HandMeshSetting[];
+  packagePolicy?: MeshPackagePolicy;
 }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && !!v.trim() && v.length <= max && !/[\x00-\x1f\x7f]/.test(v);
@@ -25,7 +33,7 @@ const keys = (v: Record<string, unknown>, allowed: string[]) => { if (Object.key
 /** Pure metadata parser. In particular this never resolves or imports the program. */
 export function handMeshDeclaration(value: unknown): HandMeshDeclaration {
   if (!object(value)) return fail();
-  keys(value, ['version', 'id', 'label', 'program', 'args', 'settingsVersion', 'settings', ...(value.version === 2 ? ['capabilities', 'preparationTimeoutMs', 'runtime'] : [])]);
+  keys(value, ['version', 'id', 'label', 'program', 'args', 'settingsVersion', 'settings', ...(value.version === 2 ? ['capabilities', 'preparationTimeoutMs', 'runtime', 'packagePolicy'] : [])]);
   if (value.runtime !== undefined) {
     if (!object(value.runtime)) return fail();
     keys(value.runtime, ['id', 'generation']);
@@ -66,10 +74,35 @@ export function handMeshDeclaration(value: unknown): HandMeshDeclaration {
     return field;
   });
   if (new Set(settings.map(s => s.key)).size !== settings.length) return fail();
+  let packagePolicy: MeshPackagePolicy | undefined;
+  if (value.packagePolicy !== undefined) {
+    const p = value.packagePolicy;
+    if (!object(p)) return fail();
+    keys(p, ['version', 'execution', 'launch']);
+    if (p.version !== 1) return fail();
+    packagePolicy = { version: 1 };
+    if (p.execution !== undefined) {
+      if (!object(p.execution)) return fail();
+      keys(p.execution, ['setting', 'values']);
+      const execution = p.execution;
+      const field = settings.find(s => s.key === execution.setting);
+      if (!field || !Array.isArray(p.execution.values) || !p.execution.values.length || p.execution.values.length > 16
+        || p.execution.values.some(v => !validValue(field, v)) || new Set(p.execution.values).size !== p.execution.values.length) return fail();
+      packagePolicy.execution = { setting: field.key, values: [...p.execution.values] as SettingValue[] };
+    }
+    if (p.launch !== undefined) {
+      if (!object(p.launch)) return fail();
+      keys(p.launch, ['program', 'cwd', 'args']);
+      const relative = (v: unknown) => typeof v === 'string' && v.length <= 240 && /^(?:[a-zA-Z0-9_-][a-zA-Z0-9._-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(v);
+      if (!relative(p.launch.program) || p.launch.cwd !== '.' && !relative(p.launch.cwd) || !Array.isArray(p.launch.args) || p.launch.args.length > 16
+        || p.launch.args.some(a => typeof a !== 'string' || a.length > 256 || /[\x00-\x1f\x7f]|(?:[a-z]:[\\/]|^[/\\]|file:)/i.test(a))) return fail();
+      packagePolicy.launch = { program: p.launch.program as string, cwd: p.launch.cwd as string, args: [...p.launch.args] as string[] };
+    }
+  }
   return { version: value.version as 1 | 2, id: value.id, label: value.label, program: value.program,
     ...(value.runtime ? { runtime: { ...(value.runtime as { id: string; generation: string }) } } : {}),
     ...(value.version === 2 ? { capabilities: [...value.capabilities as MeshCapability[]], preparationTimeoutMs: value.preparationTimeoutMs as number ?? 30000 } : {}),
-    args: [...(value.args as string[] ?? [])], settingsVersion: value.settingsVersion as number, settings };
+    args: [...(value.args as string[] ?? [])], settingsVersion: value.settingsVersion as number, settings, ...(packagePolicy ? { packagePolicy } : {}) };
 }
 /** Independent hard allowance; progress never renews it. */
 export function meshPreparationAllowance(declaration: HandMeshDeclaration): number {
