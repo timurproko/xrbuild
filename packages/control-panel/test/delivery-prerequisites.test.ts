@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
-import { deliveryDeclaration, resolvePrerequisites, checkPortableHandContext, type DeliveryOwner } from '../src/delivery-prerequisites.ts';
+import { deliveryDeclaration, resolvePrerequisites, type DeliveryOwner } from '../src/delivery-prerequisites.ts';
+import { deliveryRuntimeDeclaration } from '../src/delivery-runtime.ts';
+import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { peFixture } from './pe.fixture.ts';
 
@@ -11,7 +13,7 @@ async function fixture(t: TestContext) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'prerequisites-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
   const write = async (name: string, value: unknown) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return file; };
-  const owner: DeliveryOwner = { key: 'workspace:tracker', sourceRoot: path.join(root, 'plugin'), dependencyRoot: path.join(root, 'deps'), bin: path.join(root, 'bin'), settings: { profile: 'current' } };
+  const owner: DeliveryOwner = { key: 'workspace:tracker', sourceRoot: path.join(root, 'plugin'), dependencyRoot: path.join(root, 'deps'), bin: path.join(root, 'bin'), settings: { profile: 'current' }, userRoot: path.join(root, 'user') };
   const nodes = [
     { id: 'notice', label: 'Tracker notices', kind: 'notice', payload: 'notices.json', redistributable: true, when: { hand: true } },
     ...['library', 'models', 'configuration', 'calibration'].map(id => ({ id, label: id, kind: 'payload', payload: `${id}.json`, notices: ['notice'], redistributable: true, when: { hand: true, settings: { profile: 'current' } } })),
@@ -78,16 +80,25 @@ test('declaration, membership and bytes changes during staging cannot be adopted
   const next = await resolvePrerequisites([f.owner], f.use);
   await f.write('plugin/xrb-delivery.json', { ...f.manifest, version: 2 }); await assert.rejects(next.verify(), /changed/);
 });
-test('provisional context refusals are isolated, named and bypass unused or disabled choices', () => {
-  const selected = { version: 1, selected: { owner: 'workspace:surface', id: 'layer' }, settings: {} };
-  assert.throws(() => checkPortableHandContext({ hand: true, context: 'online' }, selected, undefined), /Enable Embed.*None\/off.*current build policy/);
-  assert.throws(() => checkPortableHandContext({ hand: true, context: 'embedded' }, undefined, selected), /Correction workspace:surface\/layer.*Off explicitly/);
-  checkPortableHandContext({ hand: false, context: 'online' }, selected, selected);
-  checkPortableHandContext({ hand: true, context: 'desktop-export' }, selected, { ...selected, enabled: false });
-  checkPortableHandContext({ hand: true, context: 'online' }, { ...selected, enabled: false }, undefined);
+test('a provider can resolve its own prepared generation without any mesh or integration branch', async t => {
+  const f = await fixture(t);
+  const raw = { id: 'prepared', label: 'Prepared model runtime', kind: 'runtime', payload: 'prepared.json', notices: ['notice'], redistributable: true, runtime: { id: 'tracker-data', generation: 'current', program: 'models.bin' } };
+  await f.write('plugin/xrb-delivery.json', { version: 1, nodes: [f.nodes[0], f.nodes[1], raw] });
+  await f.write('plugin/prepared.json', { version: 2, files: [{ from: 'runtime', include: ['models.bin', 'include/api.h'], redistributable: true }] });
+  await f.write('user/plugins/tracker-data/current/models.bin', 'MODELS'); await f.write('user/plugins/tracker-data/current/include/api.h', 'REQUIRED HEADER');
+  const node = deliveryDeclaration({ version: 1, nodes: [raw] }).nodes[0];
+  const prepared = path.join(f.root, 'user/plugins/tracker-data/current');
+  await f.write(`user/plugins/tracker-data/current/${MESH_RUNTIME_RECEIPT}`, await meshRuntimeReceipt({ owner: f.owner.key, sourceRoot: f.owner.sourceRoot, declaration: deliveryRuntimeDeclaration(node) }, prepared));
+  const graph = await resolvePrerequisites([{ ...f.owner, userRoot: path.join(f.root, 'user') }], f.use);
+  assert.ok(graph.plans.get(f.owner.key)!.files.find(file => file.relative === 'include/api.h')?.runtimeProof);
+  await graph.verify();
+  await f.write('user/plugins/tracker-data/current/models.bin', 'CHANGED');
+  await assert.rejects(graph.verify(), /changed/);
 });
-test('portable preflight runs before mesh lookup and before provider enumeration', async t => {
-  const f = await fixture(t), correction = { version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} };
-  await fs.rm(path.join(f.root, 'plugin'), { recursive: true });
-  await assert.rejects(prepareDelivery({ ...f.options, handCorrection: correction }, path.join(f.root, 'blocked')), /portable correction snapshots/);
+test('correction is omitted and reported without refusing the package', async t => {
+  const f = await fixture(t), correction = { version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} }, lines: string[] = [];
+  const staged = await prepareDelivery({ ...f.options, handCorrection: correction, log: line => lines.push(line) }, path.join(f.root, 'corrector'));
+  assert.ok(lines.some(line => /Correction core\/refiner is not carried into the package/.test(line)));
+  assert.equal(staged.handCorrection, undefined);
+  assert.equal(JSON.stringify(staged.config).includes('correction'), false);
 });

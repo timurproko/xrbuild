@@ -3,16 +3,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { digest, plainPath, portableFile, type ContentPlan } from './package-content.ts';
+import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
-import { meshChoice } from './hand-mesh-state.ts';
-import { correctionChoice } from './hand-correction-state.ts';
-import { correctionPackageReason, ONLINE_MESH_REASON } from './hand-package-support.ts';
+
 
 export const DELIVERY_MANIFEST = 'xrb-delivery.json';
 export type DeliveryContext = 'embedded' | 'online' | 'desktop-export';
 export interface DeliveryUse {
   hand: boolean; mesh: boolean; context: DeliveryContext;
   settings: Record<string, Record<string, unknown>>;
+  correctionWarning?: string | null;
 }
 export interface DeliveryNode {
   id: string; label: string; kind: 'payload' | 'notice' | 'runtime' | 'external';
@@ -23,10 +23,14 @@ export interface DeliveryNode {
   check?: string; guidance?: string;
 }
 export interface DeliveryDeclaration { version: 1; nodes: DeliveryNode[] }
-export interface DeliveryOwner { key: string; sourceRoot: string; dependencyRoot: string; bin: string; settings: Record<string, unknown> }
+export interface DeliveryOwner { key: string; sourceRoot: string; dependencyRoot: string; bin: string; settings: Record<string, unknown>; userRoot?: string }
 export interface DeliveryDecision {
-  id: string; label: string; status: 'included' | 'excluded' | 'external'; reason: string;
+  id: string; label: string; status: 'included' | 'excluded' | 'external' | 'blocked'; reason: string; requires?: string[];
   files: number; bytes: number | null; generation?: string; digest?: string; check?: string; guidance?: string;
+}
+export class PrerequisiteError extends Error {
+  readonly decisions: DeliveryDecision[];
+  constructor(message: string, decisions: DeliveryDecision[]) { super(message); this.name = 'PrerequisiteError'; this.decisions = decisions; }
 }
 export const deliveryHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const deliveryObject = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -86,18 +90,13 @@ export async function readDeliveryDeclaration(owner: DeliveryOwner) {
 export async function readDeliveryJson(file: string) {
   await plainPath(file);
   if ((await fs.stat(file)).size > 65536) throw new Error('oversized delivery or payload manifest');
-  const hash = await digest(file), value: unknown = JSON.parse(await fs.readFile(file, 'utf8'));
+  const hash = await digest(file);
+  let value: unknown;
+  try { value = JSON.parse(await fs.readFile(file, 'utf8')); } catch (e) { if ((e as NodeJS.ErrnoException).code) throw e; throw new Error('invalid JSON in declared manifest'); }
   if (await digest(file) !== hash) throw new Error('declaration changed during resolution');
   return { value, hash };
 }
 
-/** Provisional product defaults, isolated from dependency resolution for future owner decisions. */
-export function checkPortableHandContext(use: Pick<DeliveryUse, 'hand' | 'context'>, mesh: unknown, correction: unknown): void {
-  if (!use.hand) return;
-  const layer = meshChoice(mesh), corrector = correctionChoice(correction);
-  if (corrector.selected && corrector.enabled !== false) throw new Error(correctionPackageReason(`${corrector.selected.owner}/${corrector.selected.id}`));
-  if (use.context === 'online' && layer.selected && layer.enabled !== false) throw new Error(ONLINE_MESH_REASON);
-}
 function exclusion(node: DeliveryNode, owner: DeliveryOwner, use: DeliveryUse): string | null {
   const w = node.when;
   if (w?.hand !== undefined && w.hand !== use.hand) return use.hand ? 'Hand input selected' : 'No Hand input';
@@ -110,14 +109,14 @@ export interface ResolvedDeliveryNode { content: ContentPlan; generation?: strin
 export type RuntimeNodeResolver = (owner: DeliveryOwner, node: DeliveryNode, dependencies: ReadonlyMap<string, ResolvedDeliveryNode>) => Promise<ResolvedDeliveryNode>;
 
 export async function resolvePrerequisites(owners: DeliveryOwner[], use: DeliveryUse, runtime?: RuntimeNodeResolver, signal?: AbortSignal) {
-  const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode }>(), manifests: { file: string; hash: string }[] = [];
+  const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode }>(), manifests: { file: string; hash: string | null }[] = [];
   const declaredOwners = new Set<string>();
   for (const owner of owners) {
     signal?.throwIfAborted();
     if (declaredOwners.has(owner.key)) throw new Error(`Conflicting delivery owner ${owner.key}`);
     declaredOwners.add(owner.key);
     const parsed = await readDeliveryDeclaration(owner);
-    if (!parsed) continue;
+    if (!parsed) { manifests.push({ file: path.join(owner.sourceRoot, DELIVERY_MANIFEST), hash: null }); continue; }
     manifests.push(parsed);
     for (const node of parsed.declaration.nodes) all.set(`${owner.key}/${node.id}`, { owner, node });
   }
@@ -158,7 +157,7 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
       const payload = await readDeliveryJson(file); manifests.push({ file, hash: payload.hash });
       if (!deliveryObject(payload.value) || payload.value.version !== 2 || !Array.isArray(payload.value.files) || payload.value.files.some((f: any) => f?.redistributable !== true)) throw new Error('payload needs version 2 and explicit redistribution approval for every entry');
       const read = async (): Promise<ResolvedDeliveryNode> => node.kind === 'runtime'
-        ? runtime ? runtime(owner, node, resolved) : Promise.reject(new Error('prepared generation unavailable; prepare the declared runtime explicitly'))
+        ? runtime ? runtime(owner, node, resolved) : resolveDeclaredRuntime(owner, node, resolved, signal)
         : { content: await readPluginPayload(owner.bin, payload.value, owner, undefined, { assetsOnly: true, signal }) };
       const result = await read();
       if (!result.content.files.length) throw new Error('empty required payload');
@@ -182,17 +181,26 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
         if (deliveryHash(again.content.files) !== deliveryHash(result.content.files)) throw new Error(`Prerequisite ${id}: payload membership or bytes changed during staging`);
         await result.verify?.();
       });
-      decisions.push({ id, label: node.label, status: 'included', reason: 'Selected by app use and declared dependencies', files: result.content.files.length, bytes,
+      decisions.push({ id, label: node.label, status: 'included', reason: 'Selected by app use and declared dependencies', requires: [...node.requires, ...node.notices].map(dep => qualified(owner, dep)), files: result.content.files.length, bytes,
         ...(result.generation ? { generation: result.generation } : {}), digest: deliveryHash(result.content.files.map(f => [f.relative, f.hash])) });
     } catch (e) {
       // Do not leak absolute receipt/source paths from filesystem errors into portable diagnostics.
-      const detail = (e as NodeJS.ErrnoException).code ? 'declared file or prepared generation missing or unreadable' : (e as Error).message;
-      throw new Error(`Prerequisite ${id} (${node.label}) blocked: ${detail}. Prepare or rebuild this prerequisite and its notices before Build.`);
+      signal?.throwIfAborted();
+      const message = (e as Error).message;
+      const detail = (e as NodeJS.ErrnoException).code || /[a-z]:[\\/]|\\\\|\/(?:Users|home|tmp)\//i.test(message) ? 'declared file or prepared generation missing or unreadable' : message;
+      throw new PrerequisiteError(`Prerequisite ${id} (${node.label}) blocked: ${detail}. Prepare or rebuild this prerequisite and its notices before Build.`,
+        [...decisions, { id, label: node.label, status: 'blocked', reason: detail, files: 0, bytes: null }]);
     }
   }
   return { plans, decisions, resolved, declaredOwners: new Set([...all.values()].map(v => v.owner.key)), async verify() {
     signal?.throwIfAborted();
-    for (const manifest of manifests) if (await digest(manifest.file) !== manifest.hash) throw new Error('Delivery declaration or payload changed during staging');
+    for (const manifest of manifests) {
+      signal?.throwIfAborted();
+      const current = manifest.hash === null
+        ? await fs.lstat(manifest.file).then(() => 'present', (e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw new Error('Delivery declaration became unreadable during staging'); })
+        : await digest(manifest.file, signal).catch(() => { signal?.throwIfAborted(); return null; });
+      if (current !== manifest.hash) throw new Error('Delivery declaration or payload changed during staging');
+    }
     for (const check of checks) { signal?.throwIfAborted(); await check(); }
   } };
 }

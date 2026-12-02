@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { handPackageSupport, meshPackageReason, CPU_PACKAGE_REASON, ONLINE_MESH_REASON } from '../src/hand-package-support.ts';
+import { handPackageSupport, meshPackageReason, CPU_PACKAGE_REASON, portableCorrectionWarning } from '../src/hand-package-support.ts';
 import { handBuildReason } from '../ui/hand-package-support.js';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
@@ -18,30 +18,32 @@ test('CPU support is declared using schema-valid values, not assumed device name
   const d = handMeshDeclaration(raw()), plugins = [{ owner: 'workspace:surface', id: d.id, declaration: d }];
   assert.equal(meshPackageReason(d, { compute: 'threaded' }), null);
   assert.equal(meshPackageReason(d, { compute: 'accelerated' }), CPU_PACKAGE_REASON);
-  const support = handPackageSupport(choice('accelerated'), undefined, plugins);
+  const support = handPackageSupport(choice('accelerated'), plugins);
   assert.equal(support.reason, CPU_PACKAGE_REASON);
   assert.equal(handBuildReason({ usesHands: true, support }), CPU_PACKAGE_REASON);
   assert.equal(handBuildReason({ usesHands: false, support }), null);
-  assert.equal(handBuildReason({ usesHands: true, embed: false, support: handPackageSupport(choice(), undefined, plugins) }), ONLINE_MESH_REASON);
+  assert.equal(handBuildReason({ usesHands: true, support: handPackageSupport(choice(), plugins) }), null);
   const disabled = { ...choice('accelerated'), enabled: false };
-  assert.equal(handPackageSupport(disabled, undefined, plugins).reason, null);
-  assert.equal(handBuildReason({ usesHands: true, embed: false, support: handPackageSupport(disabled, undefined, plugins) }), null);
+  assert.equal(handPackageSupport(disabled, plugins).reason, null);
+  assert.equal(handBuildReason({ usesHands: true, support: handPackageSupport(disabled, plugins) }), null);
   assert.match(handBuildReason({ usesHands: true, support: null })!, /Checking/);
   assert.match(meshPackageReason(handMeshDeclaration({ ...raw(), packagePolicy: undefined }), {})!, /does not declare CPU/);
 });
 test('package policy refuses invalid selectors, values, fields, versions and unsafe launch descriptors', () => {
   for (const packagePolicy of [ { version: 2 }, { version: 1, fallback: 'other' }, { version: 1, execution: { setting: 'unknown', values: ['threaded'] } },
     { version: 1, execution: { setting: 'compute', values: ['undefined'] } }, { version: 1, execution: { setting: 'compute', values: [] } },
-    { version: 1, launch: { program: '../engine.exe', cwd: '.', args: [] } }, { version: 1, launch: { program: 'engine.exe', cwd: '.', args: ['C:/author/runtime'] } } ]) {
+    { version: 1, launch: { program: '../engine.exe', cwd: '.', args: [] } }, { version: 1, launch: { program: 'engine.exe', cwd: '.', args: ['C:/author/runtime'] } },
+    { version: 1, launch: { program: 'engine.exe', cwd: '.', args: ['--runtime=../../escape'] } },
+    { version: 1, launch: { program: 'engine.exe', cwd: '.', args: ['https://example.test/model'] } } ]) {
     assert.throws(() => handMeshDeclaration({ ...raw(), packagePolicy }), /Invalid/);
   }
   assert.match(meshPackageReason(handMeshDeclaration(raw()), {}, 2)!, /schema review/);
 });
-test('provisional correction reason is independent of CPU policy and the pill has no package-specific state', async () => {
+test('correction omission is separate from CPU policy and the pill has no package-specific state', async () => {
   const plugins = [{ owner: 'workspace:surface', id: 'surface', declaration: handMeshDeclaration(raw()) }];
-  const support = handPackageSupport(choice(), { version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} }, plugins);
-  assert.match(support.reason!, /Correction core\/refiner.*Off explicitly/);
-  assert.equal(handBuildReason({ usesHands: true, support }), support.reason);
+  const support = handPackageSupport(choice(), plugins);
+  assert.match(portableCorrectionWarning({ version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} })!, /Correction core\/refiner is not carried/);
+  assert.equal(handBuildReason({ usesHands: true, support }), null);
   const source = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
   const readiness = source.slice(source.indexOf('function handPresetReadiness('), source.indexOf('const handPresetStatus'));
   assert.doesNotMatch(readiness, /packageSupport|Not supported|handBuildReason/);
@@ -74,6 +76,12 @@ test('non-CPU refusal matches UI before runtime access; CPU preserves preset and
   await fs.rm(f.runtime, { recursive: true });
   await assert.rejects(prepareDelivery({ ...f.options, mesh: { ...f.options.mesh, choice: choice('accelerated') } }, path.join(f.root, 'non-cpu')), { message: CPU_PACKAGE_REASON });
   await assert.rejects(fs.access(f.options.out));
+});
+test('ordinary source-contained mesh payloads also require explicit redistribution approval', async t => {
+  const f = await fixture(t); f.declaration.runtime = undefined;
+  await f.write('layer/worker.exe', 'CPU');
+  await f.write('layer/xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['worker.exe'] }] });
+  await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'unapproved')), /not approved for redistribution/);
 });
 test('CPU generation integrity remains required and package launch must be inventoried', async t => {
   const f = await fixture(t);

@@ -2,12 +2,16 @@
 
 ### Requirement: Desktop export resolves the same native CPU hand prerequisites
 
-Desktop-native export SHALL resolve the same frozen hand provider/profile, supported CPU mesh and prerequisites as embedded hosted delivery through the shared resolver. Native payload bytes SHALL retain their verified inventory independently of app-source pruning. Unsupported mode/context/correction, missing distributed prerequisites or non-neutral native content SHALL block export rather than claim a degraded working hand.
+Desktop-native export SHALL resolve the same frozen hand provider/profile, supported CPU mesh and prerequisites as embedded hosted delivery through the shared resolver. Native payload bytes SHALL retain their verified inventory independently of app-source pruning. Unsupported mode/context, missing distributed prerequisites or non-neutral native content SHALL block export rather than claim a degraded working hand.
 
 #### Scenario: Supported hand export
-- **WHEN** a Desktop-native export requests a supported CPU mesh with correction Off
+- **WHEN** a Desktop-native export requests a supported CPU mesh
 - **THEN** its selected native closure requires the provider/config/calibration/libraries, distributable CPU mesh runtime and notices with relative launch metadata
 - **AND** unavailable or nonportable distributed prerequisites prevent publishing a ZIP
+
+#### Scenario: Correction-enabled export
+- **WHEN** a Desktop-native export has enabled correction
+- **THEN** it proceeds without correction and explicitly reports that omission instead of refusing or claiming correction active
 
 #### Scenario: Non-CPU export
 - **WHEN** a Desktop-native export requests a non-CPU mesh preset

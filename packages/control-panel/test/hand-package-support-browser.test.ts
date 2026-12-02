@@ -5,8 +5,9 @@ import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
+import { readHandPreset, writeHandPresetState } from '../src/hands-presets-state.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
-import { CPU_PACKAGE_REASON, ONLINE_MESH_REASON } from '../src/hand-package-support.ts';
+import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 test('Build alone is disabled with the shared reason; the Ready pill stays unchanged across preset mode and Embed changes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
@@ -45,16 +46,23 @@ test('Build alone is disabled with the shared reason; the Ready pill stays uncha
       await evaluate(`[...document.querySelectorAll('nav button')].find(b=>b.textContent.trim()==='CPU example').click();document.querySelector('[data-surface="build"]').click()`);
       await until(`document.querySelector('[data-build-hand-guard]')?.dataset.tooltip===${JSON.stringify(CPU_PACKAGE_REASON)} && document.querySelector('[data-hands-preset-status]')?.textContent==='Ready'`);
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
+      assert.equal(await evaluate(`document.querySelector('[data-build-hand-guard]').focus();document.activeElement.hasAttribute('data-build-hand-guard')`), true, 'disabled-Build guidance is keyboard accessible');
       assert.equal(await evaluate(`document.body.textContent.includes('Not supported')`), false);
       const refused = await fetch(new URL('/api/projects/cpu-example/package', server.url), { method: 'POST', headers: { origin: server.url.replace(/\/$/, ''), 'content-type': 'application/json' }, body: '{}' });
       assert.equal(refused.status, 409); assert.equal((await refused.json()).error, CPU_PACKAGE_REASON);
       await setMode(id, 'threaded');
       await until(`!!document.querySelector('#act-package:not(:disabled)')`);
       assert.equal(await evaluate(`document.querySelector('[data-hands-preset-status]').textContent`), 'Ready');
+      const saved = await readHandPreset(repo, workspace, id);
+      await writeHandPresetState(repo, workspace, id, saved.state.revision, () => ({ correction: { version: 1, selected: { owner: 'core', id: 'refiner' }, settings: {} } }));
+      assert.equal((await request('/api/hands/postprocessing?presetId=' + id)).packageSupport.reason, null, 'correction does not disable Build');
+      assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), false);
       await evaluate(`document.querySelector('#act-embed').click()`);
-      await until(`document.querySelector('[data-build-hand-guard]')?.dataset.tooltip===${JSON.stringify(ONLINE_MESH_REASON)}`);
-      assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
+      await until(`!!document.querySelector('[data-package-publication]') && !document.querySelector('[data-build-hand-guard]')`);
+      assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true, 'the ordinary publication precondition remains, not a mesh restriction');
       assert.equal(await evaluate(`document.querySelector('[data-hands-preset-status]').textContent`), 'Ready');
+      await setMode(id, 'accelerated');
+      await until(`document.querySelector('[data-build-hand-guard]')?.dataset.tooltip===${JSON.stringify(CPU_PACKAGE_REASON)}`);
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`document.querySelector('[data-surface="display"]').getAttribute('aria-selected')==='true'`);
       assert.equal(await evaluate(`!!document.querySelector('[data-build-hand-guard]')`), false, 'Run is not gated by package support');

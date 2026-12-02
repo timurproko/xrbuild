@@ -28,7 +28,7 @@ the same shared pipeline in Hands and compatible managed live apps, including
 Launcher children. Opening Hands starts no corrector or device; saves stay quiet and failed processing uses the
 existing layer state/Retry while raw input continues. Older consumers require rebuild/relaunch rather than falsely
 acknowledging correction. See [module contract](hand-correction-plugins.md). Raw recording/replay and portable
-correction snapshots are deferred; raw formats remain unchanged and replay stays correction-off. The current isolated Build policy refuses enabled correction in Hand packages/native exports with guidance to explicitly choose Off, rather than silently changing the tested preset. Embed off with an enabled mesh is likewise refused; enable Embed or explicitly select mesh None/off. See [delivery prerequisites](delivery-prerequisites.md).
+correction snapshots are deferred; raw formats remain unchanged and replay stays correction-off. Build packages and native exports currently omit correction and explicitly report that the packaged app runs without it; correction does not disable Build. Embed controls app content only and does not change tracker/CPU mesh inclusion. See [delivery prerequisites](delivery-prerequisites.md).
 
 Post-processing appears below Skeleton provider only when at least one mesh plugin is installed; otherwise its entire root is hidden, including its heading and empty state, without clearing stored settings. When visible, the selector offers None or an installed mesh plugin, with its settings and status underneath. Committed changes reach the active Hands session or compatible managed desktop app asynchronously; they do not save unfinished adjustment inputs. Selection/settings belong to the selected preset when idle; while controlling an app they are runtime-only overrides. Saved, processor-applied and actually drawing generations are distinct. Older app bundles may require rebuild/relaunch.
 
@@ -78,7 +78,7 @@ Publications and packages embed their build-time skeleton profile and packages f
 or deletion cannot change them; rebuild to adopt new values. An app opened from a packaged Launcher uses its own
 package's embedded profile, not the Launcher's. Mesh choice/settings are stored in presets and used for managed
 desktop runs and frozen hosted offline packages: browser previews and web publication remain skeleton-only.
-Package output contains only declared redistributable mesh files and package-relative launch paths, never author-home receipts or live credentials.
+Package output contains only declared distribution-approved mesh files and package-relative launch paths, never author-home receipts or live credentials. Mesh plugins declare their packageable CPU values; other execution settings disable only Build with CPU/other-preset guidance, without changing the existing preset status pill, Run or Publish. No settings projection or optional execution generation is packaged. The complete hand closure is carried with either Embed value; actual published-content mesh execution still needs the separately planned host/gateway admission work.
 
 ## Device-backed acceptance
 

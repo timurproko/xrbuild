@@ -95,7 +95,7 @@ export function handMeshDeclaration(value: unknown): HandMeshDeclaration {
       keys(p.launch, ['program', 'cwd', 'args']);
       const relative = (v: unknown) => typeof v === 'string' && v.length <= 240 && /^(?:[a-zA-Z0-9_-][a-zA-Z0-9._-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(v);
       if (!relative(p.launch.program) || p.launch.cwd !== '.' && !relative(p.launch.cwd) || !Array.isArray(p.launch.args) || p.launch.args.length > 16
-        || p.launch.args.some(a => typeof a !== 'string' || a.length > 256 || /[\x00-\x1f\x7f]|(?:[a-z]:[\\/]|^[/\\]|file:)/i.test(a))) return fail();
+        || p.launch.args.some(a => typeof a !== 'string' || a.length > 256 || /[\x00-\x1f\x7f]|(?:[a-z]:[\\/]|^[/\\]|(?:https?|file):|(?:^|[=/])\.\.(?:\/|$))/i.test(a))) return fail();
       packagePolicy.launch = { program: p.launch.program as string, cwd: p.launch.cwd as string, args: [...p.launch.args] as string[] };
     }
   }

@@ -286,6 +286,8 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs`.
 
 Build a package from the panel (Build package). Build's **Embed** checkbox is saved per app/platform and checked by default. Checked packages run the built app locally; unchecked packages open its selected published HTTPS address and require publication first. Desktop omits `app/` in online mode; Headset's embedded mode uses a secure-origin Android WebView (actual WebXR support depends on the device's system WebView). Private Station packaging needs its corresponding workspace plugin update.
 
+Hand mesh packages are CPU-only through a generic plugin-declared policy. A non-CPU preset disables **Build** with CPU/other-preset guidance, without changing its Hands status pill, Run or Publish. Correction is omitted with an explicit build-report warning, not a refusal. Both Embed modes carry the same tracker/CPU mesh closure; the current local-only host/gateway still needs the planned published-content admission work before online mesh execution is supported. See [delivery prerequisites](docs/delivery-prerequisites.md).
+
 Every package runs **resolve → stage → verify → target**: only the
 selected app/runtime/plugin closure enters a fresh neutral tree, and missing dependencies, author paths or non-app
 build-tool leaks stop delivery before output. App branding is blocking too; the real built Launcher passes with zero branding warnings and its authored scripts unchanged. Plugins declare runtime libraries, models and configuration in a

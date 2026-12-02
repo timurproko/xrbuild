@@ -1541,6 +1541,8 @@ function refreshHandPresetStatus(id) {
 setInterval(() => {
   if (document.hidden) return;
   for (const badge of document.querySelectorAll('[data-hands-preset-status]')) refreshHandPresetStatus(badge.dataset.handsPresetStatus);
+  const p = selected();
+  if (p?.manifest && projectSurface(p) === 'build' && appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest)) refreshHandPresetStatus(appHandPresetId(p, p.manifest));
 }, 2000);
 
 /** The app's Hands preset as runs resolve it: its own while it exists, else the first named one, else Default. */
@@ -2094,9 +2096,9 @@ function packageAction(p) {
   const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
   const preset = appHandPresetId(p, p.manifest);
   if (usesHands) refreshHandPresetStatus(preset);
-  const handReason = handBuildReason({ usesHands, embed: packageEmbedded(p.manifest, pk.platform), support: handPresetStatus.get(preset)?.value?.packageSupport });
+  const handReason = handBuildReason({ usesHands, support: handPresetStatus.get(preset)?.value?.packageSupport });
   if (handReason) return {
-    button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
+    button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
   };
   if (!packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
     button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>',

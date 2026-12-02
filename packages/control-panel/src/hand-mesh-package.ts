@@ -7,6 +7,7 @@ import { meshPackageReason } from './hand-package-support.ts';
 import { readDeliveryDeclaration, readDeliveryJson, resolvePrerequisites, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { handMeshSettings } from './hand-mesh-contract.ts';
 import { resolveMeshRuntime, meshSourceFingerprint, type MeshRuntimeOptions } from './hand-mesh-runtime.ts';
+import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
 import { digest, plainPath, type ContentPlan } from './package-content.ts';
 
@@ -27,7 +28,7 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const unsupported = meshPackageReason(declaration, settings, saved?.version);
   if (unsupported) throw new Error(unsupported);
   const options: MeshRuntimeOptions = { userRoot: input.userRoot, verify: true, signal: delivery?.signal };
-  const inputs = await meshSourceFingerprint(owner.sourceRoot);
+  const inputs = await meshSourceFingerprint(owner.sourceRoot, delivery?.signal);
   const launch = await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, options);
   const root = declaration.runtime ? launch.cwd : owner.sourceRoot;
   // A mesh layer is packaged only from the files its plugin declares it may ship; without that list it cannot go in a package.
@@ -38,11 +39,13 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   if ((await fs.stat(file)).size > 65536) throw new Error('Oversized mesh payload manifest');
   const payload = JSON.parse(await fs.readFile(file, 'utf8'));
   if (payload?.version !== 2) throw new Error('Mesh package needs a version 2 payload manifest');
+  if (!Array.isArray(payload.files) || payload.files.some((entry: any) => entry?.redistributable !== true)) throw new Error('Mesh payload is not approved for redistribution; every entry must explicitly allow it');
   const context = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
   const graphOwner: DeliveryOwner = { key: owner.key, ...context, bin: root, settings };
   const graph = await readDeliveryDeclaration(graphOwner);
   const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []).filter(p => p.key !== owner.key), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node, dependencies) => {
-    if (nodeOwner.key !== owner.key || !declaration.runtime || node.runtime?.id !== declaration.runtime.id || node.runtime.generation !== declaration.runtime.generation || node.runtime.program !== declaration.program) throw new Error('prepared generation does not match the declared CPU runtime');
+    if (nodeOwner.key !== owner.key) return resolveDeclaredRuntime(nodeOwner, node, dependencies, delivery?.signal);
+    if (!declaration.runtime || node.runtime?.id !== declaration.runtime.id || node.runtime.generation !== declaration.runtime.generation || node.runtime.program !== declaration.program) throw new Error('prepared generation does not match the declared CPU runtime');
     const value = await readDeliveryJson(path.join(nodeOwner.sourceRoot, node.payload!));
     const notices = node.notices.map(id => dependencies.get(id.includes('/') ? id : `${nodeOwner.key}/${id}`)!.content);
     return { content: await readPluginPayload(root, value.value, context, root, { assetsOnly: true, signal: delivery?.signal, verifiedRuntime: launch.verification, notices }), generation: declaration.runtime.generation };
@@ -57,20 +60,20 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const cwd = packageLaunch?.cwd ?? (declaration.runtime ? '.' : path.posix.dirname(program.relative));
   if (cwd !== '.' && !content.files.some(item => item.relative.startsWith(`${cwd}/`))) throw new Error('Mesh package cwd is not inventoried');
   // Program arguments are portable data, not author paths or ambient executable searches.
-  if (args.some(arg => /(?:[a-z]:[\\/]|^[/\\]|file:)/i.test(arg))) throw new Error('Mesh arguments contain machine-local paths');
+  if (args.some(arg => /(?:[a-z]:[\\/]|^[/\\]|(?:https?|file):|(?:^|[=/])\.\.(?:\/|$))/i.test(arg))) throw new Error('Mesh arguments contain machine-local paths');
   const supervisor = await plainPath(path.join(runtimeDir, 'mesh-supervisor.exe'));
   const supervisorContent: ContentPlan = { root: runtimeDir, files: [{ relative: 'mesh-supervisor.exe', hash: await digest(supervisor) }] };
   const manifest = JSON.stringify({ version: 1, owner: owner.key, id: declaration.id, protocolVersion: declaration.version,
     program: program.relative, cwd, args,
     settingsVersion: declaration.settingsVersion, settings, supervisorSha256: supervisorContent.files[0].hash, capabilities: declaration.capabilities ?? [], preparationTimeoutMs: declaration.preparationTimeoutMs ?? 10000,
     files: content.files.map(item => ({ file: item.relative, sha256: item.hash })) }, null, 2) + '\n';
-  if (await meshSourceFingerprint(owner.sourceRoot) !== inputs) throw new Error('Mesh source changed during package resolution');
-  return { content, supervisor: supervisorContent, manifest, sourceRoot: owner.sourceRoot, inputs, prerequisites, generation: declaration.runtime?.generation,
+  if (await meshSourceFingerprint(owner.sourceRoot, delivery?.signal) !== inputs) throw new Error('Mesh source changed during package resolution');
+  return { content, supervisor: supervisorContent, manifest, sourceRoot: owner.sourceRoot, inputs, prerequisites, signal: delivery?.signal, generation: declaration.runtime?.generation,
     async verifyRuntime() { await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, options); } };
 }
 
 export async function verifyMeshPackage(mesh: NonNullable<Awaited<ReturnType<typeof resolveMeshPackage>>>) {
-  if (await meshSourceFingerprint(mesh.sourceRoot) !== mesh.inputs) throw new Error('Mesh source changed during staging');
+  if (await meshSourceFingerprint(mesh.sourceRoot, mesh.signal) !== mesh.inputs) throw new Error('Mesh source changed during staging');
   await mesh.verifyRuntime();
   await mesh.prerequisites?.verify();
 }

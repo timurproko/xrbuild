@@ -19,13 +19,16 @@ function glob(pattern: string): RegExp {
   relative(pattern.replaceAll('**', 'wildcard').replaceAll('*', 'wildcard').replaceAll('?', 'wildcard'));
   return new RegExp('^' + pattern.split('/').map(p => p === '**' ? '(?:[^/]+/)*' : p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*').replaceAll('?', '[^/]')).join('/').replaceAll('(?:[^/]+/)*/', '(?:[^/]+/)*') + '$');
 }
-async function inventory(root: string, prefix = ''): Promise<string[]> {
+async function inventory(root: string, prefix = '', signal?: AbortSignal, budget = { count: 0 }): Promise<string[]> {
+  signal?.throwIfAborted();
   await plainPath(path.join(root, prefix));
   const files: string[] = [];
   for (const entry of await fs.readdir(path.join(root, prefix), { withFileTypes: true })) {
+    signal?.throwIfAborted();
+    if (++budget.count > 65536) throw new Error('oversized payload inventory');
     const file = prefix ? `${prefix}/${entry.name}` : entry.name;
     await plainPath(path.join(root, file));
-    if (entry.isDirectory()) files.push(...await inventory(root, file)); else files.push(file);
+    if (entry.isDirectory()) files.push(...await inventory(root, file, signal, budget)); else files.push(file);
   }
   return files.sort();
 }
@@ -36,7 +39,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
   try {
     if (Object.keys(value).some(k => !['version', 'files', 'notices'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
     const proof = verifiedMeshGeneration(options.verifiedRuntime);
-    if (options.verifiedRuntime && (!proof || !meshRuntime || path.resolve(meshRuntime) !== path.resolve(proof.root) || !context || await fs.realpath(context.sourceRoot) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
+    if (options.verifiedRuntime && (!proof || !meshRuntime || path.resolve(meshRuntime) !== path.resolve(proof.root) || !context || await fs.realpath(await plainPath(context.sourceRoot)) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
     const receiptFiles = new Map(proof?.files.map(file => [file.file, file]));
     const noticePaths = value.notices ?? [];
     if (!Array.isArray(noticePaths) || noticePaths.length > 64 || new Set(noticePaths).size !== noticePaths.length) throw new Error('invalid payload notices');
@@ -80,7 +83,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
           if (!context && entry.from !== 'bin') throw new Error('plugin-relative payload needs its resolved owner');
           root = entry.from === 'bin' ? bin : path.join(context!.sourceRoot, entry.from);
         }
-        const available = (await inventory(root)).filter(file => !meshRuntime || file !== '.xrb-hand-mesh-runtime.json');
+        const available = (await inventory(root, '', options.signal)).filter(file => !meshRuntime || file !== '.xrb-hand-mesh-runtime.json');
         for (const pattern of entry.include) {
           if (typeof pattern !== 'string') throw new Error('include must contain relative patterns');
           const matcher = glob(pattern), matches = available.filter(file => matcher.test(file));
@@ -94,7 +97,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
             } else portableFile(destination);
             if (seen.has(destination.toLowerCase())) throw new Error(`duplicate payload destination ${destination}`);
             options.signal?.throwIfAborted();
-            const source = path.join(root, file), hash = await digest(source);
+            const source = path.join(root, file), hash = await digest(source, options.signal);
             if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
             if (pins && pins[`archive:${entry.from.slice(11)}`] === undefined && pins[`${prefix}/${file}`] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
             const item: ContentFile = { relative: destination, hash, source };

@@ -56,12 +56,13 @@ function authorPath(text: string, binary: boolean) {
   return false;
 }
 
-async function scan(file: string, relative: string, hash: string, strict = false) {
+async function scan(file: string, relative: string, hash: string, strict = false, signal?: AbortSignal) {
   const handle = await fs.open(file, 'r');
   let marker = strict ? MARKER.test(relative) : markerName(relative), author = false, tail = Buffer.alloc(0);
   const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
   try {
     for await (const chunk of handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 })) {
+      signal?.throwIfAborted();
       const bytes = Buffer.concat([tail, chunk]);
       // Copy odd-offset UTF-16 bytes before decoding: some Windows Node versions corrupt
       // the heap when a large resource buffer is decoded from an unaligned address.
@@ -73,20 +74,21 @@ async function scan(file: string, relative: string, hash: string, strict = false
   return { marker, author };
 }
 
-export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package'): Promise<DeliveryFinding[]> {
+export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal): Promise<DeliveryFinding[]> {
   const findings: DeliveryFinding[] = [], actual = new Set<string>();
   const visit = async (directory: string, prefix = '') => {
     await plainPath(directory);
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      signal?.throwIfAborted();
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name, file = path.join(directory, entry.name);
       try {
         await plainPath(file);
         if (entry.isDirectory()) { await visit(file, relative); continue; }
         actual.add(relative);
-        const hash = await digest(file);
+        const hash = await digest(file, signal);
         if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
         else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
-        const leaks = await scan(file, relative, hash, profile === 'source');
+        const leaks = await scan(file, relative, hash, profile === 'source', signal);
         if (leaks.marker) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside reviewed host/ABI exceptions' });
         if (leaks.author) findings.push({ path: relative, reason: 'absolute author path' });
         if (/^(?:native\/)?plugins\//.test(relative) && /\.dll$/i.test(relative)) {
@@ -97,14 +99,14 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
             }
           } catch (error) { findings.push({ path: relative, reason: (error as Error).message }); }
         }
-      } catch (error) { findings.push({ path: relative, reason: (error as Error).message }); }
+      } catch (error) { signal?.throwIfAborted(); findings.push({ path: relative, reason: (error as Error).message }); }
     }
   };
   await visit(root);
   for (const file of Object.keys(declared)) if (!actual.has(file)) findings.push({ path: file, reason: 'missing declared file' });
   return findings;
 }
-export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package') {
-  const findings = await deliveryFindings(root, declared, profile);
+export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal) {
+  const findings = await deliveryFindings(root, declared, profile, signal);
   if (findings.length) throw new DeliveryGateError(findings);
 }

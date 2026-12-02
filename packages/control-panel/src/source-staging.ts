@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse, stringify } from 'yaml';
 import { buildInventory, inputHash } from './embedded-inputs.ts';
-import { assertPackageDestination, digest, plainPath, stagedContentFingerprint } from './package-content.ts';
+import { assertPackageDestination, copyContent, digest, plainPath, stagedContentFingerprint } from './package-content.ts';
 import { prepareDelivery } from './build-pipeline.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
@@ -19,6 +19,7 @@ export interface StagedSourceTree {
 }
 export interface SourceDeliveryOptions {
   sourceDir: string;
+  signal?: AbortSignal;
   /** Owning source workspace: local packages and the lockfile must stay inside it. */
   dependencyRoot: string;
   /** Resolved native delivery options, absent for browser-only exports. */
@@ -39,6 +40,8 @@ const readJson = async (file: string) => JSON.parse(await fs.readFile(await plai
  * A caller must keep root read-only and check fingerprint after consuming it.
  */
 export async function prepareSourceDelivery(options: SourceDeliveryOptions, folder: string): Promise<Readonly<StagedSourceTree>> {
+  const signal = options.signal ?? options.native?.signal;
+  signal?.throwIfAborted();
   const source = path.resolve(options.sourceDir), owner = path.resolve(options.dependencyRoot);
   if (!inside(owner, source)) throw new Error('App source must belong to its dependency workspace');
   await plainPath(owner); await plainPath(source);
@@ -145,6 +148,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     await fs.writeFile(path.join(folder, name), content, { flag: 'wx' }); declared[name] = inputHash(content);
   };
   for (const file of payload.copies) {
+    signal?.throwIfAborted();
     const target = path.join(folder, file.relative);
     await fs.mkdir(path.dirname(target), { recursive: true }); await fs.copyFile(file.source, target, fs.constants.COPYFILE_EXCL);
     if (await digest(target) !== file.hash) throw new Error(`${file.relative}: source changed during staging`);
@@ -157,12 +161,12 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
     const generation = await fs.mkdtemp(path.join(path.dirname(folder), 'native-'));
     const staged = await prepareDelivery({ ...options.native, embed: true, launchUrl: undefined, deliveryContext: 'desktop-export' }, path.join(generation, 'inputs'));
     for (const name of Object.keys(staged.stagedTree!.files)) {
+      signal?.throwIfAborted();
       const debugAsset = name.startsWith('app/app-debug/');
       if (name.startsWith('app/') && !debugAsset || name === 'app-icon.png') continue;
       const relative = debugAsset ? `public/${name.slice(4)}` : name === 'config.json' ? name : name.replace(/^runtime\//, 'native/').replace(/^plugins\//, 'native/plugins/')
         .replace(/^native\/xrb-host\.exe$/, 'native/app-host.exe').replace(/^(native\/plugins\/[^/]+\/)xrb_([^/]+\.dll)$/i, '$1app_$2');
-      const target = path.join(folder, relative); await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.copyFile(path.join(staged.stagedTree!.root, name), target, fs.constants.COPYFILE_EXCL);
+      await copyContent({ root: staged.stagedTree!.root, files: [{ relative, hash: staged.stagedTree!.files[name], source: path.join(staged.stagedTree!.root, name) }] }, folder, signal);
       declared[relative] = staged.stagedTree!.files[name];
     }
   }
@@ -180,12 +184,12 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   Object.assign(declared, await writeSourceStart(folder, nativeRequired, !!options.native));
   // Audit the paths actually materialized, not a pre-transform inventory or a second filter.
   for (const item of packages) await assertSourceEntries(item.pkg, packagePayloadPaths(Object.keys(declared), item.to), item.from);
-  return verifySourceTree(folder, declared, options.log);
+  return verifySourceTree(folder, declared, options.log, signal);
 }
 
-async function verifySourceTree(root: string, declared: Record<string, string>, log: (message: string) => void): Promise<Readonly<StagedSourceTree>> {
+async function verifySourceTree(root: string, declared: Record<string, string>, log: (message: string) => void, signal?: AbortSignal): Promise<Readonly<StagedSourceTree>> {
   log('pipeline: verify source');
   const files = Object.freeze({ ...declared });
-  await verifyDelivery(root, files, log, 'source');
-  return Object.freeze({ root, files, fingerprint: await stagedContentFingerprint(root) });
+  await verifyDelivery(root, files, log, 'source', signal);
+  return Object.freeze({ root, files, fingerprint: await stagedContentFingerprint(root, signal) });
 }

@@ -5,8 +5,12 @@
 Build SHALL freeze actual input methods, effective provider, resolved hand preset/profile, mesh/correction choices/settings, Embed and target context once. It SHALL resolve selected transitive prerequisites from bounded versioned plugin declarations before staging, without modifying presets, installing dependencies or substituting providers.
 
 #### Scenario: Full selected CPU hand closure
-- **WHEN** an embedded Hand app selects a supported CPU mesh and correction Off
+- **WHEN** a hosted Hand app selects a supported CPU mesh with either Embed value
 - **THEN** resolution includes its provider, required models/config/calibration/libraries, distributable CPU mesh runtime, supervisor and notices through declared edges
+
+#### Scenario: Correction omission is explicit
+- **WHEN** a Hand package or native export has enabled correction
+- **THEN** Build proceeds without correction and reports its identity and omission, without an active correction claim or altered preset
 
 #### Scenario: No Hand input
 - **WHEN** an app uses no Hand input but its unused preset selects a mesh

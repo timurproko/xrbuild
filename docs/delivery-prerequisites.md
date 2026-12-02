@@ -22,12 +22,11 @@ Node IDs become origin-qualified identities such as `workspace:tracker/models`. 
 
 Every selected software node needs `redistributable: true`; every payload entry must also explicitly approve redistribution. Non-notice payloads require notice references. A receipt proves consistency, not legal rights. External device/driver checks and setup guidance remain destination requirements, not a claim that the build machine certifies another machine.
 
-## Provisional portable-hand boundaries
+## Correction and Embed
 
-These two isolated preflight checks are current product defaults, not architecture constraints:
+Embed chooses only whether app content is local or opened from its published address. Both modes carry the same selected tracker and CPU mesh closure; Embed off still requires the canonical published address. It never adds a mesh packageability restriction.
 
-- Enabled correction on a Hand package/native export fails with the selected correction identity and guidance to choose correction Off explicitly. Portable correction snapshots are not yet supported; no silent raw-input substitution.
-- Embed off plus an enabled mesh fails with guidance to enable Embed or explicitly choose mesh None/off. No large unused runtime or remote-origin mesh gateway is created.
+Portable correction snapshots are not supported. An enabled correction does not block Build: one isolated policy logs that correction is not carried into the package and the packaged app runs without it. The portable closure report records this omission and no live correction descriptor/credentials are included.
 
 No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embed checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.
 
@@ -43,14 +42,22 @@ A version 2 `handMesh` declaration must explicitly declare `packagePolicy`. A pr
 
 The core knows neither integration names nor a required setting name/value. It validates settings without changing them, compares against the declared CPU values and refuses anything else. No non-CPU generation, target execution-mode probing, settings projection or mode fallback is packaged. Missing CPU policy also refuses delivery rather than guessing. A policy may declare `launch: { program, cwd, args }` using contained inventoried relative package paths, for portable boots and isolated native engines. Otherwise the checked declared CPU program is used.
 
-The Build button is disabled with the same reason as the resolver; a non-CPU preset says: “Hand mesh is not supported in packages unless it runs on CPU. Change the preset's mesh to CPU or choose another preset.” Correction and Embed refusals have their own tooltips. The existing Hands preset status pill is unchanged: no new pill, state or label. Run and Publish do not use packageability checks. Support is checked against the saved preset, not live run overrides; pending/failed reads cannot enable Build.
+The Build button is disabled with the same reason as the resolver; a non-CPU preset says: “Hand mesh is not supported in packages unless it runs on CPU. Change the preset's mesh to CPU or choose another preset.” Correction and Embed do not add disabled-Build reasons. The existing Hands preset status pill is unchanged: no new pill, state or label. Run and Publish do not use packageability checks. Support is checked against the saved preset, not live run overrides; pending/failed reads cannot enable Build.
 
 ## Prepared runtime name exceptions
 
 Only a full checked prepared-generation receipt can grant operational-name relief for its exact files. Runtime entries require explicit `redistributable: true` and checked notices, either graph notice dependencies or top-level payload `notices: ["LICENSE.txt"]` paths that are actually included. Declaring a notice path without its bytes fails. Consistency and legal approval remain separate.
 
+A `runtime` graph node declares `runtime: { id, generation, program }` and a v2 `payload` reference. Any selected owner (including a provider with no mesh) can use a prepared payload generation: setup produces the existing checked receipt using `deliveryRuntimeDeclaration(node)` and `meshRuntimeReceipt`, and Build verifies that descriptor and source/output inventory without executing it. Here `program` is the contained receipt anchor; a data/library payload is never launched by resolution. A mesh's own runtime uses its actual declared processor receipt. No arbitrary runtime-source string substitutes for preparation.
+
 The resolver mints non-serializable capabilities binding source/generation/receipt/declaration, exact bytes and destination mapping. Neither `from: "runtime"`, a legacy source root, a destination prefix nor a manifest flag grants that privilege. Plugin-source boots and ordinary dependency files retain the normal gate. Copying/reverification reject forged tokens, replacement bytes and unsafe remappings.
 
 Required source/header/library/test/build/config names may pass, but dot-files/directories, credentials, private keys/certificates/keystores, reserved/unsafe paths, links, case collisions, author receipts/paths and build-tool markers remain refused. Author receipts are verification inputs only; no runtime-wide leak waiver exists. Existing hidden app-source dependency support is unchanged.
 
-First-run user-supplied prerequisites, shared neutral setup-dialog reuse, final target reconciliation, neutral offline built-app exports and host verification-time budgeting are separate follow-on deliveries. Current graphs do not claim to implement that user-provisioning flow or grant distribution permission for model data.
+## Reports and current delivery boundary
+
+`closure-summary.json` accompanies the verified host runtime (or root of a web-only staged tree). It records included/excluded/blocked/external prerequisite reasons, dependency chains, checked generation/digests, counts and bytes. Totals count unique staged paths and exclude the summary itself to avoid self-reference. Per-node logical attribution can overlap shared dependencies; totals are deduplicated by actual destination. Excluded unvisited inventory sizes are unknown, not fabricated; their shipped bytes are zero. Source paths, author receipts and live credentials never enter the summary. Target code reads the same verified tree, not original plugin folders.
+
+The job log separately records actual resolve/stage/verify/target durations and the actual regular archive file size when available, not a packager estimate. Install and peak-disk figures remain explicitly unavailable until measured. Abort signals stop inventory/hash/copy/scan work between bounded chunks/files; incomplete staging never publishes output.
+
+First-run user-supplied prerequisites, shared neutral setup-dialog reuse, final target reconciliation, neutral offline built-app exports and host verification-time budgeting are separate follow-on deliveries. Current graphs do not claim to implement user provisioning or grant distribution permission for model data. The current native mesh startup and gateway still admit only local app content: published-content mesh execution needs the separate C2 authenticated top-frame/origin/page-bridge work even though C1 already carries the complete closure for Embed off. Do not equate packaged bytes to tested remote execution.
