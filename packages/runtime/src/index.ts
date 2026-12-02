@@ -54,6 +54,7 @@ export { HostChannel } from './channel.ts';
 export { HandInput, KP, isValidHand, fingerCurl, DEFAULT_HAND_INPUT, type Hand, type HandObservations, type HandEvent, type HandInputOptions } from './hands.ts';
 export type { MeshState, MeshCapability } from './hand-mesh-protocol.ts';
 export { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
+export { meshDiagnostics, type MeshDiagnosticRow } from './hand-mesh-diagnostics.ts';
 export { toSceneHand, type SceneHand } from './scene-hands.ts';
 export { HandVisual, DEFAULT_HAND_STYLE, type HandVisualStyle } from './hand-visual.ts';
 export { play as playUiSound, setMuted as setUiSoundMuted, setVolume as setUiSoundVolume, Glide as UiSoundGlide, pitchOf as uiSoundPitch } from './ui-sound.ts';
@@ -272,7 +273,6 @@ export class Runtime {
       if (this.meshClient) {
         const ids = m.hands.filter(isValidHand).map(h => h.id);
         this.meshClient.observed(ids);
-        if (!ids.length) this.handsObject.updateMeshes([], this.view.panel);
       }
       this.deliveryMs.push(this.host!.hostNow() - m.captureTimeMs);
       if (this.deliveryMs.length > 60) this.deliveryMs.shift();

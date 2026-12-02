@@ -38,7 +38,7 @@ export interface MeshState {
 }
 export interface MeshSurface { id: number; topology: string; positions: Float32Array; normals?: Float32Array; indices: Uint32Array }
 /** SDK-local drawing metadata; never encoded by the processor result codec. */
-export interface MeshDrawSurface extends MeshSurface { transform?: number[]; sourceAgeMs?: number; residualM?: number }
+export interface MeshDrawSurface extends MeshSurface { transform?: number[]; sourceAgeMs?: number; residualM?: number; fitHeld?: boolean; anchorHeld?: boolean }
 export interface MeshResult { type: 'result'; epoch: string; sequence: number; revision: number; meshes: MeshSurface[]; version?: 2; runId?: string; settingsGeneration?: number }
 export function validMeshState(v: unknown): v is MeshState {
   return object(v) && typeof v.runId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(v.runId)

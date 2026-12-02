@@ -70,11 +70,11 @@ Only Hands sessions, panel-managed desktop Hand runs and hosted offline Hand pac
 - **AND** the package uses only its frozen selection and package-relative runtime, without installation or following later preset edits
 
 ### Requirement: Bounded fresh geometry only
-The path SHALL hold at most one frame in flight and one newest pending frame. Results SHALL pass finite-value, size, index and identity checks. Compensated mesh SHALL obey one shared 500-ms hard source-age and 20-mm hard residual policy, with bounded hysteresis. Retired epochs/revisions, changed identity, empty/no-hand input and disposal SHALL invalidate mesh immediately. Negotiated configuration generations SHALL fence results and cached topology.
+The path SHALL hold at most one frame in flight and one newest pending frame. New results SHALL pass finite-value, size, index, identity, generation and shared source-age admission checks. Fit age and articulation residual SHALL remain observable without expiring an already validated tracked-hand visual. Retired sessions/configurations, replaced identity, sampled-hand loss and disposal SHALL invalidate related geometry and topology.
 
 #### Scenario: Late or malformed result
-- **WHEN** a result exceeds the shared hard source-age bound, is oversized or invalid, or belongs to another pose epoch
-- **THEN** it is discarded, skeleton visibility remains governed by appearance settings and status identifies the unavailable mesh
+- **WHEN** a result exceeds the shared source-age admission bound, is oversized or invalid, or belongs to another pose epoch
+- **THEN** it is discarded without replacing the last validated tracked-hand surface, skeleton visibility remains governed by appearance settings and status identifies the rejected result
 
 #### Scenario: Retired configuration
 - **WHEN** a result or cached topology belongs to a configuration retired by a newer requested generation
@@ -85,12 +85,12 @@ The path SHALL hold at most one frame in flight and one newest pending frame. Re
 - **THEN** raw displacement alone does not discard it and the surface follows the current wrist every render frame
 
 #### Scenario: Unsafe articulation or degenerate anchor
-- **WHEN** the source-to-current anchor cannot be established safely or the post-compensation joint residual exceeds the shared hard tolerance
-- **THEN** mesh is not drawn rather than displaying detached skin, inventing observation confidence or changing skeleton joints
+- **WHEN** articulation differs substantially from a held fit or the current palm cannot supply a stable new orientation while the skeleton still displays that hand
+- **THEN** the last validated surface remains visible using finite current-wrist placement and the last valid orientation as needed, with held-fit limitations reported rather than invented observation confidence or altered skeleton joints
 
 #### Scenario: Paused processor or page
-- **WHEN** no replacement result arrives within the hard source-age bound
-- **THEN** previous geometry and drawing-generation evidence expire without refreshing age from render or dispatch activity
+- **WHEN** no replacement result arrives within the source-age admission bound
+- **THEN** the last validated surface remains available while its sampled hand remains visible, and original fit age and fresh-result evidence are not renewed by rendering or dispatch
 
 ### Requirement: Standard SDK mesh drawing
 Standard drawing SHALL display valid optional mesh with common scene mapping, no repeated adjustments, global bone colour and an opaque single-sided lit material independent of skeleton opacity. Joints/Bones switches SHALL affect only skeleton components; selecting mesh or None SHALL not change them. Visual opt-out SHALL suppress skeleton and mesh while preserving interaction. Missing, preparing, late or failed mesh SHALL not override skeleton appearance choices.
@@ -194,7 +194,7 @@ Declaration, processor and consumer capability versions SHALL be negotiated inde
 - **THEN** only their shared supported contract is used, and live configuration or observation support is never falsely acknowledged
 
 ### Requirement: Current-pose mesh compensation
-Between processor results standard mesh drawing SHALL re-anchor the last valid surface to the current final sampled skeleton every render frame, including wrist translation and orientation. Source geometry and skeleton input SHALL remain unchanged. Normals SHALL follow the same rotation, compensation SHALL not accumulate across frames, and pose fitting age SHALL remain distinct from current rigid anchoring.
+Between processor results standard mesh drawing SHALL place the last validated surface at the current final sampled skeleton every render frame, using current wrist translation and available stable orientation. Source geometry and skeleton input SHALL remain unchanged. Normals SHALL follow the same rotation, compensation SHALL not accumulate across frames, and fit age SHALL remain distinct from current placement.
 
 #### Scenario: Translation and rotation between replies
 - **WHEN** the hand translates and rotates through several renders before another result arrives
@@ -202,11 +202,11 @@ Between processor results standard mesh drawing SHALL re-anchor the last valid s
 
 #### Scenario: Same source in Hands and managed app
 - **WHEN** both consumers process equivalent final poses, profile generations and delayed results
-- **THEN** they use the same runtime-owned retention, compensation, hysteresis and validity policy without viewport-specific overrides
+- **THEN** they use the same runtime-owned retention, compensation and lifetime policy without viewport-specific overrides
 
 #### Scenario: Delayed motion acceptance
-- **WHEN** an isolated realistic-latency processor is exercised with still, normal and fast translation/rotation plus articulation fixtures
-- **THEN** before/after reporting includes mesh-unavailable render fraction split by age and residual, processor omissions distinguished from client drops, visible source-age and residual percentiles, render cadence, a fast-motion target well below five percent unavailability, and honest visual attachment limitations
+- **WHEN** both installed processor paths are exercised in real Hands and a managed app before and after the correction
+- **THEN** reporting includes exact branch-attributed per-hand render logs, tracked post-first-fit missing-frame counts, fit age, residual, processor omissions and rendering cadence, with zero missing mesh renders while the same sampled hand stays visible and honest held-articulation limitations
 
 ### Requirement: Layer card prerequisite state
 
@@ -237,15 +237,27 @@ A setup plan SHALL be able to name one local file the person must choose, by lab
 - **THEN** the person chooses it in the Install dialog, no command is needed, and no copy remains after the install
 
 ### Requirement: Per-hand held mesh between results
-The SDK mesh client SHALL keep each hand's latest valid surface with its source pose and compensate it to the current skeleton every render within the shared hard age and residual bounds. A valid result omitting a hand SHALL NOT itself clear that hand's surface or cached topology. A failed or malformed exchange, retired configuration or revision, wrong identity, unsafe anchor, coasting/lost hand or disposal SHALL clear related retained geometry and hysteresis immediately.
+The SDK SHALL retain each hand's last validated surface throughout that sampled skeleton's visible lifetime after its first valid fit. Missing, late, empty or rejected results, temporary support loss and transient exchange failures SHALL NOT create mesh gaps. Actual hand loss, identity replacement, explicit layer/session/configuration retirement and disposal SHALL clear related output. Held drawing SHALL NOT refresh fit age or observation support.
 
 #### Scenario: Processor skips repeated samples
 - **WHEN** a processor answers renders that repeat the same provider sample with no mesh for a hand
-- **THEN** the hand keeps its safe compensated mesh without refreshing its source age, until the shared retention policy expires it
+- **THEN** the hand keeps its compensated mesh without refreshing its source age for as long as that sampled hand remains visible
 
 #### Scenario: Omission cannot renew stale geometry
-- **WHEN** successive valid results omit a still-present hand beyond the retained surface's hard source-age bound
-- **THEN** that hand falls back to the skeleton and repeated omission cannot refresh age or drawing-generation evidence
+- **WHEN** successive valid results omit a still-present hand beyond the retained surface's former display source-age bound
+- **THEN** the hand retains its last validated visual, while original fit age continues increasing and no new fit or applied-generation evidence is fabricated
+
+#### Scenario: Partial acquisition omission
+- **WHEN** a capture omits one hand but the SDK still samples its grace-held skeleton alongside another tracked hand
+- **THEN** both previously fitted hands retain their mesh until their respective sampled skeletons disappear or are explicitly retired
+
+#### Scenario: Transient exchange failure
+- **WHEN** a tracked hand has a validated surface and one exchange times out, fails transport or contains malformed output without retiring the layer
+- **THEN** the failed exchange cannot erase that surface, publish its invalid geometry or retire an unaffected companion hand
+
+#### Scenario: Real loss and retired reply
+- **WHEN** the sampled hand disappears or its identity, side, epoch or configuration is replaced
+- **THEN** its held mesh and topology retire, and an old reply cannot revive them or claim the replacement configuration is drawing
 
 ### Requirement: Mesh selection per hand preset
 
@@ -308,19 +320,23 @@ Discovery SHALL check a bounded regular unlinked JavaScript closure of static re
 - **THEN** the module is unavailable without evaluating it
 
 ### Requirement: Bounded mesh visibility hysteresis
-Standard mesh drawing SHALL use one per-hand hysteresis policy in managed apps and Hands. A single soft-limit excursion SHALL NOT drop an already-visible safe mesh. Persistent excursions SHALL fall back within 75 ms; return SHALL require current valid geometry aged at most 400 ms with residual at most 15 mm. Grace SHALL never bypass hard age, residual, identity, observation-support or generation checks, or reuse a frozen transform.
+Standard mesh drawing SHALL share a tracked-hand lifetime policy in managed apps and Hands. A visible validated surface SHALL NOT oscillate due to fit-age, residual, confidence or inference-cadence gates while its sampled skeleton remains visible. Finite placement and identity/configuration fences SHALL remain enforced. Missing fresh fits SHALL remain distinguishable from missing visuals, without extending skeleton loss grace or claiming fresh support.
 
 #### Scenario: Brief threshold excursion
-- **WHEN** a visible hand has one late or slightly over-soft-residual render within hard safety bounds, followed by a valid render
-- **THEN** its mesh stays visible with current-pose compensation and original source age
+- **WHEN** a visible hand has one late or over-soft-residual render followed by a newer fit
+- **THEN** its mesh stays visible with current-pose placement and original source age until the newer fit replaces it
 
 #### Scenario: Persistent excursion and recovery
-- **WHEN** soft-limit excursions persist through the grace allowance and later a current valid fit arrives inside recovery limits
-- **THEN** mesh first falls back and then returns cleanly, without oscillating at the dropout threshold or resurrecting retired geometry
+- **WHEN** old fit-age or residual thresholds remain exceeded while the same sampled skeleton continues and a valid replacement later arrives
+- **THEN** the last validated surface stays visible throughout, replacement occurs without a missing render and held-fit limitations remain observable
 
 #### Scenario: Unsafe input during grace
-- **WHEN** a hand changes handedness or identity, loses supported palm anchors, becomes coasting/lost, has degenerate/nonfinite geometry, changes epoch or generation, exceeds a hard limit, or the client closes
-- **THEN** grace ends immediately and no retained surface can survive that invalidation
+- **WHEN** a hand changes handedness or identity, its epoch or configuration retires, its sampled skeleton expires or the client closes
+- **THEN** retained geometry clears immediately and neither visibility holding nor a late reply resurrects it
+
+#### Scenario: Temporary anchor support loss
+- **WHEN** the skeleton remains visible with finite joints but current anchor support is weak or its palm frame is temporarily degenerate
+- **THEN** retained skin stays finite and visible using its last valid orientation with current wrist translation, without refreshing support or extending the skeleton's lifetime
 
 ### Requirement: Independent per-preset correction choice
 
@@ -398,3 +414,18 @@ This live integration SHALL NOT serialize corrected frames, change raw recording
 #### Scenario: Build with a live correction selected
 - **WHEN** an app is packaged, exported or published during this slice
 - **THEN** existing output behavior remains unchanged, no live module handle leaks and correction is not advertised as part of that output
+
+### Requirement: Opt-in mesh visibility diagnostics
+Explicitly enabled bounded diagnostics SHALL distinguish sampled skeleton presence, processor supply, result acceptance, retained fit state and actual mesh drawing per hand-render, with exact omission or retirement reasons. Diagnostics SHALL be off by default and SHALL NOT record authorization secrets, private paths or raw joint coordinates.
+
+#### Scenario: Trace a mesh-only gap
+- **WHEN** diagnostics record a render with a visible sampled skeleton but no mesh after a valid first fit
+- **THEN** the record identifies the responsible decision or lifecycle event rather than inferring a reason solely from age or residual
+
+#### Scenario: Held geometry is drawn
+- **WHEN** a tracked hand renders a retained surface without a fresh inference result
+- **THEN** diagnostics distinguish actual drawing from fresh fit availability and preserve original source age
+
+#### Scenario: Diagnostics disabled or bounded
+- **WHEN** diagnostics are disabled or an enabled recording reaches its capacity
+- **THEN** disabled recording creates no per-frame log, enabled storage stays bounded and neither case blocks hand input or rendering

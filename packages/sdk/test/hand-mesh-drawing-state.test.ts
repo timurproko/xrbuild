@@ -31,8 +31,8 @@ async function fixture(t: TestContext) {
   };
   await tick(); client.update(hands, 0); await reply();
   assert.equal(client.state?.drawingGeneration, null, 'received geometry/server status alone cannot claim a local draw');
-  assert.equal(client.update(hands, 0).length, 1); assert.equal(client.state?.drawingGeneration, 1);
-  return { client, hands, requests, reply, now: (value: number) => { now = value; } };
+  const seeded = client.update(hands, 0); assert.equal(seeded.length, 1); assert.equal(client.state?.drawingGeneration, 1);
+  return { client, hands, requests, reply, seeded, now: (value: number) => { now = value; } };
 }
 for (const field of ['protocolVersion', 'capabilities', 'runId', 'settingsGeneration']) test(`connect must explicitly provide ${field}`, async t => {
   let requests = 0;
@@ -46,28 +46,31 @@ for (const field of ['protocolVersion', 'capabilities', 'runId', 'settingsGenera
 });
 test('SDK drawing diagnostics expire on its injected clock even without another response or render', async t => {
   const f = await fixture(t); f.now(MESH_RETENTION_POLICY.maxAgeMs + 1); assert.equal(f.client.state?.drawingGeneration, null);
-  f.now(10000); assert.equal(f.client.update(f.hands, 10000).length, 0); assert.equal(f.client.state?.drawingGeneration, null);
-  assert.match(f.client.status, /fallback/);
+  f.now(10000); assert.equal(f.client.update(f.hands, 10000).length, 1); assert.equal(f.client.state?.drawingGeneration, null);
+  assert.match(f.client.status, /held fit/);
 });
 for (const action of ['articulation-residual', 'no-hands', 'visual-opt-out', 'invalidation', 'transport-failure', 'disposal'] as const) {
-  test(`${action} clears local drawing evidence, not just drawable geometry`, async t => {
+  test(`${action} distinguishes validated fit evidence from visual retention`, async t => {
     const f = await fixture(t);
     if (action === 'articulation-residual') {
       const moved = f.hands.map(h => ({ ...h, keypoints: h.keypoints.map((p, i) => [p[0] + (i === 8 ? .04 : 0), p[1], p[2]] as [number, number, number]) }));
-      assert.equal(f.client.update(moved, 0).length, 0);
+      assert.equal(f.client.update(moved, 0).length, 1);
     } else if (action === 'no-hands') assert.equal(f.client.update([], 0).length, 0);
     else if (action === 'visual-opt-out') assert.equal(f.client.update(f.hands, 0, 0, false).length, 1);
     else if (action === 'invalidation') f.client.invalidate();
     else if (action === 'disposal') f.client.close();
-    else { f.requests.at(-1)!.reject(new Error('isolated network failure')); await tick(); await tick(); assert.equal(f.client.update(f.hands, 0).length, 0); }
-    assert.equal(f.client.state?.drawingGeneration, null);
+    else { f.requests.at(-1)!.reject(new Error('isolated network failure')); await tick(); await tick(); assert.equal(f.client.update(f.hands, 0).length, 1); }
+    assert.equal(f.client.state?.drawingGeneration, action === 'transport-failure' ? 1 : null);
   });
 }
 for (const field of ['version', 'runId', 'settingsGeneration']) test(`result must explicitly carry ${field}; it cannot inherit request evidence`, async t => {
   const f = await fixture(t); await f.reply(field);
-  assert.equal(f.client.state?.drawingGeneration, null); assert.equal(f.client.update(f.hands, 0).length, 0);
+  const surfaces = f.client.update(f.hands, 0);
+  assert.equal(surfaces.length, 1); assert.equal(surfaces[0].positions, f.seeded[0].positions, 'malformed result cannot replace validated geometry');
 });
 for (const field of ['runId', 'phase', 'requestedGeneration', 'appliedGeneration', 'drawingGeneration']) test(`configuration status must explicitly carry ${field}`, async t => {
   const f = await fixture(t); await f.reply(undefined, field);
-  assert.equal(f.client.state?.drawingGeneration, null); assert.equal(f.client.update(f.hands, 0).length, 0);
+  const surfaces = f.client.update(f.hands, 0);
+  assert.equal(surfaces.length, 1); assert.equal(surfaces[0].positions, f.seeded[0].positions, 'malformed state cannot replace validated geometry or invent a new generation');
+  assert.equal(f.client.state?.appliedGeneration, 1);
 });
