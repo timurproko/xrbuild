@@ -256,7 +256,6 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
       inputElement.oninput = null;
       copyButton.onclick = null;
       closeButton.onclick = null;
-      clearTimeout(copyReset);
       $('#ask-cancel').onclick = null;
       if (dlg.open) dlg.close();
       callback(value);
