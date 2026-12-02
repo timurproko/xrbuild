@@ -11,6 +11,25 @@ import { installJobLogCopy, readJobLog } from './job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
 import { applyTabOrder } from './tab-reorder.js';
 
+/**
+ * Resolves once the page has loaded and shown its own content (the page loader's pending mark is gone), or after
+ * `fallbackMs`. The status bar and console start their requests then: a browser allows only a few connections per
+ * origin, and their reads and event stream must never queue a page's own content behind them.
+ */
+export function whenPageReady(doc = document, fallbackMs = 3000) {
+  const win = doc.defaultView;
+  const ready = () => doc.readyState === 'complete' && !doc.body?.hasAttribute('data-page-shell-pending');
+  if (ready()) return Promise.resolve();
+  return new Promise((resolve) => {
+    let observer = null, timer = 0;
+    const finish = () => { observer?.disconnect(); win.removeEventListener('load', check); win.clearTimeout(timer); resolve(); };
+    function check() { if (ready()) finish(); }
+    if (doc.body && win.MutationObserver) { observer = new win.MutationObserver(check); observer.observe(doc.body, { attributes: true, attributeFilter: ['data-page-shell-pending'] }); }
+    win.addEventListener('load', check);
+    timer = win.setTimeout(finish, fallbackMs);
+  });
+}
+
 export const CONSOLE_TABS = Object.freeze(['jobs', 'log', 'debug']);
 const TAB_LABELS = { jobs: 'Jobs', log: 'Logs', debug: 'Debug' };
 /** Browser storage keys. The tab key predates the drawer (it chose the Apps page's Activity tab). */
@@ -545,21 +564,22 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     return data;
   }
   function report(error) { hooks.report ? hooks.report(error) : console.warn(error); }
-  const jobsReady = get('/api/jobs').then(({ jobs: list }) => {
+  const pageReady = whenPageReady(doc);
+  const jobsReady = pageReady.then(() => get('/api/jobs')).then(({ jobs: list }) => {
     for (const j of list) jobs.set(j.id, { ...j, lines: jobs.get(j.id)?.lines?.length ? jobs.get(j.id).lines : j.lines ?? [] });
     renderJobs(); renderLogs();
   });
   jobsReady.catch(() => {});
-  const runReady = get('/api/run').then(({ state, log }) => {
+  const runReady = pageReady.then(() => get('/api/run')).then(({ state, log }) => {
     run = state; debug.setRun(state); syncItems();
     // Lines that arrived over the stream while this read was in flight stay after the retained ones.
     runLines = [...(log ?? []).map(text => ({ text, at: null })), ...runLines];
     for (const fn of runLogListeners) fn(null);
     renderLogs();
   }).catch(() => {});
-  const activityReady = get('/api/activity').then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); }).catch(() => {});
+  const activityReady = pageReady.then(() => get('/api/activity')).then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); }).catch(() => {});
 
-  let detach = () => {}, own = null;
+  let detach = () => {}, own = null, disposed = false;
   /** Listens to a live event stream (the console's own, or the page's when it has one). */
   function useEvents(es) {
     detach();
@@ -614,7 +634,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }
   win.addEventListener('pagehide', () => { if (own) { own.close(); } });
   win.addEventListener('pageshow', (event) => { if (event.persisted && own) connect(); });
-  connect();
+  void pageReady.then(() => { if (!disposed) connect(); });
 
   // ---- tab order --------------------------------------------------------------------------------------------------
   // Dragging the console's tabs reorders them (tab-reorder.js, one order for every page); the status bar's Jobs, Logs
@@ -670,6 +690,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     },
   };
   api.dispose = () => {
+    disposed = true;
     detach(); own?.close(); own = null; drawer.remove();
     doc.body.classList.remove('xrb-console-open');
     for (const button of items.values()) button.remove();

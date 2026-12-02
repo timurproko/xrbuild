@@ -2,7 +2,7 @@
 // shown only while needed, in its own colour with the reason on hover; while needed but blocked by other work it shows
 // disabled with that reason. While Rebuild is needed Restart is hidden: a successful Rebuild restarts the panel itself
 // when that is needed. The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
-import { mountConsole } from './console.js';
+import { mountConsole, whenPageReady } from './console.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
@@ -126,7 +126,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);
       timer = setInterval(() => { if (!doc.hidden) void refresh(); }, POLL_MS);
-      void refresh();
+      // The first read waits for the page's own content (whenPageReady): it must never queue behind these routes.
+      void whenPageReady(doc).then(() => refresh());
     }
   };
   let mounts = 0;

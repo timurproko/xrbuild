@@ -118,7 +118,7 @@ test('the preset badge follows the live mesh state and the log names the tracker
   for (const label of ['Preparing', 'Starting', 'Running', 'Failed', 'Prerequisite', 'Ready']) assert.match(app, new RegExp(`label: \`?'?${label}`));
   assert.match(app, /setInterval\(\(\) => \{\r?\n  if \(document\.hidden\) return;\r?\n  for \(const badge of document\.querySelectorAll\('\[data-hands-preset-status\]'\)\)/);
   const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
-  assert.match(consoleSource, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands', hands: 'Hands' \};/);
+  assert.match(consoleSource, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands', hands: 'Hands', dev: 'App' \};/);
   assert.match(consoleSource, /e\.source = isHandsSource\(e\.src\) \? 'hands'/, 'hand plugin lines and their debug output are the one Hands source');
   assert.match(consoleSource, /const debugSourceLabel = \(source\) => `\$\{logSourceLabel\(source\.replace\(\/ debug\$\/, ''\)\)\} debug`;/);
 });

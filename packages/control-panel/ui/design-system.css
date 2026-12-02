@@ -230,9 +230,9 @@ label, .xrb-field-label { display: grid; align-content: start; gap: var(--xrb-sp
 .toggle { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: .78rem; cursor: pointer; }
 .toggle input { width: auto; margin: 0; accent-color: var(--accent); }
 /* A checkbox is a small field: the dropdown's fill with a faint outline (it stays visible on field-coloured rows) and,
-   on hover (its own or its label's), the dropdown's hover border. */
+   on hover (its own or its label's), the dropdown's hover border. A pill outlines as a whole, not its box. */
 input[type="checkbox"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-2); display: grid; place-content: center; cursor: inherit; }
-:not(.xrb-switch) > input[type="checkbox"]:hover:not(:disabled):not(:checked), label:not(.xrb-switch):hover > input[type="checkbox"]:not(:disabled):not(:checked) { border-color: var(--field-hover-line); }
+:not(.xrb-switch, .xrb-toggle-pill) > input[type="checkbox"]:hover:not(:disabled):not(:checked), label:not(.xrb-switch, .xrb-toggle-pill):hover > input[type="checkbox"]:not(:disabled):not(:checked) { border-color: var(--field-hover-line); }
 input[type="checkbox"]::before { content: ""; width: var(--xrb-check-width); height: var(--xrb-check-height); border: solid var(--on-accent); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translateY(var(--xrb-check-shift-y)) rotate(-45deg); opacity: 0; }
 input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 input[type="checkbox"]:checked::before { opacity: 1; }
@@ -275,10 +275,12 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--on-accent); }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
+/* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
+   keeps it visible on the pill's field fill. */
 .xrb-toggle-pill input { width: 13px; height: 13px; border-radius: 3px; }
+.xrb-toggle-pill input[type="checkbox"]:not(:checked) { border-color: transparent; background: var(--surface); }
 .xrb-toggle-pill:has(input:checked) { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .xrb-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--field-hover-line); }
-.xrb-toggle-pill:hover:not(:has(input:disabled)) input:not(:checked) { border-color: var(--field-hover-line); }
 .xrb-toggle-pill:has(input:disabled) { color: var(--muted); background: var(--surface-2); border-color: var(--line); opacity: .5; cursor: default; }
 input.xrb-range { --range-fill-color: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); min-width: 0; width: 100%; height: 16px; margin: 0; padding: 0; appearance: none; border: 0; background: transparent; }
 input.xrb-range:hover { border-color: transparent; }

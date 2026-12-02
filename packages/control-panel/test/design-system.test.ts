@@ -110,7 +110,7 @@ test('slider thumbs hover with the shared field hover line',async()=>{
 });
 test('checkboxes look like small fields: the dropdown fill, and its hover border on the box or its label',()=>{
   assert.match(system,/input\[type="checkbox"\] \{[^}]*border: 1px solid var\(--line\); background: var\(--surface-2\);/);
-  assert.match(system,/:not\(\.xrb-switch\) > input\[type="checkbox"\]:hover:not\(:disabled\):not\(:checked\), label:not\(\.xrb-switch\):hover > input\[type="checkbox"\]:not\(:disabled\):not\(:checked\) \{ border-color: var\(--field-hover-line\); \}/);
+  assert.match(system,/:not\(\.xrb-switch, \.xrb-toggle-pill\) > input\[type="checkbox"\]:hover:not\(:disabled\):not\(:checked\), label:not\(\.xrb-switch, \.xrb-toggle-pill\):hover > input\[type="checkbox"\]:not\(:disabled\):not\(:checked\) \{ border-color: var\(--field-hover-line\); \}/);
   assert.match(system,/input:hover, select:hover[^{]*\{ border-color: var\(--field-hover-line\); \}/,'the same hover border as fields and dropdowns');
   assert.match(system,/\.xrb-switch:hover input\[type="checkbox"\]:not\(:disabled\), \.xrb-switch input\[type="checkbox"\]:hover:not\(:disabled\) \{ border-color: var\(--field-hover-line\); \}/,'switches share the hover border');
 });
@@ -119,4 +119,9 @@ test('colour pickers ring their colour with the dropdown fill and add its hover 
   assert.match(style,/button\.xrb-swatch\.component-color \{[^}]*border: 3px solid var\(--surface-2\);/);
   assert.match(hands,/\.hands-number-row button\.xrb-swatch \{[^}]*border: 3px solid var\(--surface-2\);/);
   assert.match(hands,/\.hands-number-row button\.xrb-swatch:hover:not\(:disabled\) \{[^}]*outline: 1px solid var\(--field-hover-line\)/);
+});
+test('a checkbox inside a pill has no outline of its own; only the pill outlines on hover',()=>{
+  assert.match(system,/\.xrb-toggle-pill input\[type="checkbox"\]:not\(:checked\) \{ border-color: transparent; background: var\(--surface\); \}/);
+  assert.doesNotMatch(system,/\.xrb-toggle-pill:hover[^{]* input[^{]*\{[^}]*border-color/);
+  assert.match(system,/\.xrb-toggle-pill:hover:not\(:has\(input:disabled\)\) \{ border-color: var\(--field-hover-line\); \}/);
 });
