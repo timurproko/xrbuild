@@ -1,13 +1,31 @@
-// The panel's maintenance status bar: Restart, Rebuild and Update along the bottom of every page. Each is grey while
-// not needed and shown in its own colour when it is, with the reason on hover; clicking runs the action either way.
+// The panel's status bar along the bottom of every page. On the left, maintenance: Restart, Rebuild and Update, each in
+// shown only while needed, in its own colour with the reason on hover; while needed but blocked by other work it shows
+// disabled with that reason. While Rebuild is needed Restart is hidden: a successful Rebuild restarts the panel itself
+// when that is needed. The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
+import { mountConsole } from './console.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
-  Object.freeze({ id: 'restart', label: 'Restart', idle: 'Restart the panel' }),
-  Object.freeze({ id: 'rebuild', label: 'Rebuild', idle: 'Rebuild the host' }),
-  Object.freeze({ id: 'update', label: 'Update', idle: 'Update core and workspace' }),
+  Object.freeze({ id: 'restart', label: 'Restart', idle: 'Panel is up to date', idleRuns: false }),
+  Object.freeze({ id: 'rebuild', label: 'Rebuild', idle: 'Host is up to date', idleRuns: false }),
+  Object.freeze({ id: 'update', label: 'Update', idle: 'Core and workspace are up to date', idleRuns: false }),
 ]);
 const POLL_MS = 30000;
+
+/**
+ * Why each action cannot run now, from the queued and running job kinds and the run state (the rules the panel's routes
+ * refuse with). Restart waits for installers, Update and Rebuild. Rebuild waits for Update and a running app; Update
+ * waits for Rebuild and desktop setup. An action's own job (and desktop setup for Rebuild) does not block it: clicking
+ * shows that work's progress instead. A short phrase, or '' when it can run.
+ */
+export function maintenanceBlockers(activeKinds = [], { appRunning = false } = {}) {
+  const has = kind => activeKinds.includes(kind);
+  return {
+    restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : has('mesh-setup') ? 'Install in progress' : '',
+    rebuild: has('update') ? 'Update in progress' : appRunning ? 'Stop the running app first' : '',
+    update: has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : '',
+  };
+}
 
 /** Whether each action is needed, from the panel's own status routes (the same rules the Apps page uses). Reasons are short phrases, like the tooltips. */
 export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated);
@@ -27,14 +45,15 @@ export function updateReason(status) {
 
 /**
  * Mounts the bar once per document. `actions` run on click; with `origin` the bar keeps itself current from the panel's
- * status routes. `set(id, { needed, reason })` lets a page push a state it learns first (the Apps page's live events).
+ * status routes and carries the console. `set(id, { needed, reason })` lets a page push a state it learns first (the
+ * Apps page's live events). `console` passes options to the console's first mount (mountConsole).
  */
-export function mountStatusBar(doc = document, { actions = {}, origin = null } = {}) {
+export function mountStatusBar(doc = document, { actions = {}, origin = null, console: consoleOptions = {} } = {}) {
   // One bar per document, shared by every mount; it goes away only when its last mount is disposed.
-  if (doc.xrbStatusBar) { doc.xrbStatusBar.configure({ actions, origin }); return doc.xrbStatusBar.share(); }
+  if (doc.xrbStatusBar) { doc.xrbStatusBar.configure({ actions, origin, console: consoleOptions }); return doc.xrbStatusBar.share(); }
   const bar = doc.createElement('footer');
   bar.className = 'xrb-status-bar';
-  bar.setAttribute('aria-label', 'Maintenance');
+  bar.setAttribute('aria-label', 'Status bar');
   let current = { ...actions };
   const items = new Map();
   for (const item of STATUS_ITEMS) {
@@ -44,19 +63,48 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null } =
     const label = doc.createElement('span'); label.textContent = item.label;
     button.append(dot, label);
     button.dataset.tooltip = item.idle;
-    button.addEventListener('click', () => { const run = current[item.id]; if (run) void Promise.resolve(run()).catch(() => {}); });
-    items.set(item.id, { button, item });
+    button.addEventListener('click', () => {
+      if (button.hidden || button.getAttribute('aria-disabled') === 'true') return;
+      const run = current[item.id]; if (run) void Promise.resolve(run()).catch(() => {});
+    });
+    items.set(item.id, { button, item, needed: false, reason: '', blocked: '', forced: null });
     bar.append(button);
   }
   doc.body.append(bar);
   doc.body.classList.add('xrb-has-status-bar');
-  const set = (id, { needed = false, reason = '' } = {}) => {
+  const paint = (entry) => {
+    const { button, item, needed, reason } = entry;
+    // A page may force a blocker (disabled / disabledReason); otherwise it follows the console's jobs and run.
+    const blocked = entry.forced ? (entry.forced.disabled ? entry.forced.reason || 'Not available now' : '') : entry.blocked;
+    button.hidden = !needed;
+    button.dataset.needed = String(!!needed && !blocked);
+    button.setAttribute('aria-disabled', String(!!blocked));
+    button.dataset.tooltip = blocked || reason || item.idle;
+    button.setAttribute('aria-label', `${item.label}${blocked ? ' (unavailable)' : ''}`);
+  };
+  /** Restart hides while Rebuild is needed (the rebuild restarts the panel when that is needed). */
+  const syncRestart = () => {
+    const restart = items.get('restart');
+    restart.button.hidden = !restart.needed || items.get('rebuild').needed;
+  };
+  /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
+  const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
     const entry = items.get(id);
     if (!entry) return;
-    entry.button.dataset.needed = String(!!needed);
-    entry.button.dataset.tooltip = needed && reason ? reason : entry.item.idle;
-    entry.button.setAttribute('aria-label', `${entry.item.label}${needed ? ' (needed)' : ''}`);
+    entry.needed = !!needed; entry.reason = reason;
+    if (disabled !== undefined) entry.forced = disabled === null ? null : { disabled: !!disabled, reason: disabledReason };
+    paint(entry); syncRestart();
   };
+  /** Re-reads the blockers from the console's jobs and run state (called as they change). */
+  const syncBlocked = () => {
+    const shared = doc.xrbConsole;
+    const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
+    const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning });
+    for (const [id, entry] of items) { entry.blocked = blockers[id] ?? ''; paint(entry); }
+    syncRestart();
+  };
+  for (const entry of items.values()) paint(entry);
+  syncRestart();
   let timer = 0, source = null;
   const read = route => fetch(new URL(route, source), { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
   const refresh = async () => {
@@ -66,8 +114,15 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null } =
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
     if (update) set('update', { needed: !!update.available, reason: updateReason(update) });
   };
-  const configure = ({ actions: next = {}, origin: nextOrigin = null } = {}) => {
+  let drawer = null;
+  const configure = ({ actions: next = {}, origin: nextOrigin = null, console: options = {} } = {}) => {
     current = { ...current, ...next };
+    // The console needs the panel: it mounts with the first known origin.
+    if (nextOrigin && !drawer) {
+      drawer = mountConsole(doc, { ...options, bar, origin: nextOrigin });
+      // A finished Rebuild or Update changes what is needed: read the status routes again at once.
+      drawer.onJob((job, previous) => { if (['host-rebuild', 'update'].includes(job.kind) && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh(); });
+    }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);
       timer = setInterval(() => { if (!doc.hidden) void refresh(); }, POLL_MS);
@@ -75,11 +130,13 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null } =
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
-  const api = { bar, set, refresh, configure,
+  const remove = () => { clearInterval(timer); drawer?.dispose(); drawer = null; bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const api = { bar, set, refresh, configure, syncBlocked,
+    /** The console mounted with this bar (null until the bar knows the panel's origin). */
+    get console() { return drawer; },
     /** A handle for one more mount: its dispose releases only that mount. */
     share() { mounts++; let released = false; return { ...api, dispose() { if (released) return; released = true; if (--mounts === 0) remove(); } }; } };
   doc.xrbStatusBar = api;
-  configure({ origin });
+  configure({ origin, console: consoleOptions });
   return api.share();
 }

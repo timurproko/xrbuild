@@ -14,7 +14,7 @@ async function inventorySignature(root,files){const h=createHash('sha256');for(c
 const VERIFIED='toolchain.verified.json';
 export async function toolchainDescriptor(context,{quick=false}={}){
  const paths=await contextPaths(context);
- if(context.config.values.toolchainConfigured!==true)throw Error('Headset toolchain is not configured: add toolchain.json to config/plugins/platform-headset, then turn on Reviewed toolchain configured in Plugins → Headset');
+ if(context.config.values.toolchainConfigured!==true)throw Error('Headset toolchain is not configured: run Headset setup from the Build tab, or add your own toolchain.json to config/plugins/platform-headset and set toolchainConfigured to true in its config.json');
  // Up to 30000 inventoried files: the description is megabytes, not the 64 KB default for small config files.
  const bytes=await read(path.join(paths.config,relative(context.config.values.toolchainFile)),8*1024*1024),d=JSON.parse(bytes);
  let url;try{url=new URL(d.source?.url);}catch{throw Error('Headset toolchain requires public source provenance');}

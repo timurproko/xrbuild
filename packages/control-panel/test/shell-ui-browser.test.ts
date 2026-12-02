@@ -31,7 +31,15 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       assert.ok(panel.hub.size,'the live output stream is attached');
       panel.hub.send('run-log', '0.001 [host] header check');
       panel.hub.send('run-log', '0.002 [tracker debug] debug check');
-      await until(`document.querySelector('#run-log').textContent.includes('header check') && !!document.querySelector('#log-debug [data-source="tracker"]')`);
+      panel.hub.send('run-log', '0.003 [pointer debug] pointer check');
+      // Activity is the console drawer above the status bar: open it on Logs.
+      await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+      await until(`document.querySelector('#run-log').textContent.includes('header check') && !!document.querySelector('#log-debug [data-source="pointer debug"]')`);
+      // Hand-related lines (the tracker plugin and its debug output) are the one Hands source, with one Hands tag.
+      assert.equal(await evaluate(`!!document.querySelector('#log-debug [data-source="tracker debug"]')`), false, 'no second Hands chip');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#run-log .entry')].filter(e=>e.textContent.includes('debug check')).map(e=>[e.dataset.source,e.querySelector('.badge').textContent])`), [['hands', 'Hands']], 'one Hands tag');
+      assert.equal(await evaluate(`document.querySelector('#log-debug [data-source="pointer debug"] .xrb-filter-label').textContent`), 'pointer debug', 'other plugins keep their own debug chip');
+      assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('#run-log .badge')].map(b=>b.textContent))].filter(t=>['Hands','Host','Pointer','hands','host','pointer'].includes(t)).sort()`), ['Hands', 'Host', 'Pointer'], 'row tags start with a capital letter');
       const completed = panel.panel.jobs.start('web-build', null, 'Completed check', async () => {});
       await panel.panel.jobs.wait(completed);
       await until(`document.querySelector('details[data-job="${completed.id}"]')?.closest('.item').querySelector('.state')?.textContent==='done'`);
@@ -40,34 +48,41 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
         for (const tab of ['jobs', 'log']) {
           await evaluate(`document.querySelector('#activity-${tab}-tab').click()`);
           const layout = await evaluate(`(() => {
-            const head=document.querySelector('.xrb-tab-toolbar'), tabs=head.querySelector('[role=tablist]'), center=head.querySelector('.xrb-tab-toolbar-center'), end=head.querySelector('.xrb-tab-toolbar-end');
+            const head=document.querySelector('#xrb-console .xrb-tab-toolbar'), tabs=head.querySelector('[role=tablist]'), center=head.querySelector('.xrb-tab-toolbar-center'), end=head.querySelector('.xrb-tab-toolbar-end');
             const a=tabs.getBoundingClientRect(),b=center.getBoundingClientRect(),c=end.getBoundingClientRect();
-            const svg=end.querySelector('span:not([hidden]) button svg'), box=svg.getBBox(),s=svg.getBoundingClientRect(),h=head.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(tabs.querySelector('[role=tab]'));
-            const leftInset=range.getBoundingClientRect().left-h.left,rightInset=h.right-(s.left+(box.x+box.width+0.75)*s.width/16);
-            return {leftInset,rightInset,hitWidth:svg.closest('button').getBoundingClientRect().width,visible:!document.querySelector('#activity-${tab}-filters').hidden,otherHidden:document.querySelector('#activity-${tab === 'jobs' ? 'log' : 'jobs'}-filters').hidden,
+            // The first tab and the Hide button sit on the page's outer content edges: equal insets from the toolbar's sides.
+            const hide=end.querySelector('.xrb-console-close'),hb=hide.getBoundingClientRect(),h=head.getBoundingClientRect();
+            const svg={closest:()=>hide};
+            const leftInset=tabs.querySelector('[role=tab]').getBoundingClientRect().left-h.left,rightInset=h.right-hb.right;
+            const clear=end.querySelector('span:not([hidden]) .xrb-console-clear');
+            return {leftInset,rightInset,hitWidth:svg.closest('button').getBoundingClientRect().width,clear:clear?.dataset.tooltip,clearHeight:clear?.getBoundingClientRect().height,visible:!document.querySelector('#activity-${tab}-filters').hidden,otherHidden:document.querySelector('#activity-${tab === 'jobs' ? 'log' : 'jobs'}-filters').hidden,
               tabChildren:[...tabs.children].every(e=>e.getAttribute('role')==='tab'||e.getAttribute('aria-hidden')==='true'), overlap:a.right>b.left+1||b.right>c.left+1,
               innerTools:!!document.querySelector('#activity-${tab} .log-filters'), height:head.getBoundingClientRect().height};})()`);
           assert.equal(layout.visible, true); assert.equal(layout.otherHidden, true); assert.equal(layout.tabChildren, true);
           assert.equal(layout.overlap, false, `${width}/${tab}`); assert.equal(layout.innerTools, false); assert.ok(layout.height < 55);
           assert.ok(Math.abs(layout.leftInset-layout.rightInset)<2, `balanced visible insets: ${JSON.stringify(layout)}`);
           assert.equal(layout.hitWidth, 28);
+          assert.equal(layout.clear, 'Clear'); assert.equal(layout.clearHeight, 28, 'Clear matches the 28px toolbar controls');
         }
       }
-      assert.equal(await evaluate(`!!document.querySelector('#log-debug [data-source="tracker"]')`), true);
+      assert.equal(await evaluate(`!!document.querySelector('#log-debug [data-source="pointer debug"]')`), true);
+      // Chips select: pressing Done shows only finished jobs, and the choice survives switching tabs.
       await evaluate(`document.querySelector('#activity-jobs-tab').click();document.querySelector('[data-state="done"]').click()`);
       await evaluate(`document.querySelector('#activity-log-tab').click();document.querySelector('#activity-jobs-tab').click()`);
-      assert.equal(await evaluate(`document.querySelector('[data-state="done"]').getAttribute('aria-pressed')`), 'false');
+      assert.equal(await evaluate(`document.querySelector('[data-state="done"]').getAttribute('aria-pressed')`), 'true');
+      await evaluate(`document.querySelector('[data-state="done"]').click()`);
+      assert.equal(await evaluate(`document.querySelector('[data-state="done"]').getAttribute('aria-pressed')`), 'false', 'pressing it again shows every job');
       let finish!: () => void, admitted!: () => void;
       const started = new Promise<void>(resolve => admitted = resolve);
       const active = panel.panel.jobs.start('host-rebuild', null, 'Running check', () => { admitted();return new Promise<void>(resolve => finish = resolve); });
       await started;
       await until(`document.querySelector('details[data-job="${active.id}"]')?.closest('.item').querySelector('.state')?.textContent==='running'`);
-      await evaluate(`document.querySelector('[data-state="done"]').click();document.querySelector('#jobs-clear').click()`);
+      await evaluate(`document.querySelector('#jobs-clear').click()`);
       for(let n=0;n<100&&panel.panel.jobs.get(completed.id);n++)await sleep(20);
       assert.equal(panel.panel.jobs.get(completed.id), undefined);
       assert.equal(panel.panel.jobs.get(active.id)?.state, 'running', 'X never stops active work');
       finish();await panel.panel.jobs.wait(active);
-      assert.equal(await evaluate(`document.querySelector('#activity-jobs').hidden`), false, 'X clears jobs rather than closing Activity');
+      assert.equal(await evaluate(`document.querySelector('#activity-jobs').hidden`), false, 'Clear clears jobs rather than closing the console');
       await evaluate(`document.querySelector('#activity-log-tab').click();document.querySelector('#log-clear').click()`);
       for (let i = 0; i < 30 && await evaluate(`document.querySelector('#run-log').textContent.includes('header check')`); i++) await sleep(100);
       assert.equal(await evaluate(`document.querySelector('#run-log').textContent.includes('header check')`), false);

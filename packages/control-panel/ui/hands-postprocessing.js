@@ -1,7 +1,7 @@
 import { renderField, setFieldError, installNumberSteppers, iconSvg } from './design-system.js';
 import { isPanelUnavailable } from './navigation.js';
 import { openMeshSetup } from './hands-mesh-setup.js';
-import { handsLog } from './hands-log.js';
+import { handsActivity } from './hands-activity.js';
 import { toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 const key = p => p ? `${p.owner}/${p.id}` : '';
@@ -201,9 +201,9 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     // The layer's state (Ready, Preparing, Running, Failed…) shows after its name in the viewport's Display box.
     const shown = !layer.hidden && p && label;
     onActivity(shown ? { text: label, tone } : null);
-    // Details go to the Log tab under the plugin's name; the card only shows the badge.
+    // Details go to the console's Logs (source Hands) under the plugin's name; the card only shows the badge.
     const logged = state === 'preparing' ? 'Preparing' : state === 'applied' ? 'Running' : state === 'applying' ? 'Starting' : ['failed', 'unsupported'].includes(state) ? text : '';
-    if (p && logged && !layer.hidden) handsLog(logged, { source: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : '' });
+    if (p && logged && !layer.hidden) handsActivity(logged, { subject: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : 'info' });
     status.textContent = text; status.hidden = true; root.dataset.meshState = state;
     deliveryRetry.hidden = !d || state !== 'failed' || prerequisite; // Install, not Retry, while a runtime is missing
     deliveryRetry.disabled = busy || retrying || pending || !!snapshot?.problem;

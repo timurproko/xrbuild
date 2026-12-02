@@ -21,7 +21,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.doesNotMatch(handsOwn, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Restart|Capture|Calibration/);
   assert.equal((html.match(/Pause/g) ?? []).length, 1, 'the only Pause is the run control\'s');
   assert.match(html, /<button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled><\/button>/);
-  assert.equal((html.match(/role="tab"/g) ?? []).length, 5, 'only the Setup, Transform, Display, Mesh and Log tabs');
+  assert.equal((html.match(/role="tab"/g) ?? []).length, 4, 'only the Setup, Transform, Display and Mesh tabs (Hands lines are in the console\'s Logs)');
   assert.match(html, /data-tab="appearance"[^>]*>Display<\/button>\s*<button[^>]*data-tab="post"[^>]*>Mesh<\/button>/, 'Mesh follows Display');
   assert.match(html, /<div id="hands-post-panel"[^>]*data-tab-panel="post" hidden>\s*<div id="hands-post-empty" class="empty-note">No plugins installed\.<\/div>/, 'the Mesh tab has the concise shared empty-state wording');
   const live = await fs.readFile(path.join(ui, 'hands-live-controls.js'), 'utf8');
@@ -39,8 +39,12 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.doesNotMatch(markup, /unavailable in this version/);
   assert.match(markup, /class="xrb-tabs hands-adjustment-tabs" role="tablist"[^>]*>\s*<button[^>]*data-tab="setup"[^>]*>Setup<\/button>\s*<button[^>]*data-tab="geometry"[^>]*>Transform<\/button>\s*<button[^>]*data-tab="appearance"[^>]*>Display<\/button>\s*<button[^>]*data-tab="post"[^>]*>Mesh<\/button>/, 'tabs exist before the editor loads');
   assert.doesNotMatch(markup, /hands-view-empty/, 'the viewer carries no centre text');
-  assert.match(markup, /data-tab="log"[^>]*>Log<\/button>/);
-  assert.match(markup, /<div id="hands-log-panel"[^>]*data-tab-panel="log" hidden>\s*<div id="hands-log-empty" class="empty-note">No log entries yet\.<\/div>\s*<div id="hands-log" class="console" role="log"/, 'diagnostics live in a Log tab, not in Setup');
+  assert.doesNotMatch(markup, /data-tab="log"|hands-log/, 'diagnostics live in the console\'s Logs (source Hands), not in a Hands tab');
+  const activity = await fs.readFile(path.join(ui, 'hands-activity.js'), 'utf8');
+  assert.match(activity, /fetch\('\/api\/activity', \{ method: 'POST'/, 'page-only Hands lines go to the activity history');
+  assert.match(activity, /if \(last\.get\(subject\) === line\) return;/, 'the same line twice in a row is sent once');
+  for (const file of ['hands.js', 'hands-live-controls.js', 'hands-postprocessing.js']) assert.doesNotMatch(await fs.readFile(path.join(ui, file), 'utf8'), /hands-log\.js/);
+  assert.match(await fs.readFile(path.join(ui, 'hands-adjustments.js'), 'utf8'), /if \(saved === 'log'\) \{ localStorage\.removeItem\(HANDS_TAB_KEY\); return ''; \}/, 'a remembered Log tab opens the first tab');
   assert.match(markup, /id="hands-view-options" type="hidden" value='\["grid","axes"\]'/, 'grid and axes show by default; the object starts hidden');
   const viewSource = await fs.readFile(path.join(ui, 'hands-view.js'), 'utf8'), gizmo = await fs.readFile(path.join(ui, 'hands-axis-gizmo.js'), 'utf8');
   assert.match(viewSource, /renderer\.render\(scene, camera\); axes\.render\(renderer, camera\);/, 'axes render as a corner widget after the scene');

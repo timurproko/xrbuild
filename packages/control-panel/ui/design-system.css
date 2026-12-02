@@ -11,7 +11,7 @@
   --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
   --top-h: 56px; --xrb-header-control-h: 34px; --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
   --xrb-workspace-inline: 24px; --xrb-workspace-block-start: 20px; --xrb-workspace-block-end: 20px; --xrb-workspace-gap: 20px;
-  --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-workspace-aside: 430px; --xrb-card-gap: 16px; --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: 16px;
+  --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-card-gap: 16px; --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: 16px;
   /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
   --xrb-edge-icon-pull: -6px;
   --xrb-workspace-sticky-top: calc(var(--xrb-app-bar-height, var(--top-h)) + var(--xrb-workspace-block-start));
@@ -89,9 +89,8 @@ small { font-weight: normal; }
 .xrb-workspace-grid > *, .xrb-workspace-flow > * { min-width: 0; }
 .xrb-workspace-flow { display: contents; }
 /* --xrb-sidebar-col is the sidebar's current width: the token by default, a dragged width once resized (set inline). */
-.xrb-workspace-grid--sidebar, .xrb-workspace-grid--activity { --xrb-sidebar-col: var(--sidebar-w); position: relative; }
+.xrb-workspace-grid--sidebar { --xrb-sidebar-col: var(--sidebar-w); position: relative; }
 .xrb-workspace-grid--sidebar { grid-template-columns: var(--xrb-sidebar-col) minmax(0, 1fr); }
-.xrb-workspace-grid--activity { grid-template-columns: var(--xrb-sidebar-col) minmax(var(--xrb-workspace-detail-min), 1fr) var(--xrb-workspace-aside); }
 /* Drag the gap beside the sidebar to resize it, as on Hands; only the cursor shows the split. Double-click resets. */
 .xrb-sidebar-splitter { position: absolute; z-index: 2; top: var(--xrb-workspace-block-start); bottom: var(--xrb-workspace-block-end); left: calc(var(--xrb-workspace-inline) + var(--xrb-sidebar-col)); width: var(--xrb-workspace-gap); cursor: col-resize; touch-action: none; outline: none; }
 .xrb-sidebar-resizing, .xrb-sidebar-resizing * { cursor: col-resize !important; user-select: none; }
@@ -118,10 +117,32 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-run-status[data-tone="live"] { color: var(--ok); }
 .xrb-run-status:is([data-tone="busy"], [data-tone="stopping"], [data-tone="warn"], [data-tone="paused"]) { color: var(--warn); }
 .xrb-run-status[data-tone="err"] { color: var(--err); }
-.xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
+.xrb-workspace-sidebar { position: sticky; top: var(--xrb-workspace-sticky-top); align-self: start; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve, 0px)); display: flex; flex-direction: column; overflow: hidden; transform: translateZ(0); backface-visibility: hidden; }
 .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs { flex: none; height: var(--xrb-sidebar-head-h); margin: 0 0 var(--xrb-sidebar-head-gap); padding-bottom: 10px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-end; }
 /* The scroll box reaches the sidebar's edges so its scrollbar sits in the side padding, not over the list items. */
 .xrb-workspace-sidebar-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; margin-inline: calc(-1 * var(--card-inline)); padding-inline: var(--card-inline); }
+/* The card's bottom padding lives inside the list, which fades out over it: items scrolling past the card's bottom edge
+   fade instead of being cut, and at the list's end the fade covers only empty padding. */
+.xrb-workspace-sidebar:has(> .xrb-workspace-sidebar-content) { padding-bottom: 0; }
+.xrb-workspace-sidebar > .xrb-workspace-sidebar-content { padding-bottom: 16px; }
+/* One edge rule for every scroller: content that scrolls past an edge fades over 16px instead of being cut. The fade
+   grows in only while something is hidden past that edge (scroll-driven), so at the very top or end there is none. */
+@property --xrb-fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --xrb-fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes xrb-fade-top { from { --xrb-fade-top: 0px; } to { --xrb-fade-top: 16px; } }
+@keyframes xrb-fade-bottom { from { --xrb-fade-bottom: 16px; } to { --xrb-fade-bottom: 0px; } }
+.xrb-card:has(> .xrb-sidebar-content) { padding-bottom: 0; }
+.xrb-card > .xrb-sidebar-content { padding-bottom: 16px; }
+:is(.xrb-card > .xrb-sidebar-content, .xrb-workspace-sidebar > .xrb-workspace-sidebar-content, .xrb-console-body > [role="tabpanel"]) {
+  animation: xrb-fade-top linear both, xrb-fade-bottom linear both; animation-timeline: scroll(self), scroll(self); animation-range: 0px 16px, calc(100% - 16px) 100%;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--xrb-fade-top), #000 calc(100% - var(--xrb-fade-bottom)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--xrb-fade-top), #000 calc(100% - var(--xrb-fade-bottom)), transparent); }
+/* Pinned section headings bring their own fade; their list fades only at the bottom. */
+.xrb-workspace-sidebar > .xrb-workspace-sidebar-content { animation-name: none, xrb-fade-bottom; }
+/* The page: content fades under the sticky header and above the status bar, within the page's own top and bottom padding. */
+:is(.xrb-app-bar, .top)::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--xrb-workspace-block-start); background: linear-gradient(to bottom, var(--bg), transparent); pointer-events: none; }
+.xrb-status-bar::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--xrb-workspace-block-end); background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
+body.xrb-console-open .xrb-status-bar::before { display: none; }
 /* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
 .xrb-workspace-sidebar { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 var(--card-inline) 16px; }
 .xrb-workspace-sidebar > .xrb-workspace-sidebar-heading, .xrb-workspace-sidebar > .nav-tabs, .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact { box-sizing: border-box; height: 43px; margin: 0 calc(-1 * var(--card-inline)) var(--xrb-sidebar-head-gap); padding: 0 var(--card-inline); align-items: center; border-bottom: 1px solid var(--line); background: transparent; }
@@ -135,15 +156,16 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-workspace-sidebar > .nav-tabs > .xrb-search-icon { margin-inline-start: -6px; }
 .xrb-card-stack { display: flex; flex-direction: column; min-width: 0; gap: var(--xrb-card-gap); }
 .xrb-card-stack > .xrb-card, .xrb-card-stack > .card { margin-bottom: 0; }
+/* A card's gap separates it from the next one; the last card in its container adds no space after it, so a page ends
+   with only its own bottom padding under the last card, on every page. */
+:is(.xrb-card, .card):last-child { margin-bottom: 0; }
 @media (max-width: 1320px) {
-  .xrb-workspace-grid--sidebar, .xrb-workspace-grid--activity { --xrb-sidebar-col: var(--sidebar-compact-w); grid-template-columns: var(--xrb-sidebar-col) minmax(0, 1fr); }
-  .xrb-workspace-grid--activity > .xrb-workspace-flow { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: var(--xrb-card-gap); }
+  .xrb-workspace-grid--sidebar { --xrb-sidebar-col: var(--sidebar-compact-w); grid-template-columns: var(--xrb-sidebar-col) minmax(0, 1fr); }
 }
 /* Sidebar beside content is the narrowest layout: below it the page scrolls horizontally instead of stacking. */
 :root { --xrb-workspace-min: calc(var(--sidebar-compact-w) + var(--xrb-workspace-detail-min) + var(--xrb-workspace-gap) + 2 * var(--xrb-workspace-inline)); }
-.xrb-workspace-grid--sidebar, .xrb-workspace-grid--activity { min-width: calc(var(--xrb-sidebar-col) + var(--xrb-workspace-detail-min) + var(--xrb-workspace-gap) + 2 * var(--xrb-workspace-inline)); }
+.xrb-workspace-grid--sidebar { min-width: calc(var(--xrb-sidebar-col) + var(--xrb-workspace-detail-min) + var(--xrb-workspace-gap) + 2 * var(--xrb-workspace-inline)); }
 .xrb-app-bar, .top { min-width: var(--xrb-workspace-min); display: flex; align-items: center; gap: 14px; height: var(--top-h); padding: 0 var(--xrb-workspace-inline); border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 4; }
-.xrb-app-bar::after, .top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--bg); pointer-events: none; }
 .xrb-app-bar h1, .top h1 { flex: none; }
 /* The running app's status and Stop, shown in the header of every page other than Apps (app-run-header.js). */
 body:not(.plugins-page):not(.settings-page) .top [data-app-run-header] { display: none; }
@@ -207,7 +229,10 @@ label, .xrb-field-label { display: grid; align-content: start; gap: var(--xrb-sp
 .field-error:empty { display: none; }
 .toggle { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: .78rem; cursor: pointer; }
 .toggle input { width: auto; margin: 0; accent-color: var(--accent); }
-input[type="checkbox"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--muted) 45%, var(--line)); background: var(--surface); display: grid; place-content: center; cursor: inherit; }
+/* A checkbox is a small field: the dropdown's fill with a faint outline (it stays visible on field-coloured rows) and,
+   on hover (its own or its label's), the dropdown's hover border. */
+input[type="checkbox"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-2); display: grid; place-content: center; cursor: inherit; }
+:not(.xrb-switch) > input[type="checkbox"]:hover:not(:disabled):not(:checked), label:not(.xrb-switch):hover > input[type="checkbox"]:not(:disabled):not(:checked) { border-color: var(--field-hover-line); }
 input[type="checkbox"]::before { content: ""; width: var(--xrb-check-width); height: var(--xrb-check-height); border: solid var(--on-accent); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translateY(var(--xrb-check-shift-y)) rotate(-45deg); opacity: 0; }
 input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 input[type="checkbox"]:checked::before { opacity: 1; }
@@ -245,6 +270,8 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--muted); opacity: 1; transform: none; transition: transform .12s, background-color .12s; }
 .xrb-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
 .xrb-switch input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+/* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
+.xrb-switch:hover input[type="checkbox"]:not(:disabled), .xrb-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--field-hover-line); }
 .xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--on-accent); }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
@@ -274,8 +301,15 @@ input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border
 .xrb-filter-group { display: inline-flex; gap: 4px; }
 button.xrb-filter-chip { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; --fill: transparent; --edge: var(--line); color: var(--fg); font: 600 .74rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
 button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--field-hover-line); }
-button.xrb-filter-chip[aria-pressed="false"] { opacity: .45; }
-button.xrb-filter-chip[aria-pressed="false"] .xrb-filter-count { text-decoration: line-through; }
+/* Filter chips select, not hide: with none selected everything shows; a selected chip (pressed, coloured) narrows the
+   list to its items. Unselected chips stay fully readable; their counts always show. */
+button.xrb-filter-chip:is([aria-pressed="true"], [aria-checked="true"]), button.xrb-filter-chip:is([aria-pressed="true"], [aria-checked="true"]):hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); box-shadow: inset 0 1px 2px rgb(0 0 0 / .12); }
+.xrb-filter-label { font-weight: 600; }
+.xrb-filter-label + .xrb-filter-count { color: var(--muted); }
+/* Counts keep their width (tabular digits; console.js reserves the most digits seen), so a changing count or a pressed
+   chip never moves the row; any slack sits after the number. */
+.xrb-console button.xrb-filter-chip { gap: 4px; }
+.xrb-console .xrb-filter-count { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
 .xrb-filter-indicator { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--muted); }
 .xrb-filter-chip[data-tone="warn"] .xrb-filter-indicator { width: 10px; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: var(--warn); }
 .xrb-filter-chip[data-tone="error"] .xrb-filter-indicator { border-radius: 2px; transform: rotate(45deg) scale(.85); background: var(--err); }
@@ -323,7 +357,7 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 @keyframes blink { 50% { opacity: .3; } }
 
 /* Menus */
-.menu { position: fixed; z-index: 10; min-width: 150px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); display: flex; flex-direction: column; }
+.menu { position: fixed; z-index: 50; min-width: 150px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); display: flex; flex-direction: column; }
 /* Shared icon-triggered preset menus; storage and reset policy stay with each tool. */
 .xrb-preset-menu { min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
 .xrb-preset-menu [data-preset-name] { display: flex; align-items: center; gap: 8px; }
@@ -731,14 +765,94 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-setup-heading:has(> .xrb-setup-checks .xrb-setup-terms) > .xrb-help { flex: 1; min-width: 0; }
 .xrb-setup-heading > .xrb-setup-checks:has(.xrb-setup-terms) { flex: none; white-space: nowrap; }
 
-/* Maintenance status bar: Restart, Rebuild and Update along the bottom of every page. Grey while not needed, in their
-   own colour when needed; always clickable. Pages reserve its height so nothing sits underneath it. */
-.xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 12px; box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
-body.xrb-has-status-bar { padding-bottom: 30px; }
+/* Status bar along the bottom of every page: maintenance (Restart, Rebuild, Update) on the left, grey while not needed,
+   in their own colour when needed, always clickable; the console's Jobs, Logs and Debug on the right. Pages reserve its
+   height so nothing sits underneath it. */
+/* The page's outer content edges: its gutter, wider once the workspace reaches its maximum width. The status bar items and
+   the console's tabs, lists and Hide chevron start and end on the outer edges of the page's cards. */
+:root { --xrb-content-inline: calc(max(0px, (100vw - var(--xrb-workspace-max)) / 2) + var(--xrb-workspace-inline)); }
+.xrb-status-bar { position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; align-items: center; justify-content: flex-start; gap: 4px; height: 30px; padding: 0 var(--xrb-content-inline); box-sizing: border-box; background: var(--surface); border-top: 1px solid var(--line); font-size: .78rem; }
+/* --xrb-bottom-reserve: the window height the status bar takes at the bottom. Pages reserve it as bottom padding and
+   subtract it from viewport-tall layouts. The console is an overlay: opening it never changes the page or its scroll. */
+body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-bottom-reserve); }
+/* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
+   fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
+body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
 .xrb-status-item { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
 .xrb-status-item:hover, .xrb-status-item:focus-visible { background: var(--surface-2); color: var(--fg); }
+/* Not clickable now (not needed, or blocked by other work): dimmed further than idle grey, no hover; the reason shows on hover. */
+.xrb-status-item[aria-disabled="true"], .xrb-status-item[aria-disabled="true"]:is(:hover, :focus-visible) { opacity: .45; cursor: default; background: transparent; color: var(--muted); }
+.xrb-status-item[hidden] { display: none; }
 .xrb-status-item-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .45; }
 .xrb-status-item[data-needed="true"] .xrb-status-item-dot { opacity: 1; }
 .xrb-status-item[data-needed="true"][data-status-item="restart"] { color: var(--warn); background: var(--warn-soft); }
 .xrb-status-item[data-needed="true"][data-status-item="rebuild"] { color: var(--rebuild); background: var(--rebuild-soft); }
 .xrb-status-item[data-needed="true"][data-status-item="update"] { color: var(--update); background: var(--update-soft); }
+/* Hover and keyboard focus are a soft fill, never a ring: idle and open items use the neutral fill, a coloured item a
+   stronger tint of its own colour. */
+.xrb-status-item:is(:hover, :focus-visible) { outline: none; box-shadow: none; }
+.xrb-status-item[data-needed="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 24%, transparent); }
+.xrb-status-spacer { flex: 1 1 auto; }
+.xrb-console-item[aria-pressed="true"] { background: var(--surface-2); color: var(--fg); }
+.xrb-console-item[aria-pressed="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--fg) 12%, var(--surface)); }
+/* Jobs: how many are queued or running. Logs: a red dot while an error arrived that the Logs tab has not shown yet. */
+.xrb-console-count { min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 99px; background: var(--accent); color: var(--surface); font-size: .66rem; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.xrb-console-alert { width: 7px; height: 7px; border-radius: 50%; background: var(--err); align-self: center; position: relative; top: 1px; }
+.xrb-console-count[hidden], .xrb-console-alert[hidden] { display: none; }
+
+/* The console drawer: full width above the status bar, its height dragged at the top edge (kept between 160px and 70%
+   of the window). It covers the page rather than pushing it; the page can scroll its last content clear of it. */
+.xrb-console { position: fixed; left: 0; right: 0; bottom: 30px; z-index: 39; display: flex; flex-direction: column; height: var(--xrb-console-h, 320px); box-sizing: border-box; padding: 16px 0 0; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -2px 6px rgb(0 0 0 / .25), 0 -16px 40px rgb(0 0 0 / .45); }
+.xrb-console[hidden] { display: none; }
+.xrb-console-resize { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; touch-action: none; outline: none; z-index: 2; }
+.xrb-console-resize:focus-visible { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.xrb-console-resizing, .xrb-console-resizing * { cursor: ns-resize !important; user-select: none; }
+/* Tabs and actions take equal flexible sides, so the chips stay centred in the toolbar whatever the tab labels; at
+   narrow widths the chips shrink and scroll sideways rather than overlap either side. */
+.xrb-console > .xrb-tab-toolbar { margin-inline: 0; padding-inline: var(--xrb-content-inline); flex: none; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+.xrb-console .xrb-tab-toolbar-end { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-inline-end: 0; }
+.xrb-console .xrb-tab-toolbar-end > .xrb-console-close { flex: none; margin-left: 0; }
+.xrb-console #activity-debug-actions { min-width: 0; }
+.xrb-console .xrb-tab-toolbar-end > span:not([hidden]) { display: inline-flex; align-items: center; }
+/* Logs: the source chips, then a wider gap, then Messages, Warnings and Errors; 4px within a group. */
+.xrb-console-filters { display: flex; align-items: center; gap: 14px; width: max-content; margin-inline: auto; }
+.xrb-console-filters[hidden] { display: none; }
+.xrb-console-filters > .xrb-filter-group { flex-wrap: nowrap; }
+.xrb-console .log-debug { display: inline-flex; gap: 4px; }
+.xrb-console .log-debug[hidden] { display: none; }
+.xrb-console-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Each tab's panel is the one scroll container: it fills the space between the toolbar and the status bar, its items
+   keep their natural size (no inner scrollbars) and the last one scrolls fully into view. */
+.xrb-console-body > [role="tabpanel"] { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.xrb-console-body > [role="tabpanel"] > * { flex-shrink: 0; }
+/* The tab body spans the drawer's full width (its scrollbar at the far right edge); content keeps the side padding and
+   sits directly on the drawer surface, with no inset box around the log. */
+/* The space above and below the rows belongs to the scrolled content, so it shows at the top and bottom of the list
+   and scrolls away in between; rows run right up to the tab line and the status bar while scrolling. */
+.xrb-console-body > [role="tabpanel"] { padding: 16px var(--xrb-content-inline); }
+.xrb-console #run-log { border: 0; border-radius: 0; background: transparent; }
+.xrb-console-body > [role="tabpanel"][hidden] { display: none; }
+.xrb-console #run-log { max-height: none; overflow: visible; }
+.xrb-console #jobs { max-height: none; overflow: visible; }
+.xrb-console .xrb-console-debug-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.xrb-console .xrb-console-debug-card[hidden] { display: none; }
+.xrb-console #run-debug:empty { display: none; }
+.xrb-console #activity-debug .empty-note { margin: 0; }
+.xrb-console #run-note.app-error { cursor: pointer; }
+.xrb-console .log-clear[aria-disabled="true"], .xrb-console #jobs-clear:disabled { opacity: .4; cursor: default; }
+/* Toolbar controls share one 28px height: the Debug profile dropdown and the Clear (X) and Hide (chevron) icon buttons. */
+.xrb-console .xrb-tab-toolbar-end button.xrb-console-clear { margin-left: 0; }
+/* Empty states are plain muted text in the middle of the drawer body, with no box around them. */
+.xrb-console .empty-note { border: 0; border-radius: 0; background: transparent; }
+.xrb-console #log-empty, .xrb-console #run-debug-none { flex: 1 1 auto; margin: 0; }
+.xrb-console #jobs:has(> .empty-note:only-child) { display: flex; flex-direction: column; flex: 1 1 auto; }
+.xrb-console #jobs > .empty-note:only-child { flex: 1 1 auto; }
+.xrb-console .xrb-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
+.xrb-console .xrb-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }
+/* The running app's Debug: its profile and on/off switch sit at the toolbar's end, the widgets fill the tab. */
+.run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
+#run-debug-profile { display: flex; justify-content: center; min-width: 0; }
+.run-debug-controls { width: max-content; flex-wrap: nowrap; }
+/* A collapse chevron (down while expanded): the Settings card's and the console's Hide share it. */
+.card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+@media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }

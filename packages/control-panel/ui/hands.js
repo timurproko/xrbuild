@@ -1,5 +1,5 @@
 import { pageLoading } from './page-loading.js';
-import { handsLog } from './hands-log.js';
+import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
 import { openColorPopover, closeColorPopover, installNumberSteppers } from './design-system.js';
@@ -379,7 +379,7 @@ async function reloadPreset(data = null) {
     if (document.body.dataset.handsSession !== 'live' || !view) { lastMesh = ''; return; }
     const status = view.meshStatus ?? 'None', error = view.meshConnectError;
     const text = status === 'None' ? 'No mesh stream address from the session yet' : error ? `Could not connect to the mesh stream: ${error}` : status;
-    if (text !== lastMesh) { lastMesh = text; handsLog(text, { source: 'mesh', level: /fallback|unavailable|refused|failed/i.test(text) ? 'warn' : '' }); }
+    if (text !== lastMesh) { lastMesh = text; handsActivity(text, { subject: 'Mesh', level: /fallback|unavailable|refused|failed/i.test(text) ? 'warn' : 'info' }); }
   }, 1000); }
 // The Post-process tab stays in place; with no post-processing plugin it shows a short empty note.
 const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden || !$('hands-correction-root').hidden; };
@@ -423,6 +423,9 @@ const liveControls = mountHandsLiveControls({ session, view, load: () => request
 export const handsPage = { get view() { return view; }, get snapshot() { return snapshot; }, recorder, session, recordingFormat, request };
 const events = new EventSource('/api/events');
 listenForToasts(events);
+// The console (status bar) shares this page's event stream, and opens on Hands lines here (see console.js sourcePreset).
+document.xrbConsole?.useEvents(events);
+document.xrbConsole?.configure({ sourcePreset: ['hands'] });
 events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); });
 events.addEventListener('plugins-changed', () => { void load(); });
 events.addEventListener('run', () => { void load(); });

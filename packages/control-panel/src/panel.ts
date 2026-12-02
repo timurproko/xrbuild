@@ -40,7 +40,8 @@ import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
-import { HttpError, readJson, sendJson, type EventHub } from './http.ts';
+import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
+import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
@@ -331,6 +332,8 @@ export class Panel {
   private updateStatusRead: Promise<UpdateStatus> | null = null;
   readonly packages: PackageList;
   readonly hub: EventHub;
+  /** Short structured lines (Hands sessions and the Hands page) for the console on every page; see activity-log.ts. */
+  readonly activity: ActivityLog;
   /** the core repo (host build, templates) */
   readonly repo: string;
   /** the private integration workspace (plugins, dependencies, packages and generated state) */
@@ -381,9 +384,11 @@ export class Panel {
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
     this.hub = hub;
+    this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
     this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement,
+      activity: (level, text) => { this.activity.append({ source: 'hands', level, text }); },
       prepare: async request => {
         const prepared = await prepareHandSession(this.repo, this.workspace, request, this.nativeProviders);
         this.sessionHandPresetId = prepared.presetId ?? 'default'; return prepared;
@@ -2872,6 +2877,21 @@ export class Panel {
         sendJson(res, 200, this.runner.state());
         return true;
       }
+      case 'GET activity':
+        sendJson(res, 200, { entries: this.activity.list() });
+        return true;
+      case 'POST activity': {
+        // A line is short: the body is capped well below the panel's general JSON limit.
+        let body: unknown;
+        try { body = JSON.parse((await readBody(req, 16384)).toString('utf8') || '{}'); } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, 'body is not valid JSON'); }
+        try { sendJson(res, 200, { entry: this.activity.append(body as never) }); }
+        catch (error) { if (error instanceof ActivityRejected) throw new HttpError(400, error.message); throw error; }
+        return true;
+      }
+      case 'POST activity/clear':
+        this.activity.clear();
+        sendJson(res, 200, { cleared: true });
+        return true;
       case 'POST run/clear-log':
         this.runner.clearLog();
         sendJson(res, 200, { cleared: true });

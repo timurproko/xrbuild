@@ -101,6 +101,15 @@ export function autoRestartsAfter(job) {
   return job?.kind === 'update' && job.state === 'done' && job.result?.restartRequired === true;
 }
 
+/**
+ * A successful Rebuild restarts the panel by itself whenever a restart is needed: its result asks for one, or the
+ * panel's own code changed (`/api/panel` outdated). Failures and cancellations never restart.
+ */
+export function rebuildRestartsAfter(job, { panelOutdated = false } = {}) {
+  return job?.kind === 'host-rebuild' && job.state === 'done' && !job.cancelled && (restartsOnClose(job) || panelOutdated === true);
+}
+const panelOutdated = (origin) => fetch(new URL('/api/panel', origin), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => p?.outdated === true).catch(() => false);
+
 /** A `Rebuild: <step>` job line as the dialog's short status: "Prepare application components…", or "Rebuild tracker…" for a plugin key. */
 function rebuildStepText(line) {
   if (!line) return '';
@@ -179,7 +188,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const autoclose = dialog.querySelector('[data-xrb-rebuild-autoclose]');
   const copyBlock = dialog.querySelector('.xrb-copy-block');
   const close = dialog.querySelector('[data-xrb-rebuild-close]');
-  let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false;
+  let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false, skipCloseRestart = false;
   let logReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
   const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => logReader(currentJob, output.textContent));
   let recovery = {};
@@ -200,7 +209,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   retry.addEventListener('click', () => { void recovery.retry?.(); });
   restart.addEventListener('click', () => { restartOnClose = false; dialog.close(); void recovery.restart?.(); });
   // Close, Escape and Autoclose all dismiss a rebuild that needs a restart; each one restarts immediately.
-  dialog.addEventListener('close', () => { if (!restartOnClose) return; restartOnClose = false; void recovery.restart?.(); });
+  // The close event arrives later: a close that asked for no restart is remembered until then, even if the dialog reopens.
+  dialog.addEventListener('close', () => { if (skipCloseRestart) { skipCloseRestart = false; return; } if (!restartOnClose) return; restartOnClose = false; void recovery.restart?.(); });
 
   autoclose.checked = storedAutoclose(storage);
   autoclose.addEventListener('change', () => saveAutoclose(storage, autoclose.checked));
@@ -244,14 +254,17 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       // A job that cannot stop says why on its disabled Cancel.
       if (job?.cancelBlocked && presentation.running) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
       cancel.textContent = 'Cancel';
-      if ((presentation.cancelled || (presentation.succeeded || restartOnClose) && autoclose.checked) && dialog.open) dialog.close();
+      // A Rebuild that needs a restart restarts by itself (never forcing; see followStartedJobInPlace), so autoclose does
+      // not close it into the forcing close-time restart.
+      if ((presentation.cancelled || presentation.succeeded && !restartOnClose && autoclose.checked) && dialog.open) dialog.close();
       return presentation;
     },
     show(job = null, error = '') {
       const presentation = this.render(job, error);
       if (!presentation.cancelled && !dialog.open) dialog.showModal();
     },
-    close() { if (dialog.open) dialog.close(); },
+    /** `restart: false` closes without the close-time restart (the caller restarts the panel itself). */
+    close({ restart = true } = {}) { if (!restart && dialog.open) skipCloseRestart = true; if (dialog.open) dialog.close(); },
     dispose() { disposeCopy();dialog.remove();controllers.delete(container); },
   };
   controllers.set(container, controller);
@@ -334,8 +347,8 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
         options.onComplete?.(job);
         if (job.cancelled || job.state === 'cancelled') toast({title: job.error || `${label} cancelled`, tone: 'info',
           message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
-        if (autoRestartsAfter(job)) {
-          progress.close();
+        if (autoRestartsAfter(job) || job.kind === 'host-rebuild' && job.state === 'done' && rebuildRestartsAfter(job, { panelOutdated: restartsOnClose(job) || await panelOutdated(safe) })) {
+          progress.close({ restart: false });
           // Never force: a running app or active panel work keeps the Restart and Close actions.
           const outcome = await (await import('./navigation.js')).restartPanelInPlace(safe, {force: false});
           if (outcome === 'busy') progress.show(job);

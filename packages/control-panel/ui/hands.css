@@ -1,5 +1,6 @@
 /* Hands owns only the viewer topology. Surfaces, fields, tabs and colors are shared. */
-.hands-page { min-height: 100dvh; display: flex; flex-direction: column; }
+/* .hands-page is the body: its border box already holds the status bar's bottom padding, so it is the window's height. */
+.hands-page { min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
 /* Hands stacks on narrow viewports; do not inherit the desktop Apps header minimum. */
 .hands-page > .xrb-app-bar { min-width: 0; }
 #hands-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w), var(--xrb-tool-sidebar-w, 340px)); flex: 1; min-height: 0; }
@@ -16,7 +17,7 @@
 .hands-number-row > .xrb-inline-icons { grid-column: 3; grid-row: 1; }
 .hands-number-row > .field-error { grid-column: 1 / -1; grid-row: 2; }
 /* Every tab's content starts the same distance below the tab bar. */
-#hands-adjustments-root, #hands-setup, #hands-post-panel, #hands-log-panel { padding-top: 0; }
+#hands-adjustments-root, #hands-setup, #hands-post-panel { padding-top: 0; }
 .hands-adjustment-tabs { flex: none; margin-bottom: 4px; } /* + the sidebar's 12px gap: 16px to the content, as in every tabbed card */
 /* Four tabs and the reset gear fit the narrow panel: compact tab gap, gear pushed to the end without a spacer gap. */
 .hands-adjustment-tabs { gap: 18px; }
@@ -83,7 +84,7 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
 @media (min-width: 1001px) {
   .hands-page { height: 100dvh; overflow: hidden; }
   /* The viewer fills the window; the side panel fits its active tab's content. */
-  #hands-workspace { padding-bottom: var(--xrb-workspace-inline); }
+  #hands-workspace { padding-bottom: var(--xrb-workspace-block-end); }
   /* The splitter fills the gap between the viewer and the side panel; drag it to resize. */
   #hands-workspace { grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-gap) var(--hands-panel-w, var(--xrb-tool-sidebar-w, 340px)); column-gap: 0; }
 }
@@ -97,16 +98,14 @@ button.hands-display-head, button.hands-display-head:hover:not(:disabled) { disp
   #hands-workspace { grid-template-columns: minmax(0, 1fr); }
   .hands-view-tools { gap: var(--xrb-space-field); }
 }
-/* Swatches end exactly at the content edge. Idle shows only the color circle; hover adds the shared 1px field
-   hover line with a 2px gap, like slider thumbs, drawn inside the swatch box so alignment never shifts. */
-.hands-number-row button.xrb-swatch { width: 24px; height: 24px; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; transform: none; }
+/* Swatches end exactly at the content edge. Like a dropdown, the field fill always rings the colour; hover adds the
+   shared 1px field hover line at the edge, drawn inside the swatch box so alignment never shifts. */
+.hands-number-row button.xrb-swatch { width: 24px; height: 24px; border: 3px solid var(--surface-2); background-clip: padding-box; box-shadow: none; transform: none; }
 .hands-number-row button.xrb-swatch[aria-pressed="true"] { box-shadow: none; }
 .hands-number-row button.xrb-swatch:hover:not(:disabled) { transform: none; outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
 .hands-number-row button.xrb-swatch:focus-visible { transform: none; outline: 2px solid var(--accent); outline-offset: -2px; }
-/* The Log tab fills its panel with the shared dark log area. */
-#hands-log-panel > .console { flex: 1; max-height: none; margin: 0; }
 /* The Setup grid row reuses the adjustment row layout; its swatch matches the Visual swatches. */
-#hands-setup .hands-number-row button.xrb-swatch, .hands-mesh-layer .hands-number-row button.xrb-swatch { width: 24px; height: 24px; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; transform: none; }
+#hands-setup .hands-number-row button.xrb-swatch, .hands-mesh-layer .hands-number-row button.xrb-swatch { width: 24px; height: 24px; border: 3px solid var(--surface-2); background-clip: padding-box; box-shadow: none; transform: none; }
 #hands-setup .hands-number-row button.xrb-swatch:hover:not(:disabled), .hands-mesh-layer .hands-number-row button.xrb-swatch:hover:not(:disabled) { outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
 #hands-setup .hands-number-row button.xrb-swatch:focus-visible, .hands-mesh-layer .hands-number-row button.xrb-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* Object position: X, Y and Z side by side, each with its axis letter. */

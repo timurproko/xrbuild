@@ -26,8 +26,9 @@ async function until(evaluate: (expression: string) => Promise<any>, expression:
   for(let i=0;i<160;i++){if(await evaluate(expression))return;await sleep(50);}assert.fail(expression);
 }
 const frameReady=`!document.querySelector('[data-page-pending]')&&(document.body?.dataset.case==='main' ? document.querySelector('#design-main')?.dataset.fixtureReady==='true' : document.querySelector('#preview')?.contentDocument?.documentElement?.dataset.fixtureReady==='true')`;
-// Read-only shell requests: navigation discovery, the running app, and the status bar's Restart/Rebuild/Update polling.
-const SHELL_READS=['GET /api/navigation','GET /api/update/available','GET /api/run/state','GET /api/panel','GET /api/host'];
+// Read-only shell requests: navigation discovery, the running app, the status bar's Restart/Rebuild/Update polling and
+// the console's jobs, run log, activity history and live events.
+const SHELL_READS=['GET /api/navigation','GET /api/update/available','GET /api/run/state','GET /api/panel','GET /api/host','GET /api/jobs','GET /api/run','GET /api/activity','GET /api/events'];
 const palette=`(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(['--bg','--surface','--surface-2','--fg','--muted','--line','--accent','--test','--ok','--warn','--rebuild','--err','--scrim','--on-accent','--log-bg','--xrb-glyph-filter','--xrb-glyph-detail-filter','--c-blue','color-scheme'].map(key=>[key,s.getPropertyValue(key).trim()]));})()`;
 
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
@@ -281,10 +282,12 @@ test('Design system offers dependency cases with a clean dimmed background and s
       if(route==='/api/host/setup')return new Response(JSON.stringify({canBuild:true}),{status:200});
       return new Response(JSON.stringify({error:'Synthetic maintenance refusal'}),{status:409});
     }`);
-    await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
+    // The maintenance items show (and run) only while needed.
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
     await until(evaluate,`document.querySelector('[data-xrb-restart-dialog]')?.open&&document.querySelector('[data-xrb-restart-title]').textContent==='Restart failed'`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-message]').textContent`),'Synthetic maintenance refusal');
-    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
+    // Rebuild can be clicked while it is needed.
+    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
     await until(evaluate,`document.querySelector('body > [data-xrb-rebuild-dialog]')?.open&&document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-title]').textContent==='Rebuild failed'`);
     assert.deepEqual(await evaluate(`window.__maintenanceCalls.filter(([route,method])=>!(method==='GET'&&['/api/panel','/api/host','/api/update/available','/api/navigation','/api/run/state'].includes(route)))`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery status bar uses the shared explicit maintenance flow');
     assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-setup]').open`),true,'preview remains isolated from shell maintenance');

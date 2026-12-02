@@ -1,4 +1,4 @@
-import { handsLog, clearHandsLog } from './hands-log.js';
+import { handsActivity } from './hands-activity.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
@@ -8,26 +8,22 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   const root = document.getElementById('hands-session-actions') ?? document.createElement('div');
   root.id = 'hands-session-actions'; root.className = 'hands-session-actions'; root.hidden = false;
   // Adopt the page's Start and status (shown disabled before this loads) so nothing appears or disappears.
-  const button = document.getElementById('hands-start-stop') ?? document.createElement('button'), state = document.getElementById('hands-live-state') ?? document.createElement('span'), diagnostic = document.getElementById('hands-log') ?? document.createElement('small');
-  diagnostic.id ||= 'hands-live-diagnostic'; diagnostic.hidden = true;
+  const button = document.getElementById('hands-start-stop') ?? document.createElement('button'), state = document.getElementById('hands-live-state') ?? document.createElement('span');
   button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'xrb-run-button'; state.id = 'hands-live-state'; state.className = 'xrb-run-status'; state.setAttribute('role', 'status');
-  // Start/Stop and its status form the header's run control; diagnostics stay beside the provider.
+  // Start/Stop and its status form the header's run control.
   const pause = document.getElementById('hands-pause') ?? document.createElement('button'); pause.type = 'button'; pause.id = 'hands-pause'; pause.dataset.runPause = '';
   root.replaceChildren(button, pause, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
-  if (!diagnostic.isConnected) (provider.closest('label') ?? provider).before(diagnostic);
-  // Diagnostics and reasons become timestamped lines in the Log tab (newest last, bounded), never repeated back to back.
-  // Diagnostics and reasons become rows in the Log tab through the shared Hands log.
-  const append = (text, options = {}) => handsLog(text, { ...options, target: diagnostic });
-  const logEvent = text => append(text);
-  const log = (text, level = 'warn') => append(text, { source: 'session', level });
-  document.getElementById('hands-log-clear')?.addEventListener('click', () => clearHandsLog(diagnostic));
+  // The session's start, running provider, diagnostics and stop reasons are recorded by the panel for the console's
+  // Logs (source Hands). Only what this page alone learns is sent from here: another page owning acquisition, or
+  // cleanup that is still pending.
+  const log = (text, level = 'warn') => handsActivity(text, { subject: 'Session', level });
   // Start and Stop share one width, the size of Reset, so the toolbar never shifts between them.
   const lockWidth = () => { if (!button.isConnected || button.style.minWidth) return; const current = button.textContent; let widest = 0;
     for (const label of ['Start', 'Stop']) { setRunButtonLabel(button, label); widest = Math.max(widest, button.getBoundingClientRect().width); }
     widest = Math.max(widest, document.getElementById('hands-view-reset')?.getBoundingClientRect().width ?? 0);
     setRunButtonLabel(button, current); if (widest) button.style.minWidth = `${widest}px`; };
   provider.title = 'Provider changes are saved for the next Start or app launch; the active session is not switched.';
-  let status = { phase: 'not-started' }, data = null, supported = true, starting = false, stopping = false, closed = false, polling = false, generation = 0, lastDiagnostic = '', blockedReason = '';
+  let status = { phase: 'not-started' }, data = null, supported = true, starting = false, stopping = false, closed = false, polling = false, generation = 0, blockedReason = '';
   const rates = document.getElementById('hands-tracking-fps');
   // Synthetic hands' clip: shown only for that provider, remembered per browser; a change restarts a running session.
   const animation = document.getElementById('hands-animation') ?? document.createElement('select'), animationField = document.getElementById('hands-animation-field');
@@ -38,10 +34,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     lockWidth();
     const active = session.active || starting, phase = status.phase;
     document.body.dataset.handsSession = active ? 'live' : '';
-    lastDiagnostic = status.diagnostic || lastDiagnostic;
-    logLifecycle(phase);
-    const failing = ['failed', 'occupied', 'cleanup'].includes(status.phase) && status.reason;
-    log(failing ? status.reason : lastDiagnostic, status.phase === 'failed' ? 'err' : 'warn');
+    if (['occupied', 'cleanup'].includes(phase) && status.reason) log(status.reason);
     const source = data?.providers?.find(p => key(p) === provider.value);
     const unavailable = !supported ? 'Standalone Hands currently supports Windows x64 only.' : !view?.profile ? 'Wait for the shared SDK view and valid profile.' : !source ? 'Choose an available skeleton provider.' : source.transport !== 'native' ? 'WebXR requires its explicit app XR session.' : !source.available ? source.reason : '';
     const cleanupPending = session.blocked || status.cleanupPending;
@@ -73,17 +66,6 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     const setup = document.querySelector('.hands-adjustment-tabs [data-tab="setup"]');
     toast({ id: 'hands-start-blocked', title: "Hands can't start", message: blockedReason, tone: 'warn', timeoutMs: 0,
       actions: setup ? [{ label: 'Open Setup', onClick: () => setup.click() }] : [] });
-  }
-  // Provider lifecycle in the Log: one line per start, start confirmation and stop, not per running/no-hands flip.
-  const LIVE = ['waiting', 'running', 'no-hands', 'rejected', 'stalled', 'paused'];
-  let lastPhase = 'not-started';
-  function logLifecycle(phase) {
-    if (phase === lastPhase) return;
-    const name = status.source?.label ?? provider.selectedOptions?.[0]?.textContent ?? 'Provider', was = lastPhase; lastPhase = phase;
-    if (phase === 'starting') logEvent(`Starting ${name}…`);
-    else if (LIVE.includes(phase) && !LIVE.includes(was)) logEvent(`${name} started`);
-    else if (phase === 'stopping') logEvent(`Stopping ${name}…`);
-    else if (['stopped', 'not-started'].includes(phase) && (LIVE.includes(was) || was === 'stopping' || was === 'starting')) logEvent(`${name} stopped`);
   }
   function update(next) { status = next.phase === 'retired' ? { ...next, phase: next.reason ? 'failed' : 'stopping' } : next; render(); }
   const unsubscribe = session.subscribeLifecycle(update);

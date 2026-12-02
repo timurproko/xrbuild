@@ -117,20 +117,58 @@ export function installOverlayScrollbars(doc = document) {
     }
     for (const element of candidates) if (element && !regions.has(element)) {regions.set(element,[]);resize.observe(element);}
   }
+  const SIDE_PANELS = '.xrb-workspace-sidebar, .debug-panel, .hands-panel';
   function viewport(element, isPage) {
+    // Bars of the page and of anything on it end above the bottom chrome (the status bar and an open console), which
+    // float over the page; only the chrome's own scrollers draw inside it.
+    const onPage = isPage || !element.closest('.xrb-status-bar, .xrb-console');
+    const chrome = onPage ? [...doc.querySelectorAll('.xrb-status-bar, .xrb-console:not([hidden])')].map(e=>e.getBoundingClientRect().top).filter(top=>top>0) : [];
     const box = isPage ? {left:0,top:0,right:win.innerWidth,bottom:win.innerHeight} : element.getBoundingClientRect();
     const result = {left:box.left,top:box.top,right:box.right,bottom:box.bottom};
-    if (!isPage) {
+    let endGap = 0;
+    if (isPage) {
+      // The page's bar starts where the content starts: below the sticky header and the page's top padding, level
+      // with the top of the side panels' cards.
+      const header = doc.querySelector('.xrb-app-bar, .top');
+      if (header && win.getComputedStyle(header).position !== 'static') {
+        const start = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--xrb-workspace-block-start')) || 0;
+        result.top = Math.max(result.top, header.getBoundingClientRect().bottom + start);
+        // ...and ends as far above the bottom chrome as it starts below the header.
+        endGap = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--xrb-workspace-block-end')) || 0;
+      }
+    } else {
       result.left += element.clientLeft;result.top += element.clientTop;
       result.right = result.left + element.clientWidth;result.bottom = result.top + element.clientHeight;
+      // A console tab's bar keeps the tab's own top and bottom padding as its inset, like the page's bar.
+      if (element.matches('.xrb-console [role="tabpanel"]')) {
+        const style = win.getComputedStyle(element);
+        result.top += parseFloat(style.paddingTop) || 0;result.bottom -= parseFloat(style.paddingBottom) || 0;
+      }
+      // Anything scrolled under the sticky header draws its bar behind the header, not over it.
+      const header = doc.querySelector('.xrb-app-bar, .top');
+      if (header && !header.contains(element) && win.getComputedStyle(header).position !== 'static') chrome.push(-header.getBoundingClientRect().bottom);
+      // A sidebar or side panel's scroller keeps its bar inside its content area; it never runs beside the panel's
+      // tab header.
+      const panel = element.closest(SIDE_PANELS);
+      // Its content area runs from the panel's tab header (or the card's top edge when it has none) to the card's
+      // bottom edge; the bar keeps 16px from that area's top and bottom, as the console's does below its tab line.
+      let area = null;
+      if (panel && panel !== element) {
+        const card = panel.getBoundingClientRect(),own = element.getBoundingClientRect();
+        const heads = [...panel.querySelectorAll('[role="tablist"], .nav-tabs, .xrb-workspace-sidebar-heading')].filter(h=>!element.contains(h)&&h.getBoundingClientRect().bottom<=own.top+1);
+        area = {top:(heads.length ? Math.max(...heads.map(h=>h.getBoundingClientRect().bottom)) : card.top + panel.clientTop) + 16,bottom:card.bottom - panel.clientTop - 16};
+      }
       for (let parent = element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
         const style = win.getComputedStyle(parent),clip = parent.getBoundingClientRect();
         if (style.overflowX !== 'visible') {result.left = Math.max(result.left,clip.left);result.right = Math.min(result.right,clip.right);}
         if (style.overflowY !== 'visible') {result.top = Math.max(result.top,clip.top);result.bottom = Math.min(result.bottom,clip.bottom);}
       }
+      if (area) {result.top = area.top;result.bottom = area.bottom;}
     }
     result.left = Math.max(0,result.left);result.top = Math.max(0,result.top);
-    result.right = Math.min(win.innerWidth,result.right);result.bottom = Math.min(win.innerHeight,result.bottom);
+    const tops = chrome.filter(v=>v<0).map(v=>-v),bottoms = chrome.filter(v=>v>0);
+    result.top = Math.max(result.top,...tops);
+    result.right = Math.min(win.innerWidth,result.right);result.bottom = Math.min(win.innerHeight,result.bottom,...bottoms) - endGap;
     return result;
   }
   function update() {

@@ -111,7 +111,8 @@ test('a paused run holds the debug cards still and resume shows the newest value
   stop(); client.close();
   const [board,app]=await Promise.all([fs.readFile(path.resolve(import.meta.dirname,'../../../embedded/plugins/debug/browser/board.mjs'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8')]);
   assert.match(board,/client\.setPaused\(!!live\?\.paused\);/);
-  assert.match(app,/debugView\.client\?\.setPaused\?\.\(!!r\?\.paused\);/);
+  // The console's Debug tab (every page) holds the running app's widgets while it is paused.
+  assert.match(await fs.readFile(new URL('../ui/console-debug.js',import.meta.url),'utf8'),/view\.client\?\.setPaused\?\.\(!!run\?\.paused\);/);
 });
 
 test('Synthetic hands offer an animation choice that travels with Start',async()=>{

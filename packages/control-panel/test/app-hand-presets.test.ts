@@ -105,7 +105,8 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
 
 test('Settings shows Hands only for hand input, with the preset readiness beside its choice', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
-  assert.match(app, /const usesHands = appInputs\(m\)\.includes\('hand'\);/);
+  assert.match(app, /const usesHands = appInputs\(m\)\.includes\('hand'\) && !packagedHeadset;/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group');
+  assert.match(app, /const packagedHeadset = headset && !!m\?\.platform;/);
   assert.match(app, /const handsField = usesHands \?/);
   assert.match(app, /after: presetId \? presetStatusHtml\(presetId\) : ''/);
   assert.match(app, /\/api\/hands\/postprocessing\?presetId=\$\{encodeURIComponent\(id\)\}/);
@@ -116,8 +117,10 @@ test('the preset badge follows the live mesh state and the log names the tracker
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
   for (const label of ['Preparing', 'Starting', 'Running', 'Failed', 'Prerequisite', 'Ready']) assert.match(app, new RegExp(`label: \`?'?${label}`));
   assert.match(app, /setInterval\(\(\) => \{\r?\n  if \(document\.hidden\) return;\r?\n  for \(const badge of document\.querySelectorAll\('\[data-hands-preset-status\]'\)\)/);
-  assert.match(app, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands' \};/);
-  assert.match(app, /label\.textContent = logSourceLabel\(source\);/);
+  const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
+  assert.match(consoleSource, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands', hands: 'Hands' \};/);
+  assert.match(consoleSource, /e\.source = isHandsSource\(e\.src\) \? 'hands'/, 'hand plugin lines and their debug output are the one Hands source');
+  assert.match(consoleSource, /const debugSourceLabel = \(source\) => `\$\{logSourceLabel\(source\.replace\(\/ debug\$\/, ''\)\)\} debug`;/);
 });
 
 test('the Hands gear in an app Settings opens the preset Transform and Display adjustments in a dialog', async () => {
@@ -136,7 +139,8 @@ test('the Hands dialog adds the Mesh tab, and clearing the log is instant', asyn
   assert.match(app, /mesh = mountHandsPostprocessing\(panel\.firstElementChild,/);
   assert.match(app, /textContent: 'Mesh'/);
   // Log clear: the list empties before the server answers, and comes back only if the request fails.
-  assert.match(app, /state\.runLog = \[\];\r?\n  renderRunLog\(\);\r?\n  try \{ await api\('POST', '\/api\/run\/clear-log'\); \}/);
+  const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
+  assert.match(consoleSource, /runLines = \[\]; activity = \[\]; cleared = Date\.now\(\);[^\n]*\r?\n    renderLogs\(\);\r?\n    try \{ await Promise\.all\(\[post\('\/api\/run\/clear-log'\), post\('\/api\/activity\/clear'\)\]\); \}/);
   const system = await fs.readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
   assert.match(system, /button\.xrb-dialog-close\.xrb-dialog-close-corner \{ margin: -7px -6px -7px auto; align-self: center; \}/);
 });

@@ -3,8 +3,11 @@
 // selection and handlers; only their position changes. Keyboard arrows follow the visible order.
 
 const STORAGE_PREFIX = 'xrb.tabOrder.';
-/** A strip's identity: the same strip on every project (Run/Publish/Build) shares one order. */
-const stripKey = (list) => `${location.pathname}|${list.dataset.xrbTabsOrder ?? list.getAttribute('aria-label') ?? list.id ?? ''}`;
+/**
+ * A strip's identity: the same strip on every project (Run/Publish/Build) shares one order. A strip marked
+ * `data-xrb-tabs-order-shared` (the console on every page) keeps one order for all pages.
+ */
+const stripKey = (list) => `${list.hasAttribute('data-xrb-tabs-order-shared') ? '*' : location.pathname}|${list.dataset.xrbTabsOrder ?? list.getAttribute('aria-label') ?? list.id ?? ''}`;
 /** A tab's stable identity within its strip. */
 const tabKey = (tab) => tab.dataset.surface ?? tab.dataset.view ?? tab.dataset.tab ?? (tab.id || tab.getAttribute('aria-controls') || tab.textContent.trim());
 const tabsOf = (list) => Array.from(list.children).filter((child) => child.getAttribute?.('role') === 'tab');

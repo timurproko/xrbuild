@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
-import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation,restartsOnClose} from '../ui/rebuild-dialog.js';
+import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation,restartsOnClose,rebuildRestartsAfter} from '../ui/rebuild-dialog.js';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
@@ -51,7 +51,7 @@ test('the passive update hint and local eligibility remain read-only until the e
   assert.doesNotMatch(index,/id="update-chip"/);
   assert.match(app,/renderRemoteUpdate\(\$\('#panel-menu'\), state\.remoteUpdates/);
   assert.match(app,/api\('GET', '\/api\/update\/available'\)/);
-  assert.match(app,/mountStatusBar\(document, \{ origin: location\.origin, actions: \{ restart: \(\) => restartPanel\(\), rebuild: \(\) => rebuildHost\(\), update: \(\) => updateBoth\(\) \} \}\)/,'the status bar runs the explicit actions');
+  assert.match(app,/mountStatusBar\(document, \{ origin: location\.origin, actions: \{ restart: \(\) => restartPanel\(\), rebuild: \(\) => rebuildHost\(\), update: \(\) => updateBoth\(\) \},\r?\n  console: \{ jobs: state\.jobs, events: false \} \}\)/,'the status bar runs the explicit actions');
   assert.match(app,/api\('GET', '\/api\/update'\)/);
   assert.doesNotMatch(app,/api\('POST', '\/api\/update'\)/,'only the explicit menu action starts an update');
   const [dialog,setup]=await Promise.all(['rebuild-dialog.js','desktop-setup.js'].map(file=>fs.readFile(path.join(ui,file),'utf8')));
@@ -82,7 +82,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(component,/data-xrb-rebuild-close>Close/);
   assert.match(component,/iconSvg\('check-circle'\)/);assert.match(component,/iconSvg\('error-circle'\)/);
-  assert.match(component,/\(presentation\.cancelled \|\| \(presentation\.succeeded \|\| restartOnClose\) && autoclose\.checked\) && dialog\.open/);
+  assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
@@ -118,6 +118,12 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.equal(restartsOnClose({kind:'desktop-setup',state:'done',result:{restartRequired:true}}),false,'a Windows restart is never a panel restart');
   assert.equal(restartsOnClose(null),false);
   const source = await fs.readFile(new URL('../ui/rebuild-dialog.js', import.meta.url), 'utf8');
-  assert.match(source, /addEventListener\('close', \(\) => \{ if \(!restartOnClose\) return; restartOnClose = false; void recovery\.restart\?\.\(\); \}\)/);
-  assert.match(source, /\(presentation\.succeeded \|\| restartOnClose\) && autoclose\.checked/);
+  assert.match(source, /addEventListener\('close', \(\) => \{ if \(skipCloseRestart\) \{ skipCloseRestart = false; return; \} if \(!restartOnClose\) return; restartOnClose = false; void recovery\.restart\?\.\(\); \}\)/);
+  // A successful Rebuild that needs a restart restarts by itself without forcing; autoclose never forces it.
+  assert.match(source, /presentation\.succeeded && !restartOnClose && autoclose\.checked/);
+  assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{restart:true}}),true);
+  assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}},{panelOutdated:true}),true,'changed panel code needs a restart too');
+  assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}}),false,'no restart when none is needed');
+  assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'failed',result:{restart:true}},{panelOutdated:true}),false,'failures never restart');
+  assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ Never force/);
 });

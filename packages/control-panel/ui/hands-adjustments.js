@@ -17,7 +17,8 @@ export function setSkeletonOptionsEnabled(root, enabled) {
   group.toggleAttribute('inert', !enabled);
   group.classList.toggle('is-disabled', !enabled);
 }
-const rememberedTab = () => { try { return localStorage.getItem(HANDS_TAB_KEY) ?? ''; } catch { return ''; } };
+// The Log tab moved to the console's Logs: a remembered 'log' is forgotten, so the page opens on its first tab.
+const rememberedTab = () => { try { const saved = localStorage.getItem(HANDS_TAB_KEY) ?? ''; if (saved === 'log') { localStorage.removeItem(HANDS_TAB_KEY); return ''; } return saved; } catch { return ''; } };
 const rememberTab = section => { try { localStorage.setItem(HANDS_TAB_KEY, section); } catch { /* Storage may be blocked; the tab still works. */ } };
 /** Root-scoped editor. Only finished values enter the serialized revision-safe save path. */
 export function mountHandAdjustments(root, { load, apply, serialize = operation => operation(), setup = null }) {
@@ -51,7 +52,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
   } else for (const item of tabs.querySelectorAll('[data-tab]')) { item.id = `${prefix}-tab-${item.dataset.tab}`; item.setAttribute('aria-controls', `${prefix}-panel-${item.dataset.tab}`); }
   if (setup) { setup.id ||= `${prefix}-panel-setup`; setup.setAttribute('role', 'tabpanel'); setup.setAttribute('aria-labelledby', `${prefix}-tab-setup`); tabs.querySelector('[data-tab="setup"]').setAttribute('aria-controls', setup.id); root.hidden = true; }
   if (!adopted) (setup ?? root).before(tabs);
-  // Further page panels (such as Log) live beside Setup and switch with their tab.
+  // Further page panels (such as Mesh) live beside Setup and switch with their tab.
   const pagePanels = adopted ? [...tabs.parentElement.querySelectorAll(':scope > [data-tab-panel]')] : [];
   root.innerHTML = `<form class="xrb-stack hands-adjustment-sections" aria-label="Hand adjustments">
     <section class="xrb-sidebar-section" role="tabpanel" id="${prefix}-panel-geometry" aria-labelledby="${prefix}-tab-geometry"${setup ? ' hidden' : ''}>
