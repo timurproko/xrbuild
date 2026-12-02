@@ -55,7 +55,7 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .run-dot:is(.launching, .stopping) { animation: blink 1.4s ease-in-out infinite; }
 .run-dot.launching { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* the header run status colours: starting yellow, */
 .run-dot.running { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }  /* running green, */
-.run-dot.stopping { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }  /* stopping red, */
+.run-dot.stopping { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* stopping yellow, */
 .run-dot.paused { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }  /* paused steady yellow */
 /* A plugin with a badge (not compiled, invalid) carries the same corner bulb in its badge colour, steady. */
 .run-dot.plugin-issue { animation: none; }
@@ -253,6 +253,9 @@ dialog.ask .log { max-height: 200px; }
 .nav-tabs.xrb-section-label { flex: none; }
 #projects h2, #plugin-nav h2, #settings-nav h2 { top: 0; }
 #projects .sec-head, #plugin-nav .sec-head, #settings-nav .sec-head { margin: 0; padding: 0 2px 8px; }
+/* A pinned section heading fades into the list scrolling under it over its last 8px instead of cutting it off; the fade
+   matches the card, so it is invisible while the heading is not pinned. */
+.xrb-workspace-sidebar-content .sec-head { background: linear-gradient(to bottom, var(--surface) calc(100% - 8px), transparent); }
 /* List items stand out inside the card sidebars. */
 .xrb-workspace-sidebar .proj:not(.selected) { background: var(--surface-2); }
 /* Settings: the All row sits above the Core / Custom sections with the same gap as between sections. */
@@ -292,8 +295,6 @@ dialog.ask .log { max-height: 200px; }
 #projects .nav-list > h2 { margin: 16px 0 0; padding: 0 2px 8px; }
 
 /* Projects | Archive tabs use the shared compact design-system tab component. */
-/* Keep header geometry fixed when a clear action is unavailable. */
-#log-clear[hidden], #jobs-clear[hidden] { display: grid !important; visibility: hidden; pointer-events: none; }
 .add-section-edit .sec-input { height: 35px; }
 .sec-input:focus-visible { outline: none; }
 
@@ -315,21 +316,6 @@ dialog.ask .log { max-height: 200px; }
 .studio-msg button { margin-top: 4px; }
 /* Status of each action (built …, last …) on the card's right edge */
 .actions .act .row > .state { margin-left: auto; }
-/* Log filters: icon + count per kind; off = dimmed */
-#activity-log, #activity-jobs { min-width: 0; }
-.log-debug { display: inline-flex; gap: 4px; max-width: 150px; overflow-x: auto; }
-.log-debug .log-filter { flex: none; }
-.log-clear { margin-left: auto; }
-.log-clear[aria-disabled="true"] { opacity: .4; cursor: default; pointer-events: none; }
-/* The log keeps one height, empty or full, so the page does not jump as entries come and go. */
-/* The Activity card fits its content; it grows at most to the window's bottom gap (--activity-fill, measured in app.js), then scrolls inside. */
-.console { height: auto; max-height: var(--activity-fill, 460px); box-sizing: border-box; }
-/* Empty, the log and jobs show one compact note like the Running card's; they take their full height with content
-   (the last card on the page, so nothing below moves). */
-#log-empty { box-sizing: border-box; justify-content: center; }
-/* The Activity card keeps its footprint when jobs replace the log, including during refresh. */
-#jobs { height: auto; max-height: var(--activity-fill, 460px); overflow-y: auto; overscroll-behavior: contain; }
-#jobs:has(> .empty-note:only-child) { height: auto; }
 /* Start / Stop of the selected app in the top bar on every tab */
 /* fps / Hz uses the shared design-system stats dock. */
 .run-dock { display: contents; }
@@ -358,29 +344,14 @@ dialog.ask .log { max-height: 200px; }
 .publication-result > a { display: block; min-width: 0; overflow: hidden; color: var(--accent); font-family: var(--font-mono); font-size: .8rem; font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 
-/* Persistent app Debug card with profile selection at the header's right edge. */
-.run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
 /* The Settings card shares the Plugins card header: a full-width divider under the title. */
 /* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
 .component-settings-card > .settings-owner-heading { margin-bottom: 4px; }
-/* Debug, as an Activity tab: its widgets stack like the card's other panels; its profile controls sit in the tab toolbar. */
-#activity-debug, #run-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-#run-debug:empty { display: none; }
-#activity-debug .empty-note { margin: 0; }
-/* The switch's edge lines up 19px from the card edge, like the other card header controls. */
-#activity-debug-actions { display: inline-flex; align-items: center; margin-inline-end: 8px; }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
-.card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 .component-settings-card[data-collapsed] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 .component-settings-card[data-collapsed] > .settings-owner-heading { border-bottom-color: transparent; margin-bottom: -16px; }
-@media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
 .run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
-#run-debug-profile { display: flex; align-items: center; min-width: 0; max-width: 100%; margin-left: auto; }
-.run-debug-controls { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
-.run-debug-controls > .xrb-switch { flex: none; }
-.run-debug-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: .8rem; color: var(--muted); }
-.run-debug-choice .dropdown { min-width: 0; max-width: 100%; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
    the box, so nothing shifts), centred on a row as tall as a dropdown beside it. */
@@ -388,8 +359,8 @@ dialog.ask .log { max-height: 200px; }
 .field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: 14px; min-width: 0; }
 .field-with-status > .dropdown { min-width: 0; }
 .component-color-row { display: flex; align-items: center; gap: 12px; min-height: 36px; }
-.component-color-row button.xrb-swatch.component-color { width: 24px; height: 24px; border: 3px solid transparent; background-clip: padding-box; box-shadow: none; transform: none; }
-/* Hover like a dropdown: its hover fill (surface-2) around the colour and the same hover line at the edge. */
+.component-color-row button.xrb-swatch.component-color { width: 24px; height: 24px; border: 3px solid var(--surface-2); background-clip: padding-box; box-shadow: none; transform: none; }
+/* Like a dropdown: its fill (surface-2) always around the colour, and on hover the same hover line at the edge. */
 .component-color-row button.xrb-swatch.component-color:hover:not(:disabled) { transform: none; border-color: var(--surface-2); outline: 1px solid var(--field-hover-line); outline-offset: -1px; }
 .component-color-row button.xrb-swatch.component-color:focus-visible { transform: none; outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -425,6 +396,5 @@ dialog.ask .log { max-height: 200px; }
 .hands-adjust-dialog .hands-adjust-body.is-loading .hands-adjust-spinner { display: block; }
 .hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
 .hands-adjust-dialog [data-mesh-layers], .hands-adjust-dialog [data-mesh-layer-remove] { display: none !important; }
-
-/* Tabs to content: 16px in every tabbed card (the card's 12px gap + 4px), as under Run/Publish/Build. */
-#log-card > .xrb-tab-toolbar { margin-bottom: 4px; }
+/* The app's in-app Debug overlay switch: a Settings field like the others, the switch under its title at the column start. */
+.settings-debug-switch { display: flex; align-items: center; justify-content: flex-start; min-height: 36px; }

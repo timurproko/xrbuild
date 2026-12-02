@@ -15,9 +15,6 @@
 <body class="hands-page" data-page-shell-pending>
   <header class="xrb-app-bar xrb-app-bar--wrap">
     <h1 class="xrb-brand">XR Build <button id="hands-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
-    <span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>Restart</span>
-    <span id="host-chip" class="chip" data-maintenance="rebuild" hidden>Rebuild</span>
-    <span id="update-chip" class="chip update" data-maintenance="update" hidden>Update</span>
     <!-- Present and disabled from the first paint; live controls adopt it once loaded. -->
     <div class="hands-header-run xrb-run-control"><div id="hands-session-actions" class="hands-session-actions"><button type="button" id="hands-start-stop" class="xrb-run-button" aria-label="Start" data-tooltip="Start" disabled><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor"/></svg><span class="xrb-visually-hidden">Start</span></button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled></button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready</span></div></div>
     <span class="spacer"></span>
@@ -57,8 +54,6 @@
         <button type="button" class="xrb-tab" role="tab" data-tab="geometry" aria-selected="false" tabindex="-1">Transform</button>
         <button type="button" class="xrb-tab" role="tab" data-tab="appearance" aria-selected="false" tabindex="-1">Display</button>
         <button type="button" class="xrb-tab" role="tab" data-tab="post" aria-selected="false" tabindex="-1">Mesh</button>
-        <button type="button" class="xrb-tab" role="tab" data-tab="log" aria-selected="false" tabindex="-1">Log</button>
-        <span class="hands-tab-action xrb-tab-action" data-tab-action="log" hidden><button type="button" class="xrb-icon-button" id="hands-log-clear" aria-label="Clear log" data-app-icon="close" data-no-tooltip></button></span>
       </div>
       <div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source">
         <form id="hands-form" class="xrb-stack">
@@ -75,10 +70,6 @@
         <div id="hands-post-empty" class="empty-note">No plugins installed.</div>
         <div id="hands-correction-root" hidden></div>
         <div id="hands-postprocessing-root" hidden></div>
-      </div>
-      <div id="hands-log-panel" class="xrb-sidebar-content xrb-stack" data-tab-panel="log" hidden>
-        <div id="hands-log-empty" class="empty-note">No log entries yet.</div>
-        <div id="hands-log" class="console" role="log" aria-live="off" aria-label="Hands log" hidden></div>
       </div>
       <div id="hands-adjustments-root" class="xrb-sidebar-content xrb-stack" hidden></div>
     </section>

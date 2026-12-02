@@ -26,6 +26,9 @@ async function until(evaluate: (expression: string) => Promise<any>, expression:
   for(let i=0;i<160;i++){if(await evaluate(expression))return;await sleep(50);}assert.fail(expression);
 }
 const frameReady=`!document.querySelector('[data-page-pending]')&&(document.body?.dataset.case==='main' ? document.querySelector('#design-main')?.dataset.fixtureReady==='true' : document.querySelector('#preview')?.contentDocument?.documentElement?.dataset.fixtureReady==='true')`;
+// Read-only shell requests: navigation discovery, the running app, the status bar's Restart/Rebuild/Update polling and
+// the console's jobs, run log, activity history and live events.
+const SHELL_READS=['GET /api/navigation','GET /api/update/available','GET /api/run/state','GET /api/panel','GET /api/host','GET /api/jobs','GET /api/run','GET /api/activity','GET /api/events'];
 const palette=`(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(['--bg','--surface','--surface-2','--fg','--muted','--line','--accent','--test','--ok','--warn','--rebuild','--err','--scrim','--on-accent','--log-bg','--xrb-glyph-filter','--xrb-glyph-detail-filter','--c-blue','color-scheme'].map(key=>[key,s.getPropertyValue(key).trim()]));})()`;
 
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
@@ -86,8 +89,9 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     })()`);
     await until(evaluate,`!!document.querySelector('#discovery-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').nextElementSibling.getAttribute('role')`),'separator');
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'update');
+    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','the Dev entry ends the menu: no separator or maintenance entries follow');
+    assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['restart','rebuild','update'],'maintenance lives in the status bar');
     await evaluate(`window.__disposeTool()`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').children.length`),0);
     await evaluate(`(async()=>{
@@ -97,10 +101,11 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.__disposeTool=mountToolNavigation(button,document.querySelector('#discovery-menu'),{origin:location.origin,tools:[],current:'projects'});
       window.fetch=original;
     })()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration','restart','rebuild','update']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['restart','rebuild','update'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
-  assert.deepEqual(f.apiRequests.filter(request=>!['GET /api/navigation','GET /api/update/available','GET /api/run/state'].includes(request)),[]);
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
@@ -108,21 +113,19 @@ test('separate-origin gallery maintenance follows panel links rather than sendin
   const f=await fixture(t,true),other='http://127.0.0.1:59999';
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design?xrbuildPanel=${encodeURIComponent(other)}`,frameReady);
-    await evaluate(`window.__maintenanceLinks=[];window.__maintenanceRequests=[];
+    await evaluate(`window.__maintenanceRequests=[];
       window.fetch=async(...args)=>{window.__maintenanceRequests.push(String(args[0]));throw new Error('No external request authorized');};
-      document.addEventListener('click',event=>{
-        const item=event.target.closest('[data-navigation]');
-        if(['restart','rebuild','update'].includes(item?.dataset.navigation)){
-          event.preventDefault();window.__maintenanceLinks.push(item.href);
-        }
-      },{capture:true});
-      document.querySelector('#panel-restart').click();document.querySelector('#host-rebuild').click();document.querySelector('#panel-update').click();`);
+      document.querySelector('#panel-menu-button').click();`);
     await sleep(100);
-    assert.deepEqual(await evaluate(`window.__maintenanceLinks`),[`${other}/?maintenance=restart`,`${other}/?maintenance=rebuild`,`${other}/?maintenance=update`]);
+    // A separate-origin gallery never mounts the panel's status bar (it would have to poll or post across origins), and
+    // the menu holds no maintenance entries: Restart, Rebuild and Update are reached on the panel itself.
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-status-bar')||document.body.classList.contains('xrb-has-status-bar')`),false);
+    assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-restart,#host-rebuild,#panel-update')`),false);
+    assert.ok(await evaluate(`[...document.querySelectorAll('#panel-menu [data-navigation]')].every(item=>item.href.startsWith(${JSON.stringify(other+'/')}))`),'menu links point at the panel origin');
     assert.deepEqual(await evaluate(`window.__maintenanceRequests`),[]);
     assert.equal(await evaluate(`!!document.querySelector('body > [data-xrb-restart-dialog],body > [data-xrb-rebuild-dialog]')`),false);
   });
-  assert.deepEqual(f.apiRequests.filter(request=>!['GET /api/navigation','GET /api/update/available','GET /api/run/state'].includes(request)),[]);
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
@@ -170,7 +173,7 @@ test('Design Main collects shared primitives with interactive local-only example
     assert.equal(await evaluate(`fetch('/api/navigation').then(response=>response.ok)`),true,'inline Main never replaces shell networking with a mock');
     assert.equal(await evaluate(`document.querySelector('#design-main [data-xrb-rebuild-title]').id===document.querySelector('#design-main [data-xrb-rebuild-dialog]').getAttribute('aria-labelledby')`),true,'mock progress has correctly scoped shared-dialog IDs');
   });
-  assert.deepEqual(f.apiRequests.filter(request=>!['GET /api/navigation','GET /api/update/available','GET /api/run/state'].includes(request)),[]);
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
@@ -200,7 +203,7 @@ test('field titles stay aligned with controls during validation and checkbox/col
       assert.ok(spacing.rowGap>=8,'checkbox rows have breathing room');assert.ok(spacing.columnGap>=12);assert.equal(spacing.swatchBorder,0,'no divider before colors');
     }
   });
-  assert.deepEqual(f.apiRequests.filter(request=>!['GET /api/navigation','GET /api/update/available','GET /api/run/state'].includes(request)),[]);
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
 });
 
 test('Design system offers dependency cases with a clean dimmed background and simulated-only actions', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
@@ -210,8 +213,7 @@ test('Design system offers dependency cases with a clean dimmed background and s
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(f.url,`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#design-system-open').nextElementSibling.getAttribute('role')`),'separator');
-    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.dataset.navigation`),'update');
+    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu: no separator or maintenance entries follow');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-menu [data-navigation="design-system"]').click()`);
     await until(evaluate,frameReady);
     f.apiRequests.length=0;
@@ -227,10 +229,11 @@ test('Design system offers dependency cases with a clean dimmed background and s
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
     await until(evaluate,`document.querySelectorAll('#panel-menu > *').length===${expectedMenu.length}`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#panel-menu > *')].map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),expectedMenu);
-    assert.equal(await evaluate(`document.querySelectorAll('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"]').length`),2);
-    assert.equal(await evaluate(`(()=>{const fg=getComputedStyle(document.documentElement).getPropertyValue('--fg').trim(),sample=document.createElement('span');sample.style.color=fg;document.body.append(sample);const expected=getComputedStyle(sample).color;sample.remove();return ['panel-restart','host-rebuild'].every(id=>{const item=document.getElementById(id),dot=item.querySelector('.menu-dot');dot.hidden=false;return getComputedStyle(item).color===expected&&getComputedStyle(dot).backgroundColor!==expected;});})()`),true,'maintenance captions stay foreground while bulbs carry status colors');
+    assert.equal(await evaluate(`document.querySelectorAll('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-menu .menu-dot').length`),0,'maintenance is not in the menu');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['restart:Restart','rebuild:Rebuild','update:Update'],'the Design shell carries the shared status bar');
+    assert.equal(await evaluate(`(()=>{const resolve=name=>{const sample=document.createElement('span');sample.style.color=getComputedStyle(document.documentElement).getPropertyValue(name).trim();document.body.append(sample);const value=getComputedStyle(sample).color;sample.remove();return value;};const bar=document.xrbStatusBar,colour=id=>getComputedStyle(document.querySelector('[data-status-item="'+id+'"]')).color;bar.set('restart',{needed:true,reason:'Panel code changed'});bar.set('rebuild',{needed:false});const result=colour('restart')===resolve('--warn')&&colour('rebuild')===resolve('--muted')&&document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Panel code changed';bar.set('restart',{needed:false});return result;})()`),true,'idle status items stay muted while needed ones carry their status colour and reason');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
-    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'restart');
+    assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     assert.equal(await evaluate(`document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`),true);
     assert.equal(await evaluate(`document.querySelector('#case').value`),'install-dependencies');
@@ -273,21 +276,23 @@ test('Design system offers dependency cases with a clean dimmed background and s
         if(width===1280){await sleep(200);const image=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(f.artifacts,`design-system-${theme}.png`),Buffer.from(image.data,'base64'));}
       }
     }
-    assert.deepEqual(f.apiRequests.filter(request=>!['GET /api/navigation','GET /api/update/available','GET /api/run/state'].includes(request)),[],'only the shell reads navigation, update notices and the running app; case APIs are simulated');
+    assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'only the shell reads navigation, maintenance status and the running app; case APIs are simulated');
     await evaluate(`window.__maintenanceCalls=[];window.__originalFetch=window.fetch;window.fetch=async(input,options={})=>{
       const route=new URL(input,location.href).pathname;window.__maintenanceCalls.push([route,options.method??'GET']);
       if(route==='/api/host/setup')return new Response(JSON.stringify({canBuild:true}),{status:200});
       return new Response(JSON.stringify({error:'Synthetic maintenance refusal'}),{status:409});
     }`);
-    await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-restart').click()`);
+    // The maintenance items show (and run) only while needed.
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
     await until(evaluate,`document.querySelector('[data-xrb-restart-dialog]')?.open&&document.querySelector('[data-xrb-restart-title]').textContent==='Restart failed'`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-message]').textContent`),'Synthetic maintenance refusal');
-    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.querySelector('#panel-menu-button').click();document.querySelector('#host-rebuild').click()`);
+    // Rebuild can be clicked while it is needed.
+    await evaluate(`document.querySelector('[data-xrb-restart-close]').click();document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click()`);
     await until(evaluate,`document.querySelector('body > [data-xrb-rebuild-dialog]')?.open&&document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-title]').textContent==='Rebuild failed'`);
-    assert.deepEqual(await evaluate(`window.__maintenanceCalls`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery shell uses the shared explicit maintenance flow');
+    assert.deepEqual(await evaluate(`window.__maintenanceCalls.filter(([route,method])=>!(method==='GET'&&['/api/panel','/api/host','/api/update/available','/api/navigation','/api/run/state'].includes(route)))`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery status bar uses the shared explicit maintenance flow');
     assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-setup]').open`),true,'preview remains isolated from shell maintenance');
     await evaluate(`document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-close]').click();window.fetch=window.__originalFetch`);
-    assert.deepEqual(f.apiRequests.filter(request=>!['GET /api/navigation','GET /api/update/available','GET /api/run/state'].includes(request)),[],'maintenance validation never reached the backend');
+    assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'maintenance validation never reached the backend');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-home').click()`);
     await until(evaluate,`location.pathname==='/'&&!!document.querySelector('#design-system-open')`);
     assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration','Apps round-trip keeps the Dev entry directly after Cameras');

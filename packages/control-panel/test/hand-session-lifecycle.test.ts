@@ -14,10 +14,10 @@ async function fixture(t: any, heartbeatMs = 1000000) {
   let now = 0, origin = '', acquired = 0, released = 0, reserved = 0, reservationClosed = 0, bootstraps = 0;
   let mode = 'running', finishPrepare: any, finishReserve: any;
   t.mock.method(performance, 'now', () => now);
-  const children: any[] = [], sockets: any[] = [], statuses: any[] = [];
+  const children: any[] = [], sockets: any[] = [], statuses: any[] = [], activity: string[] = [];
   const prepared = { workerExe: 'fixture/xrb-provider-session.exe', helperExe: 'fixture/xrb-acquisition.exe', runtimeName: 'simulated', config: {}, source: { owner: 'core', id: 'simulated', label: 'Synthetic', version: '1' }, profile: handProfile(), revision: selection.revision };
   const reservation = () => ({ ticket: 'b'.repeat(64), async handoff() {}, async close() { reservationClosed++; } });
-  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs,
+  const service = new HandSessions({ origin: () => origin, platform: 'win32', heartbeatMs, activity: (level, text) => { activity.push(`${level}: ${text}`); },
     acquire: () => { acquired++; return () => { released++; }; },
     prepare: async () => mode === 'preparing' ? new Promise(r => { finishPrepare = () => r(prepared); }) : prepared,
     reserve: (async () => { reserved++; return mode === 'reserving' ? new Promise(r => { finishReserve = () => r(reservation()); }) : reservation(); }) as any,
@@ -44,7 +44,7 @@ async function fixture(t: any, heartbeatMs = 1000000) {
       fetcher: (url: string, options: any) => { if (url.endsWith('/bootstrap')) bootstraps++; const next = () => fetch(origin + url, { ...options, headers: { ...options.headers, origin, 'sec-fetch-site': 'same-origin' } }); return intercept ? intercept(url, next) : next(); }, ...options });
     return { session, view };
   };
-  return { service, call, client, children, sockets, statuses,
+  return { service, call, client, children, sockets, statuses, activity,
     set mode(value: string) { mode = value; }, advance(ms: number) { now += ms; },
     get acquired() { return acquired; }, get released() { return released; }, get reserved() { return reserved; }, get reservationClosed() { return reservationClosed; }, get bootstraps() { return bootstraps; },
     finishPrepare() { finishPrepare?.(); }, finishReserve() { finishReserve?.(); },
@@ -66,6 +66,18 @@ for (const phase of ['preparing', 'reserving', 'starting', 'running']) test(`Sto
     assert.equal(f.service.busy, false); assert.equal(f.released, 1); assert.equal(f.children.every(c => c.closed), true);
     f.mode = 'running'; const again = await f.call('', selection, owner); assert.equal(again.status, 200, again.body.error);
     await f.call('/stop', { sessionId: again.body.sessionId }, owner); assert.equal(f.released, 2); assert.equal(f.service.busy, false);
+  } finally { await f.close(); }
+});
+test('a session reports its start, running provider and stop to the activity console', async t => {
+  const f = await fixture(t);
+  try {
+    const owner = (await f.call('/bootstrap', {})).body.capability;
+    const started = await f.call('', selection, owner); assert.equal(started.status, 200, started.body.error);
+    await f.call('/stop', { sessionId: started.body.sessionId, reason: '' }, owner);
+    assert.deepEqual(f.activity, ['info: Hands session starting', 'info: Synthetic running', 'info: Hands session stopped']);
+    const crashed = await f.call('', selection, owner); assert.equal(crashed.status, 200);
+    f.children.at(-1).exit(); await until(() => !f.service.busy);
+    assert.equal(f.activity.at(-1), 'err: Hands session failed: Provider worker exited unexpectedly', 'an unexpected worker exit is an error line');
   } finally { await f.close(); }
 });
 for (const phase of ['starting', 'running']) test(`worker crash during ${phase} releases and permits explicit restart`, async t => {

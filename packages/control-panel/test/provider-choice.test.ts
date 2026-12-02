@@ -10,8 +10,9 @@ test('input choices retain hand values while collapsing all saved provider names
   assert.deepEqual(logicalInputNames([]), []);
 });
 
-test('Apps maps the retained hand value to Hands, including unavailable display', async () => {
+test('Apps labels the retained hand value Hands and offers it only where it runs', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
-  assert.match(app, /hand: hands\.available \? 'Hands' : 'Hands \(unavailable\)'/);
-  assert.doesNotMatch(app, /hand: hands\.available \? 'Hand'/);
+  assert.match(app, /optionLabels: \{ mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' \}/);
+  assert.match(app, /options: \['mouse', 'keyboard', \.\.\.\(offered \? \['hand'\] : \[\]\)\]/);
+  assert.doesNotMatch(app, /Hands \(unavailable\)/);
 });

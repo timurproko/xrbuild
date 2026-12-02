@@ -40,7 +40,8 @@ import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
-import { HttpError, readJson, sendJson, type EventHub } from './http.ts';
+import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
+import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
@@ -331,6 +332,8 @@ export class Panel {
   private updateStatusRead: Promise<UpdateStatus> | null = null;
   readonly packages: PackageList;
   readonly hub: EventHub;
+  /** Short structured lines (Hands sessions and the Hands page) for the console on every page; see activity-log.ts. */
+  readonly activity: ActivityLog;
   /** the core repo (host build, templates) */
   readonly repo: string;
   /** the private integration workspace (plugins, dependencies, packages and generated state) */
@@ -381,9 +384,11 @@ export class Panel {
     this.projects = projects;
     this.bootstrapPackageLock = bootstrapPackageLock;
     this.hub = hub;
+    this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
     this.handSessions = new HandSessions({ origin: () => new URL(this.panelUrl!).origin, meshRetirement: this.meshRetirement,
+      activity: (level, text) => { this.activity.append({ source: 'hands', level, text }); },
       prepare: async request => {
         const prepared = await prepareHandSession(this.repo, this.workspace, request, this.nativeProviders);
         this.sessionHandPresetId = prepared.presetId ?? 'default'; return prepared;
@@ -1019,11 +1024,12 @@ export class Panel {
     }))).changed;
   }
 
-  private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext): Promise<void> {
+  /** `refresh` (Rebuild): install even when no package.json changed, so replaced local file: dependencies are copied again. */
+  private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext, refresh = false): Promise<void> {
     const script = m.scripts?.build;
     if (!script) throw new Error(`${p.id} has no build script`);
     if (p.workingRoot) await prepareEmbeddedDependencies(this.repo, this.projects, p, ctx);
-    else await this.ensureInstalled(ctx);
+    else await this.ensureInstalled(ctx, refresh);
     // Corepack ships with Node and provides the workspace's pinned pnpm version without requiring
     // a global pnpm command. It runs through cmd.exe; script names are plain names (manifest rules).
     if (p.workingRoot) await runEmbeddedProjectScript(this.repo, this.projects, p, ctx, script);
@@ -1049,13 +1055,28 @@ export class Panel {
     await this.checkEffectiveManifest(p);
     const before = p.workingRoot ? await effectiveInputFingerprint(this.repo, p) : null;
     if (p.workingRoot) await markEffectiveBuildFailed(this.repo, this.workspace, p);
-    await this.executeBrowserBuild(p, m, ctx);
+    await this.clearDevDependencyCache(p, ctx);
+    await this.executeBrowserBuild(p, m, ctx, true);
     if (before && before !== await effectiveInputFingerprint(this.repo, p)) throw new HttpError(409, 'Project source changed during Build; try again');
     const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
     if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
     const entry = this.entryOf(p, m);
     await this.recordBrowserBuild(p, entry);
     await verifyBuildReceipt(this.workspace, p.id, currentMtimeMs, entry);
+  }
+
+  /**
+   * Vite pre-bundles an app's dependencies once into node_modules/.vite and does not watch them, so a changed local
+   * dependency (a vendored runtime or library) would keep serving old code in the dev server. Rebuild clears it; Vite
+   * recreates it on the next dev start. Left alone while this app's dev server is running.
+   */
+  private async clearDevDependencyCache(p: Project, ctx: JobContext): Promise<void> {
+    if (this.runner.busy && this.runner.projectId === p.id) return;
+    const cache = path.join(p.dir, 'node_modules', '.vite');
+    if (!await fs.access(cache).then(() => true, () => false)) return;
+    assertWritablePath(this.repo, p.readOnly ? this.workspace : this.writableRoot(p), cache);
+    await fs.rm(cache, { recursive: true, force: true });
+    ctx.line('Cleared the dev server\'s dependency cache; the next dev start uses the current dependencies.');
   }
 
   private async ensureBrowserBuild(p: Project, m: Manifest, ctx: JobContext, requireScriptOnStale = false): Promise<void> {
@@ -1128,8 +1149,12 @@ export class Panel {
     return { XRB_CORE: this.repo };
   }
 
-  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line'>): Promise<void> {
-    if (await packageGraphReady(root)) return;
+  /**
+   * Installs the package root when its package graph changed. `refresh` installs anyway: pnpm then copies local
+   * file: dependencies again, whose replaced or added files the package.json fingerprint cannot see.
+   */
+  private async ensurePackageRoot(root: string, ctx: Pick<JobContext, 'run' | 'line'>, refresh = false): Promise<void> {
+    if (!refresh && await packageGraphReady(root)) return;
     if (!await fs.access(path.join(root, 'package.json')).then(() => true, () => false)) return;
     const hasLock = await fs.access(path.join(root, 'pnpm-lock.yaml')).then(() => true, () => false);
     const lockMode = this.bootstrapPackageLock ? '--no-frozen-lockfile' : '--frozen-lockfile';
@@ -1139,8 +1164,8 @@ export class Panel {
   }
 
   /** Installs the project repository with its pinned pnpm version when it has never been installed. */
-  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line'>): Promise<void> {
-    await this.ensurePackageRoot(this.projects, ctx);
+  async ensureInstalled(ctx: Pick<JobContext, 'run' | 'line'>, refresh = false): Promise<void> {
+    await this.ensurePackageRoot(this.projects, ctx, refresh);
   }
 
   /** Sets up a managed workspace tool without accepting a command from tool metadata. */
@@ -2852,6 +2877,21 @@ export class Panel {
         sendJson(res, 200, this.runner.state());
         return true;
       }
+      case 'GET activity':
+        sendJson(res, 200, { entries: this.activity.list() });
+        return true;
+      case 'POST activity': {
+        // A line is short: the body is capped well below the panel's general JSON limit.
+        let body: unknown;
+        try { body = JSON.parse((await readBody(req, 16384)).toString('utf8') || '{}'); } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, 'body is not valid JSON'); }
+        try { sendJson(res, 200, { entry: this.activity.append(body as never) }); }
+        catch (error) { if (error instanceof ActivityRejected) throw new HttpError(400, error.message); throw error; }
+        return true;
+      }
+      case 'POST activity/clear':
+        this.activity.clear();
+        sendJson(res, 200, { cleared: true });
+        return true;
       case 'POST run/clear-log':
         this.runner.clearLog();
         sendJson(res, 200, { cleared: true });

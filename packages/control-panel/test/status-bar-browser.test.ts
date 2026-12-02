@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createServer} from '../src/server.ts';
+import {freePort} from '../src/host-runner.ts';
+import {withBrowser,sleep} from './browser-fixture.ts';
+
+test('the status bar holds Restart, Rebuild and Update on every page: coloured and clickable only when needed and runnable, disabled with a reason otherwise, Restart hidden while Rebuild is needed', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const artifacts=path.resolve(import.meta.dirname,'../../../.artifacts');await fs.mkdir(artifacts,{recursive:true});
+  const root=await fs.mkdtemp(path.join(artifacts,'status-bar-')),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
+  await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
+  await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist'}));
+  const port=await freePort(),panel=createServer({repo,workspace,port});
+  await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
+  t.after(async()=>{await panel.close();await fs.rm(root,{recursive:true,force:true});});
+  await withBrowser(async({navigate,evaluate})=>{
+    const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
+    const items=`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>b.dataset.statusItem+':'+b.dataset.needed)`;
+    for(const page of ['/','/hands/']){
+      await navigate(new URL(page,panel.url).href,`document.querySelectorAll('.xrb-status-bar [data-status-item]').length===3`,{loading:true});
+      assert.deepEqual((await evaluate(items)).map((item:string)=>item.split(':')[0]),['restart','rebuild','update'],`${page}: in order`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-maintenance], #host-rebuild, #panel-restart, #panel-update')`),false,`${page}: not in the header or the menu`);
+    }
+    // A page without its own maintenance logic (Apps pushes its own states too), so only the bar's reads decide.
+    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('.xrb-status-bar [data-status-item]').length===3 && !!document.xrbConsole`,{loading:true});
+    // Needed states come from the status routes; stand in for them and refresh.
+    await evaluate(`{const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
+      if(route==='/api/panel')return Promise.resolve(Response.json({outdated:false}));
+      if(route==='/api/host')return Promise.resolve(Response.json({exists:true,outdated:true,newestSource:'native/host/src/main.cpp'}));
+      if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
+      return original(url,init);};document.xrbStatusBar.refresh();}`);
+    // (A status read already in flight from before the stand-in may land late: read again until the stand-in wins.)
+    await until(`(void document.xrbStatusBar.refresh(), ${items}.join()==='restart:false,rebuild:true,update:true')`);
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`),'Host sources changed','a short reason shows on hover');
+    const state = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
+    // While Rebuild is needed, Restart is hidden: a successful Rebuild restarts the panel itself when that is needed.
+    assert.deepEqual(await evaluate(state), [['restart', 'hidden', 'Panel is up to date'], ['rebuild', 'enabled', 'Host sources changed'], ['update', 'enabled', 'New commits on core']]);
+    const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
+    // Only needed, runnable items can be clicked.
+    await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),rebuild:()=>ran.push('rebuild'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('.xrb-status-bar [data-status-item]'))b.click();`);
+    assert.deepEqual(await evaluate('ran'),['rebuild','update']);
+    // Not needed: not shown at all; with nothing needed the left side is empty and the console items keep their place.
+    await evaluate(`ran.length=0;for(const id of ['restart','rebuild','update'])document.xrbStatusBar.set(id,{needed:false})`);
+    assert.deepEqual((await evaluate(state)).map((item: string[]) => item[1]), ['hidden', 'hidden', 'hidden']);
+    assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),d=document.querySelector('[data-console-item="debug"]').getBoundingClientRect();return bar.height===30&&bar.right-d.right<60})()`), 'the bar keeps its height and the console items on the right');
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
+    assert.deepEqual((await evaluate(state))[0], ['restart', 'enabled', 'Panel code changed'], 'a needed Restart shows, enabled');
+    assert.notEqual(await colour('restart'), await colour('update'), 'each needed item has its own colour');
+    // Work that blocks an action disables it with the short reason, and it comes back when the work ends.
+    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged()`);
+    await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='true'`);
+    // (The Apps page also pushes its own Update state; restate it so the check reads only the blocker.)
+    await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
+    assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Update in progress'], ['rebuild', 'hidden', 'Update in progress'], ['update', 'enabled', 'New commits on core']], 'a running Update shows the needed Restart disabled with why; Update itself still opens its progress');
+    assert.deepEqual(await evaluate(`(()=>{document.querySelector('[data-status-item="restart"]').click();return ran.length})()`), 0, 'a blocked item does nothing');
+    await evaluate(`document.xrbConsole.jobs.delete(9999);document.xrbConsole.jobsChanged()`);
+    await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
+    // A page can force a blocker it knows first.
+    await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits',disabled:true,disabledReason:'Read-only workspace'})`);
+    assert.deepEqual((await evaluate(state))[2], ['update', 'disabled', 'Read-only workspace']);
+    // A successful Rebuild restarts the panel when a restart is needed (never forcing), and not otherwise.
+    for (const [result, outdated, expected] of [[{ restart: true }, false, 1], [{}, true, 1], [{}, false, 0]] as const) {
+      await evaluate(`(async()=>{window.__restarts=[];const original=window.__fetch0??=window.fetch;
+        window.fetch=(url,init={})=>{const route=new URL(url,location.href).pathname;
+          if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
+          if(route==='/api/host/rebuild')return Promise.resolve(Response.json({id:4242,kind:'host-rebuild',state:'running',lines:[]},{status:202}));
+          if(route==='/api/jobs')return Promise.resolve(Response.json({jobs:[{id:4242,kind:'host-rebuild',state:'done',lines:['Rebuild complete.'],result:${JSON.stringify(result)}}]}));
+          if(route==='/api/panel')return Promise.resolve(Response.json({outdated:${outdated}}));
+          if(route==='/api/restart'){__restarts.push(JSON.parse(init.body));return Promise.resolve(Response.json({error:'busy'},{status:409}));}
+          return original(url,init);};
+        const {rebuildHostInPlace}=await import('/rebuild-dialog.js');await rebuildHostInPlace(location.origin);})()`);
+      for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
+      await sleep(200);
+      assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
+      // (Closing a finished Rebuild that asked for a restart restarts too: let that settle before the next case.)
+      await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close();document.querySelector('[data-xrb-restart-dialog]')?.close()`); await sleep(600);
+    }
+    await evaluate(`window.fetch=window.__fetch0`);
+    // Shared by every mount: releasing one mount keeps the bar for the others.
+    assert.equal(await evaluate(`import('/status-bar.js').then(({mountStatusBar})=>{const extra=mountStatusBar(document);extra.dispose();extra.dispose();return document.querySelectorAll('.xrb-status-bar').length;})`),1,'one bar, still there');
+  });
+});

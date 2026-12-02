@@ -63,8 +63,8 @@ test('workspace presets import once, reload all editors, retain their check and 
         await evaluate(`document.querySelector('[data-tab="${tab}"]').click()`);
         assert.equal(await evaluate(`document.querySelector('.hands-presets').hidden`), false);
       }
-      await evaluate(`document.querySelector('[data-tab="log"]').click()`);
-      assert.equal(await evaluate(`document.querySelector('.hands-presets').hidden`), true);
+      // Hands lines moved to the console's Logs: the side panel has no Log tab for the presets menu to hide on.
+      assert.equal(await evaluate(`!!document.querySelector('.hands-adjustment-tabs [data-tab="log"]')`), false);
       // Preserve the shared color, hover, remembered-tab and disposal regression coverage.
       await evaluate(`document.querySelector('[data-tab="appearance"]').click();document.querySelector('[data-color="appearance.jointColorLinear"]').click()`);
       const popover = await evaluate(`(()=>{const swatch=document.querySelector('[data-color="appearance.jointColorLinear"]'),pop=document.querySelector('.xrb-color-popover'),r=pop.getBoundingClientRect(),s=swatch.getBoundingClientRect();return {right:Math.round(s.right-r.right),clear:r.top>=s.bottom||r.bottom<=s.top,hex:pop.querySelector('.xrb-color-hex').value,field:document.querySelector('[data-field="appearance.jointColorLinear"]').value};})()`);

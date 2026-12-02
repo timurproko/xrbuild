@@ -30,6 +30,8 @@ export interface SessionDependencies {
   testScope?: string;
   heartbeatMs?: number;
   verifyWorker?: typeof joinOwnedWorker;
+  /** Hears session events worth a line in the panel's activity console (start, running, diagnostics, stop). */
+  activity?(level: 'info' | 'warn' | 'err', text: string): void;
 }
 type Phase = 'not-started' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
 interface Running {
@@ -53,6 +55,8 @@ export class HandSessions {
       this.meshReason = drained ? '' : 'Skeleton fallback: mesh cleanup failed; retry cleanup';
     });
   }
+  /** One line for the activity console; a failing listener never affects the session. */
+  private note(level: 'info' | 'warn' | 'err', text: string) { try { this.deps.activity?.(level, text); } catch { /* the console is advisory */ } }
   private closed = false;
   private closing: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval>;
@@ -146,6 +150,7 @@ export class HandSessions {
     const release = this.deps.acquire();
     const s: Running = { id: randomUUID(), epoch: secret(), owner, token: secret(), phase: 'starting', reason: '', heartbeat: performance.now(), ended: false, cancelled: false, preparing: true, release };
     this.current = s;
+    this.note('info', 'Hands session starting');
     let reservation: Awaited<ReturnType<typeof reserveHandAcquisition>> | null = null;
     try {
       const prepared = await this.deps.prepare(request);
@@ -170,7 +175,7 @@ export class HandSessions {
       child.on('error', () => { s.reason = 'Provider supervisor is unavailable. Rebuild the host.'; });
       child.on('close', () => {
         s.launcherClosed = true;
-        if (!s.cancelled) { s.cancelled = true; s.token = ''; s.phase = 'failed'; s.reason ||= 'Provider worker exited unexpectedly'; }
+        if (!s.cancelled) { s.cancelled = true; s.token = ''; s.phase = 'failed'; s.reason ||= 'Provider worker exited unexpectedly'; this.note('err', `Hands session failed: ${s.reason}`); }
         s.live?.close(); this.deps.retireCorrection?.(s.id);
         if (this.sessionMesh?.session === s) void this.retireMesh();
         void this.verifyEnded(s);
@@ -184,7 +189,10 @@ export class HandSessions {
           if (!line.startsWith('@provider ')) continue;
           try {
             const event = JSON.parse(line.slice(10));
-            if (typeof event.diagnostic === 'string' && /^Rejected [a-z-]+; joint (?:n\/a|\d{1,2}); count \d{1,16} frames, \d{1,16} hands$/.test(event.diagnostic)) s.diagnostic = event.diagnostic;
+            if (typeof event.diagnostic === 'string' && /^Rejected [a-z-]+; joint (?:n\/a|\d{1,2}); count \d{1,16} frames, \d{1,16} hands$/.test(event.diagnostic)) {
+              if (event.diagnostic !== s.diagnostic) this.note('warn', event.diagnostic);
+              s.diagnostic = event.diagnostic;
+            }
             if (event.phase === 'spawned' && Number.isSafeInteger(event.pid) && event.pid > 0 && typeof event.birth === 'string' && /^[1-9]\d{0,19}$/.test(event.birth)) { s.pid = event.pid; s.birth = event.birth; }
             if (event.phase === 'joined' && Number.isSafeInteger(event.pid) && (!s.pid || s.pid === event.pid)) s.joined = true;
             if (event.phase === 'teardown-failed') { s.reason ||= 'Owned worker teardown could not be verified; acquisition remains blocked'; s.phase = 'failed'; }
@@ -192,7 +200,7 @@ export class HandSessions {
               if (s.pid && s.pid !== event.pid) throw new Error('Worker identity changed');
               s.pid = event.pid; handoff = reservation!.handoff(event.pid); handoff.catch(() => { s.reason = 'Native acquisition handoff failed'; void this.stop(s, s.reason); });
             }
-            if (event.phase === 'failed') { s.reason = String(event.reason || 'Provider failed').replaceAll(observer, '[redacted]').replaceAll(ticket, '[redacted]').slice(0, 1024); if (!s.cancelled) void this.stop(s, s.reason); }
+            if (event.phase === 'failed') { s.reason = String(event.reason || 'Provider failed').replaceAll(observer, '[redacted]').replaceAll(ticket, '[redacted]').slice(0, 1024); this.note('err', `Hands provider failed: ${s.reason}`); if (!s.cancelled) void this.stop(s, s.reason); }
             if (event.phase === 'running' && typeof event.url === 'string' && !s.cancelled) {
               const endpoint = new URL(event.url);
               if (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' || endpoint.pathname !== '/hands' || endpoint.search || endpoint.hash || endpoint.username || endpoint.password || !endpoint.port) throw new Error();
@@ -210,6 +218,7 @@ export class HandSessions {
       if (handoff) await handoff;
       if (s.cancelled || s.ended) throw new Error(s.reason || 'Hands Start cancelled');
       s.phase = 'running';
+      this.note('info', `${s.source?.label ?? 'Hands provider'} running`);
       this.meshRun?.appStarted(); // Attachment allowance starts after provider startup, not mesh readiness.
       return { ...this.status(owner), epoch: s.epoch, url: s.url, observer: s.token, profile: s.live.envelope };
     } catch (e) {
@@ -246,6 +255,7 @@ export class HandSessions {
   private stop(s: Running, reason = ''): Promise<void> {
     s.reason ||= reason;
     if (s.stop) return s.stop;
+    if (!s.cancelled) this.note(s.reason ? 'warn' : 'info', s.reason ? `Hands session stopped: ${s.reason}` : 'Hands session stopped');
     s.cancelled = true; s.token = ''; s.live?.close(); this.deps.retireCorrection?.(s.id); s.reason ||= reason; s.phase = 'stopping';
     const meshCleanup = this.retireMesh();
     const attempt = (async () => {

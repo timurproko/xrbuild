@@ -9,6 +9,7 @@ import { Dialog } from '../src/dialog.ts';
 import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
+import { Label } from '../src/label.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -581,4 +582,97 @@ test('dialog: while open, controls outside it ignore fingers; after closing they
   d.close('code');
   press();
   assert.equal(clicks.length, 1, 'closed: it clicks again');
+});
+
+test('stepped slider: named steps set the count, read as the status and follow the chosen step', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  assert.equal(s.steps, 3);
+  assert.equal(s.step, 1);
+  assert.equal((s.status as unknown as { text: string }).text, 'Mesh');
+  const { ix, frame } = board(s);
+  const got = events(s, ['change']);
+  frame();
+  ix.pointerDown(rayAt(0.065, 0));
+  ix.pointerUp();
+  assert.equal(got.at(-1)!.detail.step, 2);
+  assert.equal((s.status as unknown as { text: string }).text, 'Both');
+  assert.equal(new Slider({ title: 'plain', steps: 5, value: 0.25 }).labels, null, 'a stepped slider without names keeps Step n / N');
+});
+
+test('dialog: a loading sheet has no Close button, shows progress and updates its text', () => {
+  const d = new Dialog({ title: 'Loading', text: 'Connecting', closable: false, progress: null });
+  const { ix, frame } = board(d);
+  const got = events(d, ['close']);
+  d.open();
+  for (let i = 0; i < 60; i++) frame();
+  assert.equal(d.closeButton.visible, false);
+  assert.equal(d.closeButton.enabled, false, 'nothing closes it but the app');
+  ix.pointerDown(rayAt(0, -0.032)); ix.pointerUp();
+  assert.equal(got.length, 0);
+  const parts = d as unknown as { bar: { root: THREE.Group; fill: THREE.Mesh; width: number }; spinner: { root: THREE.Group; arc: THREE.Mesh } };
+  const turn = parts.spinner.arc.rotation.z; frame();
+  assert.equal(parts.spinner.root.visible, true, 'unknown progress shows the spinner');
+  assert.equal(parts.bar.root.visible, false);
+  assert.notEqual(parts.spinner.arc.rotation.z, turn, 'the spinner turns');
+  d.setProgress(0); frame();
+  assert.equal(parts.bar.root.visible, true, 'known progress shows the bar');
+  assert.equal(parts.spinner.root.visible, false);
+  assert.equal(parts.bar.fill.visible, false, 'the bar starts empty');
+  d.setProgress(0.5); d.setText('Loading models  50%'); frame();
+  const box = new THREE.Box3().setFromObject(parts.bar.fill), left = parts.bar.root.worldToLocal(box.min.clone()).x, right = parts.bar.root.worldToLocal(box.max.clone()).x;
+  assert.ok(Math.abs(left + parts.bar.width / 2) < 0.0015, 'the fill starts at the left end');
+  assert.ok(Math.abs(right - left - parts.bar.width / 2) < 0.0015, 'half the bar is filled');
+  assert.equal((d as unknown as { body: { text: string } }).body.text, 'Loading models  50%');
+  d.close();
+  assert.equal(d.isOpen, false);
+  assert.equal((new Dialog({ title: 'Plain', text: '' }) as unknown as { bar: unknown }).bar, null, 'a dialog made without progress has no bar');
+});
+
+test('stepped slider: a finger over the track puts the touch ring on the centre of the nearest step dot', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  // Over the track near the left end, off-centre in x and y, hovering just in front of it.
+  for (let i = 0; i < 5; i++) frame([hand(1, { tip: [-0.058, 0.003, 0.012] })]);
+  const ring = s.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  assert.ok(ring.visible, 'the ring shows over the track');
+  assert.ok(Math.abs(ring.position.x - -0.065) < 1e-9 && ring.position.y === 0, 'centred on the first dot, not under the fingertip');
+});
+
+test('stepped slider: tapping a step on the track moves the thumb there without taking hold of it', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  const { ix, frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  frame();
+  ix.pointerDown(rayAt(0.06, 0));  // the right step's dot, off the thumb
+  for (let i = 0; i < 30; i++) frame();
+  assert.equal(s.step, 2, 'the thumb moves to the tapped step');
+  assert.deepEqual(got.map((e) => e.type), ['change'], 'a tap is a choice, not a grab');
+  assert.equal((s as unknown as { press: number }).press, 0, 'the thumb is not lifted into its active state');
+  ix.pointerMove(rayAt(-0.06, 0));
+  for (let i = 0; i < 5; i++) frame();
+  assert.equal(s.step, 2, 'dragging from the track does not move it');
+  ix.pointerUp();
+});
+
+test('stepped slider: after a finger taps a step, the thumb moves there without a touch ring on it', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  const { frame } = board(s);
+  const ring = s.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
+  // Approach the left dot, then press onto the track and stay there.
+  for (let i = 0; i < 5; i++) frame([hand(1, { tip: [-0.065, 0, 0.012] })]);
+  for (let i = 0; i < 40; i++) frame([hand(1, { tip: [-0.065, 0, 0.001] })]);
+  assert.equal(s.step, 0, 'the tap chose the left step');
+  assert.equal(ring.visible, false, 'no ring on the thumb after a tap');
+});
+
+test('stepped slider: step names can sit below the track, between the thumb and the title', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], labelSide: 'bottom', value: 0, length: 0.13 });
+  const names = s.children.filter((o) => o instanceof Label && o !== s.title && o !== s.status);
+  assert.equal(names.length, 3);
+  for (const name of names) {
+    assert.ok(name.position.y < -0.016, 'below the thumb');
+    assert.ok(name.position.y > s.title.position.y + 0.006, 'above the title line');
+  }
+  const top = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0, length: 0.13 });
+  assert.ok(top.children.filter((o) => o instanceof Label && o !== top.title && o !== top.status).every((o) => o.position.y > 0), 'above the track by default');
 });

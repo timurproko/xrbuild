@@ -15,26 +15,31 @@ test('standalone View job links still open retained jobs without holding up the 
   const job=panel.panel.jobs.start('web-build',null,'Retained job',async ctx=>{ctx.line('Retained output');});
   await panel.panel.jobs.wait(job);
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
-  try {await withBrowser(async({send,navigate,evaluate})=>{
+  try {await withBrowser(async({send,evaluate})=>{
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`
-      localStorage.setItem('panel.activityTab','log');localStorage.setItem('panel.jobShow',JSON.stringify({done:false}));
+      localStorage.setItem('panel.activityTab','log');localStorage.setItem('panel.activityOpen','0');localStorage.setItem('panel.jobStates',JSON.stringify(['failed']));
       window.jobsWaiting=false;window.jobsReleased=false;const originalFetch=fetch;
       window.fetch=async(input,options)=>{if(new URL(input,location.href).pathname==='/api/jobs'){
         jobsWaiting=true;await new Promise(resolve=>window.releaseJobs=()=>{jobsReleased=true;resolve();});
       }return originalFetch(input,options);};`});
     for(const route of ['','plugins/']){
-      await navigate(`${panel.url}${route}?job=${job.id}`,`window.jobsWaiting && !!document.querySelector('.xrb-app-bar')`);
+      // The shell shows (it is still loading) while the job list is withheld.
+      // (The fixture's navigate also waits for the page to finish loading, which needs the job list: poll the shell instead.)
+      await send('Page.navigate',{url:`${panel.url}${route}?job=${job.id}`});
+      let shell=false;for(let n=0;n<100&&!shell;n++){await sleep(50);shell=await evaluate(`window.jobsWaiting===true && !!document.querySelector('.xrb-app-bar') && !!document.xrbConsole`).catch(()=>false);}
+      assert.ok(shell,'the shell and console mount before the job list arrives');
       assert.equal(await evaluate('jobsReleased'),false,'job data is still withheld after shell readiness');
       assert.equal(await evaluate(`getComputedStyle(document.querySelector('.xrb-app-bar')).visibility`),'visible');
-      assert.equal(await evaluate(`document.querySelector('#activity-log-tab').getAttribute('aria-selected')`),'true');
+      assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`),true,'the console waits for the job');
       await evaluate('releaseJobs()');
+      await evaluate(`localStorage.setItem('panel.activityOpen','0')`);
       let opened=false;
       for(let n=0;n<100;n++){
-        opened=await evaluate(`document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')==='true' && document.querySelector('details[data-job="${job.id}"]')?.open===true`);
+        opened=await evaluate(`!document.querySelector('#xrb-console').hidden && document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')==='true' && document.querySelector('details[data-job="${job.id}"]')?.open===true`);
         if(opened)break;await sleep(50);
       }
-      assert.ok(opened,`${route||'Apps'} job navigation is resumed when the delayed job list arrives`);
-      assert.equal(await evaluate('location.pathname'),'/','standalone View job returns to Apps');
+      assert.ok(opened,`${route||'Apps'} job navigation opens the console on the job when the delayed job list arrives`);
+      assert.equal(await evaluate('location.pathname'),`/${route}`,'the console opens on the page the link names');
       assert.equal(await evaluate(`new URLSearchParams(location.search).has('job')`),false);
       assert.match(await evaluate(`document.querySelector('details[data-job="${job.id}"]').textContent`),/Retained output/);
       assert.equal(await evaluate(`!!document.querySelector('#job-progress-view-job')`),false,'job progress dialogs end with Retry/Close, no View job');

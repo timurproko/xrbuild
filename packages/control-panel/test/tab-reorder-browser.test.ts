@@ -7,19 +7,23 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
-    const order = `Array.from(document.querySelectorAll('.activity-tabs [role="tab"]'),t=>t.textContent.trim())`;
+    const order = `Array.from(document.querySelectorAll('#xrb-console .activity-tabs [role="tab"]'),t=>t.textContent.trim())`;
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
-    assert.deepEqual(await evaluate(order), ['Jobs', 'Debug', 'Logs']);
+    // The console's tabs: shown from the status bar.
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    assert.deepEqual(await evaluate(order), ['Jobs', 'Logs', 'Debug']);
     assert.equal(await evaluate(`Array.from(document.querySelectorAll('[role="tablist"] > [role="tab"]')).every(t=>t.draggable)`), true, 'text and icon tabs are all draggable');
-    // Drag Jobs onto the right half of Log: Jobs lands after Log.
+    // Drag Jobs onto the right half of Logs: Jobs lands after Logs.
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-log-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
-    assert.deepEqual(await evaluate(order), ['Debug', 'Logs', 'Jobs']);
+    assert.deepEqual(await evaluate(order), ['Logs', 'Jobs', 'Debug']);
     // Dragging far past the strip (no "not allowed" area) drops at the end; far before it, at the start.
-    const dragTo = (id: string, x: string) => evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#${id}'),card=document.querySelector('#log-card').getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:${x},clientY:card.bottom-10};
+    const dragTo = (id: string, x: string) => evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#${id}'),card=document.querySelector('#xrb-console').getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:${x},clientY:card.bottom-10};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));const over=new DragEvent('dragover',at);document.body.dispatchEvent(over);document.body.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));return over.defaultPrevented})()`);
     assert.equal(await dragTo('activity-debug-tab', 'card.right-10'), true, 'a drop is allowed anywhere while a tab is dragged');
     assert.deepEqual(await evaluate(order), ['Logs', 'Jobs', 'Debug']);
+    await dragTo('activity-jobs-tab', 'card.right-10');
+    assert.deepEqual(await evaluate(order), ['Logs', 'Debug', 'Jobs']);
     await dragTo('activity-debug-tab', '0');
     assert.deepEqual(await evaluate(order), ['Debug', 'Logs', 'Jobs']);
     // Arrow keys follow the visible order.
@@ -27,6 +31,7 @@ test('every tab strip reorders by drag and drop; the order is remembered per pag
     assert.equal(await evaluate(`document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')`), 'true');
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#activity-log-tab')`);
     await until(`${order}.join()==='Debug,Logs,Jobs'`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.consoleItem)`), ['debug', 'log', 'jobs'], 'the status bar items follow the saved order');
     // The workflow tabs re-render with every project view: their saved order is re-applied each time.
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('[data-surface="build"]'),to=document.querySelector('[data-surface="display"]'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.left+2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);

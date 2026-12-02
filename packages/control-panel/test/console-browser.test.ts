@@ -1,0 +1,350 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+async function fixture(t: TestContext, realRepo = false) {
+  const artifacts = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
+  const root = await fs.mkdtemp(path.join(artifacts, 'console-')), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
+  const port = await freePort(), panel = createServer({ repo: realRepo ? REPO : repo, workspace, port });
+  if (realRepo) panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  return panel;
+}
+const ready = `document.querySelectorAll('.xrb-status-bar [data-console-item]').length===3 && !!document.xrbConsole`;
+const items = `[...document.querySelectorAll('.xrb-status-bar > button')].map(b=>b.dataset.statusItem??b.dataset.consoleItem)`;
+
+test('the console opens from the status bar on every page, resizes, closes with Esc and remembers its tab, height and order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const panel = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
+      await navigate(new URL(page, panel.url).href, ready, { loading: true });
+      assert.deepEqual(await evaluate(items), ['restart', 'rebuild', 'update', 'jobs', 'log', 'debug'], `${page}: maintenance left, console right`);
+      assert.ok(await evaluate(`(()=>{const r=document.querySelector('[data-console-item="debug"]').getBoundingClientRect(),b=document.querySelector('.xrb-status-bar').getBoundingClientRect();return b.right-r.right<60&&r.left>b.left+b.width/2})()`), `${page}: console items sit at the right end`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
+      assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, `${page}: closed until asked`);
+      await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+      assert.equal(await evaluate(`!document.querySelector('#xrb-console').hidden && document.querySelector('#activity-log-tab').getAttribute('aria-selected')==='true' && !document.querySelector('#activity-log').hidden`), true, `${page}: Logs opens the drawer on Logs`);
+      assert.equal(await evaluate(`document.querySelector('[data-console-item="log"]').getAttribute('aria-pressed')`), 'true');
+      const geometry = await evaluate(`(()=>{const d=document.querySelector('#xrb-console').getBoundingClientRect(),b=document.querySelector('.xrb-status-bar').getBoundingClientRect();return {left:d.left,right:innerWidth-d.right,gap:b.top-d.bottom}})()`);
+      assert.deepEqual(geometry, { left: 0, right: 0, gap: 0 }, `${page}: full width, right above the status bar`);
+      await evaluate(`document.querySelector('[data-console-item="jobs"]').click()`);
+      assert.equal(await evaluate(`!document.querySelector('#xrb-console').hidden && !document.querySelector('#activity-jobs').hidden`), true, 'another item switches the tab');
+      await evaluate(`document.querySelector('[data-console-item="jobs"]').click()`);
+      assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, 'the open tab\'s item closes the drawer');
+      await evaluate(`document.querySelector('[data-console-item="debug"]').click()`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await until(`document.querySelector('#xrb-console').hidden`);
+      await evaluate(`document.querySelector('[data-console-item="debug"]').click()`);
+      assert.match(await evaluate(`document.querySelector('#run-debug-none').textContent`), /^(No debug yet\.|Debug is not available\.)$/, 'nothing runs (this fixture has no Debug module)');
+      await evaluate(`document.querySelector('.xrb-console-close').click()`);
+      assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, 'the close button closes it');
+    }
+    // Resize by dragging the top edge, within 160px and 70% of the window; the height is remembered.
+    await navigate(panel.url, ready);
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    const drag = async (to: number) => {
+      const from = await evaluate(`(()=>{const r=document.querySelector('.xrb-console-resize').getBoundingClientRect();return {x:Math.round(r.left+200),y:Math.round(r.top+r.height/2)}})()`);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: to, button: 'left' });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x, y: to, button: 'left', clickCount: 1 });
+      return evaluate(`Math.round(document.querySelector('#xrb-console').getBoundingClientRect().height)`);
+    };
+    assert.ok(Math.abs(await drag(900 - 30 - 400) - 400) <= 2, 'the drawer follows its top edge');
+    assert.equal(await drag(0), Math.round(900 * 0.7), 'at most 70% of the window');
+    assert.equal(await drag(890), 160, 'at least 160px');
+    const kept = await drag(900 - 30 - 360);
+    assert.ok(Math.abs(kept - 360) <= 2);
+    assert.equal(await evaluate(`localStorage.getItem('panel.activityHeight')`), String(kept));
+    await evaluate(`document.querySelector('#activity-debug-tab').click()`);
+    await navigate(new URL('/plugins/', panel.url).href, ready);
+    assert.equal(await evaluate(`!document.querySelector('#xrb-console').hidden && document.querySelector('#activity-debug-tab').getAttribute('aria-selected')==='true'`), true, 'open state and tab survive navigation');
+    assert.equal(await evaluate(`Math.round(document.querySelector('#xrb-console').getBoundingClientRect().height)`), kept, 'the height survives navigation');
+    // Empty states sit in the middle of the drawer body.
+    assert.ok(await evaluate(`(()=>{const n=document.querySelector('#run-debug-none').getBoundingClientRect(),b=document.querySelector('.xrb-console-body').getBoundingClientRect();return Math.abs((n.top+n.bottom)/2-(b.top+b.bottom)/2)<2&&Math.abs((n.left+n.right)/2-(b.left+b.right)/2)<2})()`), 'Debug\'s empty state is centred');
+    await evaluate(`document.querySelector('#activity-jobs-tab').click()`);
+    assert.equal(await evaluate(`document.querySelector('#jobs .empty-note').textContent`), 'No jobs yet.');
+    assert.ok(await evaluate(`(()=>{const n=document.querySelector('#jobs .empty-note'),t=document.createRange();t.selectNodeContents(n);const r=t.getBoundingClientRect(),b=document.querySelector('.xrb-console-body').getBoundingClientRect();return Math.abs((r.top+r.bottom)/2-(b.top+b.bottom)/2)<2&&Math.abs((r.left+r.right)/2-(b.left+b.right)/2)<2})()`), 'Jobs\' empty state is centred');
+    // Empty states are plain centred text on the drawer surface: no border or fill.
+    for (const [tab, note] of [['jobs', '#jobs .empty-note'], ['log', '#log-empty'], ['debug', '#run-debug-none']] as const) {
+      await evaluate(`document.querySelector('#activity-${tab}-tab').click()`);
+      assert.deepEqual(await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${note}'));return [s.borderTopStyle,s.backgroundColor,s.textAlign]})()`), ['none', 'rgba(0, 0, 0, 0)', 'center'], `${tab}: plain empty state`);
+    }
+    await evaluate(`document.querySelector('#activity-jobs-tab').click()`);
+    // The toolbar ends with Clear (an X, on Jobs and Logs) right before Hide (a chevron); all controls are 28px tall.
+    for (const [tab, label] of [['jobs', 'Clear jobs'], ['log', 'Clear logs']] as const) {
+      await evaluate(`document.querySelector('#activity-${tab}-tab').click()`);
+      assert.deepEqual(await evaluate(`(()=>{const clear=document.querySelector('#activity-${tab}-actions:not([hidden]) .xrb-console-clear'),hide=document.querySelector('.xrb-console-close'),c=clear.getBoundingClientRect(),h=hide.getBoundingClientRect();
+        return {label:clear.getAttribute('aria-label'),tip:clear.dataset.tooltip,icon:clear.classList.contains('xrb-icon-button')&&!!clear.querySelector('svg'),before:c.right<=h.left+1&&h.left-c.right<12,heights:[c.height,h.height],hide:hide.dataset.tooltip}})()`),
+        { label, tip: 'Clear', icon: true, before: true, heights: [28, 28], hide: 'Hide' }, tab);
+    }
+    await evaluate(`document.querySelector('#activity-debug-tab').click()`);
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-tab-toolbar-end span:not([hidden]) .xrb-console-clear')`), false, 'Debug has nothing to clear');
+
+    // Reordering the drawer's tabs reorders the status bar items, live and after a reload on any page.
+    await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
+      from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#xrb-console [role=tab]')].map(t=>t.dataset.tab)`), ['log', 'debug', 'jobs']);
+    await until(`${items}.join()==='restart,rebuild,update,log,debug,jobs'`);
+    for (const page of ['/', '/hands/']) {
+      await navigate(new URL(page, panel.url).href, ready, { loading: true });
+      await until(`${items}.join()==='restart,rebuild,update,log,debug,jobs'`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#xrb-console [role=tab]')].map(t=>t.dataset.tab)`), ['log', 'debug', 'jobs'], `${page}: one saved order`);
+    }
+
+    // A needed (coloured) item and the open console item react to hover in their own colour.
+    await navigate(new URL('/calibration/', panel.url).href, ready, { loading: true });
+    // The panel's status routes say Restart is needed (stand in for them, as the status bar test does).
+    await evaluate(`{const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:true})):route==='/api/host'?Promise.resolve(Response.json({exists:true})):original(url,init)};}`);
+    await evaluate(`document.xrbStatusBar.refresh()`);
+    await until(`document.querySelector('[data-status-item="restart"]').dataset.needed==='true'`);
+    const look = (selector: string) => evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return s.backgroundColor+'|'+s.boxShadow})()`);
+    const idle = await look('[data-status-item="restart"]');
+    const point = await evaluate(`(()=>{const r=document.querySelector('[data-status-item="restart"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    const hovered = await look('[data-status-item="restart"]');
+    assert.notEqual(hovered, idle, 'a coloured item changes on hover');
+    assert.doesNotMatch(hovered, /inset|px solid/, 'a soft fill in its own colour, never a ring');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-status-item="restart"]')).outlineStyle`), 'none');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+  });
+});
+
+test('every chip group filters the inverted way: none shows all, chips show only their items, OR within and AND across groups', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const panel = await fixture(t);
+  const done = panel.panel.jobs.start('web-build', null, 'Done job', async ctx => { ctx.line('ok'); });
+  await panel.panel.jobs.wait(done);
+  const failed = panel.panel.jobs.start('web-build', null, 'Failed job', async () => { throw new Error('broke'); });
+  await panel.panel.jobs.wait(failed).catch(() => {});
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await navigate(panel.url, ready);
+    for (let i = 0; i < 100 && !panel.hub.size; i++) await sleep(20);
+    panel.hub.send('run-log', '0.001 [host] plain message');
+    panel.hub.send('run-log', '0.002 [host] warning: careful');
+    panel.hub.send('run-log', '0.003 [host] error: broke');
+    panel.hub.send('run-log', '[panel] panel message');
+    panel.panel.activity.append({ source: 'hands', level: 'warn', text: 'Hand warning' });
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    await until(`document.querySelectorAll('#run-log .entry').length>=7`);
+    const shown = `[...document.querySelectorAll('#run-log .entry')].map(e=>e.querySelector('.msg').textContent.trim())`;
+    const pressed = (group: string) => evaluate(`[...document.querySelectorAll('#xrb-console ${group}[aria-pressed="true"]')].map(b=>b.dataset.level??b.dataset.source??b.dataset.state)`);
+    const all = await evaluate(shown);
+    for (const text of ['plain message', 'warning: careful', 'error: broke', 'panel message', 'Hand warning', 'Started: Done job', 'Failed: Failed job — broke']) assert.ok(all.includes(text), `none selected shows ${text}: ${JSON.stringify(all)}`);
+    assert.deepEqual(await pressed('.log-filter'), [], 'no chip is pressed by default');
+    const click = (selector: string) => evaluate(`document.querySelector('#xrb-console ${selector}').click()`);
+    assert.deepEqual(await evaluate(`(()=>{const gap=(a,b)=>Math.round(b.getBoundingClientRect().left-a.getBoundingClientRect().right);const src=[...document.querySelectorAll('#log-sources [data-source]')],lv=[...document.querySelectorAll('#xrb-console [data-level]')];return {sources:src.map(b=>b.dataset.source),levels:lv.map(b=>b.dataset.level),sourcesFirst:src[0].getBoundingClientRect().left<lv[0].getBoundingClientRect().left,within:[gap(src[0],src[1]),gap(lv[0],lv[1]),gap(lv[1],lv[2])],between:gap(src[src.length-1],lv[0])}})()`), { sources: ['app', 'hands', 'jobs', 'panel'], levels: ['info', 'warn', 'err'], sourcesFirst: true, within: [4, 4, 4], between: 14 }, 'Sources first, then Messages, Warnings and Errors after a wider gap');
+    const groupRect = `JSON.stringify(['#activity-log-filters'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [Math.round(r.left),Math.round(r.width)]}))`;
+    const before = await evaluate(groupRect);
+    await click('[data-level="err"]');
+    assert.equal(await evaluate(groupRect), before, 'selecting a chip (and the counts changing) never moves the chip row');
+    assert.deepEqual((await evaluate(shown)).sort(), ['Failed: Failed job — broke', 'error: broke'].sort(), 'one level chip: only it');
+    await click('[data-level="warn"]');
+    assert.deepEqual((await evaluate(shown)).sort(), ['Failed: Failed job — broke', 'Hand warning', 'error: broke', 'warning: careful'].sort(), 'two level chips: both');
+    assert.deepEqual(await pressed('[data-level]'), ['warn', 'err']);
+    await click('[data-source="hands"]');
+    assert.deepEqual(await evaluate(shown), ['Hand warning'], 'AND across groups');
+    await click('[data-source="jobs"]');
+    assert.deepEqual((await evaluate(shown)).sort(), ['Failed: Failed job — broke', 'Hand warning'].sort(), 'OR within the source group');
+    assert.equal(await evaluate(`document.querySelector('#xrb-console [data-source="app"] .n').textContent`), '2', 'counts stay visible on unselected chips (App warnings and errors)');
+    await click('[data-level="warn"]'); await click('[data-level="err"]');
+    assert.deepEqual((await evaluate(shown)).sort(), ['Hand warning', 'Started: Done job', 'Finished: Done job', 'Started: Failed job', 'Failed: Failed job — broke'].sort(), 'deselecting the levels shows every level of the chosen sources');
+    assert.deepEqual(JSON.parse(await evaluate(`localStorage.getItem('panel.logSources')`)).sort(), ['hands', 'jobs'], 'source selection is saved');
+    assert.deepEqual(JSON.parse(await evaluate(`localStorage.getItem('panel.logLevels')`)), [], 'level selection is saved');
+    // Job states.
+    await evaluate(`document.querySelector('#activity-jobs-tab').click()`);
+    const jobs = `[...document.querySelectorAll('#jobs .item .title')].map(e=>e.textContent)`;
+    assert.deepEqual(await evaluate(jobs), ['Failed job', 'Done job'], 'no state chip: every job, newest first');
+    const jobsRow = `JSON.stringify((r=>[Math.round(r.left),Math.round(r.width)])(document.querySelector('#activity-jobs-filters').getBoundingClientRect()))`;
+    const jobsBefore = await evaluate(jobsRow);
+    await click('[data-state="failed"]');
+    assert.equal(await evaluate(jobsRow), jobsBefore, 'selecting a job state never moves the chip row');
+    assert.deepEqual(await evaluate(jobs), ['Failed job']);
+    await click('[data-state="done"]');
+    assert.deepEqual(await evaluate(jobs), ['Failed job', 'Done job']);
+    await click('[data-state="failed"]');
+    assert.deepEqual(await evaluate(jobs), ['Done job'], 'deselecting a chip removes its jobs');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#xrb-console .job-filter')].map(b=>b.querySelector('.n').textContent)`), ['0', '0', '1', '0', '1']);
+    await navigate(panel.url, ready);
+    assert.deepEqual(await pressed('[data-state]'), ['done'], 'job state selection survives a reload');
+  });
+});
+
+test('opening the console on Hands preselects Hands for that opening and shows hand events posted to the activity history', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const panel = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('panel.logSources'))localStorage.setItem('panel.logSources','["app"]');localStorage.setItem('xrb.hands.tab','log')` });
+    await navigate(new URL('/hands/', panel.url).href, ready, { loading: true });
+    await until(`!!document.querySelector('.hands-adjustment-tabs [data-tab="setup"]')`);
+    assert.equal(await evaluate(`!!document.querySelector('#hands-log, #hands-log-panel, #hands-log-clear, .hands-adjustment-tabs [data-tab="log"]')`), false, 'the Hands page has no Log tab of its own');
+    await until(`localStorage.getItem('xrb.hands.tab')!=='log'`);
+    assert.equal(await evaluate(`document.querySelector('.hands-adjustment-tabs [aria-selected="true"]')?.dataset.tab`), 'setup', 'a remembered Log tab opens the first tab instead');
+    await evaluate(`fetch('/api/activity',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'hands',level:'err',text:'Mesh: fixture failure'})})`);
+    await until(`!document.querySelector('[data-console-item="log"] .xrb-console-alert').hidden`);
+    assert.equal(await evaluate(`document.querySelector('[data-console-item="log"]').getAttribute('aria-label')`), 'Logs (new errors)', 'an error while Logs is unseen marks the Logs item');
+    assert.ok(await evaluate(`(()=>{const d=document.querySelector('[data-console-item="log"] .xrb-console-alert').getBoundingClientRect(),r=document.createRange();r.selectNodeContents(document.querySelector('[data-console-item="log"] span'));const t=r.getBoundingClientRect(),xHeight=t.top+t.height*0.58;return Math.abs((d.top+d.bottom)/2-xHeight)<=1.5})()`), 'the red dot sits on the middle of the Logs text');
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('[data-console-item="log"] .xrb-console-alert').hidden`), true, 'seeing Logs clears the mark');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#log-sources [aria-pressed="true"]')].map(b=>b.dataset.source)`), ['hands'], 'Hands is preselected on the Hands page');
+    await until(`[...document.querySelectorAll('#run-log .entry')].some(e=>e.textContent.includes('Mesh: fixture failure'))`);
+    assert.equal(await evaluate(`[...document.querySelectorAll('#run-log .entry')].every(e=>e.dataset.source==='hands')`), true);
+    assert.equal(await evaluate(`localStorage.getItem('panel.logSources')`), '["app"]', 'the preset is not saved over the user\'s selection');
+    await evaluate(`document.querySelector('.xrb-console-close').click()`);
+    await navigate(panel.url, ready);
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#log-sources [aria-pressed="true"]')].map(b=>b.dataset.source)`), ['app'], 'Apps keeps the saved selection');
+    await evaluate(`document.querySelector('#log-sources [data-source="app"]').click()`);
+    assert.ok(await evaluate(`[...document.querySelectorAll('#run-log .entry')].some(e=>e.dataset.source==='hands'&&e.textContent.includes('Mesh: fixture failure'))`), 'hand events show on every page');
+  });
+});
+
+test('a job link opens the console on that job, expanded and in view, on Apps and Plugins', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const panel = await fixture(t);
+  const ids: number[] = [];
+  for (let i = 0; i < 14; i++) { const job = panel.panel.jobs.start('web-build', null, `Job ${i}`, async ctx => { for (let n = 0; n < 30; n++) ctx.line(`job ${i} line ${n}`); }); await panel.panel.jobs.wait(job); ids.push(job.id); }
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.jobStates','["failed"]')` });
+    for (const route of ['', 'plugins/']) {
+      await navigate(`${panel.url}${route}?job=${ids[3]}`, ready);
+      await until(`!document.querySelector('#xrb-console').hidden && document.querySelector('details[data-job="${ids[3]}"]')?.open===true`);
+      assert.equal(await evaluate(`document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')`), 'true');
+      assert.equal(await evaluate(`new URLSearchParams(location.search).has('job')`), false, 'the link is consumed');
+      assert.equal(await evaluate('location.pathname'), `/${route}`, 'the page stays where the link pointed');
+      await until(`(()=>{const c=document.querySelector('details[data-job="${ids[3]}"]').closest('.item').getBoundingClientRect(),l=document.querySelector('#jobs').getBoundingClientRect();return c.top>=l.top-1&&c.top<l.bottom})()`);
+      assert.ok(JSON.parse(await evaluate(`localStorage.getItem('panel.jobStates')`)).includes('done'), 'a state filter that hid the job lets it through');
+      await evaluate(`localStorage.setItem('panel.jobStates','["failed"]')`);
+    }
+  });
+});
+
+test('Apps Settings omits the Hands group on Headset and keeps it on Desktop, Station and Browser', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    for (const [label, change, hands] of [['Desktop', {}, true], ['Station', { platform: 'station' }, true], ['Browser', { target: 'webxr' }, true], ['Headset', { target: 'webxr', platform: 'fixture-headset' }, false]] as const) {
+      const p = await f.get('plain'), manifest: any = { ...p.manifest, ...change };
+      if (!('platform' in change)) delete manifest.platform;
+      if (!('target' in change)) delete manifest.target;
+      const saved = await f.request('PUT', '/api/projects/plain/manifest', { manifest, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+      assert.equal(saved.status, 200, `${label}: ${JSON.stringify(saved.json)}`);
+      await navigate(`${f.server.url}?project=plain`, `!!document.querySelector('#projects [data-id="plain"]')`);
+      await evaluate(`document.querySelector('#projects [data-id="plain"]').click()`);
+      for (let i = 0; i < 100 && !(await evaluate(`document.querySelector('#projects .proj.selected')?.dataset.id==='plain' && !!document.querySelector('.project-hero')`)); i++) await sleep(50);
+      await sleep(300);
+      assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="handPreset"]')`), hands, `${label}: Hands group ${hands ? 'shown' : 'hidden'}`);
+      if (!hands) assert.equal(await evaluate(`[...document.querySelectorAll('#component-settings h2, .component-settings-card h2')].some(h=>h.textContent==='Hands')`), false);
+    }
+  });
+});
+
+test('each console tab scrolls as one full-width container down to its last item, clear of the status bar, with no inset box', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const panel = await fixture(t, true);
+  for (let i = 0; i < 20; i++) await panel.panel.jobs.wait(panel.panel.jobs.start('web-build', null, `Scroll job ${i}`, async ctx => ctx.line('output')));
+  (panel.panel.runner as any).s = { ...panel.panel.runner.state(), projectId: 'sample', phase: 'running', channelUrl: `ws://127.0.0.1:${await freePort()}/` };
+  t.after(() => { (panel.panel.runner as any).s = { ...panel.panel.runner.state(), phase: 'idle' }; });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.activityHeight','600');localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.debugPreset.sample','')` });
+    await navigate(panel.url, ready);
+    for (let i = 0; i < 100 && !panel.hub.size; i++) await sleep(20);
+    for (let i = 0; i < 120; i++) panel.hub.send('run-log', `${(i / 10).toFixed(3)} [host] line ${i}`);
+    const check = (tab: string, last: string) => evaluate(`(async()=>{document.querySelector('#activity-${tab}-tab').click();await new Promise(requestAnimationFrame);
+      const panel=document.querySelector('#activity-${tab}');panel.scrollTop=panel.scrollHeight;await new Promise(requestAnimationFrame);
+      const item=${last},b=item.getBoundingClientRect(),body=document.querySelector('.xrb-console-body').getBoundingClientRect(),bar=document.querySelector('.xrb-status-bar').getBoundingClientRect();
+      const inner=[...panel.querySelectorAll('*')].filter(e=>e!==panel&&e.scrollHeight>e.clientHeight+1&&['auto','scroll'].includes(getComputedStyle(e).overflowY)&&!e.closest('pre, details'));
+      const p=panel.getBoundingClientRect(),boxed=[...panel.querySelectorAll(':scope > *')].filter(e=>{const c=getComputedStyle(e);return parseFloat(c.borderTopWidth)>0&&parseFloat(c.borderTopLeftRadius)>0&&!e.classList.contains('empty-note')});
+      return {fullWidth:Math.abs(p.left)<1&&Math.abs(p.right-innerWidth)<1,boxed:boxed.map(e=>e.id),scrolls:panel.scrollHeight>panel.clientHeight,inBody:b.bottom<=body.bottom+1,aboveBar:b.bottom<=bar.top,panelInBody:panel.getBoundingClientRect().bottom<=bar.top,inner:inner.map(e=>e.id||e.className).slice(0,4)}})()`);
+    await until(`document.querySelectorAll('#run-log .entry').length>=100`);
+    const logs = await check('log', `[...document.querySelectorAll('#run-log .entry')].at(-1)`);
+    assert.deepEqual(logs, { fullWidth: true, boxed: [], scrolls: true, inBody: true, aboveBar: true, panelInBody: true, inner: [] }, 'Logs: the last line scrolls fully into view');
+    assert.deepEqual(await evaluate(`(()=>{const c=getComputedStyle(document.querySelector('#xrb-console')),b=getComputedStyle(document.querySelector('.xrb-console-body')),p=getComputedStyle(document.querySelector('#activity-log'));return [c.paddingBottom,b.marginTop,p.paddingTop,p.paddingBottom]})()`), ['0px', '0px', '16px', '16px'], 'the space above and below the rows scrolls with them, so rows meet the tab line and the status bar mid-scroll');
+    // Pinned to the end: a new line keeps the newest line in view.
+    panel.hub.send('run-log', '99.000 [host] newest line');
+    await until(`(()=>{const p=document.querySelector('#activity-log'),e=[...document.querySelectorAll('#run-log .entry')].at(-1);return e.textContent.includes('newest line')&&e.getBoundingClientRect().bottom<=p.getBoundingClientRect().bottom+1})()`);
+    const jobs = await check('jobs', `[...document.querySelectorAll('#jobs > .item')].at(-1)`);
+    assert.deepEqual(jobs, { fullWidth: true, boxed: [], scrolls: true, inBody: true, aboveBar: true, panelInBody: true, inner: [] }, 'Jobs: the last job scrolls fully into view');
+    await evaluate(`document.querySelector('#activity-debug-tab').click()`);
+    await until(`document.querySelectorAll('#run-debug > .app-debug-card').length>=4`);
+    // A short window: the drawer is capped at 70% of it, so two widget rows need the tab to scroll.
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 520, deviceScaleFactor: 1, mobile: false });
+    await sleep(200);
+    const debug = await check('debug', `[...document.querySelectorAll('#run-debug > .app-debug-card')].at(-1)`);
+    assert.deepEqual(debug, { fullWidth: true, boxed: [], scrolls: true, inBody: true, aboveBar: true, panelInBody: true, inner: [] }, 'Debug: the last widget row scrolls fully into view, no widget scrolls on its own');
+  });
+});
+
+test('the console is an overlay: opening it adds page scroll only to bring content hidden under it into view', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
+  const panel = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityHeight','320')` });
+    for (const [width, height] of [[1600, 1000], [1280, 700]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      for (const route of ['/', '/plugins/', '/settings/', '/hands/', '/debug/', '/calibration/', '/design']) {
+        await navigate(new URL(route, panel.url).href, ready, { loading: true });
+        await evaluate(`document.xrbConsole.hide()`); await sleep(150);
+        const closed = await evaluate(`document.documentElement.scrollHeight`);
+        await evaluate(`document.xrbConsole.show('debug')`); await sleep(150);
+        // Open, the page scrolls only as far as needed to bring its last content above the drawer.
+        const open = await evaluate(`(async()=>{const se=document.scrollingElement;se.scrollTop=1e6;await new Promise(requestAnimationFrame);const d=document.querySelector('#xrb-console').getBoundingClientRect(),m=document.querySelector('main'),end=m.getBoundingClientRect().bottom-parseFloat(getComputedStyle(m).paddingBottom);return {height:se.scrollHeight,room:Math.round(d.height),hidden:Math.round(end-d.top)}})()`);
+        assert.ok(open.height <= Math.max(height, closed + open.room + 30), `${route} at ${width}x${height}: opening adds no more scroll than the drawer covers`);
+        if (route !== '/hands/') assert.ok(open.hidden <= 1, `${route} at ${width}x${height}: scrolled to the end, the content ends above the drawer`);
+        else assert.equal(open.height, closed, 'Hands keeps its window-sized viewer under the drawer');
+      }
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigate(panel.url, ready);
+    await evaluate(`document.xrbConsole.show('debug')`); await sleep(150);
+    assert.ok(await evaluate(`document.documentElement.scrollHeight<=innerHeight`), 'Apps with short content: no page scrollbar with the console open');
+    // Long page content: the page's scrollbar ends above the console, which spans the whole window width over it.
+    await evaluate(`{const filler=document.createElement('div');filler.style.height='3000px';document.querySelector('#workspace-content').append(filler);}`);
+    const pageBar = `document.querySelector('.xrb-scrollbar-y[aria-controls="'+document.scrollingElement.id+'"]')`;
+    for (let i = 0; i < 100 && !(await evaluate(`!!${pageBar}`)); i++) await sleep(40);
+    assert.ok(await evaluate(`(()=>{const bar=${pageBar}.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();return bar.bottom<=d.top+1&&d.left===0&&Math.abs(d.right-innerWidth)<1})()`), 'the page scrollbar stops above the console, which covers the full width');
+    await evaluate(`{const list=document.querySelector('.xrb-workspace-sidebar .nav-list, .xrb-workspace-sidebar');const f=document.createElement('div');f.style.height='3000px';f.className='probe-filler';list.append(f);}`); await sleep(300);
+    assert.ok(await evaluate(`(()=>{const d=document.querySelector('#xrb-console').getBoundingClientRect();const bars=[...document.querySelectorAll('.xrb-scrollbar')].filter(b=>{const t=document.getElementById(b.getAttribute('aria-controls'));return t&&!t.closest('.xrb-console')&&getComputedStyle(b).display!=='none'&&!b.hidden});return bars.length>1&&bars.every(b=>b.getBoundingClientRect().bottom<=d.top+1)})()`), 'every page scrollbar, including the sidebar one, stays behind the open console');
+    await evaluate(`document.querySelector('.probe-filler').remove()`);
+    assert.ok(await evaluate(`(async()=>{document.scrollingElement.scrollTop=1e6;await new Promise(requestAnimationFrame);const f=document.querySelector('#workspace-content').lastElementChild.getBoundingClientRect(),d=document.querySelector('#xrb-console').getBoundingClientRect();return f.bottom<=d.top+1})()`), 'long content scrolls up fully above the open console');
+    await evaluate(`document.xrbConsole.hide()`); await sleep(150);
+    for (let i = 0; i < 100 && !(await evaluate(`!!${pageBar}`)); i++) await sleep(40);
+    assert.ok(await evaluate(`(()=>{const bar=${pageBar}.getBoundingClientRect(),s=document.querySelector('.xrb-status-bar').getBoundingClientRect();const end=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-workspace-block-end'));return bar.bottom<=s.top-end+1&&bar.bottom>s.top-end-10})()`), 'closed, it ends the page bottom padding above the status bar, mirroring its top');
+  });
+});
+
+test('the console and status bar line up with the page content gutters on Apps', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const panel = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.activityTab','jobs')` });
+    for (const width of [1500, 2200, 1000]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+      await navigate(panel.url, `${ready} && !!document.querySelector('.component-settings-card .card-collapse') && !!document.querySelector('#projects .nav-tabs [role="tab"], #projects .nav-tabs .xrb-tab')`);
+      // Restart shows only while needed (and not while Rebuild is): make it shown to measure its line.
+      await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
+      const x = await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect();
+        const panel=document.querySelector('#activity-jobs'),s=getComputedStyle(panel),p=panel.getBoundingClientRect();
+        return {sidebar:box('#projects').left,card:box('.component-settings-card').right,tab:box('#xrb-console [role="tab"]').left,chevron:box('.xrb-console-close').right,
+          restart:box('[data-status-item="restart"]').left,debug:[...document.querySelectorAll('[data-console-item]')].at(-1).getBoundingClientRect().right,
+          line:{left:p.left+parseFloat(s.paddingLeft),right:p.right-parseFloat(s.paddingRight)}}})()`);
+      const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${width}px: ${what} ${JSON.stringify(x)}`);
+      near(x.tab, x.sidebar, 'the first console tab starts at the sidebar card left edge');
+      near(x.line.left, x.sidebar, 'console lists start at the sidebar card left edge');
+      near(x.restart, x.sidebar, 'Restart starts at the sidebar card left edge');
+      near(x.chevron, x.card, 'the Hide chevron ends at the content card right edge');
+      near(x.line.right, x.card, 'console lists end at the content card right edge');
+      near(x.debug, x.card, 'the last console item ends at the content card right edge');
+      assert.equal(await evaluate(`(()=>{const look=e=>{const s=getComputedStyle(e,'::after'),c=getComputedStyle(e.closest('button'));return [e.className,s.width,s.height,s.borderRightWidth,s.borderBottomWidth,s.transform,s.borderRightColor,c.width,c.height].join()};return look(document.querySelector('.xrb-console-close .card-chevron'))===look(document.querySelector('.component-settings-card:not([data-collapsed]) .card-chevron'))})()`), true, 'the Hide chevron is the Settings card chevron');
+    }
+  });
+});

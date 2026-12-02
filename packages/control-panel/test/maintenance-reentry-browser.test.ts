@@ -45,13 +45,15 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
   }
   await new Promise<void>(resolve => server!.server.listen(server!.port, '127.0.0.1', resolve));
   await withBrowser(async browser => {
-    await browser.navigate(server!.url, `!!document.querySelector('[data-navigation="${action}"]')`);
-    // These are the real Apps menu handlers, not a component-only mock.
-    await browser.evaluate(`document.querySelector('[data-navigation="${action}"]').click()`);
+    // Rebuild and Update live in the status bar; the item shows while needed, so the test marks it needed and clicks
+    // the real status bar button (the real Apps action handlers, not a component-only mock).
+    const press = `(()=>{document.xrbStatusBar.set('${action}',{needed:true,reason:'Test'});document.querySelector('.xrb-status-bar [data-status-item="${action}"]').click();})()`;
+    await browser.navigate(server!.url, `!!document.xrbStatusBar&&!!document.querySelector('.xrb-status-bar [data-status-item="${action}"]')`);
+    await browser.evaluate(press);
     await until(() => browser.evaluate(`!!document.querySelector('[data-xrb-rebuild-dialog]')?.open`));
     const pending = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-xrb-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
     assert.equal(pending.visible, true); assert.equal(pending.disabled, true); assert.equal(pending.label, 'Cancel');
-    await browser.evaluate(`document.querySelector('[data-navigation="${action}"]').click()`);
+    await browser.evaluate(press);
     await sleep(100);
     assert.equal(checks, 1, 'a repeated click must join the first prerequisite check');
     preflight.release();

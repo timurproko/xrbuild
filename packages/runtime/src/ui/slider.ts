@@ -14,12 +14,17 @@ import { pitchOf, play } from './sound.ts';
 import { sliderVisual } from './default-visuals.ts';
 import { approach } from './theme.ts';
 import { replaceStyledGeometry, type ThemeOptions } from './visual-theme.ts';
+import { Label } from './label.ts';
 
 export interface SliderOptions extends ThemeOptions {
   title: string;
   length?: number;
   /** number of positions (>= 2) for a stepped slider; omit for a continuous one */
   steps?: number;
+  /** names of a stepped slider's positions, shown above the track and as its status; their count sets `steps` */
+  labels?: readonly string[];
+  /** where the step names sit: above the track (default), below it above the title, or nowhere (status only) */
+  labelSide?: 'top' | 'bottom' | 'none';
   value?: number;
 }
 
@@ -29,6 +34,8 @@ const HANDLE_W = 0.022, HANDLE_H = 0.032, HANDLE_D = 0.014;
 const HANDLE_Z = 0.004;
 const HANDLE_TOP = HANDLE_Z + HANDLE_D;
 const TOUCH_TRAVEL = 0.006;
+/** Step names sit this far from the track centre, clear of the handle; below, they stay above the title line. */
+const STEP_LABEL_Y = 0.026, STEP_LABEL_Y_BELOW = -0.0225;
 /** A touch drag lets go only once the fingertip is this far in front of the surface (an unsteady finger keeps dragging). */
 export const SLIDER_HOLD_LIFT = 0.015;
 
@@ -38,7 +45,10 @@ export class Slider extends Control {
   /** 0..1 (stepped: step / (steps - 1)) */
   value: number;
   readonly steps: number | null;
+  /** names of the stepped positions, or null */
+  readonly labels: readonly string[] | null;
   readonly length: number;
+  private readonly stepLabels: Label[] = [];
   private readonly handle: THREE.Group;
   private readonly handleMaterial: THREE.MeshStandardMaterial;
   private readonly fill: THREE.Mesh;
@@ -56,7 +66,8 @@ export class Slider extends Control {
   constructor(options: SliderOptions) {
     super(options.title, -0.032);
     this.length = options.length ?? 0.15;
-    this.steps = options.steps && options.steps >= 2 ? options.steps : null;
+    this.labels = options.labels && options.labels.length >= 2 ? [...options.labels] : null;
+    this.steps = this.labels ? this.labels.length : options.steps && options.steps >= 2 ? options.steps : null;
     this.value = this.snap(options.value ?? 0);
     const L = this.length;
     const visual = sliderVisual(L, this.steps, TRACK_H, TRACK_D, HANDLE_W, HANDLE_H, HANDLE_D, HANDLE_Z);
@@ -65,6 +76,11 @@ export class Slider extends Control {
     this.fill = visual.fill;
     this.add(...visual.root.children.slice());
     this.shownX = this.xOf(this.value);
+    for (const [i, text] of (options.labelSide === 'none' ? [] : this.labels ?? []).entries()) {
+      const label = new Label(text, { size: 0.0062, weight: 600, tone: 'muted' });
+      label.position.set(this.xOf(i / (this.steps! - 1)), options.labelSide === 'bottom' ? STEP_LABEL_Y_BELOW : STEP_LABEL_Y, 0.001);
+      this.stepLabels.push(label); this.add(label);
+    }
 
     // Targets in the slider's frame; the handle ones follow the value.
     const hx = () => this.xOf(this.value);
@@ -91,6 +107,12 @@ export class Slider extends Control {
 
   private onTarget(e: TargetEvent, handMode: SliderMode, fromHandle: boolean): void {
     const mode: SliderMode = e.source === 'mouse' ? 'mouse' : handMode;
+    // A stepped slider's track is a row of choices: a tap moves the thumb to that step without taking hold of it.
+    // Only the thumb itself is grabbed and dragged.
+    if (this.steps && !fromHandle) {
+      if (e.type === 'start' && !this.grab) this.moveTo(e.local.x, mode);
+      return;
+    }
     if (e.type === 'start') {
       if (this.grab) return;  // one holder at a time (the core keeps targets exclusive per hand, not across targets)
       // On the handle: drag it from where it was taken; on the track: jump there first.
@@ -116,7 +138,7 @@ export class Slider extends Control {
   }
 
   private showStatus(): void {
-    this.status.set(this.steps ? `Step: ${this.step + 1} / ${this.steps}` : `Value: ${this.value.toFixed(2)}`);
+    this.status.set(this.labels ? this.labels[this.step] : this.steps ? `Step: ${this.step + 1} / ${this.steps}` : `Value: ${this.value.toFixed(2)}`);
   }
 
   /** Moves to the value under local x; emits change (and a tick per step). */
@@ -141,7 +163,9 @@ export class Slider extends Control {
     const hx = this.xOf(this.value);
     this.pinch.position.x = hx;
     this.touch.centre.x = hx;
-    const hoverFrom = Math.max(this.touch.state.proximity, this.pinch.state.proximity * 0.5, this.track.state.proximity * 0.5, this.mouseOver ? 0.6 : 0);
+    // A stepped track is its own set of choices: a finger over it lights the step dot, not the thumb.
+    const trackHover = this.steps ? 0 : this.track.state.proximity * 0.5;
+    const hoverFrom = Math.max(this.touch.state.proximity, this.pinch.state.proximity * 0.5, trackHover, (this.steps ? this.touch.state.mouseOver || this.pinch.state.mouseOver : this.mouseOver) ? 0.6 : 0);
     // Visuals: the handle eases onto its (snapped) position, lifts while held.
     this.shownX = approach(this.shownX, hx, dt, this.steps ? 16 : 40);
     this.press = approach(this.press, this.grab ? 1 : 0, dt);
@@ -151,8 +175,15 @@ export class Slider extends Control {
     const heldPoke = [this.touch, this.track].find(t => t.state.held && t.state.holder !== -1);
     const poke = heldPoke ?? (this.track.state.proximity > this.touch.state.proximity ? this.track : this.touch);
     placeCursor(this.cursor, poke, poke === this.track ? TRACK_D : HANDLE_TOP, this.enabled);
+    // A stepped slider's track: the ring sits on the centre of the step dot the finger is over, like the switch's knob.
+    if (this.steps && poke === this.track && this.cursor.visible) {
+      this.cursor.position.x = this.xOf(this.snap((this.cursor.position.x + this.length / 2) / this.length));
+      this.cursor.position.y = 0;
+    }
     const pinched = this.pinch.state.held && this.pinch.state.holder !== -1;
-    if (this.enabled && (heldPoke || pinched)) {
+    // A tap on a stepped track is a choice, not a hold: the thumb arriving at the step is the feedback, without a ring.
+    if (this.steps && heldPoke === this.track && !pinched) this.cursor.visible = false;
+    else if (this.enabled && (heldPoke || pinched)) {
       this.cursor.visible = true;
       this.cursor.position.set(this.shownX, 0, this.handle.position.z + HANDLE_D + 0.0016);
       this.cursor.scale.setScalar(1);
@@ -174,6 +205,8 @@ export class Slider extends Control {
 
   protected refreshTheme(): void {
     const colors = this.theme.colors;
+    // The chosen step's name reads in the accent; the others stay muted.
+    for (const [i, label] of this.stepLabels.entries()) label.set(this.labels![i], i === this.step ? colors.accent : colors.muted);
     this.handleMaterial.color.set(colors.cap).lerp(new THREE.Color(colors.accent), this.press * 0.5 + this.hover * 0.2);
     this.handleMaterial.emissive.set(colors.accent).multiplyScalar(this.press * 0.2 + this.hover * 0.08);
     this.fade(0);

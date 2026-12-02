@@ -16,9 +16,6 @@
 <body class="workspace-pending" data-page-shell-pending data-xrb-scrollbar="none">
   <header class="top xrb-app-bar">
     <h1 class="xrb-brand">XR Build <button id="panel-menu-button" class="panel-menu-button xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Apps</button></h1>
-    <span id="panel-chip" class="chip warn" data-maintenance="restart" hidden>Restart</span>
-    <span id="host-chip" class="chip" data-maintenance="rebuild" hidden></span>
-    <span id="update-chip" class="chip update" data-maintenance="update" hidden></span>
     <span class="spacer"></span>
     <!-- Page fps and hands Hz of the running app, shown here once the Running card scrolled out of view -->
     <div id="stats-dock" class="stats-dock" hidden></div>
@@ -26,65 +23,15 @@
     <div id="run-dock" class="run-dock" hidden><div class="run-project xrb-run-control"><button type="button" class="xrb-run-button"></button><button type="button" class="xrb-run-button xrb-run-pause" data-run-pause aria-label="Pause" disabled></button><span id="run-state" class="xrb-run-status" role="status" hidden></span></div></div>
   </header>
 
-  <main id="dashboard" class="xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--activity" data-page-content data-page-pending data-loading>
+  <main id="dashboard" class="xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar" data-page-content data-page-pending data-loading>
     <nav id="projects" class="xrb-workspace-sidebar" aria-label="Projects"></nav>
 
     <div id="workspace-content" class="xrb-workspace-flow">
-    <section id="project-content">
-      <div id="detail" class="xrb-card-stack" aria-live="polite">
-        <p class="empty">Select a project.</p>
-      </div>
-    </section>
-
-    <aside id="side" class="xrb-card-stack">
-      <section class="card activity-card" id="log-card">
-        <div class="xrb-tab-toolbar">
-        <div class="activity-tabs" role="tablist" aria-label="Activity output">
-          <button type="button" class="activity-tab" role="tab" id="activity-jobs-tab" aria-controls="activity-jobs" aria-selected="false" tabindex="-1">Jobs</button>
-          <button type="button" class="activity-tab" role="tab" id="activity-debug-tab" aria-controls="activity-debug" aria-selected="false" tabindex="-1">Debug</button>
-          <button type="button" class="activity-tab" role="tab" id="activity-log-tab" aria-controls="activity-log" aria-selected="true">Logs</button>
-        </div>
-        <div class="xrb-tab-toolbar-center">
-          <div id="activity-log-filters" class="log-filters xrb-filter-group" role="group" aria-label="Show in the log">
-            <button type="button" class="log-filter xrb-filter-chip" data-level="info" aria-pressed="true" aria-label="Toggle messages" data-tooltip="Show or hide messages"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-            <button type="button" class="log-filter xrb-filter-chip" data-level="warn" data-tone="warn" aria-pressed="true" aria-label="Toggle warnings" data-tooltip="Show or hide warnings"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-            <button type="button" class="log-filter xrb-filter-chip" data-level="err" data-tone="error" aria-pressed="true" aria-label="Toggle errors" data-tooltip="Show or hide errors"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-            <span id="log-debug" class="log-debug" role="group" aria-label="Plugin debug messages" hidden></span>
-          </div>
-          <div id="activity-jobs-filters" class="log-filters xrb-filter-group" role="group" aria-label="Show jobs by status" hidden>
-            <button type="button" class="log-filter job-filter xrb-filter-chip" data-state="queued" data-tone="warn" aria-pressed="true" aria-label="Toggle queued jobs" data-tooltip="Show or hide queued jobs"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-            <button type="button" class="log-filter job-filter xrb-filter-chip" data-state="running" data-tone="accent" aria-pressed="true" aria-label="Toggle running jobs" data-tooltip="Show or hide running jobs"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-            <button type="button" class="log-filter job-filter xrb-filter-chip" data-state="done" data-tone="success" aria-pressed="true" aria-label="Toggle completed jobs" data-tooltip="Show or hide completed jobs"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-            <button type="button" class="log-filter job-filter xrb-filter-chip" data-state="failed" data-tone="error" aria-pressed="true" aria-label="Toggle failed jobs" data-tooltip="Show or hide failed jobs"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-            <button type="button" class="log-filter job-filter xrb-filter-chip" data-state="cancelled" data-tone="neutral" aria-pressed="true" aria-label="Toggle cancelled jobs" data-tooltip="Show or hide cancelled jobs"><span class="ico xrb-filter-indicator" aria-hidden="true"></span><span class="n xrb-filter-count">0</span></button>
-          </div>
-        </div>
-        <div class="xrb-tab-toolbar-end">
-          <span id="activity-log-actions"><button type="button" class="xrb-icon-button log-clear" id="log-clear" title="Clear the log" aria-label="Clear log" aria-disabled="true" data-app-icon="close" hidden></button></span>
-          <!-- The selected app's Debug profile and its enable switch, shown with the Debug tab. -->
-          <span id="activity-debug-actions" hidden><span id="run-debug-profile"></span></span>
-          <span id="activity-jobs-actions" hidden><button type="button" class="xrb-icon-button" id="jobs-clear" title="Remove finished jobs from the list" aria-label="Clear jobs" data-app-icon="close" hidden></button></span>
-        </div>
-        </div>
-        <div id="activity-log" role="tabpanel" aria-labelledby="activity-log-tab">
-          <div id="run-log" class="console" role="log" aria-live="off" hidden></div>
-          <div id="log-empty" class="empty-note">The host log shows here while an app runs.</div>
-        </div>
-        <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden>
-          <div id="run-card" hidden>
-            <div id="run-warning" class="warning" hidden></div>
-            <p id="run-note" class="empty-note" hidden></p>
-            <!-- The app's debug preset, live while it runs: cards from the Debug module's card library -->
-            <div id="run-debug" class="run-debug app-debug-grid"></div>
-            <p id="run-debug-empty" class="empty-note" hidden></p>
-          </div>
-          <p id="run-debug-none" class="empty-note">Select an app to see its Debug.</p>
-        </div>
-        <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden>
-          <div id="jobs" class="list"></div>
+      <section id="project-content">
+        <div id="detail" class="xrb-card-stack" aria-live="polite">
+          <p class="empty">Select a project.</p>
         </div>
       </section>
-    </aside>
     </div>
   </main>
 

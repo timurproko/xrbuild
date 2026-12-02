@@ -177,7 +177,8 @@ test('failed operations retain working state, preserve foreign locks and reject 
   const receipt = JSON.parse(await fs.readFile(path.join(root, EMBEDDED_RECEIPT), 'utf8'));
   assert.equal(receipt.status, 'failed'); assert.ok((await fs.readdir(root)).some(name => name.startsWith('w-')));
   await fs.writeFile(path.join(root, EMBEDDED_LOCK), 'foreign');
-  await assert.rejects(runEmbeddedWorkspace(f.core, f.user, 'setup', f.ctx), /lock exists/);
+  // A lock the panel cannot read is never removed; the job says what to do.
+  await assert.rejects(runEmbeddedWorkspace(f.core, f.user, 'setup', f.ctx), /An unreadable lock blocks Rebuild/);
   assert.equal(await fs.readFile(path.join(root, EMBEDDED_LOCK), 'utf8'), 'foreign'); await fs.unlink(path.join(root, EMBEDDED_LOCK));
   await assert.rejects(runEmbeddedWorkspace(f.core, f.user, 'setup', { line() {}, async run() { await f.write('core/embedded/changed.txt', 'changed'); } }), /changed during operation/);
   await assert.rejects(runEmbeddedWorkspace(f.core, f.core, 'setup', f.ctx), /outside product/);
@@ -193,7 +194,7 @@ test('independent workspace operations serialize through the core-scoped lock', 
     const [core,user,ready,id] = process.argv.slice(1); await fs.writeFile(path.join(ready,id),'ready');
     while ((await fs.readdir(ready)).length < 3) await new Promise(r=>setTimeout(r,10));
     try { await runEmbeddedWorkspace(core,user,'setup',{line(){},async run(){await new Promise(r=>setTimeout(r,600));}}); console.log('done'); }
-    catch(error) { if (!/lock exists/.test(error.message)) throw error; console.log('locked'); }`;
+    catch(error) { if (!/Another XR Build panel is rebuilding/.test(error.message)) throw error; console.log('locked'); }`;
   const results = await Promise.all([1, 2, 3].map(id => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, f.core, f.user, ready, String(id)], { timeout: 15000 })));
   assert.equal(results.filter(result => result.stdout.trim() === 'done').length, 1);
   await assert.rejects(fs.access(path.join(embeddedStateRoot(f.core, f.user), EMBEDDED_LOCK)));

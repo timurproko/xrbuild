@@ -8,14 +8,14 @@ const app = read('app.js');
 const css = read('style.css');
 const shared = read('design-system.css');
 
-test('activity labels and ordering match the visible actions', () => {
-  const html = read('index.html');
-  assert.match(html, /id="activity-jobs-tab"[\s\S]*>Jobs<[\s\S]*id="activity-debug-tab"[\s\S]*>Debug<[\s\S]*id="activity-log-tab"[\s\S]*>Logs</,'Debug is the second Activity tab');
+test('console labels and ordering match the visible actions', () => {
+  const html = read('index.html'), consoleSource = read('console.js');
+  assert.match(consoleSource, /export const CONSOLE_TABS = Object\.freeze\(\['jobs', 'log', 'debug'\]\);/, 'Jobs, Logs, Debug');
+  assert.match(consoleSource, /const TAB_LABELS = \{ jobs: 'Jobs', log: 'Logs', debug: 'Debug' \};/);
   assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);
   assert.doesNotMatch(html, /<h2>Running<\/h2>/);
-  assert.ok(html.indexOf('id="activity-jobs-tab"') < html.indexOf('id="activity-log-tab"'));
-  assert.match(app, /const ACTIVITY_TABS = \['jobs', 'debug', 'log'\];/);
-  assert.match(app, /e\.key === 'Home' \? 0 : e\.key === 'End' \? n - 1/);
+  assert.doesNotMatch(html, /activity-tab|id="log-card"/, 'the Apps page has no Activity card of its own');
+  assert.match(consoleSource, /e\.key === 'Home' \? 0 : e\.key === 'End' \? n - 1/);
   const browserButton = app.slice(app.indexOf('function headsetButtons')).match(/const button = ([\s\S]*?);\r?\n  const dev/)?.[1];
   assert.ok(browserButton);
   assert.doesNotMatch(browserButton, /title=|data-tooltip=/, 'Browser Run has no tooltip, even when disabled');

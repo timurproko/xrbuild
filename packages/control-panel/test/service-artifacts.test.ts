@@ -34,7 +34,7 @@ async function fixture(t: TestContext) {
     assert.ok(String(options?.cwd).startsWith(path.join(user, 'build/embedded')));
     const code = await runProcess(command, args, line => lines.push(line), options); assert.equal(code, 0, lines.join('\n'));
   } };
-  return { root, core, user, embedded, write, ctx };
+  return { root, core, user, embedded, write, ctx, lines };
 }
 
 test('explicit service setup activates installed dependencies/builds without product writes or discovery installs', { timeout: 60000 }, async t => {
@@ -61,7 +61,7 @@ test('failed, changed, linked and foreign installed service state never falls ba
   const f = await fixture(t), first = await setupEmbeddedServices(f.core, f.user, f.ctx), state = serviceStateRoot(f.core, f.user), record = path.join(state, SERVICE_RECEIPT);
   const original = await fs.readFile(record, 'utf8');
   await fs.writeFile(path.join(state, SERVICE_LOCK), 'foreign');
-  await assert.rejects(embeddedServiceRuntime(f.core, f.user), /lock/);
+  await assert.rejects(embeddedServiceRuntime(f.core, f.user), /choose Rebuild/);
   await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), /lock/);
   assert.equal(await fs.readFile(path.join(state, SERVICE_LOCK), 'utf8'), 'foreign'); await fs.unlink(path.join(state, SERVICE_LOCK));
   for (const invalid of ['{bad', 'x'.repeat(65537), JSON.stringify({ ...JSON.parse(original), core: 'foreign' }), JSON.stringify({ ...JSON.parse(original), runtime: '../escape' })]) {
@@ -166,4 +166,29 @@ test('declared components reject undeclared aliases, disabled owners and travers
   await fs.symlink(path.join(f.embedded, 'plugins/component'), path.join(f.user, 'plugins/component/linked'), process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core), /symbolic|junction/);
   await assert.rejects(resolvePluginModule(plugin, plugin.sourceRoot, '#component', f.user, f.core, undefined, { runtime: 'source' }), /symbolic|junction/);
+});
+
+test('a lock left by an interrupted rebuild is recovered by Rebuild; a live or unreadable lock explains what to do', { timeout: 60000 }, async t => {
+  const f = await fixture(t);
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  const state = serviceStateRoot(f.core, f.user), lock = path.join(state, SERVICE_LOCK);
+  // A process that has already exited: its lock is a leftover.
+  const { spawnSync, spawn } = await import('node:child_process');
+  const gone = spawnSync(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' });
+  await fs.writeFile(lock, JSON.stringify({ pid: Number(gone.stdout.trim()), started: new Date().toISOString() }));
+  await assert.rejects(embeddedServiceRuntime(f.core, f.user), /choose Rebuild/, 'readers ask for Rebuild instead of failing on the leftover');
+  assert.ok(await fs.readFile(lock, 'utf8'), 'reading never removes it');
+  await setupEmbeddedServices(f.core, f.user, f.ctx);
+  await assert.rejects(fs.access(lock), 'Rebuild removed the leftover and finished');
+  assert.ok(f.lines.some(line => /Removed a leftover lock .* is no longer running/.test(line)), 'the output says it was removed');
+  // A running process still owns its lock.
+  const live = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']); t.after(() => live.kill());
+  await fs.writeFile(lock, JSON.stringify({ pid: live.pid, started: new Date().toISOString() }));
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), /Another XR Build panel is rebuilding; wait, then choose Retry$/);
+  // An unreadable lock is left alone and named, with what to do.
+  await fs.writeFile(lock, 'foreign');
+  await assert.rejects(setupEmbeddedServices(f.core, f.user, f.ctx), /An unreadable lock blocks Rebuild; the output says what to do$/);
+  assert.ok(f.lines.some(line => line.includes(lock) && /delete .* then choose Retry/.test(line)), 'the output names the file and what to do');
+  assert.equal(await fs.readFile(lock, 'utf8'), 'foreign');
+  await fs.unlink(lock);
 });

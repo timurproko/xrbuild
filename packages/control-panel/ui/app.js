@@ -12,28 +12,16 @@ import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './pa
 import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
+import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceSelect,enhanceHelpText,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,updateRebuildChip,updateRestartChip,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {enhanceHelpText,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
 for (const id of ['dashboard', 'plugins-manager', 'global-settings']) mountSidebarSplitter(document.getElementById(id));
-// The Activity card (Jobs / Log) fits its content; its list may grow only until the card reaches the sidebar's bottom gap.
-function fitActivity() {
-  const card = document.getElementById('log-card'), layout = document.getElementById('dashboard');
-  if (!card || !layout || layout.hidden || !card.offsetParent) return;
-  const panel = [document.getElementById('run-log'), document.getElementById('jobs')].find(el => el && el.offsetParent);
-  if (!panel) return;
-  const gap = parseFloat(getComputedStyle(layout).paddingBottom) || 0, below = card.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom;
-  const fill = Math.max(240, Math.round(innerHeight - gap - below - (panel.getBoundingClientRect().top + scrollY)));
-  layout.style.setProperty('--activity-fill', `${fill}px`);
-}
-addEventListener('resize', fitActivity);
-{ const watch = new ResizeObserver(() => requestAnimationFrame(fitActivity));
-  for (const id of ['detail', 'run-card', 'activity-log', 'activity-jobs', 'activity-debug']) { const el = document.getElementById(id); if (el) watch.observe(el); } }
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
@@ -52,7 +40,9 @@ const state = {
   selected: localStorage.getItem('panel.selected'),
   run: null,
   status: null,
-  runLog: [],
+  /** performance.now() when the current run began drawing steadily (null: not yet); the header meters wait on it. */
+  statsSince: null,
+  /** The jobs store, shared with the console (console.js), which loads it and applies live job events. */
   jobs: new Map(),
   publicationOverrides: new Map(),
   publicationEffects: new Map(),
@@ -74,26 +64,39 @@ const state = {
   appSettings: { cursor: 'system' },
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
-  activityTab: ['jobs', 'debug'].includes(localStorage.getItem('panel.activityTab')) ? localStorage.getItem('panel.activityTab') : 'log',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
   dashboardScroll: 0,
   fieldErrors: {},
   savingPlatform: null,
   queuedPlatform: null,
-  logShow: { info: true, warn: true, err: true, ...JSON.parse(localStorage.getItem('panel.logShow') ?? '{}') },
-  jobShow: { queued: true, running: true, done: true, failed: true, cancelled: true, ...JSON.parse(localStorage.getItem('panel.jobShow') ?? '{}') },
-  logDebugSources: Object.create(null),
 };
 
 // ---- API ----------------------------------------------------------------------------------
 
+/** Setting names as the panel labels them, for one-line save errors. */
+const FIELD_LABELS = { display: 'Display', inputs: 'Input', input: 'Input', platform: 'Platform', handPreset: 'Hands preset', name: 'Name', description: 'Description', icon: 'Icon', iconColor: 'Icon colour', iconShape: 'Icon shape', target: 'Platform', fullscreen: 'Fullscreen' };
+/** The first rejected setting as one short sentence: "Display must be a provider name (…)". */
+function fieldErrorSentence(fields) {
+  const first = Array.isArray(fields) ? fields.find(f => f && typeof f.field === 'string' && typeof f.message === 'string') : null;
+  if (!first) return null;
+  const label = FIELD_LABELS[first.field] ?? FIELD_LABELS[first.field.split('.')[0]] ?? first.field;
+  return first.message.startsWith(`${first.field} `) ? `${label} ${first.message.slice(first.field.length + 1)}` : `${label}: ${first.message}`;
+}
 class ApiError extends Error {
   constructor(status, data) {
-    super(data?.error ?? `HTTP ${status}`);
+    super(fieldErrorSentence(data?.fields) ?? data?.error ?? `HTTP ${status}`);
     this.status = status;
     this.data = data;
   }
 }
+
+// Restart, Rebuild and Update along the bottom. This page pushes its live states and runs its own actions, so their
+// jobs appear in Jobs here; the bar also refreshes itself from the status routes.
+// The console (Jobs, Logs, Debug) comes with the bar. It shares this page's jobs store and listens to this page's event
+// stream (connect), so the page and the console never disagree about a job.
+const statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), update: () => updateBoth() },
+  console: { jobs: state.jobs, events: false } });
+const activity = statusBar.console;
 
 const settingsWriter = new SettingsWriter({
   read: (id) => api('GET', projectUrl(id)),
@@ -256,7 +259,6 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
       inputElement.oninput = null;
       copyButton.onclick = null;
       closeButton.onclick = null;
-      clearTimeout(copyReset);
       $('#ask-cancel').onclick = null;
       if (dlg.open) dlg.close();
       callback(value);
@@ -265,14 +267,16 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
     const fail = (error) => finish(reject, error);
     // The previous dialog's close event is dispatched later; while this one is open it is not ours to act on.
     const onClose = () => { if (!dlg.open) done(null); };
-    const onCancel = (event) => { if (!cancel && !closeOnly) event.preventDefault(); };
+    // While a confirmed action runs (validate), the dialog cannot be cancelled: the action is already under way.
+    let busy = false;
+    const onCancel = (event) => { if (busy || (!cancel && !closeOnly)) event.preventDefault(); };
     dlg.addEventListener('close', onClose);
     dlg.addEventListener('cancel', onCancel);
     okBtn.onclick = async (ev) => {
       ev.preventDefault();
       const value = input ? inputElement.value.trim() : true;
       if (!validate) return done(value);
-      okBtn.disabled = true;
+      okBtn.disabled = true; $('#ask-cancel').disabled = true; busy = true;
       try {
         const error = await validate(value);
         if (error) {
@@ -284,10 +288,10 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
       } catch (error) {
         fail(error);
       } finally {
-        okBtn.disabled = false;
+        okBtn.disabled = false; $('#ask-cancel').disabled = false; busy = false;
       }
     };
-    $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); done(null); };
+    $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
     closeButton.onclick = (event) => { event.preventDefault(); done(null); };
     dlg.showModal();
     (input ? inputElement : closeOnly ? closeButton : okBtn).focus();
@@ -306,7 +310,6 @@ function ago(ms) {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return new Date(ms).toLocaleString();
 }
-const dur = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(0)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`);
 const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 const num = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v) ? '–' : Number(v).toFixed(d));
 const iconSrc = (p) => `${projectUrl(p.id)}/icon?t=${p.icon?.mtimeMs ?? 0}${p.icon?.custom ? '' : `-${p.manifest?.iconColor ?? 'blue'}-${p.manifest?.iconShape ?? 'sphere'}`}`;
@@ -323,7 +326,6 @@ function syncEmptyProjectUi() {
   const empty = emptyUserProjectWorkspace();
   $('#projects').hidden = false;
   $('#project-content').hidden = empty;
-  $('#side').hidden = empty;
   document.body.classList.toggle('projects-empty', empty);
   if (empty) syncRunDock(null);
 }
@@ -469,17 +471,14 @@ const loadHost = async () => {
   void loadUpdate();
   // The host's providers change only with a rebuild: refreshed here, after one.
   await loadPlugins();
-  renderRunLog();
+  activity.logsChanged();
 };
-async function loadJobs() {
-  for (const j of (await api('GET', '/api/jobs')).jobs) state.jobs.set(j.id, j);
-  renderJobs();
-}
 async function loadRun() {
   const r = await api('GET', '/api/run');
   state.run = r.state;
   state.status = r.state.status;
-  state.runLog = r.log;
+  // Opened on an app that is already drawing: its rates are settled, show them at once.
+  state.statsSince = r.state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
   renderRun();
 }
 
@@ -1041,18 +1040,23 @@ async function archiveProject(id, targetView = null) {
   await loadProjects();
 }
 
-/** Moves the project folder to the Recycle Bin, after a confirmation. */
+/**
+ * Moves the project folder to the Recycle Bin, after a confirmation. The dialog stays open with its buttons
+ * disabled until the folder is gone and the list is refreshed, so it closes as the project leaves the list.
+ */
 async function deleteProject(id) {
-  const ok = await ask({
+  await ask({
     title: 'Delete project',
     message: 'The project folder goes to the Recycle Bin. You can restore it from there.',
     ok: 'Delete',
     danger: true,
+    validate: async () => {
+      await api('POST', `${projectUrl(id)}/delete`);
+      if (state.selected === id) state.selected = null;
+      await loadProjects();
+      return null;
+    },
   });
-  if (!ok) return;
-  await api('POST', `${projectUrl(id)}/delete`);
-  if (state.selected === id) state.selected = null;
-  await loadProjects();
 }
 
 /** Edits a project's name in place in the list, independently of its package title. */
@@ -1204,13 +1208,35 @@ async function applyRuntimeSettings(p, values) {
 }
 /** While an app runs, settings that only take effect on the next start are locked; live-capable ones stay editable. */
 const LIVE_SETTINGS = /^componentSettings\./;
+/**
+ * Saved settings cannot change while the app runs. Locks them, including each dropdown's own button (a dropdown whose
+ * value field is locked must not open: its choice would save without a value), and unlocks exactly what it locked
+ * once the app stops, without waiting for a full re-render.
+ */
 function lockSavedSettingsWhileRunning(p) {
-  if (!projectRunning(p)) return;
+  const running = !!p && projectRunning(p);
+  const lock = (element, tooltipOwner) => {
+    if (element.dataset.runLocked !== undefined) return;
+    element.dataset.runLocked = element.disabled ? 'was-disabled' : '';
+    element.disabled = true; tooltipOwner?.setAttribute('data-tooltip', 'Stop the app to change this');
+  };
+  if (!running) {
+    for (const element of document.querySelectorAll('[data-run-locked]')) {
+      if (element.dataset.runLocked !== 'was-disabled') element.disabled = false;
+      delete element.dataset.runLocked;
+      element.closest('label, .field, .dropdown')?.removeAttribute('data-tooltip');
+      if (element.title === 'Stop the app to change this') element.title = '';
+    }
+    return;
+  }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
     if (LIVE_SETTINGS.test(input.name)) continue;
-    input.disabled = true; input.closest('label, .field, .dropdown')?.setAttribute('data-tooltip', 'Stop the app to change this');
+    const owner = input.closest('label, .field, .dropdown');
+    lock(input, owner);
+    const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
+    if (dropdownButton) lock(dropdownButton, owner);
   }
-  for (const button of document.querySelectorAll('#detail [data-choice]')) { button.disabled = true; button.title = 'Stop the app to change this'; }
+  for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
 function runButtons(p, busy) {
@@ -1527,11 +1553,12 @@ function appHandAvailability(p, m) {
 const handUnavailableHint = hands => hands.available || !hands.reason ? undefined
   : `${HAND_PLATFORM_LABELS[hands.platform]}: ${hands.reason}. The app runs here without hand input.`;
 
+/** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
 function inputField(p, m) {
-  const values = appInputs(m), hands = appHandAvailability(p, m);
-  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(hands.available || values.includes('hand') ? ['hand'] : [])],
-    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: hands.available ? 'Hands' : 'Hands (unavailable)' }, multiple: true, raw: true,
-    hint: values.includes('hand') && state.pluginsLoaded ? handUnavailableHint(hands) : undefined,
+  const offered = !state.pluginsLoaded || appHandAvailability(p, m).available;
+  const values = appInputs(m).filter(v => offered || v !== 'hand');
+  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(offered ? ['hand'] : [])],
+    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' }, multiple: true, raw: true,
     busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
 }
 
@@ -1649,7 +1676,8 @@ function identityFields(p, titleOnly = false) {
     && !f.hidden).map((f) => {
     const fixed = f.fixed && id.lastPackaged;
     const label = f.key === 'title' ? 'Package title' : f.label;
-    return field(label, `plugins.${pk.platform}.${f.key}`, f.key === 'title' && !fixed ? m.name : (id[f.key] ?? ''), {
+    // The saved package title, as packaging uses it; the app name until one is set.
+    return field(label, `plugins.${pk.platform}.${f.key}`, f.key === 'title' ? (id.title || m.name) : (id[f.key] ?? ''), {
       readonly: fixed, title: fixed ? `${label} is fixed after the first package` : (f.hint ?? ''),
     });
   }).join('');
@@ -2308,15 +2336,20 @@ function renderDetail(force = false) {
     : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${packageEmbedded(m, p.packaging.platform) ? 'checked' : ''} ${state.savingPlatform === p.id ? 'disabled' : ''}> Embed</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
-  // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice.
-  const usesHands = appInputs(m).includes('hand');
+  // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
+  // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
+  const usesHands = appInputs(m).includes('hand') && !packagedHeadset;
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
   const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '', hint: state.pluginsLoaded && !displaySurface ? handUnavailableHint(appHandAvailability(p, m)) : undefined })}</div></div>` : '';
-  const appSettings = handsField || componentFields;
+  // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
+  // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
+  const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;
+  const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`)}</div></div>` : '';
+  const appSettings = handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${handsField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${debugField}${handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -2351,13 +2384,13 @@ function renderDetail(force = false) {
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
-  // The project card's height animates on tab switches: re-fit the Activity card once it settles so the page never overflows.
-  requestAnimationFrame(fitActivity); setTimeout(fitActivity, 300);
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {
     setRevealed(block, block.dataset.publicationEffect === 'enter', { elapsed: Number(block.dataset.publicationElapsed) || 0 });
   }
 
+  // Live: a running app's overlay follows at once (/api/debug/overlay); otherwise the next run takes it.
+  $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(p, event.target.checked));
   const toolsButton = $('#project-tools');
   toolsButton?.addEventListener('click', event => openProjectTools(event.currentTarget, p));
   // Live project/monitor refreshes replace this button, not the open menu. Keep its anchor and
@@ -2540,6 +2573,8 @@ function renderDetail(force = false) {
     form.addEventListener('submit', (ev) => { ev.preventDefault(); ev.target.querySelector(':focus')?.blur(); });
     form.addEventListener('change', action(async (event) => {
       if (!event.target.name) return;
+      // A locked field never saves (its value would be missing from the form): put the shown choice back instead.
+      if (event.target.disabled) { renderDetail(false); return; }
       if (event.target.name?.endsWith('.title') && !event.target.value.trim())
         return showFieldErrors({ [event.target.name]: 'package title is required' });
       await saveSettings(p, new FormData(form), event.target.name);
@@ -2757,7 +2792,10 @@ async function saveSettings(p, form, changedName) {
     };
   }
   if (changedName === 'inputs') {
-    m.inputs = logicalInputNames(JSON.parse(get('inputs')));
+    const chosen = logicalInputNames(JSON.parse(get('inputs')));
+    // A Hand input hidden on this platform stays saved for the platform where it runs.
+    const keepHand = appInputs(previousManifest).includes('hand') && state.pluginsLoaded && !appHandAvailability(p, m).available && !chosen.includes('hand');
+    m.inputs = keepHand ? [...chosen, 'hand'] : chosen;
     delete m.input;  // Migrate the legacy single provider on the first settings edit.
   }
   for (const [k, v] of form.entries()) {
@@ -2890,39 +2928,22 @@ function showFieldErrors(errors) {
 
 // ---- host, run, jobs, packages ------------------------------------------------------------
 
+/** The status bar's Rebuild: in its colour while the host, plugins or components need rebuilding, with the reason. */
 function renderHost() {
   const h = state.host;
-  const chip = $('#host-chip');
   if (!h) return;
-  const needsRebuild = updateRebuildChip(chip, h, `rebuilt ${ago(h.exeMs)}`);
-  const rebuildReason = chip.title;
-  chip.title = h.componentsNeedRebuild ? 'Rebuild prepares changed application components and any outdated native output.' : h.hostProblem ?? (h.exists && h.staleHostPlugins?.length ? `plugins from an older build sit next to xrb-host.exe (${h.staleHostPlugins.join(', ')}): rebuild to use selected plugin roots`
-    : h.exists && h.outdated ? `host sources or plugins changed (${h.newestSource ?? 'source membership'}): ${h.exe}` : `xrb-host.exe (${h.runtimeOrigin === 'cache' ? 'user cache' : 'product/source build'}): ${h.exe}`);
-  if (rebuildReason) chip.title = [rebuildReason, chip.title].filter(Boolean).join(': ');
-  // Only a problem is worth a chip; the matching dot identifies its action in the menu.
-  const rebuildDot = $('#host-rebuild-dot');
-  rebuildDot.hidden = !needsRebuild;
+  const staleNeighbours = h.exists && h.staleHostPlugins?.length ? 'Old plugins next to the host' : '';
+  statusBar.set('rebuild', { needed: rebuildNeeded(h), reason: rebuildReason(h) || staleNeighbours });
 }
 
 /** Local eligibility stays separate from the cached passive remote indication. */
 function renderUpdate() {
-  const status = state.update, item = $('#panel-update');
-  renderRemoteUpdate($('#panel-menu'), state.remoteUpdates, () => void updateBoth());
-  if (item) {
-    // Always allow the explicit attempt: an unsafe workspace must not prevent a safe core update (or vice versa).
-    if (status?.updating) item.setAttribute('aria-disabled', 'true'); else item.removeAttribute('aria-disabled');
-    item.title = updateTooltip(status);
-  }
+  renderRemoteUpdate($('#panel-menu'), state.remoteUpdates);
 }
 
 /** Panel server code changed after this process started: the chip and the Restart dot say a restart loads it. */
 function renderPanelFreshness() {
-  const f = state.panel;
-  const outdated = !!f?.outdated;
-  const chip = $('#panel-chip');
-  updateRestartChip(chip, outdated);
-  chip.title = outdated ? `${f.newestSource} changed after the control panel started: restart to load it` : '';
-  $('#panel-restart-dot').hidden = !outdated;
+  statusBar.set('restart', { needed: !!state.panel?.outdated, reason: restartReason(state.panel) });
 }
 
 function tile(k, v, cls = '') {
@@ -2952,19 +2973,18 @@ function renderRun() {
   const s = state.status;
   const running = r && r.phase !== 'idle';
   const project = selected();
-  const pageError = running && !s?.pageFps && state.runLog.findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
+  const pageError = running && !s?.pageFps && activity.runLines().findLast((line) => /\[page\]\s+Uncaught\b/.test(line));
   const warn = $('#run-warning');
   warn.hidden = !r?.warning;
   warn.innerHTML = r?.warning ? esc(r.warning) + (r.foreign ?? []).map((f) => ` <button class="small" data-foreign="${f.pid}">Stop pid ${f.pid}</button>`).join('') : '';
   warn.querySelectorAll('[data-foreign]').forEach((b) => b.addEventListener('click', action(() => api('POST', '/api/run/stop-foreign', { pid: Number(b.dataset.foreign) }))));
   const note = $('#run-note');
   note.hidden = !pageError;
-  note.textContent = pageError ? 'App error — see Log.' : '';
+  note.textContent = pageError ? 'App error — see Logs.' : '';
   note.title = pageError || '';
   note.classList.toggle('app-error', !!pageError);
-  const debugShown = renderDebugCard(project, running);
-  $('#run-card').hidden = !debugShown && warn.hidden && note.hidden;
-  $('#run-debug-none').hidden = !$('#run-card').hidden;
+  // Debug (the running app's, else the selected app's profile) decides the tab's card with the warning and note above.
+  activity.debug.render();
   // Shared lowercase lifecycle labels, worded like the Hands and Debug session chips.
   const runState = $('#run-state');
   // Hidden until the real run state has arrived, so a refresh never flashes a guessed label first.
@@ -2972,133 +2992,48 @@ function renderRun() {
   if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps, paused: r?.paused }));
   renderStatsDock(running ? s : null);
   syncRunDot();
-  renderRunLog();
 }
+// The app error note opens the console's Logs on its errors.
+$('#run-note').addEventListener('click', () => { if ($('#run-note').classList.contains('app-error')) activity.show('log', { levels: ['err'] }); });
 
-// ---- Debug card ---------------------------------------------------------------------------
-// Supported apps keep their Debug card and header profile choice, including when stopped or set to None.
-// Unavailable Debug is hidden; presets watch topics only from the selected app's own running host.
-const debugView = { status: null, cards: null, client: null, presetsModule: null, presets: null, mounted: null, selectDispose: null, key: '', loading: null };
-const debugPresetKey = (p) => `panel.debugPreset.${preferenceId(p)}`;
-const debugChoice = (p) => { try {
-  const saved = localStorage.getItem(debugPresetKey(p));
-  // Older explicit default selections left an empty remembered profile; retain that opt-in.
-  return saved ?? (localStorage.getItem(debugLastPresetKey(p)) === '' ? '' : 'none');
-} catch { return 'none'; } };
-const debugLastPresetKey = (p) => `panel.debugLastPreset.${preferenceId(p)}`;
-function debugProfileChoice(p) {
-  const choice = debugChoice(p);
-  if (choice !== 'none') return choice;
-  try { const last = localStorage.getItem(debugLastPresetKey(p)); return last && last !== 'none' ? last : ''; } catch { return ''; }
-}
-function setDebugChoice(p, value) {
-  try {
-    const previous = debugChoice(p);
-    if (value !== 'none') localStorage.setItem(debugLastPresetKey(p), value);
-    else if (previous !== 'none') localStorage.setItem(debugLastPresetKey(p), previous);
-    localStorage.setItem(debugPresetKey(p), value);
-  } catch { /* storage unavailable */ }
-}
+// ---- Debug ---------------------------------------------------------------------------------
+// The console's Debug tab (console-debug.js) shows the running app's widgets on every page. Here it also offers the
+// selected app's profile and switch while nothing runs, and starts and packages read the same profile choice.
+activity.debug.configure({ selected: () => selected(), project: (id) => allProjects().find((p) => p.id === id) ?? null });
 async function loadDebug() {
-  debugView.loading ??= (async () => {
-    const status = await api('GET', '/api/debug').catch(() => ({ available: false }));
-    if (status.available) {
-      const [cards, client, presets, store] = await Promise.all([import(status.cards), import(status.client), import(status.presets), api('GET', '/api/debug/presets')]);
-      debugView.cards ??= await cards.loadCards(status.charts);
-      debugView.client ??= client.createDebugClient();
-      debugView.client.setPlugins((await api('GET', '/api/debug/topics')).plugins);
-      debugView.presetsModule = presets;
-      debugView.presets = store.document;
-    } else {
-      debugView.mounted?.dispose(); debugView.mounted = null; debugView.key = '';
-      debugView.client?.close(); debugView.client = null; debugView.presets = null;
-    }
-    debugView.status = status;
-  })().finally(() => { debugView.loading = null; });
-  await debugView.loading;
+  await activity.debug.load();
   renderRun();
   renderDetail();
 }
-/** The app's Debug profile choice, { id, preset, fallback }, on any platform; null without the Debug module. */
-function debugProfileOf(p) {
-  if (!p || !debugView.status?.available || !debugView.presets || !debugView.presetsModule) return null;
-  return debugView.presetsModule.resolveAppPreset(debugView.presets, debugChoice(p));
-}
 /** The Debug a run or package carries: none on Browser (WebXR), which has no host debug channel. */
-function resolvedDebug(p) {
-  return p && !isHeadset(p.manifest) ? debugProfileOf(p) : null;
-}
-function renderDebugCard(p, running) {
-  const box = $('#run-debug'), r = state.run;
-  // Every app shows its Debug profile and switch; the live widgets need a Desktop run (Browser has no debug channel).
-  const chosen = debugProfileOf(p), browser = !!chosen && isHeadset(p.manifest);
-  const resolved = browser ? null : chosen, preset = resolved?.preset ?? null;
-  debugView.client?.connect(preset && running && r.projectId === p.id && r.phase === 'running' && r.channelUrl ? r.channelUrl : null);
-  debugView.client?.setPaused?.(!!r?.paused);
-  const profile = $('#run-debug-profile'), markup = chosen ? debugSelect(p) : '';
-  // Status events arrive frequently: do not replace a focused/open dropdown on each update.
-  if (profile.dataset.markup !== markup) {
-    debugView.selectDispose?.(); profile.innerHTML = markup; profile.dataset.markup = markup;
-    const select = profile.querySelector('select');
-    debugView.selectDispose = select ? enhanceSelect(select) : null;
-    const button = profile.querySelector('.dropdown-btn');
-    if (button) button.dataset.noTooltip = '';
-  }
-  const key = preset ? JSON.stringify([p.id, preset.cards, preset.camera]) : '';
-  if (key !== debugView.key || !!preset !== !!debugView.mounted) {
-    debugView.mounted?.dispose(); debugView.mounted = null; box.replaceChildren(); debugView.key = key;
-    if (preset) debugView.mounted = debugView.cards.mountCards(box, preset.cards, { client: debugView.client, cameraSettings: preset.camera });
-  }
-  const message = $('#run-debug-empty');
-  const off = chosen && !chosen.preset;
-  message.hidden = !chosen || (!browser && !!preset?.cards.length);
-  message.textContent = !chosen ? '' : off ? 'Debug is off.' : browser ? 'Debug widgets show while the app runs on Desktop.'
-    : !preset ? 'Debug is off.' : 'No widgets added.';
-  return !!chosen;
-}
-/** Match the editor's named profile list; the separate switch retains the compatible None launch choice. */
-function debugSelect(p) {
-  if (!debugProfileOf(p)) return '';
-  const doc = debugView.presets, enabled = debugChoice(p) !== 'none';
-  const profile = debugView.presetsModule.resolveAppPreset(doc, debugProfileChoice(p));
-  const options = doc.presets.map((x) => [x.id, `${x.name}${profile.fallback && x.id === profile.id ? ' — previous profile deleted' : ''}`]);
-  // The profile comes first and its on/off switch sits at the card's right edge.
-  return `<span class="run-debug-controls" data-no-tooltip><label class="run-debug-choice"><select id="act-debug" aria-label="Debug profile" data-xrb-fit-options data-xrb-compact data-xrb-align="end" ${enabled ? '' : 'disabled'}>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === profile.id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label class="xrb-switch"><input type="checkbox" role="switch" id="act-debug-enabled" aria-label="Enable Debug" data-no-tooltip ${enabled ? 'checked' : ''}></label></span>`;
-}
-let liveDebugWrites = Promise.resolve();
-function syncRunningDebugOverlay(p) {
-  const run = state.run;
-  if (run?.phase !== 'running' || run.projectId !== p.id || !run.channelUrl) return;
-  const body = { projectId: p.id, channelUrl: run.channelUrl, startedMs: run.startedMs, preset: resolvedDebug(p)?.id ?? 'none' };
-  liveDebugWrites = liveDebugWrites.then(() => api('POST', '/api/debug/overlay', body)).catch(error => {
-    if (error.status !== 409) toast({ id: 'live-debug-overlay', title: 'Debug', message: `Could not update the running Debug overlay: ${error.message}`, tone: 'warn' });
-  });
-}
-$('#run-debug-profile').addEventListener('change', (e) => {
-  const p = selected();
-  if (!p) return;
-  const restoreSwitchFocus = e.target.id === 'act-debug-enabled' && document.activeElement === e.target;
-  if (e.target.id === 'act-debug-enabled') setDebugChoice(p, e.target.checked ? debugProfileChoice(p) : 'none');
-  else if (e.target.id === 'act-debug' && !e.target.disabled) setDebugChoice(p, e.target.value === debugView.presets.defaultPreset ? '' : e.target.value);
-  else return;
-  renderRun(); syncRunningDebugOverlay(p);
-  if (restoreSwitchFocus) $('#act-debug-enabled')?.focus({ preventScroll: true });
-});
+const resolvedDebug = (p) => activity.debug.resolved(p);
 
 // Header metrics and the mirrored Run/Stop control share one visibility decision, both when
 // rebinding the current action and when it crosses above the sticky bar.
 let runDockVisible = false;
+
+/** The meters wait until the app has drawn frames for this long, so the first warm-up readings never flash up. */
+const STATS_SETTLE_MS = 1000;
+const statsSettled = () => state.statsSince != null && performance.now() - state.statsSince >= STATS_SETTLE_MS;
+let statsSettleTimer = 0;
 
 function renderStatsDock(running) {
   const dock = $('#stats-dock');
   // Always shown beside the run control; without a run its rates read – instead of disappearing.
   dock.hidden = !runDockVisible;
   if (dock.hidden) return;
-  const s = running ?? { pageFps: null, handsHz: null, handState: null };
+  // Until the run has really started (steady frames for STATS_SETTLE_MS) both rates read –; Hz also waits for hand
+  // tracking to run. Failed hand states still show at once.
+  const settled = !!running && statsSettled();
+  if (running && !settled && state.statsSince != null && !statsSettleTimer)
+    statsSettleTimer = setTimeout(() => { statsSettleTimer = 0; renderStatsDock(state.run && state.run.phase !== 'idle' ? state.status : null); }, STATS_SETTLE_MS);
+  const live = running && settled ? running : null;
+  const s = live ? { ...live, handsHz: live.handState === 'running' ? live.handsHz : null }
+    : { pageFps: null, handsHz: null, handState: running?.handState ?? null, frameMs: null };
   const fpsCls = s.pageFps == null ? '' : s.pageFps >= 55 ? 'good' : s.pageFps >= 40 ? 'warn' : 'bad';
   const handsOff = s.handState === 'off';
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
-  const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
+  const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
   // Values update in place; rebuilding the dock several times a second made its hover tooltip flash.
   if (dock.dataset.shape !== String(handsOff)) {
     dock.dataset.shape = String(handsOff);
@@ -3117,132 +3052,12 @@ function renderStatsDock(running) {
 }
 
 
-/**
- * The host log, without the plugins' debug output unless asked for: the host tags those lines
- * "[<plugin> debug]", and the untagged lines that follow one (a multi-line profiling report)
- * belong to it.
- */
-/**
- * Log lines -> entries like a game engine's console: one entry per message, the untagged lines after a
- * message (multi-line output such as a tracker's profiling report) belong to it. Recognised:
- *   "   12.345 [host] text"                  host log: seconds since start, source
- *   "[2026-10-09 15:26:46.795] [info] text"  a display runtime: wall clock, level
- *   "[panel] text", "[dev] text"            panel and dev server
- */
-function logEntries(lines) {
-  const entries = [];
-  const text = (s) => s.replace(/^[\t ]+/, '');
-  for (const raw of lines) {
-    // Dev tools such as Vite colour terminal output; control sequences have no place in the HTML log.
-    const l = raw.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
-    let m;
-    if ((m = l.match(/^\s*(\d+\.\d{3}) \[([^\]]+)\] ?(.*)$/))) entries.push({ time: `${m[1]} s`, src: m[2], text: text(m[3]) });
-    else if ((m = l.match(/^\[\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)[.\d]*\] \[(\w+)\] ?(.*)$/))) entries.push({ time: m[1], src: `runtime ${m[2]}`, text: text(m[3]) });
-    else if ((m = l.match(/^\[(panel|dev)\] ?(.*)$/))) entries.push({ time: '', src: m[1], text: text(m[2]) });
-    // A display runtime's own lines, e.g. "[client][7212][42396] send: keepalive to server"
-    else if ((m = l.match(/^\[([A-Za-z][\w-]*)\]((?:\[[^\]]*\])*) ?(.*)$/))) entries.push({ time: '', src: `runtime ${m[1]}`, text: text(m[3]) });
-    else if (entries.length) entries[entries.length - 1].text += `\n${text(l)}`;
-    else entries.push({ time: '', src: '', text: text(l) });
-  }
-  // Collapse repeats: the same message right after itself -> one row xN.
-  const collapsed = [];
-  for (const e of entries) {
-    const prev = collapsed[collapsed.length - 1];
-    if (prev && prev.src === e.src && prev.text === e.text) {
-      prev.count++;
-      prev.time = e.time || prev.time;
-    } else collapsed.push({ ...e, count: 1 });
-  }
-  entries.length = 0;
-  entries.push(...collapsed);
-  for (const e of entries) {
-    const s = `${e.src} ${e.text}`;
-    e.level = /\b(error|crash|failed|fail:)\b/i.test(s) ? 'err' : /\b(warn|warning)\b/i.test(s) ? 'warn' : 'info';
-    e.debug = / debug$/.test(e.src);
-    // short source badge: "tracker debug" -> "tracker", "display-runtime 2" -> "display-runtime"
-    e.badge = logSourceLabel(e.src.replace(/ debug$/, '').replace(/\.dll\b.*/, '').replace(/ \d+$/, ''));
-  }
-  return entries;
-}
-
-/** Log source names shown to people: the hand tracking plugin logs as "tracker" but is Hands everywhere else. */
-const LOG_SOURCE_LABELS = { tracker: 'Hands' };
-const logSourceLabel = (source) => LOG_SOURCE_LABELS[source] ?? source;
-
-function renderRunLog() {
-  const el = $('#run-log');
-  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
-  const parsed = logEntries(state.runLog);
-  // Keep the configured input plugin visible even before it emits anything (e.g. display startup failed).
-  // Other plugin filters appear only when they actually produce debug output.
+// The run log, the Hands history and job lines show in the console's Logs (console.js). This page tells it which input
+// plugins the selected app uses, so their debug chips show before those plugins log anything.
+activity.configure({ report, debugSources: () => {
   const inputs = selected()?.manifest?.inputs ?? [selected()?.manifest?.input];
-  const configured = (state.plugins?.providers ?? []).filter((p) => p.role === 'input' && !p.builtin && inputs.includes(p.name)).map((p) => p.name);
-  const observed = parsed.filter((e) => e.debug).map((e) => e.src.slice(0, -' debug'.length));
-  const debugSources = [...new Set([...configured, ...observed])];
-  const debugGroup = $('#log-debug');
-  debugGroup.hidden = debugSources.length === 0;
-  for (const button of debugGroup.querySelectorAll('button')) {
-    if (!debugSources.includes(button.dataset.source)) button.remove();
-  }
-  for (const source of debugSources) {
-    let button = [...debugGroup.querySelectorAll('button')].find((b) => b.dataset.source === source);
-    if (!button) {
-      button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'log-filter xrb-filter-chip';
-      button.dataset.source = source;
-      const label = document.createElement('span');
-      label.className = 'n xrb-filter-count';
-      label.textContent = logSourceLabel(source);
-      button.append(label);
-      button.addEventListener('click', () => {
-        state.logDebugSources[source] = !state.logDebugSources[source];
-        renderRunLog();
-      });
-      debugGroup.append(button);
-    }
-    const enabled = !!state.logDebugSources?.[source];
-    button.setAttribute('aria-pressed', String(enabled));
-    button.setAttribute('aria-label', `Toggle debug messages from ${source}`);
-    button.dataset.tooltip = `${enabled ? 'Hide' : 'Show'} debug messages from ${source}${observed.includes(source) ? '' : ' (none yet; the host must start successfully)'}`;
-  }
-  const all = parsed.filter((e) => !e.debug || state.logDebugSources?.[e.src.slice(0, -' debug'.length)]);
-  // Console-style filters: each kind counted (repeats included) and shown or hidden.
-  for (const b of document.querySelectorAll('.log-filter[data-level]')) {
-    const level = b.dataset.level;
-    b.querySelector('.n').textContent = String(all.reduce((n, e) => n + (e.level === level ? e.count : 0), 0));
-    b.setAttribute('aria-pressed', String(state.logShow[level]));
-  }
-  const entries = all.filter((e) => state.logShow[e.level]).slice(-300);
-  el.innerHTML = entries.map((e) => `<div class="entry ${e.level}">
-      <span class="src">${e.badge ? `<span class="badge">${esc(e.badge)}</span>` : ''}</span>
-      <span class="msg">${esc(e.text)}${e.count > 1 ? ` <span class="count">×${e.count}</span>` : ''}</span>
-      <span class="time">${esc(e.time)}</span>
-    </div>`).join('');
-  el.hidden = entries.length === 0;
-  $('#log-empty').hidden = entries.length > 0;
-  $('#log-empty').textContent = parsed.length ? 'No log entries match these filters.' : 'No logs yet.';
-  // Clear stays in place and is disabled while there is nothing to clear, so the header never shifts.
-  const clear = $('#log-clear');
-  clear.hidden = false; clear.disabled = state.runLog.length === 0;
-  clear.setAttribute('aria-disabled', String(state.runLog.length === 0));
-  if (atEnd) el.scrollTop = el.scrollHeight;
-}
-for (const b of document.querySelectorAll('.log-filter[data-level]')) b.addEventListener('click', () => {
-  state.logShow[b.dataset.level] = !state.logShow[b.dataset.level];
-  localStorage.setItem('panel.logShow', JSON.stringify(state.logShow));
-  renderRunLog();
-});
-$('#log-clear').addEventListener('click', action(async (e) => {
-  e.preventDefault();
-  if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
-  // Clears at once (like Jobs); the server is told afterwards and the lines come back only if that fails.
-  const previous = state.runLog;
-  state.runLog = [];
-  renderRunLog();
-  try { await api('POST', '/api/run/clear-log'); }
-  catch (error) { state.runLog = [...previous, ...state.runLog]; renderRunLog(); throw error; }
-}));
+  return (state.plugins?.providers ?? []).filter((p) => p.role === 'input' && !p.builtin && inputs.includes(p.name)).map((p) => p.name);
+} });
 
 /**
  * The one list item every list in the sidebar uses (jobs, built packages): a coloured stripe,
@@ -3258,105 +3073,9 @@ function item({ tone = 'accent', className = '', animationElapsed = null, title,
     </div>`;
 }
 
-const jobState = job => job.cancelled ? 'cancelled' : job.state;
-/**
- * Reconciles the job list with new markup, keyed by job id: unchanged parts stay the same elements, changed text is
- * replaced in place, and a log follows new output only while it was already scrolled to its end. Returns the
- * elements that are new (cards, or a card's replaced action buttons) so their handlers are wired once.
- */
-function patchJobCards(list, markup) {
-  const template = document.createElement('template');
-  template.innerHTML = markup;
-  const next = [...template.content.children], wire = [];
-  const key = el => el.querySelector?.('details[data-job]')?.dataset.job ?? null;
-  const old = new Map([...list.children].map(el => [key(el), el]).filter(([k]) => k));
-  const swap = (a, b) => { a.replaceWith(b); wire.push(b); };
-  const kept = next.map(card => {
-    const previous = old.get(key(card));
-    if (!previous || previous.className !== card.className) {
-      wire.push(card);
-      const pre = card.querySelector('pre.log'); if (pre) requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
-      return card;
-    }
-    const main = [previous.querySelector('.main'), card.querySelector('.main')];
-    if (main[0].innerHTML !== main[1].innerHTML) swap(...main);
-    const aside = [previous.querySelector('.aside'), card.querySelector('.aside')];
-    const value = [aside[0].querySelector('.value'), aside[1].querySelector('.value')];
-    const pill = value.map(v => v?.querySelector('.state')?.outerHTML), x = value.map(v => v?.querySelector('[data-job-cancel]'));
-    if (pill[0] !== pill[1] || !!x[0] !== !!x[1]) swap(aside[0], aside[1]);
-    else {
-      // Same status: keep the cancel button element (and its hover); copy its state; update the duration text.
-      if (x[0] && x[1]) { x[0].disabled = x[1].disabled; x[0].dataset.tooltip = x[1].dataset.tooltip; }
-      const note = [aside[0].querySelector(':scope > .detail'), aside[1].querySelector(':scope > .detail')];
-      if (note[0] && note[1] && note[0].textContent !== note[1].textContent) note[0].textContent = note[1].textContent;
-    }
-    const pre = previous.querySelector('pre.log'), text = card.querySelector('pre.log')?.textContent ?? '';
-    if (pre && pre.textContent !== text) {
-      const following = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
-      pre.textContent = text;
-      if (following) pre.scrollTop = pre.scrollHeight;
-    }
-    return previous;
-  });
-  if (!next.length) { list.innerHTML = markup; return { querySelectorAll: () => [] }; }
-  // Put the cards in order without moving the ones already in place.
-  kept.forEach((card, index) => { if (list.children[index] !== card) list.insertBefore(card, list.children[index] ?? null); });
-  while (list.children.length > kept.length) list.lastElementChild.remove();
-  return { querySelectorAll: selector => wire.flatMap(el => [...(el.matches(selector) ? [el] : []), ...el.querySelectorAll(selector)]) };
-}
-
-function renderJobs() {
-  const list = $('#jobs');
-  const visible = !$('#activity-jobs').hidden;
-  const scroll = visible ? list.scrollTop : (state.jobsScroll ?? 0);
-  const atEnd = visible ? scroll + list.clientHeight >= list.scrollHeight - 20 : (state.jobsAtEnd ?? true);
-  const allJobs = [...state.jobs.values()].sort((a, b) => b.id - a.id);
-  for (const button of document.querySelectorAll('.job-filter[data-state]')) {
-    const status = button.dataset.state;
-    button.querySelector('.n').textContent = String(allJobs.filter((j) => jobState(j) === status).length);
-    button.setAttribute('aria-pressed', String(state.jobShow[status]));
-  }
-  const jobs = allJobs.filter((j) => state.jobShow[jobState(j)]).slice(0, 12);
-  const pill = { queued: 'busy', running: 'live', done: 'ok', failed: 'err', cancelled: 'neutral' };
-  const tone = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err', cancelled: 'neutral' };
-  const markup = jobs.length ? jobs.map((j) => item({
-    tone: tone[jobState(j)],
-    title: esc(j.title),
-    // One short line on the card; the whole message is the tooltip and the end of the output below.
-    detail: j.error ? `<span class="job-error ${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}" title="${esc(j.error)}">${esc(j.error)}</span>` : '',
-    // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
-    value: `<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>${['running', 'queued'].includes(j.state) ? `<button type="button" class="xrb-icon-button job-cancel" data-job-cancel="${j.id}" aria-label="Cancel ${esc(j.title)}" data-tooltip="${esc(j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled')}" ${j.cancellable && !j.cancelling ? '' : 'disabled'}>${iconSvg('close')}</button>` : ''}`,
-    note: dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)),
-    body: `<details ${j.id === state.openJob ? 'open' : ''} data-job="${j.id}"><summary>output</summary>
-        <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
-        <pre class="log">${esc((j.lines ?? []).slice(-200).join('\n'))}</pre></div></details>`,
-  })).join('') : `<div class="empty-note">${allJobs.length ? 'No jobs match these filters.' : 'No jobs yet.'}</div>`;
-  // Update cards in place: output arrives many times a second, and rebuilding every card would reset hovers (the
-  // cancel X flickers), tooltips, and each log's scroll position.
-  const fresh = patchJobCards(list, markup);
-  { const clear = $('#jobs-clear'), none = !allJobs.some((j) => ['done', 'failed', 'cancelled'].includes(j.state)); clear.hidden = false; clear.disabled = none; clear.setAttribute('aria-disabled', String(none)); }
-  if (visible) list.scrollTop = atEnd ? list.scrollHeight : scroll;
-  state.jobsScroll = visible ? list.scrollTop : scroll;
-  state.jobsAtEnd = atEnd;
-  fresh.querySelectorAll('[data-job-cancel]').forEach((button) => button.addEventListener('click', action(async (event) => {
-    event.stopPropagation();
-    button.disabled = true;
-    await api('POST', `/api/jobs/${button.dataset.jobCancel}/cancel`, {});
-  })));
-  fresh.querySelectorAll('details').forEach((d) => {
-    d.addEventListener('toggle', () => { if (d.open) state.openJob = Number(d.dataset.job); });
-    installJobLogCopy(d.querySelector('.job-copy'), () => readJobLog(location.origin, state.jobs.get(Number(d.dataset.job))));
-  });
-}
-
-for (const button of document.querySelectorAll('.job-filter[data-state]')) button.addEventListener('click', () => {
-  state.jobShow[button.dataset.state] = !state.jobShow[button.dataset.state];
-  localStorage.setItem('panel.jobShow', JSON.stringify(state.jobShow));
-  renderJobs();
-});
-
-let jobsFrame = 0;
-const renderJobsSoon = () => { if (!jobsFrame) jobsFrame = requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderProgressDialog(); }); };
+// Jobs show in the console (console.js), which shares state.jobs. After changing a job here, repaint both.
+let progressFrame = 0;
+const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); }); };
 
 function renderPackages() {
   const packages = $('#packages');
@@ -3932,16 +3651,16 @@ function refreshConfigDirty(plugin) {
 }
 
 const debugShortcutField = (plugin, setting) => plugin.id?.split(':').at(-1) === 'debug' && setting.key === 'shortcut';
-/** Fields whose controlling runtime setting is on; a field without `shownWhen` is always shown. */
+/** Fields whose controlling runtime setting is on; a field without `shownWhen` is always shown. Hidden fields never are. */
 function shownConfigFields(plugin) {
-  return (plugin.config ?? []).filter(setting => !debugShortcutField(plugin, setting)).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
+  return (plugin.config ?? []).filter(setting => !setting.hidden && !debugShortcutField(plugin, setting)).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
 }
 function hasPluginSettings(plugin) {
   return (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0;
 }
 /** Configuration fields a runtime setting controls (`''` for fields shown regardless of settings). */
 function configGroupFields(plugin, group) {
-  return (plugin.config ?? []).filter(setting => !debugShortcutField(plugin, setting)).filter((setting) => (setting.shownWhen ?? '') === group);
+  return (plugin.config ?? []).filter(setting => !setting.hidden && !debugShortcutField(plugin, setting)).filter((setting) => (setting.shownWhen ?? '') === group);
 }
 const configFormId = (plugin, group) => `plugin-config-${plugin.id}-${group || 'general'}`;
 const configDisabled = (plugin) => !plugin.enabled || !!plugin.configProblem;
@@ -4335,34 +4054,8 @@ function showProgressDialog(kind, job) {
 installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(progressJobId), $('#job-progress-output').textContent));
 $('#job-progress-autoclose').checked = localStorage.getItem('panel.progressAutoclose') === '1';
 $('#job-progress-autoclose').addEventListener('change', (e) => localStorage.setItem('panel.progressAutoclose', e.target.checked ? '1' : '0'));
-function alignJobAtTop(jobId) {
-  const list = $('#jobs');
-  const item = list.querySelector(`details[data-job="${Number(jobId)}"]`)?.closest('.item');
-  if (!item) return;
-  const listTop = list.getBoundingClientRect().top;
-  list.scrollTop += item.getBoundingClientRect().top - listTop;
-  state.jobsScroll = list.scrollTop;
-  state.jobsAtEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 20;
-}
-
-async function openJobInActivity(jobId) {
-  const job = state.jobs.get(Number(jobId));
-  if (!job) return;
-  if (state.page !== 'projects') {
-    history.pushState(null, '', '/');
-    await showPage('projects');
-  }
-  state.openJob = job.id;
-  state.jobShow[jobState(job)] = true;
-  localStorage.setItem('panel.jobShow', JSON.stringify(state.jobShow));
-  selectActivityTab('jobs');
-  renderJobs();
-  requestAnimationFrame(() => {
-    alignJobAtTop(job.id);
-    // Bring the selected job itself—not merely the Activity card—to the page's top edge.
-    $('#jobs').querySelector(`details[data-job="${job.id}"]`)?.closest('.item')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-}
+/** Opens the console on Jobs with that job's output open and in view (the `?job=` link). */
+const openJobInActivity = (jobId) => activity.showJob(jobId);
 async function rebuildHost() {
   closeMenu();
   await rebuildHostInPlace(location.origin, {
@@ -4402,53 +4095,43 @@ $('#job-progress-retry').addEventListener('click', () => {
   }
 });
 $('#job-progress-x').addEventListener('click', () => $('#job-progress').close());
-$('#jobs-clear').addEventListener('click', action(async (e) => {
-  e.preventDefault();
-  if (e.currentTarget.disabled) return;
-  const r = await api('POST', '/api/jobs/clear');
-  state.jobs = new Map(r.jobs.map((j) => [j.id, { ...j, lines: state.jobs.get(j.id)?.lines ?? j.lines }]));
-  renderJobs();
-}));
-
-
-// Activity tabs in order: Jobs, Debug (the selected app's live widgets), Log.
-const ACTIVITY_TABS = ['jobs', 'debug', 'log'];
-// Keep the log, jobs and debug widgets mounted while switching tabs: output, scroll and open job details survive.
-function selectActivityTab(name, focus = false) {
-  if (state.activityTab === 'jobs' && !$('#activity-jobs').hidden) state.jobsScroll = $('#jobs').scrollTop;
-  state.activityTab = name;
-  localStorage.setItem('panel.activityTab', name);
-  for (const tab of ACTIVITY_TABS) {
-    const button = $(`#activity-${tab}-tab`);
-    button.setAttribute('aria-selected', String(tab === name));
-    button.tabIndex = tab === name ? 0 : -1;
-    $(`#activity-${tab}`).hidden = tab !== name;
-    const filters = $(`#activity-${tab}-filters`);
-    if (filters) filters.hidden = tab !== name;
-    $(`#activity-${tab}-actions`).hidden = tab !== name;
-  }
-  if (name === 'jobs') $('#jobs').scrollTop = state.jobsAtEnd ? $('#jobs').scrollHeight : (state.jobsScroll ?? 0);
-  if (focus) $(`#activity-${name}-tab`).focus();
-  requestAnimationFrame(fitActivity);
-}
-for (const tab of ACTIVITY_TABS) {
-  $(`#activity-${tab}-tab`).addEventListener('click', () => selectActivityTab(tab));
-  $(`#activity-${tab}-tab`).addEventListener('keydown', (e) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    // Arrows follow the visible order, which the user may have changed by dragging the tabs.
-    const order = Array.from(document.querySelectorAll('.activity-tabs [role="tab"]'), (b) => b.id.replace(/^activity-|-tab$/g, ''));
-    const at = order.indexOf(tab), n = order.length;
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (at + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
-    selectActivityTab(order[next], true);
-  });
-}
-selectActivityTab(state.activityTab);
 
 // The panel owns every contextual action; suppress the browser menu where no panel menu applies.
 document.addEventListener('contextmenu', (event) => event.preventDefault());
 
 // ---- live events --------------------------------------------------------------------------
+// The console applies job and run log events (console.js); this page reacts to them here.
+activity.onRunLog((text) => {
+  // An app error before the first frame shows a note in Debug that opens Logs (null: the retained log has loaded).
+  if (text === null || /\[page\]\s+Uncaught\b/.test(text) && state.status?.pageFps == null) renderRun();
+});
+activity.onJob((j, prev) => {
+  if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
+    const p = allProjects().find((project) => project.id === j.projectId);
+    const active = p ? activePublicationJob(p.id) : null;
+    const publication = active?.publication ?? p?.manifest?.publication;
+    if (p && active?.id === j.id && publication && state.publicationJobViews.get(p.id)?.jobId !== j.id) {
+      const publisher = publication.publisher;
+      const status = p.publicationDestinations?.[publisher]?.status ?? p.publication?.status ?? null;
+      state.publicationJobViews.set(p.id, { jobId: j.id, publication: structuredClone(publication), status });
+    }
+    renderProjects();
+    if (j.projectId === selected()?.id) renderDetail();
+  }
+  if (j.kind === 'publication' && prev?.state === 'running' && j.state === 'done') finishPublicationJob(j);
+  if (j.kind === 'publication' && prev?.state === 'running' && j.state === 'failed') {
+    if (state.publicationJobViews.get(j.projectId)?.jobId === j.id) state.publicationJobViews.delete(j.projectId);
+    renderProjects();
+  }
+  if (j.kind === 'packager-setup') {
+    if (j.projectId === selected()?.id && j.state === 'running') renderDetail();
+    if (['done', 'failed'].includes(j.state)) {
+      renderDetail();
+      void finishPackageSetup(j).catch(report);
+    }
+  }
+  if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => renderDetail()).catch(report);
+});
 
 let panelEvents = null;
 addEventListener('pageshow', event => { if(event.persisted)connect(); });
@@ -4456,69 +4139,34 @@ function connect() {
   panelEvents?.close();
   const es = panelEvents = new EventSource('/api/events');
   addEventListener('pagehide', () => es.close(), { once: true });
+  // The console listens first, so the jobs store and run log are current when this page's handlers run.
+  activity.useEvents(es);
   listenForToasts(es);
   const on = (type, fn) => es.addEventListener(type, (e) => fn(JSON.parse(e.data)));
   on('run', (r) => {
-    if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) state.runLog = [];
+    // A new run starts from blank meters: nothing from the previous run, and no warm-up values (see statsSettled).
+    if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) { state.status = null; state.statsSince = null; }
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
-    if (r.phase === 'idle') { state.status = null; state.runtime = {}; }
+    if (r.phase === 'idle') { state.status = null; state.runtime = {}; state.statsSince = null; }
     renderRun();
     renderDetail(toggled);
+    // Whatever the render kept, the saved-settings lock follows the run state.
+    lockSavedSettingsWhileRunning(selected());
   });
   on('status', (s) => {
     const wasUp = state.status?.pageFps != null;
     state.status = s;
+    // When the app began drawing steadily; a gap in frames starts the wait again.
+    if (!(s.pageFps > 0)) state.statsSince = null;
+    else state.statsSince ??= performance.now();
     renderRun();
     // launching -> running: the list and the project header show the run state too.
     if (!wasUp && s.pageFps != null) { renderProjects(); renderDetail(); }
   });
-  on('run-log', (text) => {
-    state.runLog.push(text);
-    if (state.runLog.length > 1000) state.runLog.splice(0, state.runLog.length - 1000);
-    if (/\[page\]\s+Uncaught\b/.test(text) && state.status?.pageFps == null) renderRun();
-    else renderRunLog();
-  });
-  on('job', (j) => {
-    const prev = state.jobs.get(j.id);
-    state.jobs.set(j.id, { ...j, lines: prev?.lines ?? [] });
-    renderJobsSoon();
-    if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
-      const p = allProjects().find((project) => project.id === j.projectId);
-      const active = p ? activePublicationJob(p.id) : null;
-      const publication = active?.publication ?? p?.manifest?.publication;
-      if (p && active?.id === j.id && publication && state.publicationJobViews.get(p.id)?.jobId !== j.id) {
-        const publisher = publication.publisher;
-        const status = p.publicationDestinations?.[publisher]?.status ?? p.publication?.status ?? null;
-        state.publicationJobViews.set(p.id, { jobId: j.id, publication: structuredClone(publication), status });
-      }
-      renderProjects();
-      if (j.projectId === selected()?.id) renderDetail();
-    }
-    if (j.kind === 'publication' && prev?.state === 'running' && j.state === 'done') finishPublicationJob(j);
-    if (j.kind === 'publication' && prev?.state === 'running' && j.state === 'failed') {
-      if (state.publicationJobViews.get(j.projectId)?.jobId === j.id) state.publicationJobViews.delete(j.projectId);
-      renderProjects();
-    }
-    if (j.kind === 'packager-setup') {
-      if (j.projectId === selected()?.id && j.state === 'running') renderDetail();
-      if (['done', 'failed'].includes(j.state)) {
-        renderDetail();
-        void finishPackageSetup(j).catch(report);
-      }
-    }
-    if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => renderDetail()).catch(report);
-  });
-  on('job-line', ({ id, text }) => {
-    // A job's first lines can arrive before the request that started it returns: keep them for when it does.
-    let j = state.jobs.get(id);
-    if (!j) { j = { id, state: 'running', lines: [] }; state.jobs.set(id, j); }
-    if (!Array.isArray(j.lines)) j.lines = [];
-    j.lines.push(text);
-    if (j.lines.length > 2000) j.lines.splice(0, j.lines.length - 2000);
-    renderJobsSoon();
-  });
+  es.addEventListener('job', () => renderJobsSoon());
+  es.addEventListener('job-line', () => renderJobsSoon());
   on('projects-changed', () => {
     loadProjects().catch(report);
     loadPackages().catch(report);
@@ -4549,7 +4197,7 @@ if(navigationRequest.cleanUrl!==location.href)history.replaceState(null,'',navig
 const initialPage = ['plugins', 'settings'].includes(navigationRequest.page) ? navigationRequest.page : 'projects';
 // The server already painted the destination frame. Hydrate independent surfaces concurrently;
 // projects need workspace identity and job overlays, not packages, native scans or menu discovery.
-const jobsReady = loadJobs().catch(report);
+const jobsReady = activity.jobsReady.catch(report);
 const identityReady = Promise.all([
   api('GET', '/api/ping').then(ping => { state.repo = ping.workspace ?? ''; }),
   loadWorkspace(), jobsReady,
@@ -4585,14 +4233,14 @@ function syncPluginServicesToast(problem) {
   syncPluginServicesToast.shown = problem;
   const restart = /restart/i.test(problem) && !/rebuild/i.test(problem);
   toast({ id: 'plugin-services', title: restart ? 'Restart needed' : 'Rebuild needed', message: problem, tone: restart ? 'err' : 'rebuild',
-    actions: [{ label: restart ? 'Restart' : 'Rebuild', onClick: () => $(restart ? '#panel-restart' : '#host-rebuild')?.click() }] });
+    actions: [{ label: restart ? 'Restart' : 'Rebuild', onClick: () => void (restart ? restartPanel() : rebuildHost()).catch(report) }] });
 }
 
 // A maintenance link is an explicit one-shot action; shared tool navigation normally handles it in place.
 if(navigationRequest.maintenance){
-  if(navigationRequest.maintenance==='rebuild')$('#host-rebuild').click();
-  else if(navigationRequest.maintenance==='update')$('#panel-update').click();
-  else $('#panel-restart').click();
+  if(navigationRequest.maintenance==='rebuild')void rebuildHost().catch(report);
+  else if(navigationRequest.maintenance==='update')void updateBoth().catch(report);
+  else void restartPanel().catch(report);
 }
 setInterval(() => { renderProjects(); loadHost().catch(() => {}); loadPanelFreshness().catch(() => {}); loadRemoteUpdates().catch(() => {}); }, 30000);
 addEventListener('focus', () => loadPanelFreshness().catch(() => {}));

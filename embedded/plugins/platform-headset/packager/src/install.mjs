@@ -384,7 +384,7 @@ export async function installedLibrary(context) {
 
 /**
  * Installs the packaging library, warms an offline Gradle dependency cache, writes toolchain.json and turns on
- * "Reviewed toolchain configured". Needs the JDK, Android SDK and Gradle rows ready.
+ * `toolchainConfigured` (not shown in Settings). Needs the JDK, Android SDK and Gradle rows ready.
  */
 export async function installLibrary(context, {log, buildApk, serveIcon, npm = runNode, gradle = runGradleOnline, saveConfig, signal}) {
   const jdk = await installedJdk(context), sdk = await installedAndroidSdk(context), gradleTool = await installedGradle(context);

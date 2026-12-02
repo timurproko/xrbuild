@@ -109,10 +109,12 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /id="act-\$\{setupNeeded \? 'package-setup' : 'package'\}"[\s\S]*setupNeeded \? 'Setup' : 'Build'/, 'Setup replaces Build until tools are ready');
   assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
-  assert.match(app, /for \(const j of \(await api\('GET', '\/api\/jobs'\)\)\.jobs\) state\.jobs\.set\(j\.id, j\)/, 'reloading restores queued and running jobs and their log lines');
+  const consoleSource = await fs.readFile(path.join(ui, 'console.js'), 'utf8');
+  assert.match(consoleSource, /get\('\/api\/jobs'\)\)\.then\(\(\{ jobs: list \}\) => \{\r?\n    for \(const j of list\) jobs\.set\(j\.id,/, 'reloading restores queued and running jobs and their log lines');
+  assert.match(app, /console: \{ jobs: state\.jobs, events: false \}/, 'the console fills the page\'s own jobs store');
   assert.match(app, /j\.kind === 'packager-setup' && j\.state === 'running'/, 'a restored setup job disables duplicate setup actions');
-  assert.match(index, /data-state="queued" data-tone="warn"/, 'Activity exposes queued publication jobs separately from running work');
-  assert.match(app, /const pill = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
+  assert.match(await fs.readFile(path.join(ui, 'console.js'), 'utf8'), /const JOB_TONES = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
+  assert.match(await fs.readFile(path.join(ui, 'console.js'), 'utf8'), /const pill = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
   assert.match(app, /function publishedMark\(p\)[\s\S]*activePublicationJob\(p\.id\)[\s\S]*publicationJob\.state === 'running' \? 'live' : 'busy'[\s\S]*\$\{publicationJob\.state\}/, 'the project sidebar uses the same queued and running state classes as Activity');
   assert.match(app, /\[\.\.\.statuses\]\.map\(\(\[publisher, status\]\) => effectivePublicationStatus\(p, publisher, status\)\?\.state\)/, 'idle sidebar publication state includes optimistic completion instead of waiting for polling');
   assert.match(app, /state\.jobs\.set\(job\.id,[\s\S]*renderJobsSoon\(\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(\);/, 'an accepted publication request paints its sidebar job state immediately');
@@ -176,10 +178,10 @@ test('eligible project context menus force rebuild and record its job without op
     assert.deepEqual(JSON.parse(JSON.stringify(jobs.get(job.id))), { ...job, lines: retainedLines },
       'a refused request preserves existing job output');
   }
-  assert.match(app, /function alignJobAtTop\(jobId\)[\s\S]*list\.scrollTop \+= item\.getBoundingClientRect\(\)\.top - listTop[\s\S]*state\.jobsScroll = list\.scrollTop/,
-    'opening a job aligns its card header and status with the top of the Jobs viewport');
-  assert.match(app, /requestAnimationFrame\(\(\) => \{[\s\S]*alignJobAtTop\(job\.id\)[\s\S]*#jobs[\s\S]*closest\('\.item'\)\?\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/,
-    'the inner job alignment happens before the selected job scrolls to the page top');
+  const consoleSource = await fs.readFile(path.join(ui, 'console.js'), 'utf8');
+  assert.match(app, /const openJobInActivity = \(jobId\) => activity\.showJob\(jobId\);/, 'opening a job opens the console on it');
+  assert.match(consoleSource, /show\('jobs'\); renderJobs\(\);\r?\n    win\.requestAnimationFrame\(\(\) => \{[\s\S]*list\.scrollTop \+= card\.getBoundingClientRect\(\)\.top - list\.getBoundingClientRect\(\)\.top;[\s\S]*card\.scrollIntoView\(\{ block: 'nearest' \}\);/,
+    'opening a job aligns its card header and status with the top of the Jobs viewport (behaviour: console-browser.test.ts)');
   assert.doesNotMatch(app, /rebuild-app[^\n]*(?:archived|running)/, 'eligibility does not disappear merely because an app is archived or running');
 });
 

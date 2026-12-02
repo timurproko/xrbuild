@@ -33,7 +33,7 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 12px; text-align: center;/);
   assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/style.css'),'utf8');
-  assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--err\);/);
+  assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--warn\);/);
   assert.match(css,/\.xrb-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
@@ -111,7 +111,8 @@ test('a paused run holds the debug cards still and resume shows the newest value
   stop(); client.close();
   const [board,app]=await Promise.all([fs.readFile(path.resolve(import.meta.dirname,'../../../embedded/plugins/debug/browser/board.mjs'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../ui/app.js'),'utf8')]);
   assert.match(board,/client\.setPaused\(!!live\?\.paused\);/);
-  assert.match(app,/debugView\.client\?\.setPaused\?\.\(!!r\?\.paused\);/);
+  // The console's Debug tab (every page) holds the running app's widgets while it is paused.
+  assert.match(await fs.readFile(new URL('../ui/console-debug.js',import.meta.url),'utf8'),/view\.client\?\.setPaused\?\.\(!!run\?\.paused\);/);
 });
 
 test('Synthetic hands offer an animation choice that travels with Start',async()=>{
