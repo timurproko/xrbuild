@@ -15,7 +15,7 @@ progress, and a way to reuse the UI Kit layout with their own stepper, for examp
 - Delete project keeps its dialog open with both buttons disabled until the folder is gone and the list is refreshed, then closes as the project leaves the list; a running delete cannot be cancelled.
 - Stopping reads yellow like Starting, in the header run status and the Apps list dot; red stays for failures.
 - UI Kit stepped sliders accept step names: the names set the step count, appear above the track and read as status.
-- UI Kit dialogs can show a progress bar (determinate or indeterminate), omit the Close button and update their text.
+- UI Kit dialogs can show loading progress (a bar filled from its left edge, or a round spinner while unknown), omit the Close button and update their text.
 - The UI Kit scene accepts a replacement for its bottom-left stepper, keeping its layout.
 
 ## Impact

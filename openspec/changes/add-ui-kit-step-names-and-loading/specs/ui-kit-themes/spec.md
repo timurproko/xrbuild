@@ -10,11 +10,15 @@ A stepped slider SHALL accept step names. The number of names SHALL set the numb
 
 ### Requirement: Dialogs can show loading progress
 
-A dialog SHALL optionally show a progress bar, filled to a value from 0 to 1 or sweeping while indeterminate, drawn with the theme's slider track and fill styles. A dialog made not closable SHALL have no Close button and close only from code. Its body text SHALL be replaceable while open.
+A dialog SHALL optionally show loading progress: a bar in the theme's slider styles filled from its left edge to a value from 0 to 1, or a round turning spinner while progress is unknown. A dialog made not closable SHALL have no Close button and close only from code. Its body text SHALL be replaceable while open.
 
 #### Scenario: Loading sheet
 - **WHEN** a dialog made not closable with progress opens and its progress is set to 0.5
-- **THEN** no Close button shows or accepts input, half the bar is filled and the dialog stays open until code closes it
+- **THEN** no Close button shows or accepts input, the left half of the bar is filled and the dialog stays open until code closes it
+
+#### Scenario: Unknown progress
+- **WHEN** a loading dialog's progress is unknown
+- **THEN** a round spinner turns in place of the bar, and the bar returns empty from its left edge once progress is known
 
 ### Requirement: The UI Kit scene's stepper can be replaced
 
