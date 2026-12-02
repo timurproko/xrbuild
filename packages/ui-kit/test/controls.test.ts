@@ -9,6 +9,7 @@ import { Dialog } from '../src/dialog.ts';
 import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
+import { Label } from '../src/label.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -662,4 +663,16 @@ test('stepped slider: after a finger taps a step, the thumb moves there without 
   for (let i = 0; i < 40; i++) frame([hand(1, { tip: [-0.065, 0, 0.001] })]);
   assert.equal(s.step, 0, 'the tap chose the left step');
   assert.equal(ring.visible, false, 'no ring on the thumb after a tap');
+});
+
+test('stepped slider: step names can sit below the track, between the thumb and the title', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], labelSide: 'bottom', value: 0, length: 0.13 });
+  const names = s.children.filter((o) => o instanceof Label && o !== s.title && o !== s.status);
+  assert.equal(names.length, 3);
+  for (const name of names) {
+    assert.ok(name.position.y < -0.016, 'below the thumb');
+    assert.ok(name.position.y > s.title.position.y + 0.006, 'above the title line');
+  }
+  const top = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0, length: 0.13 });
+  assert.ok(top.children.filter((o) => o instanceof Label && o !== top.title && o !== top.status).every((o) => o.position.y > 0), 'above the track by default');
 });

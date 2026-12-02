@@ -23,6 +23,8 @@ export interface SliderOptions extends ThemeOptions {
   steps?: number;
   /** names of a stepped slider's positions, shown above the track and as its status; their count sets `steps` */
   labels?: readonly string[];
+  /** where the step names sit: above the track (default) or below it, above the title */
+  labelSide?: 'top' | 'bottom';
   value?: number;
 }
 
@@ -32,8 +34,8 @@ const HANDLE_W = 0.022, HANDLE_H = 0.032, HANDLE_D = 0.014;
 const HANDLE_Z = 0.004;
 const HANDLE_TOP = HANDLE_Z + HANDLE_D;
 const TOUCH_TRAVEL = 0.006;
-/** Step names sit this far above the track centre, clear of the handle. */
-const STEP_LABEL_Y = 0.026;
+/** Step names sit this far from the track centre, clear of the handle; below, they stay above the title line. */
+const STEP_LABEL_Y = 0.026, STEP_LABEL_Y_BELOW = -0.0225;
 /** A touch drag lets go only once the fingertip is this far in front of the surface (an unsteady finger keeps dragging). */
 export const SLIDER_HOLD_LIFT = 0.015;
 
@@ -76,7 +78,7 @@ export class Slider extends Control {
     this.shownX = this.xOf(this.value);
     for (const [i, text] of (this.labels ?? []).entries()) {
       const label = new Label(text, { size: 0.0062, weight: 600, tone: 'muted' });
-      label.position.set(this.xOf(i / (this.steps! - 1)), STEP_LABEL_Y, 0.001);
+      label.position.set(this.xOf(i / (this.steps! - 1)), options.labelSide === 'bottom' ? STEP_LABEL_Y_BELOW : STEP_LABEL_Y, 0.001);
       this.stepLabels.push(label); this.add(label);
     }
 

@@ -17,7 +17,7 @@ export interface UiKitSceneProps {
   /** Replaces the bottom-left stepped slider in place: named steps, the initial one and a callback with the chosen index. */
   stepper?: UiKitStepper;
 }
-export interface UiKitStepper { title: string; labels: readonly string[]; initialStep?: number; onStep?: (step: number) => void }
+export interface UiKitStepper { title: string; labels: readonly string[]; labelSide?: 'top' | 'bottom'; initialStep?: number; onStep?: (step: number) => void }
 export function UiKitScene({ theme, accentColor, stepper }: UiKitSceneProps = {}) {
   // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
@@ -57,7 +57,7 @@ function UiKitContent({ stepper }: { stepper?: UiKitStepper }) {
         setEnabled(on);
       }} />
     {stepper
-      ? <Slider ref={remember('stepped')} title={stepper.title} labels={stepper.labels} value={(stepper.initialStep ?? 0) / Math.max(1, stepper.labels.length - 1)} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled}
+      ? <Slider ref={remember('stepped')} title={stepper.title} labels={stepper.labels} labelSide={stepper.labelSide} value={(stepper.initialStep ?? 0) / Math.max(1, stepper.labels.length - 1)} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled}
         onChange={event => stepper.onStep?.(event.step as number)} />
       : <Slider ref={remember('stepped')} title="Stepped slider" steps={5} value={0.25} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled} />}
     <Slider ref={remember('slider')} title="Slider" value={0.5} length={0.13} position={[0.19, -0.105, 0]} enabled={enabled} />
