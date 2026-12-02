@@ -2,9 +2,9 @@
 
 ## 1. Shared compact progress geometry
 
-- [ ] 1.1 Set the shared progress section gap from design-system spacing tokens to about 16px and remove additive section margins; assert equal visible section gaps in focused design-system/browser coverage.
-- [ ] 1.2 Add the reusable compact-details header/log modifier with bounded content sizing, scrolling and preserved Copy positioning; cover short/long output and both themes with real-browser geometry assertions.
-- [ ] 1.3 Document the shared variant in ui/DESIGN-SYSTEM.md and retain Rebuild/job fixed-height logs and action behavior; run focused design-system, Rebuild and job-log tests and inspect their real dialogs for consistent spacing.
+- [x] 1.1 Set the shared progress section gap from design-system spacing tokens to about 16px and remove additive section margins; assert equal visible section gaps in focused design-system/browser coverage.
+- [x] 1.2 Add the reusable compact-details header/log modifier with bounded content sizing, scrolling and preserved Copy positioning; cover short/long output and both themes with real-browser geometry assertions.
+- [x] 1.3 Document the shared variant in ui/DESIGN-SYSTEM.md and retain Rebuild/job fixed-height logs and action behavior; run focused design-system, Rebuild and job-log tests and inspect their real dialogs for consistent spacing.
 
 ## 2. Prerequisite file and action states
 

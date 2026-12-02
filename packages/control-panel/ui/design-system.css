@@ -20,6 +20,7 @@
   --xrb-tab-icon-size: 16px; --xrb-tab-icon-hit: 28px; --xrb-tab-icon-gap: 8px;
   --xrb-tab-icon-outset: calc((var(--xrb-tab-icon-size) - var(--xrb-tab-icon-hit)) / 2);
   --xrb-space-field: 4px; --xrb-space-stack: 12px; --xrb-space-section: 24px;
+  --xrb-dialog-gap: calc(var(--xrb-space-stack) + var(--xrb-space-field));
   --xrb-scrollbar-size: 10px; --xrb-scrollbar-inset: 2px; --xrb-scrollbar-thumb: 4px; --xrb-scrollbar-min: 24px;
   --xrb-check-width: 9px; --xrb-check-height: 5px; --xrb-check-stroke: 2px; --xrb-check-shift-y: -1px;
   --xrb-glyph-filter: brightness(0) saturate(100%) invert(31%) sepia(78%) saturate(1794%) hue-rotate(213deg) brightness(85%) contrast(90%);
@@ -671,8 +672,9 @@ dialog:focus, dialog:focus-visible, dialog.xrb-dialog:focus, dialog.xrb-dialog:f
 dialog.xrb-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: 24px 26px; border: 0; outline: none; }
 /* One template for every progress and setup dialog: header, body and actions in a column, always the same gap apart.
    Parts carry no margins of their own, so no dialog's spacing can drift from the others. */
-dialog.xrb-progress-dialog[open] { display: flex; flex-direction: column; gap: var(--xrb-dialog-gap, 20px); }
-dialog.xrb-progress-dialog > .xrb-stack { gap: var(--xrb-dialog-gap, 20px); }
+dialog.xrb-progress-dialog[open] { display: flex; flex-direction: column; gap: var(--xrb-dialog-gap); }
+dialog.xrb-progress-dialog > .xrb-stack { gap: var(--xrb-dialog-gap); }
+dialog.xrb-progress-dialog > :is(.xrb-stack, .xrb-copy-block, .log, .ask-buttons, .xrb-dialog-actions) { margin: 0; }
 /* No dialog ever scrolls sideways: long paths wrap anywhere. The subtitle stays a short summary (two lines at most;
    the full text is its tooltip and the job log below). */
 dialog.xrb-progress-dialog { overflow-x: hidden; }
@@ -717,6 +719,12 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-rebuild-dialog > .xrb-copy-block:has(> .log[hidden]) { min-height: 36px; }
 /* Centred on the title and description, raised slightly so it reads level with the title block. */
 .xrb-progress-status-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; margin-bottom: 8px; }
+/* Compact details are opt-in: streaming Rebuild/job logs keep their stable height. */
+dialog.xrb-progress-dialog.xrb-progress-dialog-compact-details .xrb-progress-status { min-height: 0; }
+dialog.xrb-progress-dialog.xrb-progress-dialog-compact-details .xrb-progress-status-icon { margin-bottom: 0; }
+dialog.xrb-progress-dialog.xrb-progress-dialog-compact-details > .xrb-copy-block > .log { height: auto; min-height: 112px; max-height: 168px; overflow: auto; }
+/* A trailing action slot can share a row with fields or stand alone, with the same centered captions. */
+.xrb-progress-action { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
 .xrb-progress-status-icon > * { grid-area: 1 / 1; }
 .xrb-progress-status-icon > svg { width: 28px; height: 28px; color: var(--accent); }
 .xrb-progress-check, .xrb-progress-error, .xrb-progress-idle { display: none; width: 28px; height: 28px; }
