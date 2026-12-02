@@ -4,25 +4,25 @@
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
   Object.freeze({ id: 'restart', label: 'Restart', idle: 'Restart the panel' }),
-  Object.freeze({ id: 'rebuild', label: 'Rebuild', idle: 'Rebuild the host, plugins and application components' }),
-  Object.freeze({ id: 'update', label: 'Update', idle: 'Fetch and update the core and the workspace' }),
+  Object.freeze({ id: 'rebuild', label: 'Rebuild', idle: 'Rebuild the host' }),
+  Object.freeze({ id: 'update', label: 'Update', idle: 'Update core and workspace' }),
 ]);
 const POLL_MS = 30000;
 
-/** Whether each action is needed, from the panel's own status routes (the same rules the Apps page uses). */
+/** Whether each action is needed, from the panel's own status routes (the same rules the Apps page uses). Reasons are short phrases, like the tooltips. */
 export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated);
 export function rebuildReason(host) {
   if (!host) return '';
-  if (host.componentsNeedRebuild) return 'Application components changed: Rebuild prepares them';
-  if (!host.exists) return host.hostProblem ?? 'The host is not built yet';
-  if (host.outdated) return `Host sources or plugins changed${host.newestSource ? ` (${host.newestSource})` : ''}`;
+  if (host.componentsNeedRebuild) return 'Components changed';
+  if (!host.exists) return 'Host not built';
+  if (host.outdated) return 'Host sources changed';
   return '';
 }
-export const restartReason = panel => panel?.outdated ? `${panel.newestSource ?? 'Panel code'} changed after the panel started: Restart loads it` : '';
+export const restartReason = panel => panel?.outdated ? 'Panel code changed' : '';
 export function updateReason(status) {
   if (!status?.available) return '';
   const roles = ['core', 'workspace'].filter(role => status[role]?.available);
-  return `New commits on ${roles.map(role => `${role} (origin/${status[role].branch})`).join(' and ') || 'the remote'}`;
+  return `New commits on ${roles.join(' and ') || 'the remote'}`;
 }
 
 /**

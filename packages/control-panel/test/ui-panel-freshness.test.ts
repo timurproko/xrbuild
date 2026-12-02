@@ -27,7 +27,7 @@ test('panel freshness colours the status bar Restart only while outdated, with t
   state.panel = { outdated: true, newestSource: 'packages/control-panel/src/http.ts' };
   render();
   assert.equal(shown.restart.needed, true);
-  assert.match(shown.restart.reason, /^packages\/control-panel\/src\/http\.ts changed after the panel started/);
+  assert.equal(shown.restart.reason, 'Panel code changed');
   state.panel = { outdated: false, newestSource: null };
   render();
   assert.equal(shown.restart.needed, false);

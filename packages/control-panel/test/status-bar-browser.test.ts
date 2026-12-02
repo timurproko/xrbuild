@@ -30,7 +30,8 @@ test('the status bar holds Restart, Rebuild and Update on every page: grey until
       if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
       return original(url,init);};document.xrbStatusBar.refresh();}`);
     await until(`${items}.join()==='restart:false,rebuild:true,update:true'`);
-    assert.match(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`),/native\/host\/src\/main\.cpp/,'the reason shows on hover');
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`),'Host sources changed','a short reason shows on hover');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].filter(b=>b.dataset.needed==='false').map(b=>b.dataset.tooltip)`),['Restart the panel'],'an idle item names its action briefly');
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     assert.notEqual(await colour('rebuild'),await colour('restart'),'a needed item is coloured, an idle one grey');
     // Clicking runs the action whether grey or coloured.

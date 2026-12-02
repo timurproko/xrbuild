@@ -2947,7 +2947,7 @@ function showFieldErrors(errors) {
 function renderHost() {
   const h = state.host;
   if (!h) return;
-  const staleNeighbours = h.exists && h.staleHostPlugins?.length ? `plugins from an older build sit next to xrb-host.exe (${h.staleHostPlugins.join(', ')})` : '';
+  const staleNeighbours = h.exists && h.staleHostPlugins?.length ? 'Old plugins next to the host' : '';
   statusBar.set('rebuild', { needed: rebuildNeeded(h), reason: rebuildReason(h) || staleNeighbours });
 }
 

@@ -110,7 +110,7 @@ While an app runs, its saved settings and their dropdowns SHALL be locked, and t
 
 ### Requirement: Maintenance status bar
 
-Every panel page SHALL show a status bar along the bottom with Restart, Rebuild and Update, in that order, and SHALL NOT list them in the navigation menu or header. Each SHALL be grey while not needed and in its own colour while needed, with the reason on hover. Clicking any of them SHALL run its action whether grey or coloured.
+Every panel page SHALL show a status bar along the bottom with Restart, Rebuild and Update, in that order, and SHALL NOT list them in the navigation menu or header. Each SHALL be grey while not needed and in its own colour while needed. Its hover text SHALL be a short phrase: the action while not needed (Restart the panel), the reason while needed (Host sources changed). Clicking any of them SHALL run its action whether grey or coloured.
 
 #### Scenario: Nothing needed
 - **WHEN** no restart, rebuild or update is needed
@@ -118,4 +118,4 @@ Every panel page SHALL show a status bar along the bottom with Restart, Rebuild 
 
 #### Scenario: Rebuild needed
 - **WHEN** host sources changed
-- **THEN** Rebuild shows in its colour with the changed source on hover, while Restart and Update stay grey
+- **THEN** Rebuild shows in its colour with Host sources changed on hover, while Restart and Update stay grey
