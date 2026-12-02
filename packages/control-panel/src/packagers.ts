@@ -74,6 +74,7 @@ export interface TargetBuildOptions {
 
 export interface PipelineTarget {
   name: string;
+  artifact?: import('./hosted-artifact.ts').HostedArtifactAdapter;
   needs: { built: true; source?: boolean };
   /** Resolve reviewed machine resources before entering the target boundary; setup hooks are unchanged. */
   prepare?(o: TargetBuildOptions): Promise<Readonly<Record<string, import('./target-access.ts').PreparedTargetTool>>>;
@@ -82,6 +83,7 @@ export interface PipelineTarget {
 
 export interface LegacyTarget {
   name: string;
+  artifact?: import('./hosted-artifact.ts').HostedArtifactAdapter;
   needs?: undefined;
   build(o: PackagerBuildOptions): Promise<PackagerBuildResult>;
 }
@@ -237,6 +239,7 @@ function isPackager(p: unknown): p is Packager {
   const o = p as Partial<Packager> | null;
   return !!o && typeof o.name === 'string' && !!o.name && (o.label === undefined || (typeof o.label === 'string' && !!o.label.trim() && o.label.length <= 80))
     && Array.isArray(o.identityFields) && typeof o.validate === 'function' && typeof o.build === 'function'
+    && (o.artifact === undefined || !!o.artifact && typeof o.artifact.plan === 'function' && typeof o.artifact.inspect === 'function')
     && (o.needs === undefined || !!o.needs && typeof o.needs === 'object' && !Array.isArray(o.needs)
       && Object.keys(o.needs).every(key => key === 'built' || key === 'source') && o.needs.built === true
       && (o.needs.source === undefined || typeof o.needs.source === 'boolean'))

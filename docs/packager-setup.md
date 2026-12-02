@@ -48,6 +48,18 @@ Both trees and project metadata are frozen by contract. The target's only writab
 
 For **one release**, a packager without `needs` receives the old `PackagerBuildOptions` signature, with all app/runtime/plugin paths redirected to the verified snapshot. That shim retains its old `workDir`, emits a migration warning, and does not permit direct source/plugin-folder reads or raw subprocess calls. No automatic shim expiry date is encoded; remove it in the following release migration. The built-in desktop compatibility entry point still takes this path.
 
+## Final hosted Hand artifact verification
+
+A packager shipping native Hand content declares `artifact: { plan(input), inspect(file, visit, signal) }`. `plan` returns `{ version: 1, paths, generated? }`: `paths` maps every required `built.files` key to one installed relative path; expected SHA-256 always comes from the pipeline inventory. Only `app/` may be excluded for Embed off. `generated` contains deterministic format-owned metadata bytes, never replacements for config/runtime members. Missing coverage, extra sources, unsafe names and file/directory or case collisions fail.
+
+`inspect` is a reviewed format adapter, registered with the packager rather than returned by `build`. It reads the **final artifact** and calls `await visit(installedPath, asyncByteChunks)` for each reconstructed file. The shared reconciler streams SHA-256 and exact membership checks; an archive success receipt or original-tree fingerprint is not proof. For hash-named containers, reconstruct actual installed destinations and visit their actual blob bytes, even if the native format uses a weaker digest. An adapter is trusted installed code, not a sandbox against malicious same-user code.
+
+Targets write candidates into a fresh pipeline-owned output generation. Successful readback precedes exclusive publication of the same checked bytes; changed candidates, cancellation, dropped runtime operational files (including `.lib`) or extra/duplicate/unsafe payloads leave prior versions intact. Desktop uses streamed classic-ZIP readback and canonical forward-slash member names; ZIP64, multi-disk, encrypted members and archives at or above 4 GiB are refused explicitly rather than truncated. Expanded payloads are bounded to 32 GiB and 131,072 installed files. Larger formats require a separately supported adapter, not an integrity bypass.
+
+Real hosted Hand packagers without an adapter refuse with update guidance before build. Existing low-level no-artifact callbacks remain staging-only, never publish a regular Hand artifact, and cannot claim final package acceptance. Non-Hand legacy and existing signed web-asset paths remain compatible. Private target migration and real device installation are separate; core format fixtures do not certify them.
+
+Third-party notices are carried only as ordinary package files. They introduce no packaged dialog, prompt, banner, console message or first-run step. This adapter contract does not add packaged UI.
+
 ## Reviewed external-tool operations
 
 Raw `spawn`, `exec`, `execFile`, worker creation and native addon loading remain forbidden in target builds. Use the fixed `archiveVerifiedFolder(folder, file)` capability for ZIP output: it accepts checked paths, not a shell command, and archives the complete directory including hidden files.
