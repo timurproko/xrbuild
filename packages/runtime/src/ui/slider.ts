@@ -105,6 +105,12 @@ export class Slider extends Control {
 
   private onTarget(e: TargetEvent, handMode: SliderMode, fromHandle: boolean): void {
     const mode: SliderMode = e.source === 'mouse' ? 'mouse' : handMode;
+    // A stepped slider's track is a row of choices: a tap moves the thumb to that step without taking hold of it.
+    // Only the thumb itself is grabbed and dragged.
+    if (this.steps && !fromHandle) {
+      if (e.type === 'start' && !this.grab) this.moveTo(e.local.x, mode);
+      return;
+    }
     if (e.type === 'start') {
       if (this.grab) return;  // one holder at a time (the core keeps targets exclusive per hand, not across targets)
       // On the handle: drag it from where it was taken; on the track: jump there first.
@@ -155,7 +161,9 @@ export class Slider extends Control {
     const hx = this.xOf(this.value);
     this.pinch.position.x = hx;
     this.touch.centre.x = hx;
-    const hoverFrom = Math.max(this.touch.state.proximity, this.pinch.state.proximity * 0.5, this.track.state.proximity * 0.5, this.mouseOver ? 0.6 : 0);
+    // A stepped track is its own set of choices: a finger over it lights the step dot, not the thumb.
+    const trackHover = this.steps ? 0 : this.track.state.proximity * 0.5;
+    const hoverFrom = Math.max(this.touch.state.proximity, this.pinch.state.proximity * 0.5, trackHover, (this.steps ? this.touch.state.mouseOver || this.pinch.state.mouseOver : this.mouseOver) ? 0.6 : 0);
     // Visuals: the handle eases onto its (snapped) position, lifts while held.
     this.shownX = approach(this.shownX, hx, dt, this.steps ? 16 : 40);
     this.press = approach(this.press, this.grab ? 1 : 0, dt);

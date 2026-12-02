@@ -8,6 +8,10 @@ A stepped slider SHALL accept step names. The number of names SHALL set the numb
 - **WHEN** a slider is made with the names Pose, Mesh and Both and its handle moves to the last step
 - **THEN** it has three steps, its change event reports step 2 and its status reads Both
 
+#### Scenario: Tapping a step
+- **WHEN** a finger or the mouse taps a step dot on a stepped slider's track, away from the thumb
+- **THEN** the thumb moves to that step without lifting into its held state or emitting grab, and dragging from the track does not move it
+
 #### Scenario: Finger over a step
 - **WHEN** a finger hovers or presses on a stepped slider's track
 - **THEN** the touch ring sits on the centre of the nearest step dot rather than under the fingertip

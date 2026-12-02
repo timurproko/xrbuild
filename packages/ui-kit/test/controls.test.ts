@@ -636,3 +636,19 @@ test('stepped slider: a finger over the track puts the touch ring on the centre 
   assert.ok(ring.visible, 'the ring shows over the track');
   assert.ok(Math.abs(ring.position.x - -0.065) < 1e-9 && ring.position.y === 0, 'centred on the first dot, not under the fingertip');
 });
+
+test('stepped slider: tapping a step on the track moves the thumb there without taking hold of it', () => {
+  const s = new Slider({ title: 'Hands', labels: ['Pose', 'Mesh', 'Both'], value: 0.5, length: 0.13 });
+  const { ix, frame } = board(s);
+  const got = events(s, ['grab', 'change', 'release']);
+  frame();
+  ix.pointerDown(rayAt(0.06, 0));  // the right step's dot, off the thumb
+  for (let i = 0; i < 30; i++) frame();
+  assert.equal(s.step, 2, 'the thumb moves to the tapped step');
+  assert.deepEqual(got.map((e) => e.type), ['change'], 'a tap is a choice, not a grab');
+  assert.equal((s as unknown as { press: number }).press, 0, 'the thumb is not lifted into its active state');
+  ix.pointerMove(rayAt(-0.06, 0));
+  for (let i = 0; i < 5; i++) frame();
+  assert.equal(s.step, 2, 'dragging from the track does not move it');
+  ix.pointerUp();
+});
