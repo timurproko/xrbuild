@@ -11,7 +11,7 @@ import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 const chooseSynthetic = async (core: string, workspace: string) =>
   saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
 
-test('Apps Input shows Hands in option and summary, persists hand and retains its unavailable label', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+test('Apps Input shows Hands in option and summary, persists hand, and hides it while keeping it saved once unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'apps-hands-label-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
@@ -39,15 +39,19 @@ test('Apps Input shows Hands in option and summary, persists hand and retains it
       const saved = JSON.parse(await fs.readFile(file, 'utf8'));
       assert.deepEqual(saved.inputs, ['mouse', 'hand']); assert.equal(await summary(), '2 selected', 'several choices are counted');
       available = false;
-      await navigate(app.url, `document.querySelector('#settings [name="inputs"]')?.closest('.dropdown').querySelector('.dropdown-btn').textContent.includes('unavailable')`);
-      assert.equal(await summary(), '2 selected · Hands (unavailable)', 'an unavailable choice stays named in the count');
-      assert.equal(await evaluate(`JSON.parse(document.querySelector('#settings [name="inputs"]').value).includes('hand')`), true);
+      await navigate(app.url, `document.querySelector('#settings [name="inputs"]')?.closest('.dropdown').querySelector('.dropdown-btn').textContent === 'Mouse'`);
+      assert.equal(await summary(), 'Mouse', 'an unavailable Hands is not named');
+      await evaluate(`document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
+      assert.equal(await evaluate(`[...document.querySelectorAll('[role="option"]')].some(e=>/Hands/.test(e.textContent))`), false, 'an unavailable Hands is not listed');
       assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'hand']);
+      await evaluate(`window.inputSaveStatus=null;const original=fetch;window.fetch=async(...args)=>{const response=await original(...args);if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/manifest'))window.inputSaveStatus=response.status;return response;};document.querySelector('#settings [name="inputs"]').closest('.dropdown').querySelector('.dropdown-btn').click();const e=document.querySelector('#settings [name="inputs"]');e.value='["mouse","keyboard"]';e.dispatchEvent(new Event('change',{bubbles:true}));`);
+      for (let i = 0; i < 100 && await evaluate('inputSaveStatus===null'); i++) await sleep(30);
+      assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'keyboard', 'hand'], 'the hidden Hands choice stays saved');
     });
   } finally { await app.close(); await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('Apps Input offers Hands per platform: a Desktop-only provider is unavailable on Browser and the saved Hand input returns on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+test('Apps Input offers Hands per platform: a Desktop-only provider is hidden on Browser and the saved Hand input returns on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'apps-hands-platform-')), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
@@ -65,8 +69,8 @@ test('Apps Input offers Hands per platform: a Desktop-only provider is unavailab
     await withBrowser(async ({ navigate, evaluate }) => {
       const button = `document.querySelector('#settings [name="inputs"]')?.closest('.dropdown').querySelector('.dropdown-btn').textContent`;
       const hint = `document.querySelector('#settings [name="inputs"]').closest('.xrb-field-label')?.textContent ?? ''`;
-      await navigate(app.url, `(${button} ?? '').includes('Hands (unavailable)')`);
-      assert.match(await evaluate(hint), /Browser: Synthetic hands does not run in the browser\. The app runs here without hand input\./);
+      await navigate(app.url, `(${button} ?? '') === 'Mouse'`);
+      assert.doesNotMatch(await evaluate(hint), /does not run in the browser/, 'no explanation is shown');
       assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).inputs, ['mouse', 'hand'], 'the saved Hand input is kept on Browser');
       await write();
       await navigate(app.url, `(${button} ?? '') === '2 selected'`);

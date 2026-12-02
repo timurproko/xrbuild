@@ -1527,11 +1527,12 @@ function appHandAvailability(p, m) {
 const handUnavailableHint = hands => hands.available || !hands.reason ? undefined
   : `${HAND_PLATFORM_LABELS[hands.platform]}: ${hands.reason}. The app runs here without hand input.`;
 
+/** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
 function inputField(p, m) {
-  const values = appInputs(m), hands = appHandAvailability(p, m);
-  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(hands.available || values.includes('hand') ? ['hand'] : [])],
-    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: hands.available ? 'Hands' : 'Hands (unavailable)' }, multiple: true, raw: true,
-    hint: values.includes('hand') && state.pluginsLoaded ? handUnavailableHint(hands) : undefined,
+  const offered = !state.pluginsLoaded || appHandAvailability(p, m).available;
+  const values = appInputs(m).filter(v => offered || v !== 'hand');
+  return field('Input', 'inputs', values, { options: ['mouse', 'keyboard', ...(offered ? ['hand'] : [])],
+    optionLabels: { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' }, multiple: true, raw: true,
     busyLabel: state.pluginsLoaded ? null : 'Refreshing' });
 }
 
@@ -2757,7 +2758,10 @@ async function saveSettings(p, form, changedName) {
     };
   }
   if (changedName === 'inputs') {
-    m.inputs = logicalInputNames(JSON.parse(get('inputs')));
+    const chosen = logicalInputNames(JSON.parse(get('inputs')));
+    // A Hand input hidden on this platform stays saved for the platform where it runs.
+    const keepHand = appInputs(previousManifest).includes('hand') && state.pluginsLoaded && !appHandAvailability(p, m).available && !chosen.includes('hand');
+    m.inputs = keepHand ? [...chosen, 'hand'] : chosen;
     delete m.input;  // Migrate the legacy single provider on the first settings edit.
   }
   for (const [k, v] of form.entries()) {
