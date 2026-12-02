@@ -18,7 +18,7 @@ progress, and a way to reuse the UI Kit layout with their own stepper, for examp
 - Stopping reads yellow like Starting, in the header run status and the Apps list dot; red stays for failures.
 - UI Kit stepped sliders accept step names: the names set the step count, appear above the track and read as status.
 - UI Kit dialogs can show loading progress (a bar filled from its left edge, or a round spinner while unknown), omit the Close button and update their text.
-- The UI Kit scene accepts a replacement for its bottom-left stepper, keeping its layout.
+- The UI Kit scene accepts a replacement for its bottom-left stepper, keeping its layout, and can reveal its controls by flying them in from outside the view.
 
 ## Impact
 

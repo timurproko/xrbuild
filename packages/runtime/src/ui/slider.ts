@@ -23,8 +23,8 @@ export interface SliderOptions extends ThemeOptions {
   steps?: number;
   /** names of a stepped slider's positions, shown above the track and as its status; their count sets `steps` */
   labels?: readonly string[];
-  /** where the step names sit: above the track (default) or below it, above the title */
-  labelSide?: 'top' | 'bottom';
+  /** where the step names sit: above the track (default), below it above the title, or nowhere (status only) */
+  labelSide?: 'top' | 'bottom' | 'none';
   value?: number;
 }
 
@@ -76,7 +76,7 @@ export class Slider extends Control {
     this.fill = visual.fill;
     this.add(...visual.root.children.slice());
     this.shownX = this.xOf(this.value);
-    for (const [i, text] of (this.labels ?? []).entries()) {
+    for (const [i, text] of (options.labelSide === 'none' ? [] : this.labels ?? []).entries()) {
       const label = new Label(text, { size: 0.0062, weight: 600, tone: 'muted' });
       label.position.set(this.xOf(i / (this.steps! - 1)), options.labelSide === 'bottom' ? STEP_LABEL_Y_BELOW : STEP_LABEL_Y, 0.001);
       this.stepLabels.push(label); this.add(label);

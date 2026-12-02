@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { useRuntime } from '@app/runtime/react';
+import { useRuntime, useFrame } from '@app/runtime/react';
 import { useThree } from '@react-three/fiber';
 import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial } from '@app/runtime/ui/react';
 import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
@@ -14,16 +14,21 @@ const MIDDLE_TITLE = 0.05;
 /** Scene content only: importing this module never starts an app or changes the page. */
 export interface UiKitSceneProps {
   theme?: UiKitThemeSelection; accentColor?: string;
+  /** The controls fly in from outside the view, one after another, and settle in their places when the scene mounts. */
+  reveal?: boolean;
   /** Replaces the bottom-left stepped slider in place: named steps, the initial one and a callback with the chosen index. */
   stepper?: UiKitStepper;
 }
-export interface UiKitStepper { title: string; labels: readonly string[]; labelSide?: 'top' | 'bottom'; initialStep?: number; onStep?: (step: number) => void }
-export function UiKitScene({ theme, accentColor, stepper }: UiKitSceneProps = {}) {
+export interface UiKitStepper { title: string; labels: readonly string[]; labelSide?: 'top' | 'bottom' | 'none'; initialStep?: number; onStep?: (step: number) => void }
+export function UiKitScene({ theme, accentColor, stepper, reveal }: UiKitSceneProps = {}) {
   // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
-  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} /></UiKitThemeProvider>;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} /></UiKitThemeProvider>;
 }
-function UiKitContent({ stepper }: { stepper?: UiKitStepper }) {
+/** Reveal timing: each control's flight, the delay between controls, and how far outside its place it starts. */
+const REVEAL_S = 0.7, REVEAL_STAGGER_S = 0.05, REVEAL_FROM_M = 0.55;
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
+function UiKitContent({ stepper, reveal }: { stepper?: UiKitStepper; reveal?: boolean }) {
   const app = useRuntime();
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
@@ -36,6 +41,35 @@ function UiKitContent({ stepper }: { stepper?: UiKitStepper }) {
     app.scene.background = new THREE.Color(COLORS.background);
     return () => { app.scene.background = previous; };
   }, [app]);
+  // Reveal: each control's own offset inside its placed group goes from outside the view to zero, outward from the
+  // centre along its direction, so React's placement is never touched.
+  const flights = useRef<{ control: Control; from: THREE.Vector3; delay: number }[] | null>(null);
+  const elapsed = useRef(0);
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    const placed = [...controls.current.values()].filter(control => control.parent)
+      .sort((a, b) => a.parent!.position.x - b.parent!.position.x || b.parent!.position.y - a.parent!.position.y);
+    flights.current = placed.map((control, i) => {
+      const at = control.parent!.position, out = new THREE.Vector3(at.x, at.y, 0);
+      if (out.lengthSq() < 1e-6) out.set(0, -1, 0);
+      const from = out.normalize().multiplyScalar(REVEAL_FROM_M);
+      control.position.copy(from);
+      return { control, from, delay: i * REVEAL_STAGGER_S };
+    });
+    elapsed.current = 0;
+    return () => { for (const flight of flights.current ?? []) flight.control.position.set(0, 0, 0); flights.current = null; };
+  }, [reveal]);
+  useFrame(({ deltaSeconds }) => {
+    if (!flights.current) return;
+    elapsed.current += Math.min(0.1, deltaSeconds);
+    let flying = false;
+    for (const { control, from, delay } of flights.current) {
+      const t = Math.min(1, Math.max(0, (elapsed.current - delay) / REVEAL_S));
+      control.position.copy(from).multiplyScalar(1 - easeOut(t));
+      if (t < 1) flying = true;
+    }
+    if (!flying) flights.current = null;
+  });
   const themeId = useUiKitTheme().id;
   return <>
     {themeId === 'glass' || themeId === 'hardware' ? <RoomLight intensity={themeId === 'glass' ? 0.3 : 0.4} /> : null}
@@ -57,9 +91,10 @@ function UiKitContent({ stepper }: { stepper?: UiKitStepper }) {
         setEnabled(on);
       }} />
     {stepper
-      ? <Slider ref={remember('stepped')} title={stepper.title} labels={stepper.labels} labelSide={stepper.labelSide} value={(stepper.initialStep ?? 0) / Math.max(1, stepper.labels.length - 1)} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled}
+      // Keyed by what is fixed at construction (title, names, their side), so a different stepper builds a new slider.
+      ? <Slider key={`stepper:${stepper.title}:${stepper.labels.join('|')}:${stepper.labelSide ?? 'top'}`} ref={remember('stepped')} title={stepper.title} labels={stepper.labels} labelSide={stepper.labelSide} value={(stepper.initialStep ?? 0) / Math.max(1, stepper.labels.length - 1)} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled}
         onChange={event => stepper.onStep?.(event.step as number)} />
-      : <Slider ref={remember('stepped')} title="Stepped slider" steps={5} value={0.25} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled} />}
+      : <Slider key="stepped" ref={remember('stepped')} title="Stepped slider" steps={5} value={0.25} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled} />}
     <Slider ref={remember('slider')} title="Slider" value={0.5} length={0.13} position={[0.19, -0.105, 0]} enabled={enabled} />
     <Trackball ref={value => { trackball.current = value; remember('trackball')(value); }} title="Trackball" radius={0.05} titleOffset={MIDDLE_TITLE} position={[0, 0.018, 0.02]} enabled={enabled} />
     {/* The trackball's axis switcher is its own control, titled by its kind like the others, with its status below it. */}

@@ -43,3 +43,15 @@ for(const theme of ['default','accent','glass','hardware'])test(`${theme} compon
  const targets=controls.flatMap(c=>c.targets);await state.exports.dispose();for(const target of targets)assert.equal(state.app.runtime.interaction.has(target),false);
  }finally{await state.dispose();}
 });
+test('reveal: controls start outside the view and settle in their places; a hidden-name stepper keeps its status',async()=>{
+ const state=await componentApp(root);try{
+ const {UiKitScene}=await state.importEntry();
+ state.handle.update(React.createElement(UiKitScene,{reveal:true,stepper:{title:'Stepper',labels:['Pose','Mesh','Both'],labelSide:'none'}}));await new Promise(r=>setTimeout(r,35));
+ const controls=all(state),find=title=>controls.find(c=>c.title.text===title);
+ const start=find('Dial').position.length();assert.ok(start>0.3,'the dial starts outside its place');
+ let t=1000;for(let i=0;i<120;i++)state.tick(t+=16);
+ for(const c of controls.filter(c=>c.title.text))assert.ok(c.position.length()<1e-9,`${c.title.text} settled`); // the Dialog's own Close button keeps its place in the sheet
+ assert.deepEqual(find('Dial').getWorldPosition(state.app.camera.position.clone()).toArray(),[0.215,0.018,0]);
+ const stepper=find('Stepper');assert.equal(stepper.status.text,'Pose');assert.equal(stepper.children.filter(o=>o.constructor.name==='Label'&&o!==stepper.title&&o!==stepper.status).length,0,'no step names drawn');
+ }finally{await state.dispose();}
+});

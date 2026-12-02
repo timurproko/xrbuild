@@ -34,7 +34,15 @@ A dialog SHALL optionally show loading progress: a bar in the theme's slider sty
 
 ### Requirement: The UI Kit scene's stepper can be replaced
 
-The UI Kit scene SHALL accept a replacement for its bottom-left stepped slider with a title, step names, an initial step and a step callback, placed at the same position and length so the layout is unchanged. Without a replacement the scene SHALL keep its five-step slider.
+The UI Kit scene SHALL accept a replacement for its bottom-left stepped slider with a title, step names and their side, an initial step and a step callback, placed at the same position and length so the layout is unchanged. Without a replacement the scene SHALL keep its five-step slider. The scene MAY reveal its controls by flying them in from outside the view.
+
+#### Scenario: Revealed controls
+- **WHEN** an app renders the UI Kit scene with reveal on
+- **THEN** each control starts outside the view along its direction from the centre and settles exactly in its place, one after another
+
+#### Scenario: Stepper without drawn names
+- **WHEN** the replacement stepper's names are hidden
+- **THEN** no step names are drawn and its status line still names the chosen step
 
 #### Scenario: Replaced stepper
 - **WHEN** an app renders the UI Kit scene with a stepper named Pose, Mesh and Both
