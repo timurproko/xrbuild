@@ -264,14 +264,16 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
     const fail = (error) => finish(reject, error);
     // The previous dialog's close event is dispatched later; while this one is open it is not ours to act on.
     const onClose = () => { if (!dlg.open) done(null); };
-    const onCancel = (event) => { if (!cancel && !closeOnly) event.preventDefault(); };
+    // While a confirmed action runs (validate), the dialog cannot be cancelled: the action is already under way.
+    let busy = false;
+    const onCancel = (event) => { if (busy || (!cancel && !closeOnly)) event.preventDefault(); };
     dlg.addEventListener('close', onClose);
     dlg.addEventListener('cancel', onCancel);
     okBtn.onclick = async (ev) => {
       ev.preventDefault();
       const value = input ? inputElement.value.trim() : true;
       if (!validate) return done(value);
-      okBtn.disabled = true;
+      okBtn.disabled = true; $('#ask-cancel').disabled = true; busy = true;
       try {
         const error = await validate(value);
         if (error) {
@@ -283,10 +285,10 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
       } catch (error) {
         fail(error);
       } finally {
-        okBtn.disabled = false;
+        okBtn.disabled = false; $('#ask-cancel').disabled = false; busy = false;
       }
     };
-    $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); done(null); };
+    $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
     closeButton.onclick = (event) => { event.preventDefault(); done(null); };
     dlg.showModal();
     (input ? inputElement : closeOnly ? closeButton : okBtn).focus();
@@ -1040,18 +1042,23 @@ async function archiveProject(id, targetView = null) {
   await loadProjects();
 }
 
-/** Moves the project folder to the Recycle Bin, after a confirmation. */
+/**
+ * Moves the project folder to the Recycle Bin, after a confirmation. The dialog stays open with its buttons
+ * disabled until the folder is gone and the list is refreshed, so it closes as the project leaves the list.
+ */
 async function deleteProject(id) {
-  const ok = await ask({
+  await ask({
     title: 'Delete project',
     message: 'The project folder goes to the Recycle Bin. You can restore it from there.',
     ok: 'Delete',
     danger: true,
+    validate: async () => {
+      await api('POST', `${projectUrl(id)}/delete`);
+      if (state.selected === id) state.selected = null;
+      await loadProjects();
+      return null;
+    },
   });
-  if (!ok) return;
-  await api('POST', `${projectUrl(id)}/delete`);
-  if (state.selected === id) state.selected = null;
-  await loadProjects();
 }
 
 /** Edits a project's name in place in the list, independently of its package title. */

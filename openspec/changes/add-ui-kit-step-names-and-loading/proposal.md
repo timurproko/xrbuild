@@ -12,6 +12,7 @@ progress, and a way to reuse the UI Kit layout with their own stepper, for examp
   no explanation is shown; a saved Hands choice stays saved and returns on a platform that runs it.
 - The dropdown's busy spinner is vertically centred.
 - Panel dialogs close and answer again: Cancel closes them and confirming (such as Delete project) runs the action.
+- Delete project keeps its dialog open with both buttons disabled until the folder is gone and the list is refreshed, then closes as the project leaves the list; a running delete cannot be cancelled.
 - Stopping reads yellow like Starting, in the header run status and the Apps list dot; red stays for failures.
 - UI Kit stepped sliders accept step names: the names set the step count, appear above the track and read as status.
 - UI Kit dialogs can show a progress bar (determinate or indeterminate), omit the Close button and update their text.
