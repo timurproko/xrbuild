@@ -32,7 +32,12 @@ test('station target receives only a verified inventory, immutable metadata and 
   const target: PipelineTarget = { name: 'station', needs: { built: true }, async build(o) {
     assert.deepEqual(Object.keys(o).sort(), ['built', 'log', 'out', 'project']);
     assert.ok(o.built.fingerprint);
-    assert.deepEqual(Object.keys(o.built.files).sort(), ['app/index.html', 'config.json', 'plugins/station/station.dll', 'runtime/xrb-host.exe']);
+    assert.deepEqual(Object.keys(o.built.files).sort(), ['app/index.html', 'config.json', 'plugins/station/station.dll', 'runtime/closure-summary.json', 'runtime/xrb-host.exe']);
+    const summary = JSON.parse(await fs.readFile(path.join(o.built.root, 'runtime/closure-summary.json'), 'utf8'));
+    assert.equal(summary.version, 1); assert.equal(summary.totals.excludesSummary, true);
+    assert.equal(summary.totals.payloadFiles, Object.keys(o.built.files).length - 1);
+    assert.match(o.built.files['runtime/closure-summary.json'], /^[a-f0-9]{64}$/);
+    assert.equal(JSON.stringify(summary).includes(f.root), false, 'the report must not expose original machine paths');
     assert.ok(Object.isFrozen(o)); assert.ok(Object.isFrozen(o.built.files));
     assert.ok(Object.isFrozen(o.project.config!.plugins.station));
     assert.throws(() => { o.project.identity.id = 'changed'; }, TypeError);

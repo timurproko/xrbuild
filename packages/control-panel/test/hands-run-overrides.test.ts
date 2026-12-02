@@ -115,11 +115,14 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
     configure: (plugin: any, values: any, revision: string) => configurations.push({ selected: plugin?.id ?? null, values, revision }),
     state: () => ({ runId: 'mesh-fixture', phase: 'Ready', requestedGeneration: configurations.length, appliedGeneration: configurations.length, savedRevision: configurations.at(-1)?.revision, owner: selected.owner, id: selected.id }), stop: async () => {} };
   let mesh = await request('GET', null, '/api/hands/postprocessing');
+  assert.equal(mesh.presetId, oldId, 'package support must not try to read a volatile run id as a saved preset');
+  assert.deepEqual(mesh.packageSupport, { reason: null, meshEnabled: false }, 'Build support reads the saved launch preset, whose mesh is None');
   const putMesh = async (patch: any) => {
     await request('PUT', { presetId: oldId, selected, values: { quality: 3, device: 'gpu' }, revision: mesh.revision, registryRevision: mesh.registryRevision, ...patch }, '/api/hands/postprocessing');
     mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(oldId)}`);
   };
   await putMesh({}); assert.deepEqual(configurations.at(-1).values, { quality: 3, device: 'gpu' });
+  assert.deepEqual(mesh.packageSupport, { reason: null, meshEnabled: false }, 'live GPU tuning neither changes saved Build support nor blocks Run');
   await putMesh({ enabled: false }); assert.equal(configurations.at(-1).selected, null); assert.equal(mesh.choice.settings['workspace:example/surface'].values.quality, 3);
   await putMesh({ enabled: true }); assert.equal(configurations.at(-1).selected, 'surface');
   const generation = configurations.length;

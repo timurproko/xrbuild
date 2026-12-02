@@ -2567,10 +2567,13 @@ export class Panel {
         const run = this.meshRunForPreset(preset.id), delivery = run?.state() ?? null;
         const active = delivery?.owner && delivery.id ? { owner: delivery.owner, id: delivery.id,
           label: registry.plugins.find(p => p.owner === delivery.owner && p.id === delivery.id)?.label ?? delivery.id } : null;
-        const savedPreset = await readHandPreset(this.repo, this.workspace, preset.id);
         let packageSupport;
-        try { packageSupport = handPackageSupport(savedPreset.state.raw.postprocessing, registry.plugins); }
-        catch { packageSupport = { reason: 'Hand preset package support could not be checked. Reload the preset before building.', meshEnabled: false }; }
+        try {
+          // A run: editor is volatile; packageability always belongs to its persisted launch preset.
+          const savedId = isRunHandsId(preset.id) ? this.requireRunHands(preset.id).context.presetId : preset.id;
+          const savedPreset = await readHandPreset(this.repo, this.workspace, savedId);
+          packageSupport = handPackageSupport(savedPreset.state.raw.postprocessing, registry.plugins);
+        } catch { packageSupport = { reason: 'Hand preset package support could not be checked. Reload the preset before building.', meshEnabled: false }; }
         const setups = await meshSetupOwners(this.repo, this.workspace);
         // A selected plugin with a setup reports which declared runtime its saved settings still need (for example GPU).
         const needed = new Map(await Promise.all(registry.plugins.filter(p => setups.has(p.owner) && p.available).map(async p => [p.owner, await meshSetupNeeded(this.repo, this.workspace, p.owner)] as const)));

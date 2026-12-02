@@ -40,7 +40,10 @@ async function files(root: string, relative = ''): Promise<string[]> {
 
 test('desktop runtime allowlist excludes source/history/tests/credentials and undeclared plugin assets', async t => {
   const f = await fixture(t); await stageDesktopPackage(f.options, f.stage);
-  assert.deepEqual(await files(f.stage), ['LICENSE.txt', 'README.txt', 'app/assets/app.js', 'app/index.html', 'libEGL.dll', 'libcef.dll', 'locales/en-US.pak', 'package.json', 'plugins/tracker/LICENSE.txt', 'plugins/tracker/dependency.dll', 'plugins/tracker/tracker.dll', 'resources.pak', 'xrb-app.json', 'xrb-host.exe'].sort());
+  assert.deepEqual(await files(f.stage), ['LICENSE.txt', 'README.txt', 'app/assets/app.js', 'app/index.html', 'closure-summary.json', 'libEGL.dll', 'libcef.dll', 'locales/en-US.pak', 'package.json', 'plugins/tracker/LICENSE.txt', 'plugins/tracker/dependency.dll', 'plugins/tracker/tracker.dll', 'resources.pak', 'xrb-app.json', 'xrb-host.exe'].sort());
+  const summary = JSON.parse(await fs.readFile(path.join(f.stage, 'closure-summary.json'), 'utf8'));
+  assert.equal(summary.version, 1); assert.equal(summary.totals.excludesSummary, true);
+  assert.equal(JSON.stringify(summary).includes(f.root), false, 'the declared portable report contains no author paths');
   const config = JSON.parse(await fs.readFile(path.join(f.stage, 'xrb-app.json'), 'utf8'));
   assert.deepEqual(config.plugins, { tracker: { quality: 'high' } });
   assert.ok((await fs.stat(path.join(f.stage, 'xrb-host.exe'))).nlink === 1);
