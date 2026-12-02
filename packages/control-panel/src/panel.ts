@@ -1697,12 +1697,14 @@ export class Panel {
 
   async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
     validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
+    // During refresh the service catalogs are deliberately empty: refuse admission before
+    // inspecting project or publication state, just as the other service consumers do.
+    if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     const manifest = this.manifestOf(p);
     if (manifest) {
       try { await packagePublication(manifest, this.packagingOf(manifest).platform, this.publishers); }
       catch (error) { throw new HttpError(409, (error as Error).message); }
     }
-    if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
     if (await this.preparationNeeded(buildTargetOf(this.manifestOf(p)) !== 'webxr')) {
       p = await this.prepareProject(p);
       return this.startJob('package', p.id, `build package: ${p.manifest?.name ?? p.id}`, async ctx => {
