@@ -18,10 +18,10 @@ These four groups match this PR's Implementation outcomes and cover approved C1 
 
 ## 3. Receipt-backed runtime provenance admits operational files without weakening safety
 
-- [ ] 3.1 Split operational filename restrictions from non-negotiable safety/secret/path checks and mint internal per-file verified-generation provenance; tests must accept required runtime headers/libraries/config/test folders but deny source-root runtime strings, forged proofs and plugin/dependency proof laundering.
-- [ ] 3.2 Require explicit distribution approval and notice coverage for privileged runtime files, exclude author receipts and retain full rules for plugin-supplied portable boots; add missing-approval/notice and receipt-exclusion tests and document consistency versus legal approval.
-- [ ] 3.3 Carry proof only for exact verified bytes and destination mappings through copying and native source staging; add source/destination traversal, hardlink/symlink/junction/reparse, reserved name, case collision and changed-byte negative tests, preserving ordinary hidden app-source support.
-- [ ] 3.4 Retain dot-file, credential, key/certificate/keystore, author-path and build-tool-marker refusals; add adversarial tests and retain PR #108's existing missing-payload regression without reimplementing its diagnostic or a blanket leak waiver.
+- [x] 3.1 Split operational filename restrictions from non-negotiable safety/secret/path checks and mint internal per-file verified-generation provenance; tests must accept required runtime headers/libraries/config/test folders but deny source-root runtime strings, forged proofs and plugin/dependency proof laundering.
+- [x] 3.2 Require explicit distribution approval and notice coverage for privileged runtime files, exclude author receipts and retain full rules for plugin-supplied portable boots; add missing-approval/notice and receipt-exclusion tests and document consistency versus legal approval.
+- [x] 3.3 Carry proof only for exact verified bytes and destination mappings through copying and native source staging; add source/destination traversal, hardlink/symlink/junction/reparse, reserved name, case collision and changed-byte negative tests, preserving ordinary hidden app-source support.
+- [x] 3.4 Retain dot-file, credential, key/certificate/keystore, author-path and build-tool-marker refusals; add adversarial tests and retain PR #108's existing missing-payload regression without reimplementing its diagnostic or a blanket leak waiver.
 
 ## 4. Build decisions and measured sizes accompany the shared immutable staged closure
 

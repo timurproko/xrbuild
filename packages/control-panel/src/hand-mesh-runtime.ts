@@ -8,10 +8,13 @@ import type { HandMeshDeclaration } from './hand-mesh-contract.ts';
 export const MESH_RUNTIME_RECEIPT = '.xrb-hand-mesh-runtime.json';
 export const meshUserRoot = () => path.join(os.homedir(), '.xrbuild');
 export interface MeshRuntimeOwner { owner: string; sourceRoot: string; declaration: HandMeshDeclaration }
-export interface VerifiedMeshGeneration { root: string; owner: string; generation: string; receipt: string; inputs: string; declaration: string; files: MeshRuntimeReceipt['files'] }
+export interface VerifiedMeshGeneration { root: string; sourceRoot: string; owner: string; generation: string; receipt: string; inputs: string; declaration: string; files: MeshRuntimeReceipt['files'] }
 const verifiedGenerations = new WeakMap<object, VerifiedMeshGeneration>();
 /** Only a completed full receipt check can mint this non-serializable resolver capability. */
-export function verifiedMeshGeneration(proof: object | undefined): VerifiedMeshGeneration | undefined { return proof && verifiedGenerations.get(proof); }
+export function verifiedMeshGeneration(proof: object | undefined): VerifiedMeshGeneration | undefined {
+  const value = proof && verifiedGenerations.get(proof);
+  return value ? structuredClone(value) : undefined;
+}
 /** `inputs` passively compares only the receipt's source fingerprint (a plugin update), without hashing the runtime output. */
 export interface MeshRuntimeOptions { userRoot?: string; verify?: boolean; inputs?: boolean; signal?: AbortSignal }
 /** The plugin source changed since its runtime was prepared, for example after a plugin update. */
@@ -122,7 +125,7 @@ export async function resolveMeshRuntime(owner: MeshRuntimeOwner, options: MeshR
   }
   if (options.verify) {
     const verification = Object.freeze({});
-    verifiedGenerations.set(verification, { root, owner: owner.owner, generation: d.runtime.generation, receipt: digest(raw), inputs: r.inputs, declaration: r.declaration,
+    verifiedGenerations.set(verification, { root, sourceRoot: source, owner: owner.owner, generation: d.runtime.generation, receipt: digest(raw), inputs: r.inputs, declaration: r.declaration,
       files: structuredClone(r.files) });
     return { program, cwd: root, verification };
   }

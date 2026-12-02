@@ -1,7 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { digest, plainPath, portableFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
+import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
+import { digest, plainPath, portableFile, runtimePortableFile, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
 
+const runtimeFiles = new WeakMap<object, { source: string; hash: string; relative: string }>();
+export function assertRuntimePayloadFile(file: ContentFile) {
+  if (!file.runtimeProof) return;
+  const proof = runtimeFiles.get(file.runtimeProof);
+  if (!proof || file.source !== proof.source || file.hash !== proof.hash || file.relative !== proof.relative && !file.relative.endsWith(`/${proof.relative}`)) throw new Error('Runtime payload provenance does not match these bytes or destination');
+  runtimePortableFile(file.relative);
+}
+export interface PayloadOptions { assetsOnly?: boolean; signal?: AbortSignal; verifiedRuntime?: object; notices?: ContentPlan[] }
 function relative(value: unknown, dot = false): asserts value is string {
   if (dot && value === '.') return;
   if (typeof value !== 'string' || !value || value.includes('\\') || value.includes(':') || value.split('/').some(p => !p || p === '.' || p === '..' || !/^[\w .@+-]+$/.test(p))) throw new Error('payload paths must be relative and contained');
@@ -22,10 +31,25 @@ async function inventory(root: string, prefix = ''): Promise<string[]> {
 }
 
 /** No environment variables, external paths, implicit dependency discovery or executable CMake. */
-export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string, options: { assetsOnly?: boolean; signal?: AbortSignal } = {}): Promise<ContentPlan> {
+export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string, options: PayloadOptions = {}): Promise<ContentPlan> {
   const label = path.basename(context?.sourceRoot ?? path.dirname(bin));
   try {
-    if (Object.keys(value).some(k => !['version', 'files'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
+    if (Object.keys(value).some(k => !['version', 'files', 'notices'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
+    const proof = verifiedMeshGeneration(options.verifiedRuntime);
+    if (options.verifiedRuntime && (!proof || !meshRuntime || path.resolve(meshRuntime) !== path.resolve(proof.root) || !context || await fs.realpath(context.sourceRoot) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
+    const receiptFiles = new Map(proof?.files.map(file => [file.file, file]));
+    const noticePaths = value.notices ?? [];
+    if (!Array.isArray(noticePaths) || noticePaths.length > 64 || new Set(noticePaths).size !== noticePaths.length) throw new Error('invalid payload notices');
+    const noticeName = (file: string) => /(?:^|[-_])(?:licen[cs]es?|notices?|copying|copyright)(?:[._-]|$)/i.test(path.posix.basename(file));
+    for (const notice of noticePaths) { portableFile(notice); if (!noticeName(notice)) throw new Error('invalid notice filename'); }
+    let externalNotice = false;
+    for (const plan of options.notices ?? []) {
+      for (const file of plan.files) {
+        options.signal?.throwIfAborted(); portableFile(file.relative);
+        if (!noticeName(file.relative) || await digest(file.source ?? path.join(plan.root, file.relative)) !== file.hash) throw new Error('Required runtime notice is missing or changed');
+        externalNotice = true;
+      }
+    }
     const files: ContentPlan['files'] = [];
     const seen = new Set<string>();
     for (const [index, entry] of value.files.entries()) {
@@ -63,16 +87,25 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
           if (!matches.length) throw new Error(`missing declared payload ${pattern}`);
           for (const file of matches) {
             const destination = entry.to && entry.to !== '.' ? `${entry.to}/${file}` : file;
-            portableFile(destination);
+            const privileged = entry.from === 'runtime' && !!proof;
+            if (privileged) {
+              if (entry.redistributable !== true || !externalNotice && !noticePaths.length) throw new Error('Verified runtime needs explicit redistribution approval and notice coverage');
+              runtimePortableFile(file); runtimePortableFile(destination);
+            } else portableFile(destination);
             if (seen.has(destination.toLowerCase())) throw new Error(`duplicate payload destination ${destination}`);
+            options.signal?.throwIfAborted();
             const source = path.join(root, file), hash = await digest(source);
+            if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
             if (pins && pins[`archive:${entry.from.slice(11)}`] === undefined && pins[`${prefix}/${file}`] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
-            seen.add(destination.toLowerCase()); files.push({ relative: destination, hash, source });
+            const item: ContentFile = { relative: destination, hash, source };
+            if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); }
+            seen.add(destination.toLowerCase()); files.push(item);
             if (files.length > 32768) throw new Error('oversized payload');
           }
         }
       } catch (error) { throw new Error(`entry ${index}: ${(error as Error).message}`); }
     }
+    for (const notice of noticePaths) if (!files.some(f => f.relative === notice)) throw new Error(`Missing declared runtime notice ${notice}`);
     if (!meshRuntime && !options.assetsOnly && !files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
     return { root: bin, files: files.sort((a, b) => a.relative.localeCompare(b.relative)) };
   } catch (error) { throw new Error(`Plugin ${label}: ${(error as Error).message}`); }

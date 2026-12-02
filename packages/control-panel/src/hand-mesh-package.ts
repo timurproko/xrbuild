@@ -41,12 +41,13 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const context = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
   const graphOwner: DeliveryOwner = { key: owner.key, ...context, bin: root, settings };
   const graph = await readDeliveryDeclaration(graphOwner);
-  const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []).filter(p => p.key !== owner.key), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node) => {
+  const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []).filter(p => p.key !== owner.key), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node, dependencies) => {
     if (nodeOwner.key !== owner.key || !declaration.runtime || node.runtime?.id !== declaration.runtime.id || node.runtime.generation !== declaration.runtime.generation || node.runtime.program !== declaration.program) throw new Error('prepared generation does not match the declared CPU runtime');
     const value = await readDeliveryJson(path.join(nodeOwner.sourceRoot, node.payload!));
-    return { content: await readPluginPayload(root, value.value, context, root, { assetsOnly: true, signal: delivery?.signal }), generation: declaration.runtime.generation };
+    const notices = node.notices.map(id => dependencies.get(id.includes('/') ? id : `${nodeOwner.key}/${id}`)!.content);
+    return { content: await readPluginPayload(root, value.value, context, root, { assetsOnly: true, signal: delivery?.signal, verifiedRuntime: launch.verification, notices }), generation: declaration.runtime.generation };
   }, delivery?.signal) : null;
-  const content = prerequisites ? prerequisites.plans.get(owner.key) : await readPluginPayload(root, payload, context, root);
+  const content = prerequisites ? prerequisites.plans.get(owner.key) : await readPluginPayload(root, payload, context, root, { verifiedRuntime: launch.verification, signal: delivery?.signal });
   if (!content) throw new Error('Mesh prerequisites omit their CPU payload');
   const packageLaunch = declaration.packagePolicy?.launch;
   const program = content.files.find(item => packageLaunch ? item.relative === packageLaunch.program : path.resolve(item.source!) === path.resolve(launch.program));

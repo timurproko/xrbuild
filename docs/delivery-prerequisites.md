@@ -45,4 +45,12 @@ The core knows neither integration names nor a required setting name/value. It v
 
 The Build button is disabled with the same reason as the resolver; a non-CPU preset says: “Hand mesh is not supported in packages unless it runs on CPU. Change the preset's mesh to CPU or choose another preset.” Correction and Embed refusals have their own tooltips. The existing Hands preset status pill is unchanged: no new pill, state or label. Run and Publish do not use packageability checks. Support is checked against the saved preset, not live run overrides; pending/failed reads cannot enable Build.
 
+## Prepared runtime name exceptions
+
+Only a full checked prepared-generation receipt can grant operational-name relief for its exact files. Runtime entries require explicit `redistributable: true` and checked notices, either graph notice dependencies or top-level payload `notices: ["LICENSE.txt"]` paths that are actually included. Declaring a notice path without its bytes fails. Consistency and legal approval remain separate.
+
+The resolver mints non-serializable capabilities binding source/generation/receipt/declaration, exact bytes and destination mapping. Neither `from: "runtime"`, a legacy source root, a destination prefix nor a manifest flag grants that privilege. Plugin-source boots and ordinary dependency files retain the normal gate. Copying/reverification reject forged tokens, replacement bytes and unsafe remappings.
+
+Required source/header/library/test/build/config names may pass, but dot-files/directories, credentials, private keys/certificates/keystores, reserved/unsafe paths, links, case collisions, author receipts/paths and build-tool markers remain refused. Author receipts are verification inputs only; no runtime-wide leak waiver exists. Existing hidden app-source dependency support is unchanged.
+
 First-run user-supplied prerequisites, shared neutral setup-dialog reuse, final target reconciliation, neutral offline built-app exports and host verification-time budgeting are separate follow-on deliveries. Current graphs do not claim to implement that user-provisioning flow or grant distribution permission for model data.
