@@ -33,7 +33,7 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 12px; text-align: center;/);
   assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/style.css'),'utf8');
-  assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--err\);/);
+  assert.match(style,/\.run-dot\.launching \{ background: var\(--warn\);[\s\S]*?\.run-dot\.running \{ background: var\(--ok\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--warn\);/);
   assert.match(css,/\.xrb-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 

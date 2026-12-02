@@ -11,6 +11,7 @@ progress, and a way to reuse the UI Kit layout with their own stepper, for examp
 - The Apps Input dropdown lists Hands only where it can run. Elsewhere Hands is not listed or named in the summary and
   no explanation is shown; a saved Hands choice stays saved and returns on a platform that runs it.
 - The dropdown's busy spinner is vertically centred.
+- Stopping reads yellow like Starting, in the header run status and the Apps list dot; red stays for failures.
 - UI Kit stepped sliders accept step names: the names set the step count, appear above the track and read as status.
 - UI Kit dialogs can show a progress bar (determinate or indeterminate), omit the Close button and update their text.
 - The UI Kit scene accepts a replacement for its bottom-left stepper, keeping its layout.
