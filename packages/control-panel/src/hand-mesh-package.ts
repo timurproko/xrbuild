@@ -6,6 +6,7 @@ import { meshChoice, meshKey } from './hand-mesh-state.ts';
 import { meshPackageReason } from './hand-package-support.ts';
 import { readDeliveryDeclaration, readDeliveryJson, resolvePrerequisites, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { handMeshSettings } from './hand-mesh-contract.ts';
+import { resolveMeshPackageArguments } from './mesh-package-launch.ts';
 import { resolveMeshRuntime, meshSourceFingerprint, type MeshRuntimeOptions } from './hand-mesh-runtime.ts';
 import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
@@ -41,9 +42,9 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   if (payload?.version !== 2) throw new Error('Mesh package needs a version 2 payload manifest');
   if (!Array.isArray(payload.files) || payload.files.some((entry: any) => entry?.redistributable !== true)) throw new Error('Mesh payload is not approved for redistribution; every entry must explicitly allow it');
   const context = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
-  const graphOwner: DeliveryOwner = { key: owner.key, ...context, bin: root, settings };
+  const graphOwner: DeliveryOwner = { key: owner.key, ...context, bin: delivery?.owners.find(p => p.key === owner.key)?.bin ?? root, settings, consumer: `mesh:${declaration.id}` };
   const graph = await readDeliveryDeclaration(graphOwner);
-  const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []).filter(p => p.key !== owner.key), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node, dependencies) => {
+  const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node, dependencies) => {
     if (nodeOwner.key !== owner.key) return resolveDeclaredRuntime(nodeOwner, node, dependencies, delivery?.signal);
     if (!declaration.runtime || node.runtime?.id !== declaration.runtime.id || node.runtime.generation !== declaration.runtime.generation || node.runtime.program !== declaration.program) throw new Error('prepared generation does not match the declared CPU runtime');
     const value = await readDeliveryJson(path.join(nodeOwner.sourceRoot, node.payload!));
@@ -56,11 +57,9 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const program = content.files.find(item => packageLaunch ? item.relative === packageLaunch.program : path.resolve(item.source!) === path.resolve(launch.program));
   if (!program) throw new Error('Mesh payload omits its launch program');
   if (content.files.some(item => item.relative.toLowerCase() === 'mesh.json')) throw new Error('Reserved mesh manifest destination');
-  const args = packageLaunch?.args ?? declaration.args;
   const cwd = packageLaunch?.cwd ?? (declaration.runtime ? '.' : path.posix.dirname(program.relative));
-  if (cwd !== '.' && !content.files.some(item => item.relative.startsWith(`${cwd}/`))) throw new Error('Mesh package cwd is not inventoried');
-  // Program arguments are portable data, not author paths or ambient executable searches.
-  if (args.some(arg => /(?:[a-z]:[\\/]|^[/\\]|(?:https?|file):|(?:^|[=/])\.\.(?:\/|$))/i.test(arg))) throw new Error('Mesh arguments contain machine-local paths');
+  // Validate explicit paths against the final destination inventory, including legacy launch arguments.
+  const args = resolveMeshPackageArguments(packageLaunch?.args ?? declaration.args, cwd, content.files.map(item => item.relative));
   const supervisor = await plainPath(path.join(runtimeDir, 'mesh-supervisor.exe'));
   const supervisorContent: ContentPlan = { root: runtimeDir, files: [{ relative: 'mesh-supervisor.exe', hash: await digest(supervisor) }] };
   const manifest = JSON.stringify({ version: 1, owner: owner.key, id: declaration.id, protocolVersion: declaration.version,

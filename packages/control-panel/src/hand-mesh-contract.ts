@@ -1,4 +1,5 @@
 import type { PluginSetting, SettingValue } from './plugin-manager.ts';
+import { meshPackageLaunch, type MeshPackageLaunch } from './mesh-package-launch.ts';
 import { validMeshCapabilities, type MeshCapability } from '../../runtime/src/hand-mesh-protocol.ts';
 export interface HandMeshSetting extends PluginSetting { changeMode?: 'live' | 'reprepare' }
 
@@ -6,7 +7,7 @@ export interface MeshPackagePolicy {
   version: 1;
   /** Values the plugin attests execute on CPU; omission attests a fixed CPU processor. */
   execution?: { setting: string; values: SettingValue[] };
-  launch?: { program: string; cwd: string; args: string[] };
+  launch?: MeshPackageLaunch;
 }
 
 /** One optional mesh producer, never an input provider or skeleton modifier. */
@@ -91,12 +92,7 @@ export function handMeshDeclaration(value: unknown): HandMeshDeclaration {
       packagePolicy.execution = { setting: field.key, values: [...p.execution.values] as SettingValue[] };
     }
     if (p.launch !== undefined) {
-      if (!object(p.launch)) return fail();
-      keys(p.launch, ['program', 'cwd', 'args']);
-      const relative = (v: unknown) => typeof v === 'string' && v.length <= 240 && /^(?:[a-zA-Z0-9_-][a-zA-Z0-9._-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(v);
-      if (!relative(p.launch.program) || p.launch.cwd !== '.' && !relative(p.launch.cwd) || !Array.isArray(p.launch.args) || p.launch.args.length > 16
-        || p.launch.args.some(a => typeof a !== 'string' || a.length > 256 || /[\x00-\x1f\x7f]|(?:[a-z]:[\\/]|^[/\\]|(?:https?|file):|(?:^|[=/])\.\.(?:\/|$))/i.test(a))) return fail();
-      packagePolicy.launch = { program: p.launch.program as string, cwd: p.launch.cwd as string, args: [...p.launch.args] as string[] };
+      packagePolicy.launch = meshPackageLaunch(p.launch);
     }
   }
   return { version: value.version as 1 | 2, id: value.id, label: value.label, program: value.program,

@@ -23,7 +23,28 @@ export interface DeliveryNode {
   check?: string; guidance?: string;
 }
 export interface DeliveryDeclaration { version: 1; nodes: DeliveryNode[] }
-export interface DeliveryOwner { key: string; sourceRoot: string; dependencyRoot: string; bin: string; settings: Record<string, unknown>; userRoot?: string }
+export interface DeliveryOwner { key: string; sourceRoot: string; dependencyRoot: string; bin: string; settings: Record<string, unknown>; userRoot?: string; consumer?: string }
+
+/** A catalog owner can supply several selected roles. Keep their setting snapshots separate. */
+function normalizeOwners(owners: DeliveryOwner[]) {
+  const groups = new Map<string, { owner: DeliveryOwner; settings: Map<string, Record<string, unknown>> }>();
+  const equalSettings = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+    const ordered = (value: unknown): unknown => Array.isArray(value) ? value.map(ordered) : deliveryObject(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, ordered(value[key])])) : value;
+    return deliveryHash(ordered(a)) === deliveryHash(ordered(b));
+  };
+  for (const owner of owners) {
+    const prior = groups.get(owner.key), consumer = owner.consumer ?? '';
+    if (!prior) { groups.set(owner.key, { owner, settings: new Map([[consumer, owner.settings]]) }); continue; }
+    // Never hide inconsistent catalog records behind deduplication (even with no graph).
+    if ((['sourceRoot', 'dependencyRoot', 'bin', 'userRoot'] as const).some(key => {
+      const a = prior.owner[key], b = owner[key];
+      return a === undefined || b === undefined ? a !== b : path.resolve(a) !== path.resolve(b);
+    }) || prior.settings.has(consumer) && !equalSettings(prior.settings.get(consumer)!, owner.settings)) throw new Error(`Conflicting delivery owner ${owner.key}`);
+    prior.settings.set(consumer, owner.settings);
+  }
+  return [...groups.values()];
+}
 export interface DeliveryDecision {
   id: string; label: string; status: 'included' | 'excluded' | 'external' | 'blocked'; reason: string; requires?: string[];
   files: number; bytes: number | null; generation?: string; digest?: string; check?: string; guidance?: string;
@@ -97,28 +118,25 @@ export async function readDeliveryJson(file: string) {
   return { value, hash };
 }
 
-function exclusion(node: DeliveryNode, owner: DeliveryOwner, use: DeliveryUse): string | null {
+function exclusion(node: DeliveryNode, settings: Record<string, unknown>[], use: DeliveryUse): string | null {
   const w = node.when;
   if (w?.hand !== undefined && w.hand !== use.hand) return use.hand ? 'Hand input selected' : 'No Hand input';
   if (w?.mesh !== undefined && w.mesh !== use.mesh) return use.mesh ? 'Mesh selected' : 'Mesh None or off';
   if (w?.contexts && !w.contexts.includes(use.context)) return 'Delivery context not selected';
-  if (w?.settings && Object.entries(w.settings).some(([k, v]) => owner.settings[k] !== v)) return 'Setting or execution mode not requested';
+  if (w?.settings && !settings.some(snapshot => Object.entries(w.settings!).every(([k, v]) => snapshot[k] === v))) return 'Setting or execution mode not requested';
   return null;
 }
 export interface ResolvedDeliveryNode { content: ContentPlan; generation?: string; identity?: string; verify?(): Promise<void> }
 export type RuntimeNodeResolver = (owner: DeliveryOwner, node: DeliveryNode, dependencies: ReadonlyMap<string, ResolvedDeliveryNode>) => Promise<ResolvedDeliveryNode>;
 
 export async function resolvePrerequisites(owners: DeliveryOwner[], use: DeliveryUse, runtime?: RuntimeNodeResolver, signal?: AbortSignal) {
-  const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode }>(), manifests: { file: string; hash: string | null }[] = [];
-  const declaredOwners = new Set<string>();
-  for (const owner of owners) {
+  const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode; settings: Record<string, unknown>[] }>(), manifests: { file: string; hash: string | null }[] = [];
+  for (const { owner, settings } of normalizeOwners(owners)) {
     signal?.throwIfAborted();
-    if (declaredOwners.has(owner.key)) throw new Error(`Conflicting delivery owner ${owner.key}`);
-    declaredOwners.add(owner.key);
     const parsed = await readDeliveryDeclaration(owner);
     if (!parsed) { manifests.push({ file: path.join(owner.sourceRoot, DELIVERY_MANIFEST), hash: null }); continue; }
     manifests.push(parsed);
-    for (const node of parsed.declaration.nodes) all.set(`${owner.key}/${node.id}`, { owner, node });
+    for (const node of parsed.declaration.nodes) all.set(`${owner.key}/${node.id}`, { owner, node, settings: [...settings.values()] });
   }
   if (all.size > 512) throw new Error('Too many delivery prerequisites');
   const qualified = (owner: DeliveryOwner, id: string) => id.includes('/') ? id : `${owner.key}/${id}`;
@@ -141,8 +159,8 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
   const checks: (() => Promise<void>)[] = [], destinations = new Map<string, { id: string; hash: string; owner: string; kind: string }>();
   for (const id of ordered) {
     signal?.throwIfAborted();
-    const { owner, node } = all.get(id)!;
-    const reason = exclusion(node, owner, use);
+    const { owner, node, settings } = all.get(id)!;
+    const reason = exclusion(node, settings, use);
     if (reason) { decisions.push({ id, label: node.label, status: 'excluded', reason, files: 0, bytes: null }); continue; }
     try {
       for (const dep of [...node.requires, ...node.notices]) if (!resolved.has(qualified(owner, dep))) throw new Error(`required prerequisite ${qualified(owner, dep)} is excluded by its conditions`);

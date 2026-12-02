@@ -24,6 +24,14 @@ Build SHALL freeze actual input methods, effective provider, resolved hand prese
 - **WHEN** declarations contain cycles, conflicting/unknown owners, unsupported versions or excessive bounds
 - **THEN** Build fails naming the prerequisite and reason before target entry
 
+#### Scenario: Multiple providers share one catalog owner
+- **WHEN** selected providers share a consistent plugin owner but have independent effective settings
+- **THEN** its graph resolves once using the union of complete matching setting snapshots, preserving provider configurations and staging destinations without merging settings
+
+#### Scenario: Inconsistent owner records
+- **WHEN** repeated owner records disagree on source/dependency/bin/user roots or repeated consumer settings
+- **THEN** Build refuses the conflict even without a delivery graph
+
 #### Scenario: Snapshot changes
 - **WHEN** declarations, pins, payload membership or bytes change after resolution
 - **THEN** Build refuses the snapshot without adopting newer preset/settings or changing published output
@@ -63,6 +71,14 @@ A versioned generic plugin policy SHALL attest fixed CPU execution or identify s
 #### Scenario: Package launch mapping
 - **WHEN** a plugin declares a portable package launch
 - **THEN** program/cwd/arguments must be contained and refer only to inventoried paths, without ambient executables or author paths
+
+#### Scenario: Explicit launch operands
+- **WHEN** package arguments reference files or directories, positionally or through flag values
+- **THEN** explicit typed operands must match the shipped inventory relative to packaged cwd, while literal switches/scalars remain separate
+
+#### Scenario: Launch escape or non-member
+- **WHEN** explicit or implicit package arguments contain Windows/POSIX traversal, rooted/UNC/drive-relative paths, or file/directory operands absent from the shipped inventory
+- **THEN** Build refuses before staging or target entry even if the author's runtime contains the referenced file
 
 ### Requirement: Verified runtime operational names
 

@@ -6,7 +6,7 @@ import { REPO } from '../src/env.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
-import type { MeshPackageInput } from '../src/hand-mesh-package.ts';
+import { resolveMeshPackage, type MeshPackageInput } from '../src/hand-mesh-package.ts';
 import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
 
 async function fixture(t: TestContext) {
@@ -29,6 +29,35 @@ async function fixture(t: TestContext) {
   const options = { mesh, app: path.join(root, 'app'), runtimeDir: path.join(root, 'host'), plugins: [], selection, handPolicy: 'native' as const, config: { ...selection, plugins: {} }, projectName: 'Surface', identity: { version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
   return { root, options, write, receipt };
 }
+test('package launch binds typed paths to staged cwd and inventory, never author runtime membership', async t => {
+  const f = await fixture(t), declaration = f.options.mesh.catalog.selected[0].meta.handMesh!;
+  await f.write('user/plugins/surface/g1/service/boot.py', 'BOOT');
+  await f.write('user/plugins/surface/g1/service/models/weights.bin', 'LOCAL WEIGHTS');
+  // Present and receipt-checked on the author machine, but deliberately not part of the package.
+  await f.write('user/plugins/surface/g1/service/private.bin', 'NOT SHIPPED');
+  await f.write('layer/xrb-mesh-payload.json', { version: 2, notices: ['LICENSE.txt'], files: [{ from: 'runtime', include: ['worker.exe', 'LICENSE.txt', 'service/boot.py', 'service/models/*.bin'], redistributable: true }] });
+  declaration.packagePolicy!.launch = { program: 'worker.exe', cwd: 'service', args: ['-u', { file: 'boot.py' }, { file: 'models/weights.bin', flag: '--model' }, '--models', { directory: 'models' }] };
+  await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+  const staged = await prepareDelivery(f.options, path.join(f.root, 'paths'));
+  const manifest = JSON.parse(await fs.readFile(path.join(staged.runtimeDir, 'hand-mesh/mesh.json'), 'utf8'));
+  assert.equal(manifest.cwd, 'service');
+  assert.deepEqual(manifest.args, ['-u', 'boot.py', '--model=models/weights.bin', '--models', 'models']);
+  assert.equal(await fs.readFile(path.join(staged.runtimeDir, 'hand-mesh/service/boot.py'), 'utf8'), 'BOOT');
+  await assert.rejects(fs.access(path.join(staged.runtimeDir, 'hand-mesh/service/private.bin')));
+  for (const arg of [{ file: 'private.bin' }, { file: 'service/boot.py' }, { file: 'missing.py', flag: '--script' }, { directory: 'missing', flag: '--models' }]) {
+    declaration.packagePolicy!.launch.args = [arg];
+    await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+    await assert.rejects(resolveMeshPackage(f.options.mesh, f.options.runtimeDir), /inventoried package closure/);
+  }
+  // The implicit declaration.args path is subject to the same package-only gate, without changing Run.
+  delete declaration.packagePolicy!.launch;
+  for (const arg of ['service/missing.py', '--model=..\\\\..\\\\outside.bin', '--model=\\\\\\\\server\\\\share\\\\model.bin', '--model=/outside.bin']) {
+    declaration.args = [arg];
+    await f.write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await f.receipt());
+    await assert.rejects(resolveMeshPackage(f.options.mesh, f.options.runtimeDir), /Invalid mesh package launch/);
+  }
+  await assert.rejects(fs.access(f.options.out));
+});
 test('selected prepared layer freezes verified runtime and settings, relocates and reaches the desktop target', async t => {
   const f = await fixture(t), staged = await prepareDelivery(f.options, path.join(f.root, 'verified'));
   assert.equal(staged.mesh, undefined);

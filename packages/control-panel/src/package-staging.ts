@@ -70,7 +70,7 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
     const context = options.pluginPayloads?.[name];
     if (!context) return [];
     const settings = options.config?.plugins[name];
-    return [{ key: context.owner ?? `workspace:${name}`, ...context, bin: options.pluginDirs?.[name] ?? path.join(options.runtimeDir, 'plugins', name),
+    return [{ key: context.owner ?? `workspace:${name}`, ...context, consumer: `provider:${name}`, bin: options.pluginDirs?.[name] ?? path.join(options.runtimeDir, 'plugins', name),
       settings: settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {} }];
   });
   const mesh = hosted && options.mesh && use.mesh ? await resolveMeshPackage(options.mesh, options.runtimeDir, { owners, use, signal: options.signal }) : null;

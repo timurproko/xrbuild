@@ -63,7 +63,50 @@ test('schema, graph cycles, unknown owners, notice kinds, duplicate IDs and boun
   }
   await f.write('plugin/xrb-delivery.json', { version: 1, nodes: [{ ...f.nodes[1], notices: ['models'] }, f.nodes[2]] });
   await assert.rejects(resolvePrerequisites([f.owner], f.use), /notice/);
-  await assert.rejects(resolvePrerequisites([f.owner, f.owner], f.use), /Conflicting delivery owner/);
+  await assert.rejects(resolvePrerequisites([f.owner, { ...f.owner, bin: path.join(f.root, 'other-bin') }], f.use), /Conflicting delivery owner/);
+});
+test('identical owners deduplicate and inconsistent locations or snapshots still fail without a graph', async t => {
+  const f = await fixture(t);
+  const graph = await resolvePrerequisites([f.owner, { ...f.owner, settings: { ...f.owner.settings } }], f.use);
+  assert.equal(graph.decisions.filter(v => v.id.endsWith('/notice')).length, 1);
+  await graph.verify();
+  await fs.unlink(path.join(f.owner.sourceRoot, 'xrb-delivery.json'));
+  for (const extra of [{ sourceRoot: path.join(f.root, 'other') }, { dependencyRoot: path.join(f.root, 'other') }, { bin: path.join(f.root, 'other') }, { userRoot: path.join(f.root, 'other') }, { settings: { profile: 'previous' } }]) {
+    await assert.rejects(resolvePrerequisites([f.owner, { ...f.owner, ...extra }], f.use), /Conflicting delivery owner/);
+  }
+});
+test('multiple providers of one catalog owner retain independent settings and staging destinations', async t => {
+  const f = await fixture(t);
+  // Legacy no-Hand reproduction: one plugin exports display and platform providers.
+  const selection = { input: 'none', inputs: [], display: 'screen', platform: 'station' };
+  const context = { sourceRoot: f.owner.sourceRoot, dependencyRoot: f.owner.dependencyRoot, owner: f.owner.key };
+  const options = { ...f.options, plugins: ['screen', 'station'], selection, handPolicy: 'off' as const,
+    pluginDirs: { screen: f.owner.bin, station: f.owner.bin }, pluginPayloads: { screen: context, station: context },
+    config: { ...selection, plugins: { screen: { profile: 'current' }, station: { profile: 'previous' } } } };
+  await fs.unlink(path.join(f.owner.sourceRoot, 'xrb-delivery.json'));
+  await f.write('bin/xrb-runtime.json', { version: 2, files: [{ from: 'bin', include: ['tracker.dll'], redistributable: true }] });
+  const legacy = await prepareDelivery(options, path.join(f.root, 'multi-legacy'));
+  assert.notEqual(legacy.pluginDirs!.screen, legacy.pluginDirs!.station);
+  for (const name of options.plugins) assert.deepEqual(await fs.readFile(path.join(legacy.pluginDirs![name], 'tracker.dll')), peFixture());
+  assert.deepEqual(legacy.config!.plugins, options.config.plugins);
+  // Owner graph resolves the union of complete predicates, never a merged setting dictionary.
+  await f.write('bin/models/previous.bin', 'PREVIOUS');
+  await f.write('plugin/previous.json', { version: 2, files: [{ from: 'bin', include: ['models/previous.bin'], redistributable: true }] });
+  await f.write('plugin/xrb-delivery.json', { version: 1, nodes: [
+    { ...f.nodes[0], when: undefined }, { ...f.nodes[1], when: undefined },
+    { ...f.nodes[2], when: { settings: { profile: 'current' } } }, { ...f.nodes[5], payload: 'previous.json' },
+    { id: 'not-used', label: 'Not used', kind: 'external', check: 'Check state', guidance: 'Set state', when: { settings: { profile: 'current', other: true } } },
+  ] });
+  options.config.plugins.station = { profile: 'previous', other: true } as any;
+  const staged = await prepareDelivery(options, path.join(f.root, 'multi-graph'));
+  for (const name of options.plugins) {
+    assert.equal(await fs.readFile(path.join(staged.pluginDirs![name], 'models/current.bin'), 'utf8'), 'MODEL');
+    assert.equal(await fs.readFile(path.join(staged.pluginDirs![name], 'models/previous.bin'), 'utf8'), 'PREVIOUS');
+  }
+  assert.deepEqual(staged.config!.plugins, options.config.plugins);
+  const summary = JSON.parse(await fs.readFile(path.join(staged.runtimeDir, 'closure-summary.json'), 'utf8'));
+  assert.equal(summary.decisions.find((v: any) => v.id.endsWith('/not-used')).status, 'excluded');
+  assert.equal(summary.decisions.filter((v: any) => v.id.endsWith('/models')).length, 1);
 });
 test('redistribution, notices and prepared runtime are separate requirements', async t => {
   const f = await fixture(t);
