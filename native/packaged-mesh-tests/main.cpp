@@ -68,6 +68,7 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
 }
 #if defined(PACKAGED_MESH_TESTING) && !defined(MESH_FIXTURE_ONLY)
 #include "launch_tests.h"
+#include "timing_tests.h"
 #endif
 #ifdef MESH_FIXTURE_ONLY
 int wmain(int argc, wchar_t** argv) {
@@ -102,7 +103,8 @@ int wmain(int argc, wchar_t** argv) {
 #ifdef PACKAGED_MESH_TESTING
     if (argc == 3 && std::wstring(argv[1]) == L"--launch-tests") {
       wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
-      launchTests(fs::path(argv[2]) / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+      launchTests(fs::path(argv[2]) / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+      timingTests(fs::path(argv[2]) / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
     }
 #endif
     require(argc == 2, "Pass an external scratch directory");
@@ -326,6 +328,7 @@ int wmain(int argc, wchar_t** argv) {
     fs::remove_all(root); std::cout << "PASS missing runtime and unsafe selection skeleton fallback\n";
 #ifdef PACKAGED_MESH_TESTING
     launchTests(root.parent_path() / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+    timingTests(root.parent_path() / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
 #endif
     return 0;
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

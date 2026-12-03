@@ -211,25 +211,41 @@ struct PackagedMesh::Impl {
   std::vector<char> result;
   uint64_t lastRequest = 0, started = 0, preparingAt = 0, dispatched = 0, deliveredAt = 0;
   uint64_t verifiedFiles = 0, verifiedBytes = 0, verificationMs = 0, preparationMs = 0;
-  uint64_t launchGeneration = 0;
+  uint64_t launchGeneration = 0, supervisorLaunchMs = 0;
+  json failureMeasurements;
   bool verificationState = false;
   std::string visiblePhase() const { return phase == "Verifying" && !verificationState ? "Preparing" : phase; }
   uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
   bool executing = false, connected = false, ready = false;
   bool modern() const noexcept { return metadata.protocol == 2; }
-  bool expired(uint64_t time) const {
-    return (phase == "Verifying" && time - started > verificationLimit())
-      || (!ready && phase == "Preparing" && time - preparingAt > uint64_t(metadata.preparationMs))
-      || (connected ? time - lastRequest > 2000 : time - started > 30000)
-      || (executing && time - dispatched > 2000);
+  // Stable priority if several independent budgets expire on the same inspection.
+  const char* timeoutCause(uint64_t time) const {
+    if (phase == "Failed" || !running) return nullptr;
+    if (phase == "Verifying" && time - started > verificationLimit()) return "verification";
+    if (!ready && phase == "Preparing" && time - preparingAt > uint64_t(metadata.preparationMs)) return "preparation";
+    if (!connected && time - started > 30000) return "initial-consumer";
+    if (connected && time - lastRequest > 2000) return "active-consumer";
+    if (executing && time - dispatched > 2000) return "frame";
+    return nullptr;
   }
-  void failLocked(const char* text) {
+  json elapsed(uint64_t time) const {
+    return {{"verifiedFiles", verifiedFiles}, {"verifiedBytes", verifiedBytes},
+      {"verificationMs", phase == "Verifying" ? time - started : verificationMs},
+      {"preparationMs", phase == "Preparing" ? time - preparingAt : preparationMs},
+      {"consumerMs", started ? time - (connected ? lastRequest : started) : 0}, {"consumerAdmitted", connected},
+      {"frameMs", executing ? time - dispatched : 0}, {"supervisorLaunchMs", supervisorLaunchMs},
+      {"failurePhase", nullptr}, {"timeoutCause", nullptr}};
+  }
+  void failLocked(const char* text, const char* cause = nullptr) {
+    if (phase == "Failed" || !running) return;
+    failureMeasurements = elapsed(now()); failureMeasurements["failurePhase"] = phase;
+    failureMeasurements["timeoutCause"] = cause ? json(cause) : json(nullptr);
     verifying = false; ++launchGeneration; ready = false; phase = "Failed";
-    reason = text; result.clear(); executing = false;
+    reason = cause ? std::string("Mesh ") + cause + " timed out" : text; result.clear(); executing = false;
   }
   void fail(const char* text) noexcept {
-    try { std::lock_guard lock(mutex); if (phase == "Failed" || !running) return; failLocked(text); } catch (...) {}
+    try { std::lock_guard lock(mutex); if (!running) return; failLocked(text, timeoutCause(now())); } catch (...) {}
     cv.notify_all(); if (job) TerminateJobObject(job, 4);
   }
   void launchStage(const char* stage) {
@@ -251,7 +267,7 @@ struct PackagedMesh::Impl {
         if (!running) return;
         std::lock_guard lock(mutex);
         if (phase == "Failed" || !running) return;
-        if (expired(now())) throw std::runtime_error("Mesh deadline expired before output admission");
+        if (const auto cause = timeoutCause(now())) { failLocked("", cause); throw std::runtime_error("Mesh deadline expired before output admission"); }
         const auto type = j.value("type", "");
         if (type == "ready" && !ready && phase == "Preparing" && !h[2]) {
           if (modern() ? !identity(j) || j.value("settings", json()) != manifest["settings"] || j.value("capabilities", json()) != manifest["capabilities"] : j.value("version", 0) != 1) throw std::runtime_error("Mesh readiness mismatch");
@@ -379,8 +395,8 @@ struct PackagedMesh::Impl {
         Sleep(50); bool expired;
         {
           std::lock_guard lock(mutex); const auto time = now();
-          expired = running && phase != "Failed" && this->expired(time);
-          if (expired) failLocked("Mesh verification, preparation, frame or consumer timed out");
+          const auto cause = timeoutCause(time); expired = cause != nullptr;
+          if (expired) failLocked("", cause);
         }
         if (expired) {
           cv.notify_all(); if (job) TerminateJobObject(job, 4);
@@ -397,7 +413,7 @@ PackagedMesh::PackagedMesh(TestHooks hooks) : PackagedMesh() { p->hooks = std::m
 #endif
 nlohmann::json PackagedMesh::measurements() const {
   std::lock_guard lock(p->mutex);
-  return {{"verifiedFiles", p->verifiedFiles}, {"verifiedBytes", p->verifiedBytes}, {"verificationMs", p->verificationMs}, {"preparationMs", p->preparationMs}};
+  return p->failureMeasurements.is_null() ? p->elapsed(p->now()) : p->failureMeasurements;
 }
 PackagedMesh::~PackagedMesh() { stop(); }
 std::string PackagedMesh::status() const { std::lock_guard lock(p->mutex); return p->reason.empty() ? p->phase : "Skeleton fallback: " + p->reason; }
@@ -463,14 +479,16 @@ json PackagedMesh::start(const std::wstring& root, const json& selection) {
     const bool initialized = InitializeProcThreadAttributeList(si.lpAttributeList, 2, 0, &length) != 0;
     ok = ok && initialized && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr) && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &p->job, sizeof(p->job), nullptr, nullptr);
     std::wstring command = L"\"" + supervisor.wstring() + L"\"";
+    const auto spawnBegan = GetTickCount64();
     if (ok) ok = CreateProcessW(supervisor.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, root.c_str(), &si.StartupInfo, &launch.process) != 0;
+    { std::lock_guard lock(p->mutex); p->supervisorLaunchMs = GetTickCount64() - spawnBegan; }
     if (initialized) DeleteProcThreadAttributeList(si.lpAttributeList); for (auto h : handles) if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h);
     BOOL inJob = FALSE;
     if (!ok || !IsProcessInJob(launch.process.hProcess, p->job, &inJob) || !inJob) throw std::runtime_error("Mesh supervisor could not start contained");
     p->launchStage("created");
     phaseLock.lock();
     if (!p->running || p->phase != "Preparing" || generation != p->launchGeneration) { phaseLock.unlock(); return; }
-    if (p->expired(p->now())) { phaseLock.unlock(); p->fail("Mesh launch timed out"); return; }
+    if (const auto cause = p->timeoutCause(p->now())) { p->failLocked("", cause); phaseLock.unlock(); p->fail(""); return; }
     // Publication/resume linearizes against retirement. Only nonblocking work here.
     if (ResumeThread(launch.process.hThread) == DWORD(-1)) { phaseLock.unlock(); throw std::runtime_error("Mesh supervisor resume unavailable"); }
     p->child = launch.process.hProcess; launch.process.hProcess = nullptr;

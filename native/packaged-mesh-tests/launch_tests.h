@@ -87,6 +87,7 @@ inline void launchTests(const fs::path& root, const fs::path& binaries) {
       require(probe.run->status() == "Preparing", "Preparation cannot expire below its boundary");
       probe.clock += 2;
       awaitMesh([&] { return probe.run->status().find("Skeleton fallback") == 0; }, "Preparation expires despite stalled create/bootstrap");
+      require(probe.run->measurements()["timeoutCause"] == "preparation" && probe.run->measurements()["preparationMs"] == 1001, "Stalled host launch failure must retain exact preparation time");
     } else {
       probe.stopAsync();
       awaitMesh([&] { return probe.retired.load(); }, "Stop retirement cannot wait for stalled spawn");
@@ -110,6 +111,7 @@ inline void launchTests(const fs::path& root, const fs::path& binaries) {
     require(probe.run->status() == "Preparing", "Worker creation alone cannot claim Ready");
     probe.clock += 2;
     awaitMesh([&] { return probe.run->status().find("Skeleton fallback") == 0; }, "Delayed worker must spend preparation allowance");
+    require(probe.run->measurements()["timeoutCause"] == "preparation" && probe.run->measurements()["preparationMs"] == 1001, "Stalled supervisor worker must attribute preparation expiry");
     SetEvent(barrier.release); require(probe.run->stop(), "Expired worker generation and descendants must drain");
   }
   fs::remove_all(root);

@@ -9,9 +9,9 @@
 
 ## 2. Attributed deadlines and failure measurements
 
-- [ ] 2.1 Make timeout decisions and generation retirement atomic with explicit verification/preparation/initial-consumer/active-consumer/frame causes; verify each cause independently with an injected clock and fresh valid heartbeats where applicable.
-- [ ] 2.2 Expose live elapsed phase durations and freeze failure phase, cause, verification/preparation and consumer elapsed/admission fields on first failure; verify pre-Ready failures retain spent preparation time and repeated reads/Stop cannot inflate the snapshot.
-- [ ] 2.3 Preserve completed verification timing and Ready acknowledgement timing; assert exact fake-clock values across long verification followed by stalled launch and document diagnostic field meanings and simultaneous-expiry priority.
+- [x] 2.1 Make timeout decisions and generation retirement atomic with explicit verification/preparation/initial-consumer/active-consumer/frame causes; verify each cause independently with an injected clock and fresh valid heartbeats where applicable.
+- [x] 2.2 Expose live elapsed phase durations and freeze failure phase, cause, verification/preparation and consumer elapsed/admission fields on first failure; verify pre-Ready failures retain spent preparation time and repeated reads/Stop cannot inflate the snapshot.
+- [x] 2.3 Preserve completed verification timing and Ready acknowledgement timing; assert exact fake-clock values across long verification followed by stalled launch and document diagnostic field meanings and simultaneous-expiry priority.
 
 ## 3. Finite cold smoke independent of deadline policy
 
