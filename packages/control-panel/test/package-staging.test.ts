@@ -68,6 +68,15 @@ test('complete config is authoritative, frozen for both target contracts and cop
   }
 });
 
+test('frozen config metadata uses the exact portable JSON representation, including negative zero', async t => {
+  const f = await fixture(t);
+  const staged = await prepareDelivery({ ...f.options, config: { ...f.options.config, plugins: { tracker: { gain: -0 } } } }, path.join(f.root, 'json-representation'));
+  const checked = await stagedHostConfig(staged.stagedTree!, staged.config!);
+  assert.equal(Object.is((checked.config.plugins.tracker as any).gain, -0), false);
+  await stageDesktopPackage(staged, path.join(f.root, 'json-package'));
+  assert.deepEqual(await fs.readFile(path.join(f.root, 'json-package/xrb-app.json')), checked.bytes);
+});
+
 test('WebXR adapters get app-only snapshots and static project metadata is explicitly omitted, not shipped', async t => {
   const f = await fixture(t);
   await f.write('app/xrb-project.json', { name: 'Static', kind: 'app', entry: '.' });

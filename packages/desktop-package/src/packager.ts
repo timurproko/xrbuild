@@ -52,7 +52,7 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   if (!o.runtimeDir) throw new Error('the desktop package needs the host runtime');
   if (!o.stagedTree) {
     // Compatibility entry point still uses the same pipeline; only the format-only target sees inputs.
-    return stageDesktopPackage(await prepareDelivery(o, await inputFolder(o)), folder);
+    return stageDesktopPackage(await prepareDelivery({ ...o, out: folder }, await inputFolder(o)), folder);
   }
   if (!o.config) throw new Error('Desktop target requires the complete frozen host configuration');
   const { config, bytes: configBytes } = await stagedHostConfig(o.stagedTree, o.config);

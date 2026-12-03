@@ -72,7 +72,7 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
   const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
     project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
       selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
-  const expected = target.artifact ? artifactInventory(input, await target.artifact.plan(input)) : undefined;
+  const expected = target.artifact ? artifactInventory(input, await withTargetAccess(target.name, trees.map(tree => tree.root), [], () => Promise.resolve(target.artifact!.plan(input)))) : undefined;
   const checkTrees = async (phase: string) => {
     const findings = await Promise.all(trees.map(async tree => {
       try { if (await stagedContentFingerprint(tree.root) === tree.fingerprint) return ''; } catch { /* missing or unreadable is changed too */ }
@@ -101,7 +101,7 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
     const relative = path.relative(quarantine, path.resolve(result.file)).replaceAll(path.sep, '/');
     installedPath(relative);
     const before = await digest(await plainPath(result.file), options.signal);
-    const measured = await reconcileArtifact(result.file, expected, target.artifact.inspect.bind(target.artifact), options.signal);
+    const measured = await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => reconcileArtifact(result.file, expected, target.artifact!.inspect.bind(target.artifact), options.signal));
     await checkTrees('reconciliation ');
     if (await digest(result.file, options.signal) !== before) throw new Error('Artifact changed during inspection');
     result = { ...result, file: await publishArtifact(result.file, finalOut, relative, before, options.signal) };

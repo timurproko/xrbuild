@@ -11,6 +11,9 @@ const extraFields = (bytes: Buffer) => {
     if (at + 4 > bytes.length) fail('invalid extra fields');
     const kind = bytes.readUInt16LE(at), size = bytes.readUInt16LE(at + 2); at += 4;
     if (kind === 1) fail('ZIP64 is not supported; use a supported archive format');
+    // Alternate Unicode paths, links, encryption and opaque vendor records can change
+    // extractor semantics. Only non-path timestamp metadata is admitted here.
+    if (kind !== 0x5455 && kind !== 0x000a) fail('unsupported ZIP extra field');
     if (at + size > bytes.length) fail('invalid extra field size'); at += size;
   }
 };
@@ -53,7 +56,15 @@ export const inspectZip: HostedArtifactAdapter['inspect'] = async (file, visit, 
       if (!localFields.subarray(0, localNameSize).equals(rawName)) fail(`inconsistent member name ${name}`);
       extraFields(localFields.subarray(localNameSize));
       if (!(flags & 8) && (header.readUInt32LE(14) !== crc || header.readUInt32LE(18) !== compressed || header.readUInt32LE(22) !== size)) fail(`inconsistent member size ${name}`);
-      spans.push([local, start + compressed]); total += size;
+      let memberEnd = start + compressed;
+      if (flags & 8) {
+        const descriptor = await read(memberEnd, 12), signed = descriptor.readUInt32LE(0) === 0x08074b50;
+        const values = signed ? (await read(memberEnd, 16)).subarray(4) : descriptor;
+        if (values.readUInt32LE(0) !== crc || values.readUInt32LE(4) !== compressed || values.readUInt32LE(8) !== size) fail(`inconsistent data descriptor ${name}`);
+        memberEnd += signed ? 16 : 12;
+      }
+      if (memberEnd > offset) fail(`invalid member end ${name}`);
+      spans.push([local, memberEnd]); total += size;
       if (total > MAX_INSTALLED_BYTES) fail('expanded archive exceeds size limit');
       async function* range() { for (let at = start; at < start + compressed;) { const bytes = await read(at, Math.min(65536, start + compressed - at)); at += bytes.length; yield bytes; } }
       async function* content() {
@@ -74,6 +85,7 @@ export const inspectZip: HostedArtifactAdapter['inspect'] = async (file, visit, 
     }
     if (cursor !== directory.length) fail('central member count mismatch');
     spans.sort((a, b) => a[0] - b[0]);
-    for (let i = 1; i < spans.length; ++i) if (spans[i][0] < spans[i - 1][1]) fail('overlapping members');
+    if ((spans.length ? spans[0][0] !== 0 || spans[spans.length - 1][1] !== offset : offset !== 0)) fail('unaccounted ZIP bytes');
+    for (let i = 1; i < spans.length; ++i) if (spans[i][0] !== spans[i - 1][1]) fail('overlapping members or unaccounted ZIP bytes');
   } finally { await handle.close(); }
 };

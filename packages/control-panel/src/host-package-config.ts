@@ -12,7 +12,8 @@ export function frozenHostConfig(config: PortableHostConfig): PortableHostConfig
     if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
     return value;
   };
-  return freeze(structuredClone(config));
+  // Match JSON bytes exactly (including -0 and optional undefined fields), not JS-only representations.
+  return freeze(JSON.parse(JSON.stringify(config)));
 }
 
 /** Read exact inventoried bytes; targets may map the filename, never rebuild config from roles. */

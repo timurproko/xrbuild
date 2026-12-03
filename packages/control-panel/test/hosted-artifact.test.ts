@@ -58,6 +58,20 @@ test('real stored and deflated ZIP bytes reconcile, including Unicode and direct
   await fs.writeFile(file, zip64); await assert.rejects(reconcileArtifact(file, expected, inspectZip), /directory/);
   const malformed = zipFixture(entries); malformed.writeUInt32LE(0xffffffff, malformed.length - 6);
   await fs.writeFile(file, malformed); await assert.rejects(reconcileArtifact(file, expected, inspectZip), /directory/);
+  const alternate = zipFixture(entries), end = alternate.length - 22, directory = alternate.readUInt32LE(end + 16);
+  const afterName = directory + 46 + alternate.readUInt16LE(directory + 28);
+  alternate.writeUInt16LE(4, directory + 30); alternate.writeUInt32LE(alternate.readUInt32LE(end + 12) + 4, end + 12);
+  const unicodeOverride = Buffer.concat([alternate.subarray(0, afterName), Buffer.from([0x75, 0x70, 0, 0]), alternate.subarray(afterName)]);
+  await fs.writeFile(file, unicodeOverride); await assert.rejects(reconcileArtifact(file, expected, inspectZip), /extra field/);
+  const gap = zipFixture(entries), originalEnd = gap.length - 22, originalDirectory = gap.readUInt32LE(originalEnd + 16);
+  let cursor = originalDirectory;
+  for (let i = 0; i < entries.length; ++i) {
+    gap.writeUInt32LE(gap.readUInt32LE(cursor + 42) + 1, cursor + 42);
+    cursor += 46 + gap.readUInt16LE(cursor + 28) + gap.readUInt16LE(cursor + 30) + gap.readUInt16LE(cursor + 32);
+  }
+  gap.writeUInt32LE(originalDirectory + 1, originalEnd + 16);
+  await fs.writeFile(file, Buffer.concat([Buffer.from('X'), gap]));
+  await assert.rejects(reconcileArtifact(file, expected, inspectZip), /unaccounted/);
 });
 test('hashed containers reconstruct installed paths and compare SHA-256 independently of native storage digest', async t => {
   const f = await fixture(t), file = path.join(f.root, 'container.bin');
@@ -91,6 +105,12 @@ test('shared pipeline quarantines real output, refuses unverified Hand targets a
   await assert.rejects(buildDelivery({ ...target, async build(input) {
     const file = path.join(input.out, '..', 'sample.bin'); return { file, sizeBytes: 0 };
   } }, f.options, path.join(f.root, 'escape')), /Unsafe installed path/);
+  for (const phase of ['plan', 'inspect']) {
+    await assert.rejects(buildDelivery({ ...target, artifact: { ...containerArtifact,
+      ...(phase === 'plan' ? { async plan(input) { await fs.readFile(path.join(f.options.app, 'index.html')); return containerArtifact.plan(input); } }
+        : { async inspect(file, visit, signal) { await fs.readFile(path.join(f.options.app, 'index.html')); await containerArtifact.inspect(file, visit, signal); } }),
+    } }, f.options, path.join(f.root, `boundary-${phase}`)), /read refused outside/);
+  }
   await assert.rejects(buildDelivery({ ...target, artifact: undefined, identityFields: [], async build() { assert.fail('real packager refused before execution'); } } as any, f.options, path.join(f.root, 'legacy')), /update.*reconstruction/);
   await assert.rejects(buildDelivery({ ...target, artifact: undefined }, f.options, path.join(f.root, 'unverified')), /update.*reconstruction/);
   assert.deepEqual(await fs.readdir(f.options.out), ['sample.bin']);

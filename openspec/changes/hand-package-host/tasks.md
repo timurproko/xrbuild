@@ -1,6 +1,6 @@
 # Tasks
 
-These three groups match the draft PR's Implementation outcomes in order. They cover C2a only; C2b/C2c and private migration are separate changes described in design.md. No implementation is complete in this plan.
+These three groups match the draft PR's Implementation outcomes in order. They cover C2a only; C2b/C2c and private migration are separate changes described in design.md. C2a implementation and its fixture coverage are complete; the evidence limitations below and in the owner documentation remain explicit.
 
 ## 1. Hosted targets preserve the complete frozen hand configuration
 
@@ -17,10 +17,10 @@ These three groups match the draft PR's Implementation outcomes in order. They c
 
 ## 3. Packaged mesh verifies asynchronously before its full processor preparation allowance
 
-- [ ] 3.1 Implement an indexed exact-membership/hash verifier with a separate Verifying deadline, cancellable streaming/enumeration and phase/generation fences before contained spawn; native fixtures cover missing/changed/extra/linked/case-colliding files, timeout, Stop/owner retirement at the phase transition and no late processor launch.
-- [ ] 3.2 Begin Preparing only after verification, preserving the initial-consumer, admitted-consumer, frame, progress and owned-tree cleanup bounds; rebuild native packaged-mesh/host tests and cover connected hashing beyond preparation/30 seconds, absent consumer expiry, full post-verification preparation, malformed output, crash and uncooperative descendants.
-- [ ] 3.3 Add consumer-only verification-state negotiation and SDK validation/status support without changing processor/provider capabilities or UI styling; runtime/native compatibility tests cover new/old hosts and clients, no premature applied/drawing state, unchanged skeleton/gesture results and unchanged panel-owned preparation behavior.
-- [ ] 3.4 Measure cold/warm verification separately from preparation for the available full CPU inventory, choose a finite evidence-backed margin under the five-minute ceiling, and document counts/bytes/time/memory/disk plus unavailable real-runtime/hardware evidence; large fixture tests cover 32,768 members and manifest limits without claiming hardware or licensed-runtime acceptance.
+- [x] 3.1 Implement an indexed exact-membership/hash verifier with a separate Verifying deadline, cancellable streaming/enumeration and phase/generation fences before contained spawn; native fixtures cover missing/changed/extra/linked/case-colliding files, timeout, Stop/owner retirement at the phase transition and no late processor launch.
+- [x] 3.2 Begin Preparing only after verification, preserving the initial-consumer, admitted-consumer, frame, progress and owned-tree cleanup bounds; rebuild native packaged-mesh/host tests and cover connected hashing beyond preparation/30 seconds, absent consumer expiry, full post-verification preparation, malformed output, crash and uncooperative descendants.
+- [x] 3.3 Add consumer-only verification-state negotiation and SDK validation/status support without changing processor/provider capabilities or UI styling; runtime/native compatibility tests cover new/old hosts and clients, no premature applied/drawing state, unchanged skeleton/gesture results and unchanged panel-owned preparation behavior.
+- [x] 3.4 Measure cold/warm verification separately from preparation for the available full CPU inventory, choose a finite evidence-backed margin under the five-minute ceiling, and document counts/bytes/time/memory/disk plus unavailable real-runtime/hardware evidence; large fixture tests cover 32,768 members and manifest limits without claiming hardware or licensed-runtime acceptance.
 
 ## Workflow follow-up
 
