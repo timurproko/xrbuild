@@ -1,0 +1,59 @@
+## Context
+
+The gate scans actual staged bytes for ASCII and both alignments of UTF-16 paths and branding, verifies declared hashes/membership, and checks native imports. Its built-in browser-runtime table currently suppresses all path findings only for two exact destination/hash pairs (including a narrow native-export alias). Replacement bytes are already refused. That precedent establishes content-addressed review, not a safe plugin-wide waiver.
+
+The current boolean path detector loses the exact candidate that triggered a finding. Reusing the coarse reason `absolute author path` as an exception selector would also excuse a second, unrelated path. New review matching therefore needs structured internal findings while preserving existing public diagnostics for callers without reviews.
+
+## Goals and non-goals
+
+- Accept only the reviewed upstream path occurrences in an exact, pinned dependency file.
+- Refuse stale reviews, new findings, changed bytes, non-member destinations and forged provenance.
+- Preserve working package/source behavior and the built-in browser-runtime compatibility table.
+- Keep private supplier data outside core and start no device, application or setup process.
+- Do not provide legal approval, sanitize/rewrite vendor binaries, authorize distribution, or change native host/packager behavior.
+
+## Declaration and selection
+
+Extend version 2 payload manifests with an optional bounded `vendorPathExceptions` array. Each record identifies `dependency` (an existing dependency ID), `path` (the exact manifest-relative destination after its `to` mapping), lowercase `sha256`, a nonempty `reason`, and a nonempty `findings` array. Each finding has the sole permitted kind `upstream-build-path`, the exact detected path string, encoding and byte offset. There are no wildcard paths, regular expressions, arbitrary gate reasons or all-findings switches.
+
+Use the existing contained-path and 64 KiB JSON boundaries; additionally cap records at 64 and findings per record at 64, path strings at 1024 characters and reasons at 300 characters. Reject unknown keys/versions, malformed hashes, duplicate destinations/findings and sensitive metadata. Declaration text is a verification input, not a file copied into portable output.
+
+Selection is local to the payload actually resolved. Every record in a selected payload must be consumed; unmatched records in an unselected payload are not loaded. This permits profile-specific manifests without allowing stale records in the chosen closure.
+
+## Trust model and third-party eligibility
+
+The selected plugin/dependency maintainer may propose an exception in that owner's repository. The owner/reviewer approves the versioned declaration together with independently locked dependency bytes and supplier provenance. Review means inspecting the actual full set of path findings, confirming those strings belong to a publisher build rather than this author's environment, recording why retention is acceptable, and checking redistribution/notices separately. A reason is an auditable statement, not an automated proof of human review or legal rights.
+
+Pins prove byte identity, not supplier authorship. Trusted repository review establishes that a dependency is third-party; a malicious trusted maintainer can lie about provenance just as they can alter pins. Document this limit explicitly: this mechanism is not a sandbox for hostile plugin maintainers. Do not claim that a manifest boolean or an archive extraction stamp independently proves origin.
+
+Core eligibility is narrower than that human trust: only a selected `dependency:<id>` entry resolved against that owner's dependency declaration and an independently matching per-file lock hash may mint a review capability. Archive-wide pins/extraction stamps alone are insufficient for this privilege. Plugin `bin`, plugin source, app files and author-built binaries are ineligible even if someone supplies their digest. A prepared-generation receipt is not a supplier pin. Prepared copies qualify only if independently verified dependency identity, per-file pin and exact copy mapping are carried through the resolver; otherwise they must use explicit dependency-backed payload entries or remain blocked.
+
+## Provenance and consumer seam
+
+A new gate-support module issues opaque, non-serializable capabilities after payload validation. Bind owner, selected manifest identity, dependency source, per-file pin, exact content hash, reviewed findings and destination mapping. Recheck source/pins/declaration and staged bytes at the existing resolution/staging/verification boundaries. Reject structural lookalikes, reused capabilities for another build/file, replacement bytes and arbitrary remaps.
+
+The gate accepts an optional final review-context argument without breaking existing positional callers. The context is bound to the exact staged inventory/build, not a process-global hash allowlist. Missing context never triggers discovery of exceptions from staged files, environment variables or other workspaces. Source exports require an explicit one-to-one mapping issued from the checked native staging context; prefixes and basenames alone never convey privilege.
+
+PR 111 owns `build-pipeline.ts`, `package-content.ts`, `package-staging.ts`, `packagers.ts`, target access and desktop packaging files. This task will not edit those files. Supply and test the gate/provenance API in this task and coordinate consumer wiring through that task before claiming end-to-end relief. `source-staging.ts` integration likewise must preserve the same reviewed context rather than trusting a copied JSON list. Approval must resolve ownership of this seam; a knowingly unwired API is not claimed as a working package exception.
+
+## Finding matching and immutable prohibitions
+
+Refactor the scanner to collect deterministic internal path candidates with exact value/encoding/byte offset, including chunk boundaries and odd UTF-16 alignment. Deduplicate overlapping stream windows without hiding distinct occurrences. Keep the existing coarse blocking diagnostic for normal callers.
+
+Before applying review relief, validate the capability, actual destination, declared and independently pinned hashes, and the complete reviewed finding set. Excuse only the matched upstream path occurrences. Any additional unreviewed path blocks; missing or changed expected findings also block. A clean file with an exception is a stale-review failure, not success.
+
+Author-owned roots remain unconditionally blocking even if included in a reviewed finding list. The trusted build context supplies canonical and lexical author home, core/workspace, plugin source/bin, dependency and preparation roots; inspect case/slash variants, file URLs, extended Windows/UNC and realpath aliases using the scanner's supported representations. A publisher path resembling an active author root is refused conservatively. Caller-supplied exception records cannot redefine these protected roots.
+
+No reviewed finding kind can waive credentials/private-key material, dot-files/directories, sensitive names, forbidden/reserved paths, links, collisions, receipt leakage, undeclared/changed/missing files, unresolved imports or prohibited branding. Keep all existing structural/content checks in their normal path; do not make reviewed binaries skip the scanner. Include negative coverage for secret/key material in an otherwise reviewed binary. Do not broaden temporary host/ABI branding relief or source-export policy.
+
+## Built-in compatibility
+
+Keep the current reviewed browser-runtime destinations/hashes and replacement-byte rejection. Share exact destination/hash comparison utilities where useful, but do not require new plugin declarations, per-file vendor pins or unused-record checks for the built-in compatibility table. Tightening or migrating those existing broad internal exemptions needs its own audited upstream occurrence inventory and is outside this change.
+
+## Validation and rollout
+
+Add focused gate and payload/provenance tests with invented libraries, synthetic valid native fixtures and independent dependency pins. Cover exact success in package/native-source layouts, legacy calls without context, wrong/mutated hashes, extra or missing path occurrences, explicit author-root findings in reviewed bytes, non-pinned/app/source/authored eligibility, forged/remapped/cross-build proofs, unused reviews, hidden/secret/key/branding findings and declaration bounds. Exercise ASCII/UTF-16 alignment/chunk boundaries and unchanged import failures.
+
+Run targeted gate/payload/provenance tests while implementing. Before implementation handoff, run the explicitly requested control-panel and desktop-package package suites, not the repository-wide root suite, and report exact outcomes without weakening checks or waiting for CI. A plan-only handoff runs artifact validation, not application suites.
+
+Actual private exception declarations and the six real dependency reviews stay in their owner's repository. The external report inspected for this plan lists only coarse gate reasons; exact hashes and occurrence inventories must be obtained from the independently pinned inputs before anyone approves those entries. Core synthetic tests are not evidence that those real binaries or a complete hardware package pass.
