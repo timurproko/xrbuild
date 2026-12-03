@@ -141,23 +141,44 @@ export async function checkedVendorReviewContext(root: string, declared: Readonl
   return { files: new Map([...context.files].map(([key, p]) => [key, structuredClone(p.review)])), protectedRoots: [...context.protectedRoots] };
 }
 
+function pathSpelling(value: string) {
+  // Decode valid runs independently: unrelated malformed escapes in a resource must not hide a path.
+  return value.replace(/(?:%[0-9a-f]{2})+/gi, run => {
+    try { return decodeURIComponent(run); } catch { return run; }
+  }).replace(/\\/g, '/').replace(/file:\/+(?=[a-z]:\/)/gi, '')
+    .replace(/file:\/\/(?=\/)/gi, '').replace(/file:\/\/(?=[^/])/gi, '//')
+    .replace(/\/{2}\?\/UNC\//gi, '//').replace(/\/{2}\?\/(?=[a-z]:\/)/gi, '');
+}
 function normalizedPath(value: string) {
-  let result = value;
-  try { result = decodeURIComponent(result); } catch { /* malformed escapes remain literal */ }
-  return result.replace(/\\/g, '/').replace(/^file:\/+/i, '/').replace(/^\/\/?\?\/UNC\//i, '//').replace(/^\/\/?\?\//, '').replace(/^\/(?=[a-z]:\/)/i, '').replace(/\/+/g, '/').toLowerCase();
+  const spelling = pathSpelling(value);
+  // Select semantics from the candidate, not the machine running the scanner. In particular UNC
+  // normalization must retain its share root, and Windows drive paths must work on POSIX too.
+  return (/^(?:[a-z]:\/|\/\/)/i.test(spelling) ? path.win32.normalize(spelling).replace(/\\/g, '/') : path.posix.normalize(spelling)).toLowerCase();
 }
 export function containsProtectedAuthorPath(text: string, roots: readonly string[]): boolean {
-  const candidate = normalizedPath(text);
-  return roots.some(root => {
-    const r = normalizedPath(root).replace(/\/$/, '');
-    let index = candidate.indexOf(r);
+  const spelling = pathSpelling(text), direct = spelling.replace(/\/+/g, '/').toLowerCase();
+  const normalizedRoots = roots.map(root => normalizedPath(root).replace(/\/$/, ''));
+  // Preserve the conservative direct-root check, including bare roots and escaped separators.
+  if (normalizedRoots.some(root => {
+    const r = root.replace(/\/+/g, '/');
+    let index = direct.indexOf(r);
     while (index >= 0) {
-      const next = candidate[index + r.length];
+      const next = direct[index + r.length];
       if (!next || next === '/' || !/[a-z0-9_.-]/i.test(next)) return true;
-      index = candidate.indexOf(r, index + 1);
+      index = direct.indexOf(r, index + 1);
     }
     return false;
-  });
+  })) return true;
+  // Normalize isolated absolute candidates, never a whole binary/text window: unrelated strings
+  // and their '..' segments must not cancel each other. Review hashing keeps the original bytes.
+  for (const prefix of spelling.matchAll(/(?:[a-z]:\/+|(?<![a-z0-9_:/])\/+)/gi)) {
+    const body = spelling.slice(prefix.index + prefix[0].length).match(/^[a-z0-9_\u0080-\uffff/.~@+$% -]{1,8192}/i)?.[0];
+    if (body) {
+      const candidate = normalizedPath(prefix[0] + body.trimEnd());
+      if (normalizedRoots.some(root => candidate === root || candidate.startsWith(`${root}/`))) return true;
+    }
+  }
+  return false;
 }
 export function protectedAuthorPath(value: string, roots: readonly string[]): boolean {
   const candidate = normalizedPath(value);

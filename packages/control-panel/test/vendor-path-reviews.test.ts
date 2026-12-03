@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { reviewFixture } from './vendor-review.fixture.ts';
-import { parseVendorPathExceptions, createVendorReviewContext, checkedVendorReviewContext, summarizePathFindings } from '../src/vendor-path-reviews.ts';
+import { parseVendorPathExceptions, createVendorReviewContext, checkedVendorReviewContext, summarizePathFindings, containsProtectedAuthorPath, protectedAuthorPath } from '../src/vendor-path-reviews.ts';
 
 test('strict compact review schema refuses unbounded, wildcard, duplicate and sensitive declarations', () => {
   const record = { dependency: 'supplier', path: 'library.dll', sha256: 'a'.repeat(64), findings: { count: 640, sha256: 'b'.repeat(64) }, reason: 'Supplier build metadata reviewed' };
@@ -57,6 +57,22 @@ test('review context rechecks supplier bytes and metadata and refuses remaps, ap
   await assert.rejects(checkedVendorReviewContext(path.join(f.root, 'staged'), declared, token), /pins/);
   await f.write('owner/deps.lock.json', { 'supplier/library.dll': f.hash }); await fs.writeFile(f.source, 'changed');
   await assert.rejects(checkedVendorReviewContext(path.join(f.root, 'staged'), declared, token), /bytes/);
+});
+
+test('protected roots use lexical drive, UNC and POSIX semantics on isolated path candidates', () => {
+  for (const [root, candidate] of [
+    ['Q:/Author Workspace', 'Q:/Publisher/../Author Workspace/private/source.cpp'],
+    ['Q:/Scratch/../Author Workspace', 'Q:\\Publisher\\.\\..\\Author Workspace\\private\\source.cpp'],
+    ['//server/share/Author Workspace', '//server/share/Publisher/../Author Workspace/private/source.cpp'],
+    ['/home/author workspace', '/home/publisher/../author workspace/private/source.cpp'],
+  ]) {
+    assert.equal(protectedAuthorPath(candidate, [root]), true, candidate);
+    assert.equal(containsProtectedAuthorPath(`prefix\0${candidate}\0R:/other/../../neutral`, [root]), true, candidate);
+  }
+  assert.equal(containsProtectedAuthorPath('bad%escape\0file:///Q:/Publisher/%2e%2e/Author%20Workspace/private.cpp', ['Q:/Author Workspace']), true);
+  assert.equal(protectedAuthorPath('//server/share/../Author Workspace/private.cpp', ['//server/Author Workspace']), false, 'UNC parent traversal cannot escape its share');
+  assert.equal(containsProtectedAuthorPath('Q:/Publisher/../Author Workspace-other/source.cpp', ['Q:/Author Workspace']), false);
+  assert.equal(containsProtectedAuthorPath('R:/Publisher/../Supplier/source.cpp', ['Q:/Author Workspace']), false);
 });
 
 test('finding summaries bind each offset, encoding, full candidate and count with deterministic ordering', () => {

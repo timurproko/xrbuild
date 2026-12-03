@@ -9,6 +9,7 @@ import { deliveryFindings, verifyDelivery } from '../src/delivery-gates.ts';
 import { peFixture } from './pe.fixture.ts';
 import { reviewFixture } from './vendor-review.fixture.ts';
 import { resolvePrerequisites } from '../src/delivery-prerequisites.ts';
+import { AUTHOR_DOT_SEGMENT_ALIASES, AUTHOR_PATH_ENCODINGS, authorAliasPE } from './vendor-author-path.fixture.ts';
 
 function supplierPE(text = 'R:/publisher/build/source.cpp', encoding: BufferEncoding = 'latin1') {
   const data = peFixture(['kernel32.dll']); Buffer.from(text + '\0', encoding).copy(data, 3001); return data;
@@ -81,6 +82,19 @@ test('a protected author path explicitly included in the exact hashed findings c
   await f.write('staged/runtime/library.dll', source);
   const token = await createVendorReviewContext(root, declared, [{ content: plan, destinations: { 'library.dll': 'runtime/library.dll' } }], [f.root]);
   await assert.rejects(verifyDelivery(root, declared, () => {}, 'package', undefined, token), /protected author path/);
+});
+
+test('reviewed dot-segment author aliases are blocking without rewriting exact occurrence hashes', async t => {
+  for (const text of AUTHOR_DOT_SEGMENT_ALIASES) for (const { encoding, offset } of AUTHOR_PATH_ENCODINGS) {
+    const f = await admitted(t, authorAliasPE(text, encoding, offset), 'runtime/library.dll', ['Q:/Author Workspace']);
+    const expected = structuredClone(f.review.findings);
+    if (!text.includes('%')) assert.ok(f.scan.paths.some(p => p.value.includes('..')), 'original dot segments stay in review occurrences');
+    const findings = await deliveryFindings(f.root, f.declared, 'package', undefined, f.token);
+    assert.ok(findings.some(f => /protected author path/.test(f.reason)), `${encoding}@${offset}: ${text}`);
+    assert.deepEqual(summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths), expected);
+  }
+  const upstream = await admitted(t, supplierPE('R:/Publisher/../Supplier/source.cpp'), 'runtime/library.dll', ['Q:/Author Workspace']);
+  await verifyDelivery(upstream.root, upstream.declared, () => {}, 'package', undefined, upstream.token);
 });
 
 test('reviewed binaries still reject secrets, private keys, branding and unresolved imports', async t => {

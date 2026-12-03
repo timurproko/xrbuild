@@ -12,6 +12,7 @@ import { reviewFixture } from './vendor-review.fixture.ts';
 import { peFixture } from './pe.fixture.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, resolveMeshRuntime, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
+import { AUTHOR_DOT_SEGMENT_ALIASES, AUTHOR_PATH_ENCODINGS, authorAliasPE } from './vendor-author-path.fixture.ts';
 
 test('generator handles 640 exact findings across eight files with compact records and complete review audit', async t => {
   const f = await reviewFixture(t), inputs = [], pins: Record<string, string> = {};
@@ -48,6 +49,22 @@ test('generator refuses non-pinned, author, secret and marker findings rather th
     await assert.rejects(generateVendorPathReviews({ ...options, protectedRoots: [f.root] }), /Protected finding/);
   }
   await assert.rejects(generateVendorPathReviews({ ...options, files: [{ ...options.files[0], dependencyPath: '../outside.dll' }] }), /forbidden/);
+});
+
+test('generator refuses dot-segment author aliases in slash, escaped, encoded and UTF-16 forms', async t => {
+  for (const text of AUTHOR_DOT_SEGMENT_ALIASES) for (const { encoding, offset } of AUTHOR_PATH_ENCODINGS) {
+    const f = await reviewFixture(t, authorAliasPE(text, encoding, offset));
+    await assert.rejects(generateVendorPathReviews({ ...f.context,
+      files: [{ dependency: 'supplier', dependencyPath: 'library.dll', path: 'library.dll' }],
+      reason: 'Supplier build metadata', protectedRoots: ['Q:/Author Workspace'],
+    }), /Protected finding/, `${encoding}@${offset}: ${text}`);
+  }
+  const upstream = await reviewFixture(t, authorAliasPE('R:/Publisher/../Supplier/source.cpp', 'latin1', 3001));
+  const candidate = await generateVendorPathReviews({ ...upstream.context,
+    files: [{ dependency: 'supplier', dependencyPath: 'library.dll', path: 'library.dll' }],
+    reason: 'Supplier build metadata', protectedRoots: ['Q:/Author Workspace'],
+  });
+  assert.ok(candidate.declaration, 'unrelated supplier dot segments remain reviewable');
 });
 
 test('explicit generator CLI writes new candidate/audit files only and never overwrites inputs', async t => {
