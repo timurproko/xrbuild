@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { containsProtectedAuthorPath, type UpstreamPathFinding } from './vendor-path-reviews.ts';
+import { authorRootBackstop } from './author-root-backstop.ts';
 
 const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
 // Temporary, reviewed branding exception: only the host image, never app/dependency files.
@@ -44,12 +45,16 @@ const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE K
 
 /** Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics. */
 export async function scanDeliveryFile(file: string, relative: string, strict = false, signal?: AbortSignal, detailed = false, protectedRoots: readonly string[] = []) {
+  const backstop = detailed ? authorRootBackstop(protectedRoots) : undefined;
   const handle = await fs.open(file, 'r');
-  let marker = strict ? MARKER.test(relative) : markerName(relative), author = false, sensitive = false, protectedAuthor = false;
+  let marker = strict ? MARKER.test(relative) : markerName(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
+  const carry = Math.max(16384, backstop?.overlap ?? 0);
   let tail = Buffer.alloc(0), total = 0, processed = 0;
   const paths = new Map<string, UpstreamPathFinding>();
   const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
   const inspect = (bytes: Buffer, base: number, end: number) => {
+    protectedAuthorBytes ||= backstop?.test(bytes) ?? false;
+    protectedAuthor ||= protectedAuthorBytes;
     const texts = [{ text: bytes.toString('latin1'), width: 1, start: 0 }, { text: bytes.toString('utf16le'), width: 2, start: 0 }, { text: Buffer.from(bytes.subarray(1)).toString('utf16le'), width: 2, start: 1 }];
     for (const { text, width, start } of texts) {
       marker ||= strict ? MARKER.test(text) : markerText(text, relative);
@@ -77,10 +82,10 @@ export async function scanDeliveryFile(file: string, relative: string, strict = 
       total += chunk.length;
       const end = Math.max(processed, total - 8192);
       inspect(bytes, base, end); processed = end;
-      tail = Buffer.from(bytes.subarray(-16384));
+      tail = Buffer.from(bytes.subarray(-carry));
     }
     if (detailed) inspect(tail, total - tail.length, Infinity);
     signal?.throwIfAborted();
   } finally { await handle.close(); }
-  return { marker, author, sensitive, protectedAuthor, paths: [...paths.values()].sort((a, b) => a.offset - b.offset || a.encoding.localeCompare(b.encoding)) };
+  return { marker, author, sensitive, protectedAuthor, protectedAuthorBytes, paths: [...paths.values()].sort((a, b) => a.offset - b.offset || a.encoding.localeCompare(b.encoding)) };
 }

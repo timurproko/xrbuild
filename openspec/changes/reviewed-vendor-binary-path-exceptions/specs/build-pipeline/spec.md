@@ -68,6 +68,22 @@ Supplier reviews SHALL NOT excuse credentials, keys, dot-files, sensitive or uns
 - **WHEN** an otherwise reviewed binary carries credential/key material or prohibited branding, or its destination is hidden or sensitive
 - **THEN** the ordinary safety checks block delivery and no upstream path review waives them
 
+#### Scenario: Legal directory punctuation before traversal
+- **WHEN** an author-owned path uses legal Windows or POSIX directory characters before dot segments, in literal, encoded or UTF-16 form
+- **THEN** the complete candidate is normalized without a character whitelist and delivery and review generation both refuse it
+
 #### Scenario: Existing browser-runtime compatibility
 - **WHEN** an existing built-in reviewed browser-runtime destination retains its pinned bytes
 - **THEN** its current compatibility behavior is preserved while replacement bytes receive the existing full path checks
+
+### Requirement: Independent author-root byte backstop
+
+The gate and review generator SHALL reject reviewed files containing protected roots' full spellings or distinctive trailing fingerprints independently of path parsing. Matching SHALL be case-insensitive in UTF-8/ASCII, both UTF-16LE alignments, percent encoding and either separator. Literal finding bytes SHALL remain unchanged for review digests.
+
+#### Scenario: Author identity without a parseable path
+- **WHEN** raw bytes contain a protected root fingerprint as a scalar or amid punctuation/traversal that a candidate parser cannot interpret
+- **THEN** the independent byte deny filter blocks both delivery and review generation despite matching file and finding digests
+
+#### Scenario: Encoded fingerprint across a scan boundary
+- **WHEN** an encoded protected-root fingerprint crosses a stream chunk boundary
+- **THEN** sufficient overlap preserves the match and no exact supplier exception can waive it
