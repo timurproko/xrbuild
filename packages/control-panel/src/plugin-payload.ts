@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
+import { loadVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
 import { digest, plainPath, portableFile, runtimePortableFile, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
 
 const runtimeFiles = new WeakMap<object, { source: string; hash: string; relative: string }>();
@@ -37,9 +38,13 @@ async function inventory(root: string, prefix = '', signal?: AbortSignal, budget
 export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string, options: PayloadOptions = {}): Promise<ContentPlan> {
   const label = path.basename(context?.sourceRoot ?? path.dirname(bin));
   try {
-    if (Object.keys(value).some(k => !['version', 'files', 'notices'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
+    if (Object.keys(value).some(k => !['version', 'files', 'notices', 'vendorPathExceptions'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
+    const reviews = await loadVendorPathExceptions(value.vendorPathExceptions, context, options.signal);
+    const dependencyEntries = new Map<string, string>(), preparedEntries = new Set<string>();
     const proof = verifiedMeshGeneration(options.verifiedRuntime);
-    if (options.verifiedRuntime && (!proof || !meshRuntime || path.resolve(meshRuntime) !== path.resolve(proof.root) || !context || await fs.realpath(await plainPath(context.sourceRoot)) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
+    // Verified roots are canonical; Windows temp paths can use 8.3 or drive-case aliases.
+    // Reject links before comparing physical roots, just as for the owning source directory.
+    if (options.verifiedRuntime && (!proof || !meshRuntime || await fs.realpath(await plainPath(meshRuntime)) !== path.resolve(proof.root) || !context || await fs.realpath(await plainPath(context.sourceRoot)) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
     const receiptFiles = new Map(proof?.files.map(file => [file.file, file]));
     const noticePaths = value.notices ?? [];
     if (!Array.isArray(noticePaths) || noticePaths.length > 64 || new Set(noticePaths).size !== noticePaths.length) throw new Error('invalid payload notices');
@@ -101,7 +106,8 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
             if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
             if (pins && pins[`archive:${entry.from.slice(11)}`] === undefined && pins[`${prefix}/${file}`] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
             const item: ContentFile = { relative: destination, hash, source };
-            if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); }
+            if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); preparedEntries.add(destination); }
+            if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) dependencyEntries.set(destination, entry.from.slice(11));
             seen.add(destination.toLowerCase()); files.push(item);
             if (files.length > 32768) throw new Error('oversized payload');
           }
@@ -110,6 +116,8 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
     }
     for (const notice of noticePaths) if (!files.some(f => f.relative === notice)) throw new Error(`Missing declared runtime notice ${notice}`);
     if (!meshRuntime && !options.assetsOnly && !files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
-    return { root: bin, files: files.sort((a, b) => a.relative.localeCompare(b.relative)) };
+    const plan = { root: bin, files: files.sort((a, b) => a.relative.localeCompare(b.relative)) };
+    await resolveVendorPathReviews(plan, reviews.declaration, context, dependencyEntries, options.signal, preparedEntries, meshRuntime, reviews.input);
+    return plan;
   } catch (error) { throw new Error(`Plugin ${label}: ${(error as Error).message}`); }
 }

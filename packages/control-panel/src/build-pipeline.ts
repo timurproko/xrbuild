@@ -10,8 +10,15 @@ import { artifactInventory, reconcileArtifact, publishArtifact, installedPath } 
 import { verifyDelivery } from './delivery-gates.ts';
 import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
+import { createVendorReviewContext, type VendorReviewBinding } from './vendor-path-reviews.ts';
+import { REPO } from './env.ts';
 
 export async function prepareDelivery(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
+  return (await prepareDeliveryWithReviews(options, folder, staticProjectRoot)).staged;
+}
+
+/** Internal producer bridge. Original resolver proofs never enter target options or portable metadata. */
+export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, folder: string, staticProjectRoot = false) {
   packagerHandUse(options);
   if (options.embed === false) {
     if (!options.launchUrl) throw new Error('Publish the app first');
@@ -34,10 +41,20 @@ export async function prepareDelivery(options: PackagerBuildOptions, folder: str
   const staged = await stageResolvedInputs(closure, folder);
   options.log(`measurement: stage completed in ${Math.round(performance.now() - started)} ms`);
   options.log('pipeline: verify'); started = performance.now();
-  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal);
+  const bindings: VendorReviewBinding[] = closure.plugins.map(plugin => ({ content: plugin.content,
+    destinations: Object.fromEntries(plugin.content.files.map(file => [file.relative, `plugins/${plugin.name}/${file.relative}`])) }));
+  if (closure.mesh) bindings.push({ content: closure.mesh.content,
+    destinations: Object.fromEntries(closure.mesh.content.files.map(file => [file.relative, `runtime/hand-mesh/${file.relative}`])) });
+  const roots = [REPO, options.app, path.dirname(options.app), ...(options.runtimeDir ? [options.runtimeDir] : []),
+    ...Object.values(options.pluginPayloads ?? {}).flatMap(owner => [owner.sourceRoot, owner.dependencyRoot,
+      ...(path.dirname(owner.dependencyRoot) !== path.parse(owner.dependencyRoot).root ? [path.dirname(owner.dependencyRoot)] : [])]),
+    ...(options.source ? [options.source.sourceDir, options.source.dependencyRoot] : []),
+    ...(closure.mesh ? [closure.mesh.sourceRoot, closure.mesh.content.root] : []), ...(options.mesh?.userRoot ? [options.mesh.userRoot] : [])].map(root => path.resolve(root));
+  const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal);
+  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context);
   const fingerprint = await stagedContentFingerprint(folder, options.signal);
   options.log(`measurement: verify completed in ${Math.round(performance.now() - started)} ms`);
-  return { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) };
+  return { staged: { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) }, reviews: { bindings, roots } };
 }
 
 /** Copy and freeze metadata as well as inventories; a target must not mutate the caller's project. */

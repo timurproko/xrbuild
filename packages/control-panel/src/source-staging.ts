@@ -4,7 +4,8 @@ import path from 'node:path';
 import { parse, stringify } from 'yaml';
 import { buildInventory, inputHash } from './embedded-inputs.ts';
 import { assertPackageDestination, copyContent, digest, plainPath, stagedContentFingerprint } from './package-content.ts';
-import { prepareDelivery } from './build-pipeline.ts';
+import { prepareDeliveryWithReviews } from './build-pipeline.ts';
+import { createVendorReviewContext, type VendorReviewBinding } from './vendor-path-reviews.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
@@ -157,9 +158,11 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   for (const item of packages) await write(item.to === '.' ? 'package.json' : `${item.to}/package.json`, JSON.stringify(item.pkg, null, 2) + '\n');
   await write('pnpm-workspace.yaml', stringify({ packages: packages.filter(item => item.to !== '.').map(item => item.to) }));
   await write('pnpm-lock.yaml', stringify({ lockfileVersion: '9.0', settings: lock.settings, importers, packages: resolutions, snapshots }));
+  let nativeReviews: { bindings: VendorReviewBinding[]; roots: string[] } | undefined;
   if (options.native) {
     const generation = await fs.mkdtemp(path.join(path.dirname(folder), 'native-'));
-    const staged = await prepareDelivery({ ...options.native, embed: true, launchUrl: undefined, deliveryContext: 'desktop-export' }, path.join(generation, 'inputs'));
+    const { staged, reviews } = await prepareDeliveryWithReviews({ ...options.native, embed: true, launchUrl: undefined, deliveryContext: 'desktop-export' }, path.join(generation, 'inputs'));
+    const mapping = new Map<string, string>();
     for (const name of Object.keys(staged.stagedTree!.files)) {
       signal?.throwIfAborted();
       const debugAsset = name.startsWith('app/app-debug/');
@@ -167,8 +170,14 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
       const relative = debugAsset ? `public/${name.slice(4)}` : name === 'config.json' ? name : name.replace(/^runtime\//, 'native/').replace(/^plugins\//, 'native/plugins/')
         .replace(/^native\/xrb-host\.exe$/, 'native/app-host.exe').replace(/^(native\/plugins\/[^/]+\/)xrb_([^/]+\.dll)$/i, '$1app_$2');
       await copyContent({ root: staged.stagedTree!.root, files: [{ relative, hash: staged.stagedTree!.files[name], source: path.join(staged.stagedTree!.root, name) }] }, folder, signal);
-      declared[relative] = staged.stagedTree!.files[name];
+      declared[relative] = staged.stagedTree!.files[name]; mapping.set(name, relative);
     }
+    nativeReviews = { bindings: reviews.bindings.map(binding => ({ content: binding.content,
+      destinations: Object.fromEntries(Object.entries(binding.destinations).map(([original, stagedPath]) => {
+        const finalPath = mapping.get(stagedPath);
+        if (!finalPath) throw new Error('Reviewed native payload was omitted from source export');
+        return [original, finalPath];
+      })) })), roots: [...reviews.roots, source, owner, ...packages.map(item => item.from)] };
   }
   const policy = options.handPolicy ?? options.native?.handPolicy;
   if (policy) {
@@ -184,12 +193,13 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   Object.assign(declared, await writeSourceStart(folder, nativeRequired, !!options.native));
   // Audit the paths actually materialized, not a pre-transform inventory or a second filter.
   for (const item of packages) await assertSourceEntries(item.pkg, packagePayloadPaths(Object.keys(declared), item.to), item.from);
-  return verifySourceTree(folder, declared, options.log, signal);
+  return verifySourceTree(folder, declared, options.log, signal, nativeReviews);
 }
 
-async function verifySourceTree(root: string, declared: Record<string, string>, log: (message: string) => void, signal?: AbortSignal): Promise<Readonly<StagedSourceTree>> {
+async function verifySourceTree(root: string, declared: Record<string, string>, log: (message: string) => void, signal?: AbortSignal, reviews?: { bindings: VendorReviewBinding[]; roots: string[] }): Promise<Readonly<StagedSourceTree>> {
   log('pipeline: verify source');
   const files = Object.freeze({ ...declared });
-  await verifyDelivery(root, files, log, 'source', signal);
+  const context = reviews ? await createVendorReviewContext(root, files, reviews.bindings, reviews.roots, signal) : undefined;
+  await verifyDelivery(root, files, log, 'source', signal, context);
   return Object.freeze({ root, files, fingerprint: await stagedContentFingerprint(root, signal) });
 }
