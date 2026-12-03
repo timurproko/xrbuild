@@ -2,14 +2,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
+import { resolvedHostPaths } from '../src/host-artifacts.ts';
 
-const executable = process.env.XRB_TEST_PREREQUISITE_DIALOG;
-test('native trusted shared dialog, local picker, Done, Cancel and hide', { skip: !executable, timeout: 120000 }, async () => {
+const explicitExecutable = process.env.XRB_TEST_PREREQUISITE_DIALOG;
+const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
+test('native trusted shared dialog, local picker, Done, Cancel and hide', { skip: !explicitExecutable && !workspace, timeout: 120000 }, async () => {
+  const executable = explicitExecutable ?? path.join((await resolvedHostPaths(path.resolve(import.meta.dirname, '../../..'), path.resolve(workspace!))).releaseDir, 'prerequisite-dialog-tests.exe');
   assert.ok(process.env.XRB_TEST_ROOT, 'explicit task-owned scratch is required');
+  assert.ok(process.env.XRB_TEST_PREREQUISITE_WORKER, 'the real contained fixture worker is required');
   const root = await fs.mkdtemp(path.join(path.resolve(process.env.XRB_TEST_ROOT!), 'native-dialog-'));
   try {
     const bundle = await buildPrerequisiteResources();
@@ -17,9 +22,14 @@ test('native trusted shared dialog, local picker, Done, Cancel and hide', { skip
     await fs.mkdir(path.join(root, 'runtime/prerequisites'), { recursive: true });
     for (const [file, text] of Object.entries(bundle.files)) await fs.writeFile(path.join(root, 'runtime/prerequisites', file), text);
     await fs.writeFile(path.join(root, 'input.zip'), 'neutral');
-    for (const action of ['install', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'oversized']) {
+    const worker = await fs.readFile(process.env.XRB_TEST_PREREQUISITE_WORKER!);
+    await fs.mkdir(path.join(root, 'runtime/hand-mesh/engine'), { recursive: true });
+    await fs.writeFile(path.join(root, 'runtime/hand-mesh/engine/tool.exe'), worker);
+    const files = [{ file: 'engine/tool.exe', sha256: createHash('sha256').update(worker).digest('hex') }];
+    for (const action of ['install', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'oversized', 'invalid', 'progress-flood']) {
       const config = path.join(root, 'config.json');
-      await fs.writeFile(config, JSON.stringify({ root, prerequisite: action === 'oversized' ? { ...prerequisite, limits: { ...prerequisite.limits, archiveBytes: 1 } } : prerequisite, action, theme: action === 'cancelled' ? 'dark' : 'light' }));
+      await fs.writeFile(path.join(root, 'input.zip'), action === 'invalid' ? 'invalid' : 'neutral');
+      await fs.writeFile(config, JSON.stringify({ root, files, prerequisite: action === 'oversized' ? { ...prerequisite, limits: { ...prerequisite.limits, archiveBytes: 1 } } : action === 'progress-flood' ? { ...prerequisite, install: { ...prerequisite.install, args: ['--convert-flood', ...prerequisite.install.args.slice(1)] } } : prerequisite, action, theme: action === 'cancelled' ? 'dark' : 'light' }));
       const result = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
         const child = spawn(executable!, [config], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, killSignal: 'SIGTERM' });
         let output = '';
@@ -29,5 +39,5 @@ test('native trusted shared dialog, local picker, Done, Cancel and hide', { skip
       assert.equal(result.code, 0, `${action}: ${result.output}`);
       assert.match(result.output, /passed/);
     }
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 });

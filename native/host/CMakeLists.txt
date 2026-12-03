@@ -101,12 +101,12 @@ set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests xrb-host)  # runs from the same folder as libcef.dll
 
 # Real CEF/native-picker harness; test authority is compiled out of the host.
-add_executable(prerequisite-dialog-tests ../prerequisite-tests/dialog.cpp src/prerequisite_dialog.cpp src/prerequisite_contract.cpp)
+add_executable(prerequisite-dialog-tests ../prerequisite-tests/dialog.cpp src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(prerequisite-dialog-tests)
 target_compile_features(prerequisite-dialog-tests PRIVATE cxx_std_20)
 target_compile_definitions(prerequisite-dialog-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 JSON_DIAGNOSTICS=1 PREREQUISITE_TESTING)
 target_include_directories(prerequisite-dialog-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
-target_link_libraries(prerequisite-dialog-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} bcrypt ole32 comdlg32)
+target_link_libraries(prerequisite-dialog-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} bcrypt ole32 comdlg32 userenv advapi32)
 add_dependencies(prerequisite-dialog-tests xrb-host)
 
 # Focused package-owned mesh lifecycle checks, also invoked by the real package fixture.

@@ -11,11 +11,12 @@ bool dialogContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<
 void dialogBrowserDestroyed(CefRefPtr<CefBrowser>);
 class Dialog {
  public:
-  using Install = std::function<void(Bytes,std::function<void(Json)>,std::function<void(Json)>)>;
-  Dialog(); ~Dialog();
+  using Install = std::function<void(Bytes, std::function<void(Json)>, std::function<void(Json)>)>;
+  Dialog();
+  ~Dialog();
   // Called on the CEF UI thread. Resources are verified and pinned before creation.
-  bool open(HWND owner, const std::filesystem::path& runtimeRoot, const Json& declaration, const std::string& theme,
-            Install, std::function<void()> cancel, std::function<void()> hide);
+  bool open(HWND owner, const std::filesystem::path& runtimeRoot, const Json& declaration,
+            const std::string& theme, Install, std::function<void()> cancel, std::function<void()> hide);
   void pump();
   void close();
   bool closed() const;
@@ -29,4 +30,4 @@ class Dialog {
   struct State;
   std::shared_ptr<State> state_;
 };
-}
+}  // namespace prerequisite

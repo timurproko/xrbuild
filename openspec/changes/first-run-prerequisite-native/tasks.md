@@ -37,10 +37,10 @@ These five groups match the draft PR's Implementation outcomes in order. Plan ap
 
 ## 5. Neutral native fixtures preserve fail-closed delivery and legacy compatibility
 
-- [ ] 5.1 Compose the real runner/store/dialog/lifecycle with one neutral fixture plugin and checked local bundle; integration cases must exercise missing, valid, invalid, incompatible, cancelled, closed, interrupted, tampered, second-app and concurrent-app behavior without private assets or a real user's store.
-- [ ] 5.2 Add the fixture targets and minimal native CI harness invocation, coordinating additive native/host/CMakeLists.txt entries with the parallel build task; focused configuration checks must leave its compiler/cache recipe and target-path settings admission untouched.
-- [ ] 5.3 Retain unsupported production host/target refusal and document part-three artifact enrollment, authenticated published-page admission and Desktop/station acceptance; negative package tests must reject forged capability metadata and ordinary package/authoring fixtures must remain unchanged.
-- [ ] 5.4 Exercise the targeted native host/prerequisite, shared-view and affected package regression commands, then submit existing CI on the exact pushed implementation ref for full control-panel/Desktop and native host coverage; record pending/skipped results honestly, stop owned processes and report immediately without waiting for CI.
+- [x] 5.1 Compose the real runner/store/dialog/lifecycle with one neutral fixture plugin and checked local bundle; integration cases must exercise missing, valid, invalid, incompatible, cancelled, closed, interrupted, tampered, second-app and concurrent-app behavior without private assets or a real user's store.
+- [x] 5.2 Add the fixture targets and minimal native CI harness invocation, coordinating additive native/host/CMakeLists.txt entries with the parallel build task; focused configuration checks must leave its compiler/cache recipe and target-path settings admission untouched.
+- [x] 5.3 Retain unsupported production host/target refusal and document part-three artifact enrollment, authenticated published-page admission and Desktop/station acceptance; negative package tests must reject forged capability metadata and ordinary package/authoring fixtures must remain unchanged.
+- [x] 5.4 Exercise the targeted native host/prerequisite, shared-view and affected package regression commands, then submit existing CI on the exact pushed implementation ref for full control-panel/Desktop and native host coverage; record pending/skipped results honestly, stop owned processes and report immediately without waiting for CI.
 
 ## Workflow follow-up
 

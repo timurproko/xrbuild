@@ -2,109 +2,628 @@
 #include "prerequisite_runtime.h"
 #include "prerequisite_lifecycle.h"
 #include <iostream>
+#include <fstream>
 #include <thread>
 #include <tlhelp32.h>
 #include <userenv.h>
 #include <winioctl.h>
 using namespace prerequisite;
-namespace fs=std::filesystem;
-static void require(bool b,const char* what){if(!b)throw std::runtime_error(what);}
-static void junction(const fs::path& link,const fs::path& target) {
-  fs::create_directory(link);Handle h(CreateFileW(link.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr));require(bool(h),"junction handle");
-  auto display=fs::absolute(target).make_preferred().wstring(),sub=L"\\??\\"+display;
-  struct Buffer {DWORD tag;USHORT size,reserved,subOffset,subSize,printOffset,printSize;wchar_t paths[32768];} data{};
-  data.tag=IO_REPARSE_TAG_MOUNT_POINT;data.subSize=USHORT(sub.size()*2);data.printOffset=USHORT((sub.size()+1)*2);data.printSize=USHORT(display.size()*2);data.size=USHORT(8+(sub.size()+display.size()+2)*2);
-  memcpy(data.paths,sub.c_str(),(sub.size()+1)*2);memcpy(reinterpret_cast<char*>(data.paths)+data.printOffset,display.c_str(),(display.size()+1)*2);DWORD written=0;require(DeviceIoControl(h.value,FSCTL_SET_REPARSE_POINT,&data,data.size+8,nullptr,0,&written,nullptr)!=FALSE,"junction create");
+namespace fs = std::filesystem;
+static void require(bool b, const char* what) {
+  if (!b) throw std::runtime_error(what);
 }
-static Json declared(){return {
- {"version",1},{"id","surface-data"},{"store",{{"knownFolder","localAppData"},{"child","SurfaceData"},{"schema","surface-store"},{"version",1},{"compatibility","cpu-one"}}},
- {"texts",{{"title","Install prerequisites"},{"status","Choose a local archive. It stays on this computer."},{"fileLabel","Surface archive"},{"chooseLabel","Choose file..."}}},{"accept",{".zip"}},
- {"check",{{"version",1},{"program","fixture.exe"},{"cwd","."},{"args",Json::array({"normal",{{"capability","user-store"}}})}}},
- {"install",{{"version",1},{"program","fixture.exe"},{"cwd","."},{"args",Json::array({"normal",{{"capability","input-file"}},{{"capability","user-store"}},{{"capability","scratch"}}})}}},
- {"limits",{{"archiveBytes",268435456},{"memoryBytes",134217728},{"scratchBytes",805306368},{"storeBytes",134217728},{"checkMs",30000},{"installMs",120000}}}};}
-int wmain(int argc,wchar_t**argv){
- try{
-  if(argc==4 && std::wstring(argv[1])==L"--store") {
-    auto package=fs::path(argv[2])/L"package";auto b=readFile(package/L"fixture.exe",128*1024*1024);Json manifest{{"prerequisite",declared()},{"files",Json::array({{{"file","fixture.exe"},{"sha256",hash(b)}}})}};
-    Store store(package,manifest);store.testParent=fs::path(argv[2])/L"user";std::string stage=utf8(argv[3]);if(stage!="install")store.killPoint=[&](const char* label){if(stage==label)ExitProcess(0);};std::atomic<bool> no=false;return store.install(Bytes{1},no).at("state")=="available"?0:8;
+static void junction(const fs::path& link, const fs::path& target) {
+  fs::create_directory(link);
+  Handle h(CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                       FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+  require(bool(h), "junction handle");
+  auto display = fs::absolute(target).make_preferred().wstring(), sub = L"\\??\\" + display;
+  struct Buffer {
+    DWORD tag;
+    USHORT size, reserved, subOffset, subSize, printOffset, printSize;
+    wchar_t paths[32768];
+  } data{};
+  data.tag = IO_REPARSE_TAG_MOUNT_POINT;
+  data.subSize = USHORT(sub.size() * 2);
+  data.printOffset = USHORT((sub.size() + 1) * 2);
+  data.printSize = USHORT(display.size() * 2);
+  data.size = USHORT(8 + (sub.size() + display.size() + 2) * 2);
+  memcpy(data.paths, sub.c_str(), (sub.size() + 1) * 2);
+  memcpy(reinterpret_cast<char*>(data.paths) + data.printOffset, display.c_str(), (display.size() + 1) * 2);
+  DWORD written = 0;
+  require(DeviceIoControl(h.value, FSCTL_SET_REPARSE_POINT, &data, data.size + 8, nullptr, 0, &written,
+                          nullptr) != FALSE,
+          "junction create");
+}
+static Json declared() {
+  return {{"version", 1},
+          {"id", "surface-data"},
+          {"store",
+           {{"knownFolder", "localAppData"},
+            {"child", "SurfaceData"},
+            {"schema", "surface-store"},
+            {"version", 1},
+            {"compatibility", "cpu-one"}}},
+          {"texts",
+           {{"title", "Install prerequisites"},
+            {"status", "Choose a local archive. It stays on this computer."},
+            {"fileLabel", "Surface archive"},
+            {"chooseLabel", "Choose file..."}}},
+          {"accept", {".zip"}},
+          {"check",
+           {{"version", 1},
+            {"program", "fixture.exe"},
+            {"cwd", "."},
+            {"args", Json::array({"normal", {{"capability", "user-store"}}})}}},
+          {"install",
+           {{"version", 1},
+            {"program", "fixture.exe"},
+            {"cwd", "."},
+            {"args", Json::array({"normal",
+                                  {{"capability", "input-file"}},
+                                  {{"capability", "user-store"}},
+                                  {{"capability", "scratch"}}})}}},
+          {"limits",
+           {{"archiveBytes", 268435456},
+            {"memoryBytes", 134217728},
+            {"scratchBytes", 805306368},
+            {"storeBytes", 134217728},
+            {"checkMs", 30000},
+            {"installMs", 120000}}}};
+}
+int wmain(int argc, wchar_t** argv) {
+  try {
+    if (argc == 4 && std::wstring(argv[1]) == L"--store") {
+      auto package = fs::path(argv[2]) / L"package";
+      auto b = readFile(package / L"fixture.exe", 128 * 1024 * 1024);
+      Json manifest{{"prerequisite", declared()},
+                    {"files", Json::array({{{"file", "fixture.exe"}, {"sha256", hash(b)}}})}};
+      Store store(package, manifest);
+      store.testParent = fs::path(argv[2]) / L"user";
+      std::string stage = utf8(argv[3]);
+      if (stage != "install")
+        store.killPoint = [&](const char* label) {
+          if (stage == label) ExitProcess(0);
+        };
+      std::atomic<bool> no = false;
+      return store.install(Bytes{1}, no).at("state") == "available" ? 0 : 8;
+    }
+    if (argc == 3 && std::wstring(argv[1]) == L"--owner-death") {
+      Operation value;
+      value.packageRoot = fs::path(argv[2]) / L"package";
+      auto b = readFile(value.packageRoot / L"fixture.exe", 128 * 1024 * 1024);
+      value.packageInventory = Json::array({{{"file", "fixture.exe"}, {"sha256", hash(b)}}});
+      value.declaration = declared();
+      value.declaration["check"]["args"][0] = "hang";
+      value.scratch = fs::path(argv[2]) / L"dead";
+      std::thread killer([] {
+        Sleep(1500);
+        ExitProcess(0);
+      });
+      std::atomic<bool> no = false;
+      run(value, no);
+      killer.join();
+      return 8;
+    }
+    require(argc == 2, "supply a task-owned output folder");
+    fs::path parent = argv[1];
+    fs::create_directories(parent);
+    auto root = parent / wide(randomId().substr(0, 16));
+    fs::create_directory(root);
+    struct Cleanup {
+      fs::path p;
+      ~Cleanup() {
+        std::error_code e;
+        fs::remove_all(p, e);
+      }
+    } cleanup{root};
+    wchar_t executable[32768];
+    GetModuleFileNameW(nullptr, executable, 32768);
+    auto worker = fs::path(executable).parent_path() / L"prerequisite-fixture.exe";
+    fs::create_directory(root / L"package");
+    auto tool = readFile(worker, 128 * 1024 * 1024);
+    writeFile(root / L"package/fixture.exe", tool);
+    Operation op;
+    op.packageRoot = root / L"package";
+    op.declaration = declared();
+    op.packageInventory = Json::array({{{"file", "fixture.exe"}, {"sha256", hash(tool)}}});
+    std::atomic<bool> cancel = false;
+    auto perform = [&](Operation value) {
+      value.scratch = root / wide(randomId().substr(0, 16));
+      return run(value, cancel);
+    };
+    int count = 0;
+    auto rejects = [&](Operation value, const char* what) {
+      bool refused = false;
+      try {
+        perform(value);
+      } catch (const std::exception&) {
+        refused = true;
+      }
+      require(refused, what);
+      ++count;
+    };
+    auto invalid = op;
+    invalid.declaration["unknown"] = true;
+    rejects(invalid, "unknown declaration");
+    invalid = op;
+    invalid.declaration["check"]["program"] = "../fixture.exe";
+    rejects(invalid, "unsafe tool");
+    invalid = op;
+    invalid.packageInventory[0]["sha256"] = std::string(64, '0');
+    rejects(invalid, "changed tool");
+    invalid = op;
+    invalid.declaration["check"]["args"][0] = "path/to/tool";
+    rejects(invalid, "non-scalar literal");
+    invalid = op;
+    invalid.declaration["version"] = 2;
+    rejects(invalid, "unsupported version");
+    invalid = op;
+    invalid.declaration["texts"]["title"] = "C:/Users/author";
+    rejects(invalid, "author paths are not dialog text");
+    invalid = op;
+    invalid.declaration["texts"]["title"] = "   ";
+    rejects(invalid, "blank dialog text");
+    std::cout << "starting real restricted process checks" << std::endl;
+    auto missing = perform(op);
+    require(missing.terminal["state"] == "missing", "missing store");
+    ++count;
+    auto valid = op;
+    valid.store["surface.dat"] = Bytes{'s', 'u', 'r', 'f', 'a', 'c', 'e', '-', 'v', '1'};
+    require(perform(valid).terminal["state"] == "available", "valid snapshot");
+    ++count;
+    valid.store["surface.dat"][0] = 'x';
+    require(perform(valid).terminal["state"] == "invalid", "domain rejection");
+    ++count;
+    auto install = op;
+    install.install = true;
+    auto candidate = perform(install);
+    require(candidate.terminal["state"] == "candidate" && candidate.candidate.count("surface.dat"),
+            "candidate broker");
+    ++count;
+    for (auto mode : {"foreign", "eof", "duplicate", "flood", "memory", "oversized"}) {
+      auto test = op;
+      test.declaration["check"]["args"][0] = mode;
+      test.declaration["limits"]["checkMs"] = 3000;
+      rejects(test, mode);
+    }
+    for (auto mode : {"traversal", "replay", "disk", "collision", "ancestor"}) {
+      auto test = install;
+      test.declaration["install"]["args"][0] = mode;
+      test.declaration["limits"]["storeBytes"] = 32;
+      rejects(test, mode);
+    }
+    auto tooLarge = install;
+    tooLarge.declaration["limits"]["archiveBytes"] = 1;
+    tooLarge.input = Bytes{1, 2};
+    rejects(tooLarge, "oversized archive");
+    auto mitigated = op;
+    mitigated.declaration["check"]["args"][0] = "mitigations";
+    require(perform(mitigated).terminal["state"] == "failed",
+            "data-only worker cannot create Win32 GUI prompts");
+    ++count;
+    std::cout << "descendant probe" << std::endl;
+    auto spawn = op;
+    spawn.declaration["check"]["args"][0] = "descendant";
+    require(perform(spawn).terminal["state"] == "failed", "descendant denied");
+    ++count;
+    std::cout << "handle probe" << std::endl;
+    SECURITY_ATTRIBUTES inherited{sizeof(inherited), nullptr, TRUE};
+    Handle secret(CreateEventW(&inherited, TRUE, FALSE, nullptr));
+    auto handles = op;
+    handles.declaration["check"]["args"] =
+        Json::array({"handles",
+                     std::to_string(reinterpret_cast<uintptr_t>(secret.value)),
+                     {{"capability", "user-store"}}});
+    require(perform(handles).terminal["state"] == "failed", "unapproved handle denied");
+    ++count;
+    writeFile(root / L"private-sentinel", Bytes{1, 2, 3});
+    auto ambient = install;
+    ambient.declaration["install"]["args"][0] = "ambient";
+    const auto outside = utf8((root / L"private-sentinel").wstring());
+    ambient.input = Bytes(outside.begin(), outside.end());
+    require(perform(ambient).terminal["state"] == "failed", "ambient current-user file is not a capability");
+    fs::remove(root / L"private-sentinel");
+    ++count;
+    auto escaped = op;
+    escaped.declaration["check"]["args"][0] = "escape";
+    require(perform(escaped).terminal["state"] == "failed", "filesystem and registry containment");
+    ++count;
+    WSADATA sockets{};
+    require(!WSAStartup(MAKEWORD(2, 2), &sockets), "socket setup");
+    SOCKET server = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    require(!bind(server, reinterpret_cast<sockaddr*>(&address), sizeof(address)) && !listen(server, 1),
+            "listener");
+    int addressBytes = sizeof(address);
+    getsockname(server, reinterpret_cast<sockaddr*>(&address), &addressBytes);
+    auto network = op;
+    network.declaration["check"]["args"] =
+        Json::array({"network", std::to_string(ntohs(address.sin_port)), {{"capability", "user-store"}}});
+    auto networkResult = perform(network);
+    closesocket(server);
+    WSACleanup();
+    require(networkResult.terminal["state"] == "failed", "OS network denial");
+    ++count;
+    auto timeout = op;
+    timeout.declaration["check"]["args"][0] = "hang";
+    timeout.declaration["limits"]["checkMs"] = 100;
+    rejects(timeout, "wall deadline");
+    auto cancelled = op;
+    cancelled.declaration["check"]["args"][0] = "hang";
+    std::thread stopper([&] {
+      Sleep(100);
+      cancel = true;
+    });
+    rejects(cancelled, "cancellation");
+    stopper.join();
+    cancel = false;
+    require(std::distance(fs::directory_iterator(root), fs::directory_iterator()) == 1,
+            "owned operation scratch cleaned");
+    std::wstring deathCommand =
+        L"\"" + std::wstring(executable) + L"\" --owner-death \"" + root.wstring() + L"\"";
+    STARTUPINFOW start{};
+    start.cb = sizeof(start);
+    PROCESS_INFORMATION death{};
+    require(CreateProcessW(executable, deathCommand.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                           nullptr, nullptr, &start, &death) != FALSE,
+            "owner death launch");
+    Handle deadProcess(death.hProcess), deadThread(death.hThread);
+    require(WaitForSingleObject(deadProcess.value, 10000) == WAIT_OBJECT_0, "owner death bounded");
+    Sleep(200);
+    Handle processes(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    if (Process32FirstW(processes.value, &entry)) do {
+        if (std::wstring(entry.szExeFile) != L"fixture.exe") continue;
+        Handle child(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
+        wchar_t path[32768];
+        DWORD size = 32768;
+        if (child && QueryFullProcessImageNameW(child.value, 0, path, &size))
+          require(std::wstring(path).find((root / L"dead").make_preferred().wstring()) == std::wstring::npos,
+                  "job killed on owner death");
+      } while (Process32NextW(processes.value, &entry));
+    auto profile = readFile(root / L"dead/sandbox-profile", 128);
+    std::string profileName(profile.begin(), profile.end());
+    require(profileName.rfind("LocalOperation", 0) == 0 && profileName.size() == 46, "owned profile marker");
+    require(SUCCEEDED(DeleteAppContainerProfile(wide(profileName).c_str())), "dead profile cleanup");
+    fs::remove_all(root / L"dead");
+    ++count;
+    auto user = root / L"user";
+    fs::create_directory(user);
+    Json manifest{{"prerequisite", declared()}, {"files", op.packageInventory}};
+    Store store(op.packageRoot, manifest);
+    store.testParent = user;
+    require(store.check(cancel).at("state") == "missing", "native missing user store");
+    ++count;
+    require(store.install(Bytes{1}, cancel).at("state") == "available", "native store install");
+    ++count;
+    require(store.check(cancel).at("state") == "available", "second app reuse");
+    ++count;
+    auto live = user / L"SurfaceData";
+    auto good = readFile(live / L"surface.dat", 32);
+    fs::remove(live / L"surface.dat");
+    writeFile(live / L"surface.dat", Bytes{1});
+    require(store.check(cancel).at("state") == "invalid", "tampered store");
+    ++count;
+    auto child = [&](const std::wstring& stage) {
+      std::wstring command =
+          L"\"" + std::wstring(executable) + L"\" --store \"" + root.wstring() + L"\" " + stage;
+      STARTUPINFOW si{};
+      si.cb = sizeof(si);
+      PROCESS_INFORMATION pi{};
+      require(CreateProcessW(executable, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                             nullptr, &si, &pi) != FALSE,
+              "store child launch");
+      CloseHandle(pi.hThread);
+      return Handle(pi.hProcess);
+    };
+    for (const auto& stage : {L"before-candidate", L"candidate-written", L"before-complete", L"completed",
+                              L"before-retire-record", L"before-retire", L"retired", L"before-promote",
+                              L"promoted", L"before-owned-record", L"before-cleanup", L"cleaned"}) {
+      fs::remove(live / L"surface.dat");
+      writeFile(live / L"surface.dat", Bytes{1});
+      auto proc = child(stage);
+      require(WaitForSingleObject(proc.value, 20000) == WAIT_OBJECT_0, "crash point bounded");
+      auto state = store.check(cancel);
+      if (std::wstring(stage) != L"candidate-written" && std::wstring(stage) != L"before-candidate" &&
+          std::wstring(stage) != L"before-complete")
+        require(state.at("state") == "available",
+                "complete new generation recovered despite invalid retired data");
+      require(store.install(Bytes{1}, cancel).at("state") == "available", "fresh repair after crash");
+      ++count;
+    }
+    fs::remove(live / L"surface.dat");
+    writeFile(live / L"surface.dat", Bytes{1});
+    auto first = child(L"install"), second = child(L"install");
+    require(WaitForSingleObject(first.value, 20000) == WAIT_OBJECT_0 &&
+                WaitForSingleObject(second.value, 20000) == WAIT_OBJECT_0,
+            "concurrent installers bounded");
+    DWORD one = 1, two = 1;
+    GetExitCodeProcess(first.value, &one);
+    GetExitCodeProcess(second.value, &two);
+    require(one == 0 && two == 0 && store.check(cancel).at("state") == "available",
+            "concurrent apps serialize and recheck");
+    ++count;
+    // Exact snapshot, extra-file and hardlink rejection; unknown retired user
+    // entries are retained outside the live store rather than silently deleted.
+    fs::path transaction;
+    for (const auto& entry : fs::directory_iterator(user))
+      if (entry.path().filename().wstring().rfind(L".prerequisite-", 0) == 0) transaction = entry.path();
+    fs::rename(live, transaction / L"previous");
+    fs::create_directory(transaction / L"next");
+    writeFile(transaction / L"next/surface.dat", Bytes{1});
+    require(store.check(cancel).at("state") == "available", "valid previous restored when next incomplete");
+    ++count;
+    auto snapshot = capture(live, 128, cancel);
+    fs::remove(live / L"surface.dat");
+    writeFile(live / L"surface.dat", Bytes{1});
+    require(snapshot.at("surface.dat") == good, "snapshot remains immutable after replacement");
+    ++count;
+    writeFile(live / L"extra.dat", Bytes{2});
+    require(store.check(cancel).at("state") == "invalid", "exact extra-file rejection");
+    require(store.install(Bytes{1}, cancel).at("state") == "available",
+            "repair preserves unknown retired files");
+    bool retained = false;
+    for (const auto& entry : fs::directory_iterator(user))
+      if (entry.path().filename().wstring().rfind(L".prerequisite-", 0) == 0)
+        for (const auto& child : fs::directory_iterator(entry.path()))
+          if (child.path().filename().wstring().rfind(L"retained-", 0) == 0 &&
+              fs::exists(child.path() / L"extra.dat"))
+            retained = true;
+    require(retained, "unknown user file retained");
+    ++count;
+    require(
+        CreateHardLinkW((user / L"linked.dat").c_str(), (live / L"surface.dat").c_str(), nullptr) != FALSE,
+        "hardlink fixture");
+    require(store.check(cancel).at("state") == "invalid", "hardlink rejected");
+    fs::remove(user / L"linked.dat");
+    ++count;
+    auto incompatible = manifest;
+    incompatible["prerequisite"]["store"]["compatibility"] = "other-cpu";
+    Store other(op.packageRoot, incompatible);
+    other.testParent = user;
+    require(other.check(cancel).at("code") == "compatibility", "conflicting store claims refuse");
+    ++count;
+    auto alias = root / L"linked-user";
+    junction(alias, user);
+    Store linked(op.packageRoot, manifest);
+    linked.testParent = alias;
+    require(linked.check(cancel).at("state") == "failed", "reparse ancestor refused");
+    require(RemoveDirectoryW(alias.c_str()) != FALSE, "junction cleanup");
+    ++count;
+    Store absent(op.packageRoot, manifest);
+    absent.testParent = root / L"absent";
+    require(absent.check(cancel).at("state") == "failed", "no folder fallback");
+    ++count;
+    std::atomic<bool> stopHolder = false, stopWaiter = false;
+    auto slowManifest = manifest;
+    slowManifest["prerequisite"]["check"]["args"][0] = "hang";
+    Store slow(op.packageRoot, slowManifest);
+    slow.testParent = user;
+    std::thread holder([&] { slow.check(stopHolder); });
+    Sleep(500);
+    Json waited;
+    std::thread waiter([&] { waited = store.check(stopWaiter); });
+    Sleep(100);
+    stopWaiter = true;
+    waiter.join();
+    stopHolder = true;
+    holder.join();
+    require(waited.at("state") == "cancelled", "background lock wait cancellation");
+    ++count;
+    for (bool partial : {false, true}) {
+      auto fresh = root / (partial ? L"partial-claim" : L"empty-claim");
+      fs::create_directory(fresh);
+      const std::string childName = "surfacedata";
+      auto reserved =
+          fresh / wide(".prerequisite-" + hash(Bytes(childName.begin(), childName.end())).substr(0, 24));
+      fs::create_directory(reserved);
+      if (partial) writeFile(reserved / L"claim.json.pending", Bytes{'{'});
+      Store recovered(op.packageRoot, manifest);
+      recovered.testParent = fresh;
+      require(recovered.check(cancel).at("state") == "missing",
+              "initial claim creation/write crash recovers without manual deletion");
+      ++count;
+    }
+    writeFile(transaction / L"operation.json.pending", Bytes{'{'});
+    require(store.check(cancel).at("state") == "available",
+            "partial operation journal precedes any work creation");
+    ++count;
+    fs::remove(live / L"surface.dat");
+    writeFile(live / L"surface.dat", Bytes{1});
+    fs::create_directory(transaction / L"next");
+    writeFile(transaction / L"next/surface.dat", good);
+    writeFile(transaction / L"complete.json.pending", Bytes{'{'});
+    require(store.check(cancel).at("state") == "available",
+            "valid completed next recovers with interrupted metadata flush");
+    ++count;
+    auto abandoned = "work-" + randomId().substr(0, 16);
+    fs::create_directories(transaction / wide(abandoned) / L"tools");
+    writeFile(transaction / wide(abandoned) / L"tools/fixture.exe", Bytes{1});
+    writeFile(transaction / wide(abandoned) / L"sandbox-profile", Bytes{'L'});
+    auto journal = Json{{"version", 1}, {"work", abandoned}}.dump();
+    writeFile(transaction / L"operation.json", Bytes(journal.begin(), journal.end()));
+    require(store.check(cancel).at("state") == "available" && !fs::exists(transaction / wide(abandoned)),
+            "partial profile marker and owned scratch are recoverable");
+    ++count;
+    fs::create_directory(transaction / L"previous");
+    writeFile(user / L"sentinel.dat", Bytes{5});
+    require(CreateHardLinkW((transaction / L"previous/unsafe.dat").c_str(), (user / L"sentinel.dat").c_str(),
+                            nullptr) != FALSE,
+            "unsafe retired fixture");
+    fs::remove(live / L"surface.dat");
+    writeFile(live / L"surface.dat", Bytes{1});
+    fs::create_directory(transaction / L"next");
+    writeFile(transaction / L"next/surface.dat", good);
+    require(store.check(cancel).at("state") == "available" &&
+                std::ifstream(user / L"sentinel.dat", std::ios::binary).get() == 5,
+            "valid completed next is not blocked by unsafe retired data");
+    ++count;
+    auto emptyWork = "work-" + randomId().substr(0, 16);
+    fs::create_directory(transaction / wide(emptyWork));
+    auto emptyJournal = Json{{"version", 1}, {"work", emptyWork}}.dump();
+    writeFile(transaction / L"operation.json", Bytes(emptyJournal.begin(), emptyJournal.end()));
+    require(store.check(cancel).at("state") == "available" && !fs::exists(transaction / wide(emptyWork)),
+            "empty owned scratch creation crash recovers");
+    ++count;
+    auto pendingWork = "work-" + randomId().substr(0, 16);
+    fs::create_directory(transaction / wide(pendingWork));
+    auto pendingProfile = "LocalOperation" + randomId().substr(0, 32);
+    writeFile(transaction / wide(pendingWork) / L"sandbox-profile",
+              Bytes(pendingProfile.begin(), pendingProfile.end()));
+    auto pendingJournal = Json{{"version", 1}, {"work", pendingWork}}.dump();
+    writeFile(transaction / L"operation.json", Bytes(pendingJournal.begin(), pendingJournal.end()));
+    require(store.check(cancel).at("state") == "available",
+            "profile marker is durable before profile allocation");
+    ++count;
+    auto until = [&](auto condition) {
+      auto begin = GetTickCount64();
+      while (!condition() && GetTickCount64() - begin < 5000) Sleep(2);
+      require(condition(), "lifecycle state deadline");
+    };
+    std::atomic<bool> supplied = false;
+    std::atomic<int> checks = 0;
+    auto check = [&](const std::atomic<bool>& abort) {
+      ++checks;
+      for (int i = 0; i < 20 && !abort; ++i) Sleep(2);
+      return abort      ? Json{{"state", "cancelled"}}
+             : supplied ? Json{{"state", "available"}, {"files", inventory(Files{{"surface.dat", good}})}}
+                        : Json{{"state", "missing"}};
+    };
+    auto convert = [&](const Bytes&, const std::atomic<bool>& abort,
+                       const std::function<void(const Json&)>& progress) {
+      if (progress) progress({{"step", "converting"}, {"percent", 50}});
+      for (int i = 0; i < 100 && !abort; ++i) Sleep(2);
+      if (abort) return Json{{"state", "cancelled"}};
+      supplied = true;
+      return check(abort);
+    };
+    {
+      Lifecycle lifecycle(declared(), check, convert);
+      auto began = GetTickCount64();
+      lifecycle.start();
+      require(GetTickCount64() - began < 100, "startup is nonblocking");
+      int skeletonFrames = 0;
+      while (lifecycle.state().at("busy") == true) {
+        ++skeletonFrames;
+        Sleep(1);
+      }
+      require(skeletonFrames > 10 && lifecycle.takePrompt() && !lifecycle.takePrompt(),
+              "skeleton frames continue; prompt once");
+      ++count;
+      std::atomic<bool> meshRunning = true;
+      Json attachment;
+      std::thread preparing([&] { attachment = lifecycle.awaitSnapshot(meshRunning); });
+      std::atomic<bool> finished = false;
+      lifecycle.install(Bytes{1}, {}, [&](Json result) {
+        require(result.at("state") == "available", "visible completion");
+        finished = true;
+      });
+      until([&] { return !lifecycle.state().at("busy").get<bool>(); });
+      preparing.join();
+      require(!attachment.is_null() && attachment.contains("inventorySha256") && lifecycle.eligible(),
+              "fresh checked epoch attachment");
+      until([&] { return finished.load(); });
+      require(finished && checks >= 3, "fresh check after install and before attachment");
+      lifecycle.stop();
+      require(!lifecycle.eligible(), "stop retires attachment");
+      ++count;
+    }
+    {
+      Lifecycle reuse(declared(), check, convert);
+      reuse.start();
+      until([&] { return !reuse.state().at("busy").get<bool>(); });
+      require(reuse.eligible() && !reuse.takePrompt(), "valid compatible second launch never prompts");
+      reuse.stop();
+      ++count;
+    }
+    supplied = false;
+    {
+      Lifecycle cancelled(declared(), check, convert);
+      cancelled.start();
+      until([&] { return !cancelled.state().at("busy").get<bool>(); });
+      cancelled.takePrompt();
+      std::atomic<bool> done = false;
+      cancelled.install(Bytes{1}, {}, [&](Json result) {
+        require(result.at("state") == "cancelled", "Cancel stops conversion");
+        done = true;
+      });
+      Sleep(30);
+      cancelled.cancel();
+      until([&] { return done.load(); });
+      require(!cancelled.eligible() && !supplied && !cancelled.takePrompt(),
+              "cancelled launch skeleton-only");
+      cancelled.stop();
+      ++count;
+    }
+    {
+      Lifecycle hiddenJob(declared(), check, convert);
+      hiddenJob.start();
+      until([&] { return !hiddenJob.state().at("busy").get<bool>(); });
+      hiddenJob.takePrompt();
+      std::atomic<bool> done = false;
+      hiddenJob.install(Bytes{1}, {}, [&](Json result) {
+        require(result.at("state") == "available", "hidden bounded work completes");
+        done = true;
+      });
+      Sleep(30);
+      hiddenJob.hide();
+      until([&] { return done.load(); });
+      require(supplied && !hiddenJob.eligible(), "hide suppresses attachment without cancelling");
+      hiddenJob.stop();
+      ++count;
+    }
+    {
+      Lifecycle next(declared(), check, convert);
+      next.start();
+      until([&] { return !next.state().at("busy").get<bool>(); });
+      require(next.eligible() && !next.takePrompt(), "hidden completed store reused next start");
+      next.stop();
+      ++count;
+    }
+    supplied = true;
+    {
+      Lifecycle changed(declared(), check, convert);
+      changed.start();
+      until([&] { return !changed.state().at("busy").get<bool>(); });
+      supplied = false;
+      std::atomic<bool> mesh = true;
+      Json attestation;
+      std::thread preparing([&] { attestation = changed.awaitSnapshot(mesh); });
+      until([&] { return !changed.state().at("available").get<bool>(); });
+      require(changed.takePrompt(), "tampering before attachment requests setup");
+      std::atomic<bool> done = false;
+      changed.install(Bytes{1}, {}, [&](Json) { done = true; });
+      until([&] { return done.load(); });
+      preparing.join();
+      require(!attestation.is_null() && changed.eligible(),
+              "repaired current epoch can attach after fresh check");
+      changed.stop();
+      ++count;
+    }
+    supplied = false;
+    {
+      Lifecycle stopped(declared(), check, convert);
+      stopped.start();
+      stopped.stop();
+      require(!stopped.eligible() && !stopped.takePrompt(), "late check cannot revive stopped epoch");
+      ++count;
+    }
+    {
+      Lifecycle retry(declared(), check, convert);
+      retry.start();
+      until([&] { return !retry.state().at("busy").get<bool>(); });
+      require(retry.takePrompt(), "unprovisioned next launch asks again");
+      retry.stop();
+      ++count;
+    }
+    std::cout << "prerequisite native: " << count << " cases passed" << std::endl;
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << "prerequisite native failed: " << e.what() << std::endl;
+    return 1;
   }
-  if(argc==3 && std::wstring(argv[1])==L"--owner-death") {
-    Operation value;value.packageRoot=fs::path(argv[2])/L"package";auto b=readFile(value.packageRoot/L"fixture.exe",128*1024*1024);value.packageInventory=Json::array({{{"file","fixture.exe"},{"sha256",hash(b)}}});value.declaration=declared();value.declaration["check"]["args"][0]="hang";value.scratch=fs::path(argv[2])/L"dead";
-    std::thread killer([]{Sleep(1500);ExitProcess(0);});std::atomic<bool> no=false;run(value,no);killer.join();return 8;
-  }
-  require(argc==2,"supply a task-owned output folder");fs::path parent=argv[1];fs::create_directories(parent);auto root=parent/wide(randomId().substr(0,16));fs::create_directory(root);
-  struct Cleanup{fs::path p;~Cleanup(){std::error_code e;fs::remove_all(p,e);}}cleanup{root};
-  wchar_t executable[32768];GetModuleFileNameW(nullptr,executable,32768);auto worker=fs::path(executable).parent_path()/L"prerequisite-fixture.exe";
-  fs::create_directory(root/L"package");auto tool=readFile(worker,128*1024*1024);writeFile(root/L"package/fixture.exe",tool);
-  Operation op;op.packageRoot=root/L"package";op.declaration=declared();op.packageInventory=Json::array({{{"file","fixture.exe"},{"sha256",hash(tool)}}});std::atomic<bool> cancel=false;
-  auto perform=[&](Operation value){value.scratch=root/wide(randomId().substr(0,16));return run(value,cancel);};
-  int count=0;
-  auto rejects=[&](Operation value,const char* what){bool refused=false;try{perform(value);}catch(const std::exception&){refused=true;}require(refused,what);++count;};
-  auto invalid=op;invalid.declaration["unknown"]=true;rejects(invalid,"unknown declaration");
-  invalid=op;invalid.declaration["check"]["program"]="../fixture.exe";rejects(invalid,"unsafe tool");
-  invalid=op;invalid.packageInventory[0]["sha256"]=std::string(64,'0');rejects(invalid,"changed tool");
-  invalid=op;invalid.declaration["check"]["args"][0]="path/to/tool";rejects(invalid,"non-scalar literal");
-  invalid=op;invalid.declaration["version"]=2;rejects(invalid,"unsupported version");
-  std::cout<<"starting real restricted process checks"<<std::endl;
-  auto missing=perform(op);require(missing.terminal["state"]=="missing","missing store");++count;
-  auto valid=op;valid.store["surface.dat"]=Bytes{'s','u','r','f','a','c','e','-','v','1'};require(perform(valid).terminal["state"]=="available","valid snapshot");++count;
-  valid.store["surface.dat"][0]='x';require(perform(valid).terminal["state"]=="invalid","domain rejection");++count;
-  auto install=op;install.install=true;auto candidate=perform(install);require(candidate.terminal["state"]=="candidate"&&candidate.candidate.count("surface.dat"),"candidate broker");++count;
-  for(auto mode:{"foreign","eof","duplicate","flood","memory","oversized"}){auto test=op;test.declaration["check"]["args"][0]=mode;test.declaration["limits"]["checkMs"]=3000;rejects(test,mode);}
-  for(auto mode:{"traversal","replay","disk","collision","ancestor"}){auto test=install;test.declaration["install"]["args"][0]=mode;test.declaration["limits"]["storeBytes"]=32;rejects(test,mode);}
-  auto tooLarge=install;tooLarge.declaration["limits"]["archiveBytes"]=1;tooLarge.input=Bytes{1,2};rejects(tooLarge,"oversized archive");
-  std::cout<<"descendant probe"<<std::endl;auto spawn=op;spawn.declaration["check"]["args"][0]="descendant";require(perform(spawn).terminal["state"]=="failed","descendant denied");++count;
-  std::cout<<"handle probe"<<std::endl;SECURITY_ATTRIBUTES inherited{sizeof(inherited),nullptr,TRUE};Handle secret(CreateEventW(&inherited,TRUE,FALSE,nullptr));auto handles=op;handles.declaration["check"]["args"]=Json::array({"handles",std::to_string(reinterpret_cast<uintptr_t>(secret.value)),{{"capability","user-store"}}});require(perform(handles).terminal["state"]=="failed","unapproved handle denied");++count;
-  auto escaped=op;escaped.declaration["check"]["args"][0]="escape";require(perform(escaped).terminal["state"]=="failed","filesystem and registry containment");++count;
-  WSADATA sockets{};require(!WSAStartup(MAKEWORD(2,2),&sockets),"socket setup");SOCKET server=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);sockaddr_in address{};address.sin_family=AF_INET;address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);require(!bind(server,reinterpret_cast<sockaddr*>(&address),sizeof(address))&&!listen(server,1),"listener");int addressBytes=sizeof(address);getsockname(server,reinterpret_cast<sockaddr*>(&address),&addressBytes);
-  auto network=op;network.declaration["check"]["args"]=Json::array({"network",std::to_string(ntohs(address.sin_port)),{{"capability","user-store"}}});
-  auto networkResult=perform(network);closesocket(server);WSACleanup();require(networkResult.terminal["state"]=="failed","OS network denial");++count;
-  auto timeout=op;timeout.declaration["check"]["args"][0]="hang";timeout.declaration["limits"]["checkMs"]=100;rejects(timeout,"wall deadline");
-  auto cancelled=op;cancelled.declaration["check"]["args"][0]="hang";std::thread stopper([&]{Sleep(100);cancel=true;});rejects(cancelled,"cancellation");stopper.join();cancel=false;
-  require(std::distance(fs::directory_iterator(root),fs::directory_iterator())==1,"owned operation scratch cleaned");
-  std::wstring deathCommand=L"\""+std::wstring(executable)+L"\" --owner-death \""+root.wstring()+L"\"";STARTUPINFOW start{};start.cb=sizeof(start);PROCESS_INFORMATION death{};require(CreateProcessW(executable,deathCommand.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&start,&death)!=FALSE,"owner death launch");Handle deadProcess(death.hProcess),deadThread(death.hThread);require(WaitForSingleObject(deadProcess.value,10000)==WAIT_OBJECT_0,"owner death bounded");Sleep(200);
-  Handle processes(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));PROCESSENTRY32W entry{};entry.dwSize=sizeof(entry);
-  if(Process32FirstW(processes.value,&entry))do{if(std::wstring(entry.szExeFile)!=L"fixture.exe")continue;Handle child(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,entry.th32ProcessID));wchar_t path[32768];DWORD size=32768;if(child&&QueryFullProcessImageNameW(child.value,0,path,&size))require(std::wstring(path).find((root/L"dead").make_preferred().wstring())==std::wstring::npos,"job killed on owner death");}while(Process32NextW(processes.value,&entry));
-  auto profile=readFile(root/L"dead/sandbox-profile",128);std::string profileName(profile.begin(),profile.end());require(profileName.rfind("LocalOperation",0)==0&&profileName.size()==46,"owned profile marker");require(SUCCEEDED(DeleteAppContainerProfile(wide(profileName).c_str())),"dead profile cleanup");fs::remove_all(root/L"dead");++count;
-  auto user=root/L"user";fs::create_directory(user);Json manifest{{"prerequisite",declared()},{"files",op.packageInventory}};Store store(op.packageRoot,manifest);store.testParent=user;
-  require(store.check(cancel).at("state")=="missing","native missing user store");++count;
-  require(store.install(Bytes{1},cancel).at("state")=="available","native store install");++count;
-  require(store.check(cancel).at("state")=="available","second app reuse");++count;
-  auto live=user/L"SurfaceData";auto good=readFile(live/L"surface.dat",32);fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});require(store.check(cancel).at("state")=="invalid","tampered store");++count;
-  auto child=[&](const std::wstring& stage){std::wstring command=L"\""+std::wstring(executable)+L"\" --store \""+root.wstring()+L"\" "+stage;STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};require(CreateProcessW(executable,command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi)!=FALSE,"store child launch");CloseHandle(pi.hThread);return Handle(pi.hProcess);};
-  for(const auto& stage:{L"before-candidate",L"candidate-written",L"before-complete",L"completed",L"before-retire-record",L"before-retire",L"retired",L"before-promote",L"promoted",L"before-owned-record",L"before-cleanup",L"cleaned"}) {
-    fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});auto proc=child(stage);require(WaitForSingleObject(proc.value,20000)==WAIT_OBJECT_0,"crash point bounded");auto state=store.check(cancel);if(std::wstring(stage)!=L"candidate-written"&&std::wstring(stage)!=L"before-candidate"&&std::wstring(stage)!=L"before-complete")require(state.at("state")=="available","complete new generation recovered despite invalid retired data");require(store.install(Bytes{1},cancel).at("state")=="available","fresh repair after crash");++count;
-  }
-  fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});auto first=child(L"install"),second=child(L"install");require(WaitForSingleObject(first.value,20000)==WAIT_OBJECT_0&&WaitForSingleObject(second.value,20000)==WAIT_OBJECT_0,"concurrent installers bounded");DWORD one=1,two=1;GetExitCodeProcess(first.value,&one);GetExitCodeProcess(second.value,&two);require(one==0&&two==0&&store.check(cancel).at("state")=="available","concurrent apps serialize and recheck");++count;
-  // Exact snapshot, extra-file and hardlink rejection; unknown retired user
-  // entries are retained outside the live store rather than silently deleted.
-  fs::path transaction;for(const auto& entry:fs::directory_iterator(user))if(entry.path().filename().wstring().rfind(L".prerequisite-",0)==0)transaction=entry.path();
-  fs::rename(live,transaction/L"previous");fs::create_directory(transaction/L"next");writeFile(transaction/L"next/surface.dat",Bytes{1});require(store.check(cancel).at("state")=="available","valid previous restored when next incomplete");++count;
-  auto snapshot=capture(live,128,cancel);fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});require(snapshot.at("surface.dat")==good,"snapshot remains immutable after replacement");++count;
-  writeFile(live/L"extra.dat",Bytes{2});require(store.check(cancel).at("state")=="invalid","exact extra-file rejection");require(store.install(Bytes{1},cancel).at("state")=="available","repair preserves unknown retired files");
-  bool retained=false;for(const auto& entry:fs::directory_iterator(user))if(entry.path().filename().wstring().rfind(L".prerequisite-",0)==0)retained=fs::exists(entry.path()/L"retained/extra.dat");require(retained,"unknown user file retained");++count;
-  require(CreateHardLinkW((user/L"linked.dat").c_str(),(live/L"surface.dat").c_str(),nullptr)!=FALSE,"hardlink fixture");require(store.check(cancel).at("state")=="invalid","hardlink rejected");fs::remove(user/L"linked.dat");++count;
-  auto incompatible=manifest;incompatible["prerequisite"]["store"]["compatibility"]="other-cpu";Store other(op.packageRoot,incompatible);other.testParent=user;require(other.check(cancel).at("code")=="compatibility","conflicting store claims refuse");++count;
-  auto alias=root/L"linked-user";junction(alias,user);Store linked(op.packageRoot,manifest);linked.testParent=alias;require(linked.check(cancel).at("state")=="failed","reparse ancestor refused");require(RemoveDirectoryW(alias.c_str())!=FALSE,"junction cleanup");++count;
-  Store absent(op.packageRoot,manifest);absent.testParent=root/L"absent";require(absent.check(cancel).at("state")=="failed","no folder fallback");++count;
-  std::atomic<bool> stopHolder=false,stopWaiter=false;auto slowManifest=manifest;slowManifest["prerequisite"]["check"]["args"][0]="hang";Store slow(op.packageRoot,slowManifest);slow.testParent=user;
-  std::thread holder([&]{slow.check(stopHolder);});Sleep(500);Json waited;std::thread waiter([&]{waited=store.check(stopWaiter);});Sleep(100);stopWaiter=true;waiter.join();stopHolder=true;holder.join();require(waited.at("state")=="cancelled","background lock wait cancellation");++count;
-  auto until=[&](auto condition){auto begin=GetTickCount64();while(!condition()&&GetTickCount64()-begin<5000)Sleep(2);require(condition(),"lifecycle state deadline");};
-  std::atomic<bool> supplied=false;std::atomic<int> checks=0;
-  auto check=[&](const std::atomic<bool>& abort){++checks;for(int i=0;i<20&&!abort;++i)Sleep(2);return abort?Json{{"state","cancelled"}}:supplied?Json{{"state","available"},{"files",inventory(Files{{"surface.dat",good}})}}:Json{{"state","missing"}};};
-  auto convert=[&](const Bytes&,const std::atomic<bool>& abort,const std::function<void(const Json&)>& progress){if(progress)progress({{"step","converting"},{"percent",50}});for(int i=0;i<100&&!abort;++i)Sleep(2);if(abort)return Json{{"state","cancelled"}};supplied=true;return check(abort);};
-  {Lifecycle lifecycle(declared(),check,convert);auto began=GetTickCount64();lifecycle.start();require(GetTickCount64()-began<100,"startup is nonblocking");int skeletonFrames=0;while(lifecycle.state().at("busy")==true){++skeletonFrames;Sleep(1);}require(skeletonFrames>10&&lifecycle.takePrompt()&&!lifecycle.takePrompt(),"skeleton frames continue; prompt once");++count;
-    std::atomic<bool> meshRunning=true;Json attachment;std::thread preparing([&]{attachment=lifecycle.awaitSnapshot(meshRunning);});std::atomic<bool> finished=false;lifecycle.install(Bytes{1},{},[&](Json result){require(result.at("state")=="available","visible completion");finished=true;});until([&]{return !lifecycle.state().at("busy").get<bool>();});preparing.join();require(!attachment.is_null()&&attachment.contains("inventorySha256")&&lifecycle.eligible(),"fresh checked epoch attachment");until([&]{return finished.load();});require(finished&&checks>=3,"fresh check after install and before attachment");lifecycle.stop();require(!lifecycle.eligible(),"stop retires attachment");++count;}
-  {Lifecycle reuse(declared(),check,convert);reuse.start();until([&]{return !reuse.state().at("busy").get<bool>();});require(reuse.eligible()&&!reuse.takePrompt(),"valid compatible second launch never prompts");reuse.stop();++count;}
-  supplied=false;
-  {Lifecycle cancelled(declared(),check,convert);cancelled.start();until([&]{return !cancelled.state().at("busy").get<bool>();});cancelled.takePrompt();std::atomic<bool> done=false;cancelled.install(Bytes{1},{},[&](Json result){require(result.at("state")=="cancelled","Cancel stops conversion");done=true;});Sleep(30);cancelled.cancel();until([&]{return done.load();});require(!cancelled.eligible()&&!supplied&&!cancelled.takePrompt(),"cancelled launch skeleton-only");cancelled.stop();++count;}
-  {Lifecycle hiddenJob(declared(),check,convert);hiddenJob.start();until([&]{return !hiddenJob.state().at("busy").get<bool>();});hiddenJob.takePrompt();std::atomic<bool> done=false;hiddenJob.install(Bytes{1},{},[&](Json result){require(result.at("state")=="available","hidden bounded work completes");done=true;});Sleep(30);hiddenJob.hide();until([&]{return done.load();});require(supplied&&!hiddenJob.eligible(),"hide suppresses attachment without cancelling");hiddenJob.stop();++count;}
-  {Lifecycle next(declared(),check,convert);next.start();until([&]{return !next.state().at("busy").get<bool>();});require(next.eligible()&&!next.takePrompt(),"hidden completed store reused next start");next.stop();++count;}
-  supplied=true;
-  {Lifecycle changed(declared(),check,convert);changed.start();until([&]{return !changed.state().at("busy").get<bool>();});supplied=false;std::atomic<bool> mesh=true;Json attestation;std::thread preparing([&]{attestation=changed.awaitSnapshot(mesh);});until([&]{return !changed.state().at("available").get<bool>();});require(changed.takePrompt(),"tampering before attachment requests setup");std::atomic<bool> done=false;changed.install(Bytes{1},{},[&](Json){done=true;});until([&]{return done.load();});preparing.join();require(!attestation.is_null()&&changed.eligible(),"repaired current epoch can attach after fresh check");changed.stop();++count;}
-  supplied=false;
-  {Lifecycle stopped(declared(),check,convert);stopped.start();stopped.stop();require(!stopped.eligible()&&!stopped.takePrompt(),"late check cannot revive stopped epoch");++count;}
-  {Lifecycle retry(declared(),check,convert);retry.start();until([&]{return !retry.state().at("busy").get<bool>();});require(retry.takePrompt(),"unprovisioned next launch asks again");retry.stop();++count;}
-  std::cout<<"prerequisite native: "<<count<<" cases passed"<<std::endl;return 0;
- }catch(const std::exception&e){std::cerr<<"prerequisite native failed: "<<e.what()<<std::endl;return 1;}
 }
