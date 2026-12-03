@@ -175,6 +175,8 @@ test('snapshot Update is refused before plugin services/Git; another panel remai
   own.panel.synchronizePluginServices = async () => { throw Error('Must not reach services'); };
   const response = await fetch(own.url + 'api/update', { method: 'POST', headers: { origin: new URL(own.url).origin, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(response.status, 409); assert.match(await response.text(), /disabled.*--refresh/);
+  // Nothing offers Update in a snapshot: availability reads as none, without asking Git or plugin services.
+  assert.deepEqual(await (await fetch(own.url + 'api/update/available')).json(), { available: false, devSnapshot: true });
   assert.equal((await fetch(other.url + 'api/ping')).status, 200);
   assert.equal(own.panel.jobs.active().length, 0);
   const child = spawn(process.execPath, [path.join(REPO, 'tools/dev-panel/dev-panel.mjs'), `--from=${f.source}`, `--workspace=${f.root}`, '--refresh'],
