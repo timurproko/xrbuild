@@ -2,9 +2,9 @@
 
 ## 1. Plugins declare target-machine text settings through existing Settings metadata
 
-- [ ] 1.1 Add and validate optional boolean `targetMachinePath` on text runtime settings only; declaration tests cover true, false, omission, invalid types and forbidden panel/service/non-text uses.
-- [ ] 1.2 Preserve the annotation in checked metadata and existing generic Settings without UI or preset edits; metadata/default/settings regressions demonstrate unchanged existing values and renderer contracts.
-- [ ] 1.3 Document the generic declaration and its Settings-only ownership in public plugin documentation, including the neutral calibrationPath example and no automatic target-file provisioning.
+- [x] 1.1 Add and validate optional boolean `targetMachinePath` on text runtime settings only; declaration tests cover true, false, omission, invalid types and forbidden panel/service/non-text uses.
+- [x] 1.2 Preserve the annotation in checked metadata and existing generic Settings without UI or preset edits; metadata/default/settings regressions demonstrate unchanged existing values and renderer contracts.
+- [x] 1.3 Document the generic declaration and its Settings-only ownership in public plugin documentation, including the neutral calibrationPath example and no automatic target-file provisioning.
 
 ## 2. Packages preserve only declared target paths with author-root protection and explicit build reporting
 
