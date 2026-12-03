@@ -6,6 +6,7 @@ import { reviewFixture } from './vendor-review.fixture.ts';
 import { generateVendorPathReviews } from '../src/vendor-path-review-generator.ts';
 import { createVendorReviewContext, checkedVendorReviewContext } from '../src/vendor-path-reviews.ts';
 import { verifyDelivery } from '../src/delivery-gates.ts';
+import { digest } from '../src/package-content.ts';
 
 async function fixture(t: TestContext, id = 'supplier.1.2.3') {
   const f = await reviewFixture(t, 'R:/publisher/build/source.cpp\0');
@@ -86,6 +87,16 @@ test('explicit file mapping and another dependency cannot borrow matching bytes'
   await f.write('owner/deps.json', [f.dep, { id: 'other', kind: 'file', dest: 'other/library.dll' }]);
   await f.write('owner/deps.lock.json', { 'supplier/library.dll': f.hash, 'other/library.dll': f.hash });
   await assert.rejects(f.read(), /Unused|non-dependency/);
+});
+
+test('file-kind generation cannot bless author identity, credentials, keys, branding or sensitive names', async t => {
+  const f = await fixture(t);
+  for (const text of [`${f.root.replaceAll('\\', '/')}/author/private.cpp`, `opaque[]${path.basename(f.root)}!?opaque`, 'password=actual-secret-value', '-----BEGIN PRIVATE KEY-----', 'XRBuild tooling']) {
+    await fs.writeFile(f.source, `R:/publisher/build/source.cpp\0${text}\0`);
+    await f.write('owner/deps.lock.json', { 'supplier/library.dll': await digest(f.source) });
+    await assert.rejects(f.generate(), /Protected finding/);
+  }
+  for (const name of ['private.key', '.hidden.dll', 'keys/library.dll']) await assert.rejects(f.generate([{ ...f.input, path: name }]), /sensitive|forbidden/);
 });
 
 test('one supplier pin can issue separate exact review records for multiple destinations', async t => {
