@@ -1,5 +1,5 @@
 // Prerequisite install for a post-processing plugin: show its plan, take explicit consent, run it as a panel job.
-import { iconSvg } from './design-system.js';
+import { iconSvg, setProgressTitle } from './design-system.js';
 import { installJobLogCopy } from './job-log.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -69,7 +69,9 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
     installJobLogCopy(dialog.querySelector('[data-setup-copy]'), async () => output.textContent);
     new MutationObserver(() => { message.title = message.textContent; }).observe(message, { childList: true, characterData: true, subtree: true });
     // Same template as Rebuild: a gear while reviewing, then spinner, check or error in the same place.
-    const state = value => { status.dataset.state = value; };
+    // Progress shows after the title, (42%) or how long the current step has run (0:03); the description names the step.
+    const heading = dialog.querySelector('#hands-mesh-setup-title'), progress = value => setProgressTitle(heading, 'Install prerequisites', value);
+    const state = value => { status.dataset.state = value; if (value !== 'running') progress(null); };
     const finish = () => { if (running) return; if (dialog.open) dialog.close(); dialog.remove(); resolve(done); };
     // While installing, Cancel stops the install (its downloads are kept); afterwards it closes the dialog.
     let cancelling = false;
@@ -111,7 +113,7 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
       message.textContent = `Installing ${label}…`; output.textContent = 'Starting…';
       try {
         const chosen = plan.input ? fileInput.files[0] : null;
-        const input = chosen ? await upload(owner, chosen, percent => { message.textContent = `Installing ${label} · copy ${percent}%`; }) : undefined;
+        const input = chosen ? await upload(owner, chosen, percent => { message.textContent = `Installing ${label}: copy…`; progress({ percent: Number(percent) }); }) : undefined;
         let job = await post('/api/hands/postprocessing/setup', { owner, consent: plan.consent, ...(input ? { input } : {}) });
         while (job.state === 'running' || job.state === 'queued') {
           await new Promise(r => setTimeout(r, 500));
@@ -124,7 +126,10 @@ export function openMeshSetup({ owner, label, document: doc = globalThis.documen
           if (last !== stepLine) { stepLine = last; stepStarted = Date.now(); }
           const percent = /\((\d+)%\)/.exec(last)?.[1], step = /^([a-z-]+)(?::|…)/i.exec(last)?.[1];
           const seconds = Math.floor((Date.now() - stepStarted) / 1000), elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-          if (!cancelling) message.textContent = step ? `Installing ${label} · ${step} ${percent ? `${percent}%` : elapsed}` : `Installing ${label}…`;
+          if (!cancelling) {
+            message.textContent = step ? `Installing ${label}: ${step}…` : `Installing ${label}…`;
+            progress(percent ? { percent: Number(percent) } : step ? { text: elapsed } : null);
+          }
         }
         done = job.state === 'done';
         if (cancelling && !done) {

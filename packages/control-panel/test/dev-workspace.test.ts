@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
-import { devPluginStamp, devSnapshotEnv, lockDevSnapshot, prepareDevSnapshot } from '../src/dev-workspace.ts';
+import { containingGitCheckout, defaultDevSnapshotRoot, devPluginStamp, devSnapshotEnv, lockDevSnapshot, prepareDevSnapshot } from '../src/dev-workspace.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT, resolveMeshRuntime } from '../src/hand-mesh-runtime.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { MESH_CAPABILITIES } from '../../sdk/src/hand-mesh-protocol.ts';
@@ -222,4 +223,19 @@ test('pnpm metadata and inherited cache overrides cannot target the live workspa
   assert.equal(env.NPM_CONFIG_STORE_DIR, undefined); assert.equal(env.NPM_CONFIG_VIRTUAL_STORE_DIR, undefined);
   assert.equal(env.npm_config_store_dir, path.join(snapshot.home, '.pnpm-store'));
   assert.equal(env.COREPACK_HOME, path.join(snapshot.home, '.cache/corepack'));
+});
+
+test('the default development snapshot lives outside Git, one per checkout', async (t: TestContext) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-dev-home-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const first = defaultDevSnapshotRoot(path.join(home, 'a', 'xrbuild'), home), second = defaultDevSnapshotRoot(path.join(home, 'b', 'xrbuild'), home);
+  assert.equal(path.dirname(first), path.join(home, '.xrbuild-dev'));
+  assert.match(path.basename(first), /^xrbuild-[0-9a-f]{8}$/);
+  assert.notEqual(first, second, 'checkouts with the same folder name get separate snapshots');
+  assert.equal(defaultDevSnapshotRoot(path.join(home, 'a', 'xrbuild'), home), first, 'the same checkout reuses its snapshot');
+  const checkout = path.join(home, 'repo');
+  await fs.mkdir(path.join(checkout, '.artifacts', 'dev-panel'), { recursive: true });
+  await fs.writeFile(path.join(checkout, '.git'), 'gitdir: elsewhere\n');
+  assert.equal(await containingGitCheckout(path.join(checkout, '.artifacts', 'dev-panel')), checkout, 'a linked worktree counts as Git');
+  assert.equal(await containingGitCheckout(path.join(home, '.xrbuild-dev')), null);
 });

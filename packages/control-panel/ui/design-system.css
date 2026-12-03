@@ -231,7 +231,9 @@ label, .xrb-field-label { display: grid; align-content: start; gap: var(--xrb-sp
 .toggle input { width: auto; margin: 0; accent-color: var(--accent); }
 /* A checkbox is a small field: the dropdown's fill with a faint outline (it stays visible on field-coloured rows) and,
    on hover (its own or its label's), the dropdown's hover border. A pill outlines as a whole, not its box. */
-input[type="checkbox"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-2); display: grid; place-content: center; cursor: inherit; }
+/* Unchecked boxes take a muted-text outline rather than the faint card line, so an empty box still reads as a box. */
+:root { --xrb-check-idle-line: color-mix(in srgb, var(--muted) 45%, transparent); }
+input[type="checkbox"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: 4px; border: 1.5px solid var(--xrb-check-idle-line); background: var(--surface-2); display: grid; place-content: center; cursor: inherit; }
 :not(.xrb-switch, .xrb-toggle-pill) > input[type="checkbox"]:hover:not(:disabled):not(:checked), label:not(.xrb-switch, .xrb-toggle-pill):hover > input[type="checkbox"]:not(:disabled):not(:checked) { border-color: var(--field-hover-line); }
 input[type="checkbox"]::before { content: ""; width: var(--xrb-check-width); height: var(--xrb-check-height); border: solid var(--on-accent); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translateY(var(--xrb-check-shift-y)) rotate(-45deg); opacity: 0; }
 input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
@@ -396,6 +398,8 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .menu [role="group"] { display: flex; }
 .menu [role="group"]:not(.xrb-swatch-group) { flex-direction: column; }
 .menu hr { flex: none; width: 100%; height: 1px; border: 0; background: var(--line); margin: 5px 0; }
+/* A group title inside a dropdown list (data-groups): the same small caps as the Display box headings. */
+.dropdown-list .xrb-option-group { padding: 6px 12px 2px; font-size: .66rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); cursor: default; }
 .menu [aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
 .menu button:not(.xrb-swatch):hover:not(:disabled), .menu button:not(.xrb-swatch):focus-visible, .menu a[role="menuitem"]:hover, .menu a[role="menuitem"]:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
 .menu button.danger-item { color: var(--err); }
@@ -415,7 +419,10 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; right: 34px; margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
 @keyframes xrb-spin { to { transform: rotate(360deg); } }
 /* An icon button whose action is running (Refresh while checking) spins its icon. */
-.xrb-icon-button[aria-busy="true"] svg { animation: xrb-spin .9s linear infinite; }
+/* Spinning is its own state, apart from busy (aria-busy, for assistive technology) and disabled: an icon button sets
+   data-spin only when its glyph should turn, as a refresh does while it checks. */
+.xrb-icon-button[data-spin] svg { animation: xrb-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .xrb-icon-button[data-spin] svg { animation: none; } }
 /* A setup dialog's corner action sits in the top corner like the Hands dialog's close X, not centred on the title block. */
 .xrb-dialog .xrb-progress-status > .xrb-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
 /* Several corner actions (Refresh, then the close X) sit together in that same top corner. */
@@ -734,7 +741,8 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-rebuild-dialog .ask-buttons.is-building button[data-xrb-rebuild-cancel], .xrb-progress-dialog .ask-buttons.is-building button#job-progress-cancel { visibility: visible; pointer-events: auto; }
 .xrb-progress-dialog .ask-buttons .toggle { margin: 0; }
 /* Toasts (ui/toast.js): bottom-right notices with a tone dot, a title, a quieter line and optional actions. */
-.xrb-toasts { position: fixed; inset: auto 16px 16px auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; z-index: 1001; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+/* Toasts stand just above the status bar (its reserve is 0 on pages without one). */
+.xrb-toasts { position: fixed; inset: auto 16px calc(var(--xrb-bottom-reserve, 0px) + 12px) auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; z-index: 1001; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 .xrb-toast { pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; width: min(360px, calc(100vw - 32px)); padding: 12px 10px 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); animation: xrb-toast-in .18s ease-out; }
 .xrb-toast[data-leaving] { opacity: 0; transform: translateY(6px); transition: opacity .18s, transform .18s; }
 .xrb-toast-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--accent); }
@@ -858,3 +866,13 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 /* A collapse chevron (down while expanded): the Settings card's and the console's Hide share it. */
 .card-chevron::after { content: ""; display: block; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
 @media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
+/* Progress after a dialog title: (42%) or (4/6). The description never repeats it. */
+.xrb-title-progress { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Fullscreen display menu: one item per display, its size muted under the name, the chosen one ticked on the right like a dropdown option. */
+.menu.xrb-fullscreen-screens { width: max-content; max-width: calc(100vw - 16px); }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"]) { display: flex; align-items: center; gap: 10px; padding-right: 8px; font-size: .9rem; font-weight: 500; white-space: nowrap; }
+.xrb-fullscreen-screens .xrb-screen-text { display: flex; flex-direction: column; gap: 2px; margin-right: 10px; }
+.xrb-fullscreen-screens .xrb-screen-size { font-size: .8rem; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])::after { content: ""; flex: none; width: 7px; height: 4px; margin-left: auto; padding-left: 0; border: solid transparent; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"] { color: var(--accent); }
+.xrb-fullscreen-screens :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]::after { border-color: currentColor; }

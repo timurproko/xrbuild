@@ -69,7 +69,7 @@ export function openPackageSetupChecklist({label, status, refresh, install, refr
       build.disabled = checking || latest?.state !== 'ready';
       refreshButton.disabled = checking;
       const label = checking ? 'Checking...' : 'Refresh';
-      refreshButton.setAttribute('aria-label', label); refreshButton.dataset.tooltip = label; refreshButton.setAttribute('aria-busy', String(checking));
+      refreshButton.setAttribute('aria-label', label); refreshButton.dataset.tooltip = label; refreshButton.setAttribute('aria-busy', String(checking)); refreshButton.toggleAttribute('data-spin', checking);
     };
     const finish = value => { if (ended) return; ended = true; clearTimeout(retry); if (dialog.open) dialog.close(); dialog.remove(); resolve(value); };
     dialog.querySelector('[data-package-close]').addEventListener('click', () => finish(false));

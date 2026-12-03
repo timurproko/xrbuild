@@ -24,11 +24,11 @@ test('rebuild presentation has stable running, success and failure states',()=>{
 test('update presentation follows its steps and reports Git refusals and the result',()=>{
   assert.deepEqual(UPDATE_STEPS.map(step=>step.title),['Check','Fetch','LFS','Pull','Dependencies','Rebuild']);
   const start=rebuildPresentation({kind:'update',state:'running',lines:[]});
-  assert.equal(start.title,'Updating');assert.equal(start.step,'check');assert.equal(start.message,'Check core and workspace… (1/6)');
+  assert.equal(start.title,'Updating');assert.equal(start.step,'check');assert.equal(start.message,'Check core and workspace…');assert.deepEqual(start.progress,{at:1,total:6});
   const lfs=rebuildPresentation({id:7,kind:'update',state:'running',lines:['step check','step fetch','step lfs','Downloading LFS objects: 40% (2/5)']});
-  assert.equal(lfs.step,'lfs');assert.equal(lfs.message,'Download LFS files… (3/6)');assert.match(lfs.output,/40% \(2\/5\)/);
+  assert.equal(lfs.step,'lfs');assert.equal(lfs.message,'Download LFS files…');assert.deepEqual(lfs.progress,{at:3,total:6});assert.match(lfs.output,/40% \(2\/5\)/);
   const plugin=rebuildPresentation({id:7,kind:'update',state:'running',lines:['step rebuild','plugin tracker']});
-  assert.equal(plugin.message,'Rebuild tracker… (6/6)');
+  assert.equal(plugin.message,'Rebuild tracker…');assert.deepEqual(plugin.progress,{at:6,total:6});
   const refused=rebuildPresentation({id:7,kind:'update',state:'failed',error:'Pull: Incoming source changes would overwrite local work in a.txt; preserve or reconcile that file and retry Update.',lines:['step check','step fetch','step lfs','step pull','error: Your local changes would be overwritten']});
   assert.equal(refused.title,'Update needs attention');assert.equal(refused.step,'pull');assert.match(refused.message,/a\.txt; preserve or reconcile/);assert.match(refused.output,/would be overwritten/);assert.equal(refused.succeeded,false);
   const recovery=rebuildPresentation({kind:'update',state:'failed',result:{repositories:[{role:'core',state:'failed'}]},lines:['failed']});
@@ -126,4 +126,14 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'done',result:{}}),false,'no restart when none is needed');
   assert.equal(rebuildRestartsAfter({kind:'host-rebuild',state:'failed',result:{restart:true}},{panelOutdated:true}),false,'failures never restart');
   assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ Never force/);
+});
+
+test('progress shows after a dialog title in brackets, never in its description', async () => {
+  const { progressLabel } = await import('../ui/design-system.js');
+  assert.equal(progressLabel({ at: 4, total: 6 }), '(4/6)');
+  assert.equal(progressLabel({ percent: 41.6 }), '(42%)');
+  assert.equal(progressLabel({ text: '0:03' }), '(0:03)');
+  assert.equal(progressLabel(null), '');
+  const done = rebuildPresentation({ id: 8, kind: 'update', state: 'done', lines: ['step check'], result: { summary: 'Updated' } });
+  assert.equal(done.progress, null);
 });

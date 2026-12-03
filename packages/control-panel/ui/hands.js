@@ -2,7 +2,7 @@ import { pageLoading } from './page-loading.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
-import { openColorPopover, closeColorPopover, installNumberSteppers } from './design-system.js';
+import { openColorPopover, closeColorPopover, installNumberSteppers, refreshDropdown } from './design-system.js';
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandsPostprocessing } from './hands-postprocessing.js';
@@ -248,6 +248,17 @@ function mountViewPreferences() {
     installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
   }
+  // The corrective skeleton's colour is a viewer preference (this browser only): it tells the corrected skeleton apart
+  // from the provider's own, which keeps the preset's colours. Apps draw only the corrected skeleton, in preset colours.
+  const correctiveSwatch = $('hands-correction-color');
+  if (correctiveSwatch) {
+    let correctiveColor = stored('xrb.hands.correctiveColor') || '#facc15';
+    const applyCorrective = () => { correctiveSwatch.style.backgroundColor = correctiveColor; view?.setCorrectiveColor?.(correctiveColor); };
+    correctiveSwatch.addEventListener('click', () => openColorPopover(correctiveSwatch, { value: correctiveColor,
+      onInput: color => { correctiveColor = color; applyCorrective(); },
+      onClose: color => { correctiveColor = color; try { localStorage.setItem('xrb.hands.correctiveColor', color); } catch { /* Storage may be blocked. */ } applyCorrective(); } }));
+    applyCorrective();
+  }
   swatch.addEventListener('click', () => {
     const owner = snapshot?.presetId;
     openColorPopover(swatch, { value: gridColor,
@@ -255,7 +266,30 @@ function mountViewPreferences() {
       onClose: color => { if (snapshot?.presetId !== owner) return; gridColor = color; store('xrb.hands.gridColor', color); applyGrid(); } });
   });
 }
-const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setViewOptions: options => view?.setViewOptions(options) });
+// A page cannot open Chrome's own pages; the panel opens its policy page as a new Chrome tab.
+const openChromePolicies = async () => {
+  const response = await fetch('/api/browser/chrome-policy', { method: 'POST' }).catch(() => null);
+  if (!response?.ok) toast({ title: 'Could not open Chrome policies', message: (await response?.json().catch(() => ({})))?.error ?? '', tone: 'err' });
+};
+const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setViewOptions: options => view?.setViewOptions(options), setHost: (...args) => view?.setHost(...args),
+  // Chrome opens a window fullscreen only on a click inside it, unless its policy allows this panel: one menu item adds
+  // the panel to that policy and opens chrome://policy, where Reload policies applies it.
+  autoFullscreen: {
+    label: 'Fullscreen without a click',
+    status: async () => (await fetch('/api/browser/auto-fullscreen', { cache: 'no-store' })).json(),
+    async allow() {
+      const response = await fetch('/api/browser/auto-fullscreen', { method: 'POST' }), body = await response.json().catch(() => ({}));
+      if (!response.ok) { toast({ title: 'Could not change the Chrome policy', message: body.error ?? '', tone: 'err' }); throw new Error(body.error); }
+      toast({ title: 'Added to Chrome policy', message: 'The 3D view now opens fullscreen without a click.', actions: [{ label: 'Open Chrome policies', onClick: openChromePolicies }] });
+      return body;
+    },
+    async disallow() {
+      const response = await fetch('/api/browser/auto-fullscreen', { method: 'DELETE' }), body = await response.json().catch(() => ({}));
+      if (!response.ok) { toast({ title: 'Could not change the Chrome policy', message: body.error ?? '', tone: 'err' }); throw new Error(body.error); }
+      toast({ title: 'Removed from Chrome policy', message: 'The 3D view needs a click to go fullscreen again.', actions: [{ label: 'Open Chrome policies', onClick: openChromePolicies }] });
+      return body;
+    },
+  } });
 // Display (viewer toolbar): show or hide the skeleton and the active mesh layer in the view only; remembered per browser.
 const displayValue = () => { try { return JSON.parse($('hands-display-options').value); } catch { return ['skeleton', 'mesh']; } };
 try { const saved = JSON.parse(stored('xrb.hands.display') || 'null'); if (Array.isArray(saved)) $('hands-display-options').value = JSON.stringify(saved); } catch {}
@@ -271,7 +305,10 @@ const renderDisplayChoices = () => {
   // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
   const value = displayValue();
-  const groups = [['Skeleton', [['skeleton', skeletonName(), true], ...(displayCorrection ? [['raw', 'Raw skeleton', true]] : [])]], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
+  // With a filter (corrective) layer on, the provider's own skeleton is the uncorrected one ("raw") and the filter adds
+  // its corrected skeleton under the filter's name.
+  const skeletons = displayCorrection ? [['raw', skeletonName(), true], ['skeleton', displayCorrection.label ?? 'Corrected skeleton', true]] : [['skeleton', skeletonName(), true]];
+  const groups = [['Skeleton', skeletons], ...(displayLayer ? [['Hand mesh', [['mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayLayer.label]]]] : [])];
   const root = $('hands-display-choices'); root.replaceChildren();
   let shown = 0, on = 0;
   for (const [heading, choices] of groups) {
@@ -280,7 +317,7 @@ const renderDisplayChoices = () => {
       shown++; if (ready && value.includes(choice)) on++;
       const pill = document.createElement('label'); pill.className = 'hands-display-check';
       const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(choice); box.disabled = !ready;
-      pill.dataset.tooltip = ready ? fullName : `Install ${fullName}'s prerequisites in the Mesh tab first`;
+      pill.dataset.tooltip = ready ? fullName : `Install ${fullName}'s prerequisites in the Layers tab first`;
       box.addEventListener('change', () => {
         const next = displayValue().filter(item => item !== choice); if (box.checked) next.push(choice);
         $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
@@ -289,7 +326,7 @@ const renderDisplayChoices = () => {
       pill.append(box, name);
       // Each row holds its state badge's space (tracking for the skeleton, the layer state for the mesh), so the box
       // keeps one width as states come and go.
-      const badge = choice === 'mesh' ? displayActivity : choice === 'raw' ? null : displayTracking;
+      const badge = choice === 'mesh' ? displayActivity : choice === (displayCorrection ? 'raw' : 'skeleton') ? displayTracking : null;
       { const slot = document.createElement('span'); slot.className = 'hands-display-slot'; const state = document.createElement('span'); state.className = 'hands-display-state'; state.dataset.tone = badge?.tone ?? ''; state.textContent = badge?.text ?? ''; state.toggleAttribute('data-empty', !badge); slot.append(state); pill.append(slot); }
       root.append(pill);
     }
@@ -304,7 +341,7 @@ const renderDisplayChoices = () => {
     show.replaceChildren();
     for (const [, choices] of groups) for (const [choice, label, ready, fullName = label] of choices) {
       const toggle = document.createElement('label'); toggle.className = 'toggle';
-      if (!ready) toggle.dataset.tooltip = `Install ${fullName}'s prerequisites in the Mesh tab first`;
+      if (!ready) toggle.dataset.tooltip = `Install ${fullName}'s prerequisites in the Layers tab first`;
       const box = document.createElement('input'); box.type = 'checkbox'; box.dataset.showChoice = choice;
       box.checked = ready && value.includes(choice); box.disabled = !ready;
       box.addEventListener('change', () => {
@@ -317,10 +354,13 @@ const renderDisplayChoices = () => {
   }
 };
 // Collapsing the Display card is remembered per browser.
-{ const widget = $('hands-display'), head = widget.querySelector('.hands-display-head');
-  const setCollapsed = collapsed => { widget.toggleAttribute('data-collapsed', collapsed); head.setAttribute('aria-expanded', String(!collapsed)); };
+{ const widget = $('hands-display'), toggle = $('hands-display-toggle');
+  const setCollapsed = collapsed => {
+    widget.toggleAttribute('data-collapsed', collapsed); toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.dataset.tooltip = collapsed ? 'Show' : 'Hide'; toggle.setAttribute('aria-label', `${collapsed ? 'Show' : 'Hide'} display options`);
+  };
   setCollapsed(stored('xrb.hands.displayCollapsed') === '1');
-  head.addEventListener('click', () => { const collapsed = !widget.hasAttribute('data-collapsed'); setCollapsed(collapsed); store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); }); }
+  toggle.addEventListener('click', () => { const collapsed = !widget.hasAttribute('data-collapsed'); setCollapsed(collapsed); store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); }); }
 const showLayer = layer => {
   if (layer?.label === displayLayer?.label && layer?.ready === displayLayer?.ready) return; displayLayer = layer;
   renderDisplayChoices();
@@ -385,6 +425,43 @@ async function reloadPreset(data = null) {
 const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden || !$('hands-correction-root').hidden; };
 new MutationObserver(showPostEmpty).observe($('hands-correction-root'), { attributes: true, attributeFilter: ['hidden'] });
 new MutationObserver(showPostEmpty).observe($('hands-postprocessing-root'), { attributes: true, attributeFilter: ['hidden'] }); showPostEmpty();
+// One Add layer picker for both sections: Filters (corrective skeletons) first, then a line and Hand mesh. Each section
+// still owns its layers: a pick goes to that section's own (hidden) picker, which adds the layer as before.
+{ const picker = $('hands-layer-picker'), pickerValue = $('hands-layer-value');
+  const sections = [
+    { root: $('hands-correction-root'), title: 'Filters', layers: '[data-correction-layers]', value: '[data-correction-layer-value]', name: label => label },
+    { root: $('hands-postprocessing-root'), title: 'Hand mesh', layers: '[data-mesh-layers]', value: '[data-mesh-layer-value]', name: shortLayerName },
+  ];
+  const sync = () => {
+    const options = [], labels = {}, groups = {}, checked = [];
+    for (const section of sections) {
+      const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
+      if (section.root.hidden || !layers?.dataset.options) continue;
+      const names = JSON.parse(layers.dataset.labels || '{}');
+      for (const key of layers.dataset.options.split('|').filter(Boolean)) {
+        options.push(key); labels[key] = section.name(names[key] ?? key); groups[key] = section.title;
+        if (value?.value === key) checked.push(key);
+      }
+    }
+    picker.dataset.options = options.join('|'); picker.dataset.labels = JSON.stringify(labels);
+    picker.dataset.groups = JSON.stringify(groups); picker.dataset.checked = checked.join('|');
+    picker.hidden = !options.length; pickerValue.value = ''; refreshDropdown(picker);
+    const added = sections.some(section => !section.root.hidden && section.root.querySelector('[data-mesh-layer], [data-correction-layer]')?.hidden === false);
+    $('hands-layers-empty').hidden = picker.hidden || added;
+  };
+  // Re-read before the list opens, and whenever a section re-renders its choices.
+  picker.addEventListener('pointerdown', sync, { capture: true }); picker.addEventListener('keydown', sync, { capture: true });
+  for (const section of sections) new MutationObserver(sync).observe(section.root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'data-options', 'data-labels'] });
+  pickerValue.addEventListener('change', () => {
+    const key = pickerValue.value; if (!key) return;
+    for (const section of sections) {
+      const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
+      if (!value || !layers?.dataset.options.split('|').includes(key)) continue;
+      value.value = key; value.dispatchEvent(new Event('change', { bubbles: true })); break;
+    }
+    sync();
+  });
+  sync(); }
 /** good / warn / bad colouring shared with the Apps stats dock; a dash is neutral. */
 function rateTone(value, text, good, warn) {
   const n = Number(text), stat = value.parentElement;

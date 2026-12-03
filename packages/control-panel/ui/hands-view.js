@@ -57,10 +57,21 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   const axes = createAxisGizmo(); axes.visible = false;
   const panel = new PanelFrame(), input = new HandInput(), ingress = new HandFrameIngress(input, 'native'), visual = new HandVisual(), interaction = new Interactor();
   scene.add(visual);
-  const rawVisual = new HandVisual({ opacity: .08, pinchDiameterM: 0 }); rawVisual.name = 'raw-provider-hands'; rawVisual.visible = false;
+  // With a corrective layer on, the provider's own skeleton is drawn exactly as the preset styles it (no fading);
+  // the corrected skeleton keeps every preset setting too and only takes the corrective colour.
+  const rawVisual = new HandVisual({ pinchDiameterM: 0 }); rawVisual.name = 'raw-provider-hands'; rawVisual.visible = false;
   for (const child of rawVisual.children) child.renderOrder = 19;
   scene.add(rawVisual);
   let showRaw = false, rawComparison = null;
+  let appearance = null, correctiveColor = '#facc15', tinted = false;
+  const correcting = () => !!correctionLoader.module && !recordedSession;
+  function paintSkeletons() {
+    if (!appearance) return;
+    tinted = correcting();
+    const color = tinted ? new THREE.Color(correctiveColor).toArray() : null;
+    visual.applyAppearance(tinted ? { ...appearance, jointColorLinear: color, boneColorLinear: color } : appearance);
+    rawVisual.applyAppearance({ ...appearance, showPinchGrabIndicator: false });
+  }
   const tests = createHandTestTargets(scene, interaction, onTestFeedback);
   let currentHands = [], sceneHands = [], profile = null, profileRequest = 0, recordedSession = false, pendingProfile = null;
   const legacy = new THREE.Group(); scene.add(legacy);
@@ -93,7 +104,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
         ingress.configureCorrection(correctionLoader.module, correction?.settings, undefined, correction?.settingsVersion);
         ingress.providerIdentity = correction?.provider ?? null; correctionConfiguration = JSON.stringify(correction);
       }
-      ingress.profile = next; visual.applyAppearance(next.appearance); rawVisual.applyAppearance({ ...next.appearance, opacity: .08, showPinchGrabIndicator: false }); profile = next; stream.setReady(true);
+      ingress.profile = next; appearance = next.appearance; paintSkeletons(); profile = next; stream.setReady(true);
       // The grid and object stay centred; the hands are drawn without the Transform offset, i.e. where they
       // physically are relative to the screen (the offset only changes what apps receive).
       placeHands(); resolve(true);
@@ -109,15 +120,23 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
   // Size the canvas to the viewer before the first frame, so a reload never shows the scene at the default
   // 300x150 canvas (a small, zoomed-out flash); frames wait until the viewer has a real size.
   let sized = false;
-  const fit = () => { const { width, height } = viewport.getBoundingClientRect(); sized = width > 0 && height > 0; if (!sized) return; renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); };
+  // The host is the element the canvas fills: the page's viewer, or a separate view window on another display.
+  let host = viewport, hostWindow = window;
+  const fit = () => { const { width, height } = host.getBoundingClientRect(); sized = width > 0 && height > 0; if (!sized) return; renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); };
   // Resizing clears the canvas; draw again in the same frame so dragging the panel splitter never flashes an empty view.
-  fit(); const resize = new ResizeObserver(() => { fit(); if (sized && frameId !== undefined && !closed) { renderer.render(scene, camera); axes.render(renderer, camera); } }); resize.observe(viewport);
+  const refit = () => { fit(); if (sized && frameId !== undefined && !closed) { renderer.render(scene, camera); axes.render(renderer, camera); } };
+  let resize;
+  const observe = () => { resize?.disconnect(); resize = new hostWindow.ResizeObserver(refit); resize.observe(host); };
+  fit(); observe();
   // Reset restores the default hand workspace, independent of old resolution preferences.
   function resetView() {
     camera.position.set(0, .02, .72); controls.target.set(0, 0, .04); controls.update();
   }
   resetView();
-  let frameId, closed = false, ticks = 0, start = performance.now();
+  let frameId, frameWindow = window, closed = false, ticks = 0, start = performance.now();
+  // Frames follow the window that shows the canvas, so a view window keeps drawing while this tab is in the background.
+  // Its frame times use another clock origin: every frame time stays on this page's performance clock.
+  const schedule = () => { frameWindow = hostWindow; frameId = frameWindow.requestAnimationFrame(time => render(frameWindow === window ? time : performance.now())); };
   // Paused: keep drawing the last hands (appearance changes still apply) instead of letting them age out.
   let frozen = false;
   function render(now) {
@@ -130,6 +149,7 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     if (!frozen) { currentHands = stream.active ? ingress.sample(now) : []; sceneHands = currentHands.map(hand => toSceneHand(hand, panel)); }
     tests.setActive(stream.active && !recordedSession);
     if (!frozen) interaction.update(sceneHands, 1);
+    if (appearance && tinted !== correcting()) paintSkeletons();
     visual.update(currentHands, panel);
     rawComparison = showRaw && !recordedSession ? ingress.comparison(now) : null;
     rawVisual.visible = !!rawComparison;
@@ -141,9 +161,9 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     if (!sized) fit();
     if (sized) { renderer.render(scene, camera); axes.render(renderer, camera); } ticks++;
     if (now - start >= 1000) { onMetrics({ renderFps: ticks * 1000 / (now - start), ...stream.metrics(), ...(recordedSession ? { trackingFps: null } : {}) }); ticks = 0; start = now; }
-    frameId = requestAnimationFrame(render);
+    schedule();
   }
-  frameId = requestAnimationFrame(render);
+  schedule();
   return {
     setProfile,
     beginSession(options) { if (stream.active && recordedSession !== (options.mode === 'replay')) return false; const accepted = stream.beginSession(options); if (accepted) { clearLegacy(); recordedSession = options.mode === 'replay'; onStatus({ phase: recordedSession ? 'replay' : 'running', hands: 0 }); } return accepted; },
@@ -158,6 +178,8 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     },
     get rawComparison() { return rawComparison; },
     get rawComparisonVisible() { return rawVisual.visible; },
+    /** The corrected skeleton's colour (a viewer preference); everything else follows the preset. */
+    setCorrectiveColor(color) { correctiveColor = color; paintSkeletons(); },
     get correctionState() { const state = ingress.correctionState; return correctionLoader.problem ? { state: 'failed', reason: correctionLoader.problem } : { ...state, state: state.state === 'off' && correctionLoader.module ? 'ready' : state.state }; },
     get meshState() { return meshClient?.state ?? null; },
     get meshStatus() { return meshClient?.status ?? 'None'; },
@@ -194,8 +216,14 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     setDisplay(options) { visual.setDisplay(options); if (options.raw !== undefined) showRaw = !!options.raw; if (!showRaw) { rawVisual.visible = false; rawComparison = null; } },
     setMeshStyle(style) { visual.setMeshStyle(style); },
     setGrid({ color, opacity }) { if (color) grid.material.uniforms.color.value.set(color); if (Number.isFinite(opacity)) grid.material.uniforms.opacity.value = opacity; },
+    /** Moves the drawing into `element` of `win` (a view window), or back to the page's viewer with no arguments. */
+    setHost(element = viewport, win = window) {
+      if (closed) return;
+      host = element; hostWindow = win; renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, 2)); observe(); fit();
+      if (frameWindow !== win) { try { frameWindow.cancelAnimationFrame(frameId); } catch { /* a closed view window has no frames left */ } schedule(); }
+    },
     dispose() {
-      if (closed) return; closed = true; correctionRequest++; correctionLoader.close(); pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.dispose(); tests.dispose(); clearLegacy(); cancelAnimationFrame(frameId); resize.disconnect(); observer.disconnect(); system.removeEventListener('change', theme); controls.dispose();
+      if (closed) return; closed = true; correctionRequest++; correctionLoader.close(); pendingProfile?.resolve(false); pendingProfile = null; profileRequest++; closeMesh(); stream.dispose(); tests.dispose(); clearLegacy(); try { frameWindow.cancelAnimationFrame(frameId); } catch { /* closed view window */ } resize.disconnect(); observer.disconnect(); system.removeEventListener('change', theme); controls.dispose();
       scene.traverse(object => { object.geometry?.dispose(); for (const material of object.material ? Array.isArray(object.material) ? object.material : [object.material] : []) material.dispose(); });
       axes.dispose(); renderer.renderLists.dispose(); renderer.dispose();
     },

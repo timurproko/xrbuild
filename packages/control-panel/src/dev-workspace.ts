@@ -278,6 +278,25 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
   } finally { await fs.rm(stage, { recursive: true, force: true }); }
 }
 
+/**
+ * Where a development panel keeps its snapshot by default: outside every Git checkout, one folder per core. Plugins
+ * may refuse runtime files inside a checkout (MANO keeps licensed models out of Git), so a snapshot inside this
+ * checkout would leave them unable to run.
+ */
+export function defaultDevSnapshotRoot(core: string, home: string = os.homedir()): string {
+  const resolved = path.resolve(core);
+  const id = createHash('sha256').update(process.platform === 'win32' ? resolved.toLowerCase() : resolved).digest('hex').slice(0, 8);
+  return path.join(home, '.xrbuild-dev', `${path.basename(resolved)}-${id}`);
+}
+
+/** The nearest folder at or above `dir` holding `.git` (a checkout or linked worktree), or null outside Git. */
+export async function containingGitCheckout(dir: string): Promise<string | null> {
+  for (let current = path.resolve(dir); ; current = path.dirname(current)) {
+    if (await fs.lstat(path.join(current, '.git')).then(() => true, () => false)) return current;
+    if (path.dirname(current) === current) return null;
+  }
+}
+
 /** New process required: plugins also use os.homedir(), not just core's runtime resolver. */
 export function devSnapshotEnv(snapshot: Pick<DevSnapshot, 'root' | 'workspace' | 'home'>, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const inherited = { ...env };

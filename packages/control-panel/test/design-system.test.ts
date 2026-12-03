@@ -78,7 +78,7 @@ test('data-no-tooltip keeps the accessible name but suppresses the hover hint',a
 
 test('an empty single-choice dropdown keeps its height with a blank label',async()=>{
   const js=await (await import('node:fs/promises')).readFile(new URL('../ui/design-system.js',import.meta.url),'utf8');
-  assert.ok(js.includes("label=current?.label||'"+String.fromCharCode(92)+"u00a0';"));
+  assert.ok(js.includes("label=current?.label||owner.dataset.placeholder||'"+String.fromCharCode(92)+"u00a0';"),'blank unless the dropdown names a placeholder');
 });
 
 test('a multi-select without a summary names one choice, counts several and names unavailable choices',async()=>{
@@ -109,7 +109,8 @@ test('slider thumbs hover with the shared field hover line',async()=>{
   for(const thumb of ['-webkit-slider-thumb','-moz-range-thumb'])assert.ok(css.includes('input.xrb-range:hover:not(:disabled)::'+thumb+' { box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--surface), 0 0 0 4px var(--field-hover-line); }'));
 });
 test('checkboxes look like small fields: the dropdown fill, and its hover border on the box or its label',()=>{
-  assert.match(system,/input\[type="checkbox"\] \{[^}]*border: 1px solid var\(--line\); background: var\(--surface-2\);/);
+  assert.match(system,/input\[type="checkbox"\] \{[^}]*border: 1.5px solid var\(--xrb-check-idle-line\); background: var\(--surface-2\);/);
+  assert.match(system,/--xrb-check-idle-line: color-mix\(in srgb, var\(--muted\) 45%, transparent\);/,'an empty box has a visible outline');
   assert.match(system,/:not\(\.xrb-switch, \.xrb-toggle-pill\) > input\[type="checkbox"\]:hover:not\(:disabled\):not\(:checked\), label:not\(\.xrb-switch, \.xrb-toggle-pill\):hover > input\[type="checkbox"\]:not\(:disabled\):not\(:checked\) \{ border-color: var\(--field-hover-line\); \}/);
   assert.match(system,/input:hover, select:hover[^{]*\{ border-color: var\(--field-hover-line\); \}/,'the same hover border as fields and dropdowns');
   assert.match(system,/\.xrb-switch:hover input\[type="checkbox"\]:not\(:disabled\), \.xrb-switch input\[type="checkbox"\]:hover:not\(:disabled\) \{ border-color: var\(--field-hover-line\); \}/,'switches share the hover border');
@@ -125,3 +126,4 @@ test('a checkbox inside a pill has no outline of its own; only the pill outlines
   assert.doesNotMatch(system,/\.xrb-toggle-pill:hover[^{]* input[^{]*\{[^}]*border-color/);
   assert.match(system,/\.xrb-toggle-pill:hover:not\(:has\(input:disabled\)\) \{ border-color: var\(--field-hover-line\); \}/);
 });
+test('icon buttons spin only when asked to, apart from busy and disabled',()=>{assert.match(system,/\.xrb-icon-button\[data-spin\] svg \{ animation: xrb-spin/);assert.doesNotMatch(system,/\.xrb-icon-button\[aria-busy="true"\] svg/);});

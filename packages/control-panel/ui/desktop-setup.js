@@ -90,7 +90,7 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, docume
       refresh.disabled = working || checking;
       // Icon button: the label and tooltip carry the state, the icon spins while checking.
       const label = checking ? 'Checking...' : 'Refresh';
-      refresh.setAttribute('aria-label', label); refresh.dataset.tooltip = label; refresh.setAttribute('aria-busy', String(checking));
+      refresh.setAttribute('aria-label', label); refresh.dataset.tooltip = label; refresh.setAttribute('aria-busy', String(checking)); refresh.toggleAttribute('data-spin', checking);
     };
     const show = () => { render(); if (!dialog.open && !ended) dialog.showModal(); };
     const finish = value => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); resolve(value); };

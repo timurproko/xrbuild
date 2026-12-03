@@ -1,5 +1,5 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
-import {iconSvg, sentenceText} from './design-system.js';
+import {iconSvg, sentenceText, setProgressTitle} from './design-system.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
@@ -80,7 +80,8 @@ function updatePresentation(job, error, running, failed, phase) {
   return {
     step: step.id,
     title: running ? 'Updating' : error ? 'Update needs attention' : result?.title || legacyTitle || (failed ? 'Update needs attention' : result?.restartRequired ? 'Updated, restart needed' : upToDate ? 'Already up to date' : 'Updated'),
-    message: error || (running ? `${doing}… (${at + 1}/${UPDATE_STEPS.length})`
+    progress: running && !error ? { at: at + 1, total: UPDATE_STEPS.length } : null,
+    message: error || (running ? `${doing}…`
       : repositoryLines?.length ? [...repositoryLines, ...(nextAction ? [nextAction] : [])].join('\n')
       : result?.summary || job?.error || (failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
   };
@@ -233,7 +234,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       status.dataset.state = presentation.state;
       // Cancel only disables its button; leave the last active header intact while cleanup finishes.
       const keepHeader = sameJob && presentation.running && (cancelPending || !!job?.cancelling);
-      if (!keepHeader) title.textContent = presentation.title;
+      if (!keepHeader) setProgressTitle(title, presentation.title, presentation.progress);
       if (cancelError || !keepHeader) message.textContent = cancelError || presentation.message;
       message.style.whiteSpace = job?.kind === 'update' ? 'pre-line' : '';
       copyBlock.hidden = output.hidden = !!presentation.outputHidden;

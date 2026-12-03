@@ -53,6 +53,7 @@ import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { listMonitors } from './monitors.ts';
+import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
 import { applyLayout, readLayout, validateLayout, type Layout } from './layout.ts';
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
 
@@ -60,7 +61,7 @@ export const APP_NAME = 'xrb-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 const RESTART_SILENT = path.join(PANEL_DIR, 'src', 'restart-silent.vbs');
 /** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
-const SDK_MODULES = new Set(['host.js', 'channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-refiner-math.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
+const SDK_MODULES = new Set(['host.js', 'channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-calibration.js', 'hand-refiner-math.js', 'launch-parameters.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'interaction/core/targets.js', 'interaction/core/tuning.js']);
 
 export type WorkspaceKind = 'user' | 'repository' | 'explicit';
 
@@ -410,6 +411,15 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await panel.handSessions.handle(req, res); return;
     }
     if (url.pathname === '/api/hands/tools' && method === 'GET') return sendJson(res, 200, await handsTools.status());
+    // Chrome policy that lets this panel's view windows open fullscreen without a click (Windows, user's own policy).
+    if (url.pathname === '/api/browser/chrome-policy' && method === 'POST') { await openChromePolicyPage(); return sendJson(res, 200, { opened: true }); }
+    if (url.pathname === '/api/browser/auto-fullscreen') {
+      const origin = new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin;
+      if (method === 'GET') return sendJson(res, 200, await autoFullscreenStatus(origin));
+      if (method === 'POST') { const result = await allowAutoFullscreen(origin); return sendJson(res, 200, { ...result, ...await autoFullscreenStatus(origin) }); }
+      if (method === 'DELETE') { const result = await disallowAutoFullscreen(origin); return sendJson(res, 200, { ...result, ...await autoFullscreenStatus(origin) }); }
+      throw new HttpError(405, 'method not allowed');
+    }
     if (url.pathname.startsWith('/hands/tools/') || url.pathname.startsWith('/api/hands/tools/')) {
       if (await handsTools.handle(req, res)) return;
       throw new HttpError(404, 'not found');

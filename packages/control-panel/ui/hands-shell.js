@@ -1,4 +1,6 @@
 import { enhanceSelects, installDropdowns, installTabs, installIcons, installTooltips, installWorkspaceLayout, installOverlayScrollbars, installRanges, iconSvg } from './design-system.js';
+import { installFullscreenScreenMenu } from './fullscreen-screens.js';
+import { openViewWindow } from './hands-view-window.js';
 
 /** Shell mounts once: changing tabs never remounts or discards either settings form. */
 export function mountHandsShell(view) {
@@ -28,7 +30,7 @@ export function mountHandsShell(view) {
   const viewport = document.getElementById('hands-viewport'), button = document.getElementById('hands-fullscreen');
   let controlHome = null;
   const sync = () => {
-    const active = document.fullscreenElement === viewport;
+    const active = document.fullscreenElement === viewport, detached = !!away;
     // The whole run control (Start/Stop, Pause and status in one pill) moves into the fullscreen viewport and back.
     const control = document.querySelector('.hands-header-run'), slot = viewport.querySelector('.hands-view-run');
     if (control && slot) {
@@ -37,13 +39,26 @@ export function mountHandsShell(view) {
     }
     const stats = document.getElementById('hands-stats'), statsSlot = viewport.querySelector('.hands-view-stats'), bar = document.querySelector('.xrb-app-bar');
     if (stats && statsSlot && bar) { if (active) statsSlot.append(stats); else if (stats.parentElement !== bar) bar.append(stats); }
-    button.innerHTML = iconSvg(active ? 'exit-fullscreen' : 'fullscreen');
-    button.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+    button.innerHTML = iconSvg(active || detached ? 'exit-fullscreen' : 'fullscreen');
+    button.setAttribute('aria-label', detached ? 'Bring the view back' : active ? 'Exit fullscreen' : 'Enter fullscreen');
   };
+  const report = work => void work.catch(error => { const output = document.getElementById('hands-view-error'); output.textContent = error.message; output.hidden = false; });
+  // Left click opens on the chosen display (the primary one by default); right click picks another connected display.
+  // "Keep panel here" shows only the view, in its own window on that display, and leaves this page where it is.
+  let away = null;
+  const enter = (screen, { keepPanel = false } = {}) => {
+    away?.close();
+    if (!keepPanel) { report(screen ? viewport.requestFullscreen({ screen }) : viewport.requestFullscreen()); return; }
+    try { away = openViewWindow({ screen, canvas: document.getElementById('hands-canvas'), viewport, view, onClose: () => { away = null; sync(); } }); sync(); }
+    catch (error) { report(Promise.reject(error)); }
+  };
+  const screens = installFullscreenScreenMenu(button, { enter, signal, keepPanel: 'Only the 3D view', autoFullscreen: view?.autoFullscreen ?? null });
   button.addEventListener('click', () => {
-    const work = document.fullscreenElement === viewport ? document.exitFullscreen() : viewport.requestFullscreen();
-    void work.catch(error => { const output = document.getElementById('hands-view-error'); output.textContent = error.message; output.hidden = false; });
+    if (away) away.close();
+    else if (document.fullscreenElement === viewport) report(document.exitFullscreen());
+    else enter(screens.target(), { keepPanel: screens.keepPanel });
   }, { signal });
+  signal.addEventListener('abort', () => away?.close());
   document.addEventListener('fullscreenchange', sync, { signal }); sync();
   let idleTimer = 0;
   const busy = () => viewport.querySelector('.dropdown-btn[aria-expanded="true"]') || viewport.querySelector('.hands-view-tools:hover, .hands-display-widget:hover, .hands-view-run:hover');
