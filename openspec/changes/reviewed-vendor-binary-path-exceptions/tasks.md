@@ -7,11 +7,11 @@
 
 ## 2. Exact finding matching at the delivery gate
 
-- [ ] 2.1 Collect exact internal path occurrences across existing encodings and stream boundaries without changing legacy public finding reasons.
-- [ ] 2.2 Accept optional verified review context and consume every selected exception exactly, refusing changed hashes, extra/missing findings and unused records.
-- [ ] 2.3 Preserve unconditional author-root, credential/key, sensitive-path, branding, integrity and native-import failures in both delivery profiles.
-- [ ] 2.4 Preserve current built-in browser-runtime behavior and verify that replacements and callers without context still fail as before.
-- [ ] 2.5 Add adversarial gate tests including a protected author path explicitly listed in a matching-hash review.
+- [x] 2.1 Collect exact internal path occurrences across existing encodings and stream boundaries without changing legacy public finding reasons.
+- [x] 2.2 Accept optional verified review context and consume every selected exception exactly, refusing changed hashes, extra/missing findings and unused records.
+- [x] 2.3 Preserve unconditional author-root, credential/key, sensitive-path, branding, integrity and native-import failures in both delivery profiles.
+- [x] 2.4 Preserve current built-in browser-runtime behavior and verify that replacements and callers without context still fail as before.
+- [x] 2.5 Add adversarial gate tests including a protected author path explicitly listed in a matching-hash review.
 
 ## 3. Compatibility coverage and documented review boundary
 

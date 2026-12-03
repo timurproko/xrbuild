@@ -133,6 +133,19 @@ function normalizedPath(value: string) {
   try { result = decodeURIComponent(result); } catch { /* malformed escapes remain literal */ }
   return result.replace(/\\/g, '/').replace(/^file:\/+/i, '/').replace(/^\/\/?\?\/UNC\//i, '//').replace(/^\/\/?\?\//, '').replace(/^\/(?=[a-z]:\/)/i, '').replace(/\/+/g, '/').toLowerCase();
 }
+export function containsProtectedAuthorPath(text: string, roots: readonly string[]): boolean {
+  const candidate = normalizedPath(text);
+  return roots.some(root => {
+    const r = normalizedPath(root).replace(/\/$/, '');
+    let index = candidate.indexOf(r);
+    while (index >= 0) {
+      const next = candidate[index + r.length];
+      if (!next || next === '/' || !/[a-z0-9_.-]/i.test(next)) return true;
+      index = candidate.indexOf(r, index + 1);
+    }
+    return false;
+  });
+}
 export function protectedAuthorPath(value: string, roots: readonly string[]): boolean {
   const candidate = normalizedPath(value);
   return roots.some(root => {
