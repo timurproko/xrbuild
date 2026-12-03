@@ -28,12 +28,13 @@ export function packagedSetupAdapter(prerequisite, bridge) {
       });
       // This is the host's normalized result AFTER a fresh store check, not converter exit success.
       if (!only(result, ['state']) || !['available', 'cancelled', 'failed'].includes(result.state)) failure();
-      return result.state === 'available' ? { done: true, message: 'Prerequisites are ready.' }
-        : { done: false, retry: true, message: result.state === 'cancelled' ? 'Install cancelled.' : 'Install failed. Choose a file and try again.' };
+      if (result.state === 'available') return { done: true, message: 'Prerequisites are ready.' };
+      const message = result.state === 'cancelled' ? 'Install cancelled.' : 'Install failed. Choose a file and try again.';
+      return { done: false, retry: true, message, output: message };
     },
     cancel: () => bridge.cancel(),
     hide: state => bridge.hide(state),
-    error: () => ({ message: 'Prerequisite setup could not finish.', output: 'Choose a file and try again.' }),
+    error: () => ({ retry: true, message: 'Prerequisite setup could not finish.', output: 'Choose a file and try again.' }),
   };
 }
 export function openPackagedSetup({ prerequisite, bridge, document }) {

@@ -22,10 +22,10 @@
 
 ## 4. Cross-surface neutral fixture acceptance and delivery boundary
 
-- [ ] 4.1 Exercise one synthetic surface plugin across declaration, both shared-view fixture adapters, checked staging and Desktop artifact readback; verify complete fixture paths without private assets, real user-store writes or ambient converter discovery.
-- [ ] 4.2 Add regression integration cases for no Hand, mesh None/disabled, unchanged CPU policy, ordinary package output and existing author setup; verify focused pipeline/package/setup tests and the name guard without widening local test scope.
-- [ ] 4.3 Connect new fixture cases to head-bound CI and document the full control-panel, desktop-package and native-host CI commands/results boundary; verify draft publication does not misreport skipped broad/native lanes as passing and explicit dispatch can select the implementation head.
-- [ ] 4.4 Update public delivery documentation with the part-one capability refusal and remaining native/integration responsibilities; verify the missing/valid/invalid/cancelled/closed/second-app/tampered-store acceptance matrix is explicitly assigned to follow-up native tests rather than claimed by adapter mocks.
+- [x] 4.1 Exercise one synthetic surface plugin across declaration, both shared-view fixture adapters, checked staging and Desktop artifact readback; verify complete fixture paths without private assets, real user-store writes or ambient converter discovery.
+- [x] 4.2 Add regression integration cases for no Hand, mesh None/disabled, unchanged CPU policy, ordinary package output and existing author setup; verify focused pipeline/package/setup tests and the name guard without widening local test scope.
+- [x] 4.3 Connect new fixture cases to head-bound CI and document the full control-panel, desktop-package and native-host CI commands/results boundary; verify draft publication does not misreport skipped broad/native lanes as passing and explicit dispatch can select the implementation head.
+- [x] 4.4 Update public delivery documentation with the part-one capability refusal and remaining native/integration responsibilities; verify the missing/valid/invalid/cancelled/closed/second-app/tampered-store acceptance matrix is explicitly assigned to follow-up native tests rather than claimed by adapter mocks.
 
 ## Workflow follow-up
 

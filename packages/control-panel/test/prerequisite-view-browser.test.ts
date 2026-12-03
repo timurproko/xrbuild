@@ -81,6 +81,15 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       assert.ok(calls.some((c: any[]) => c[0] === 'hide' && c[1].running), 'host sees running dismissal to suppress attachment');
       await evaluate(`await openHost();document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}));await hostResult`);
       assert.equal(await evaluate(`!!document.querySelector('dialog')`), false);
+      await evaluate(`await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();finishInstall({state:'failed'});await waitFor(()=>document.querySelector('[data-setup-message]').textContent.startsWith('Install failed.'))`);
+      assert.equal(await evaluate(`document.querySelector('[data-setup-install]').hidden`), false, 'failed installs retry inside the same dialog');
+      await evaluate(`window.copied='';document.querySelector('[data-setup-copy]').click();await waitFor(()=>!!window.copied)`);
+      assert.match(await evaluate('window.copied'), /Install failed/);
+      assert.equal(await evaluate(`document.querySelectorAll('dialog').length`), 1, 'no second error or notice dialog');
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await evaluate('await hostResult');
+      assert.equal(await evaluate(`!!document.querySelector('dialog')`), false, 'native keyboard Escape closes the shared dialog');
       assert.equal(uploads, 0, 'host picker never uploads to the panel');
     });
   } finally { await new Promise<void>(r => server.close(() => r())); }

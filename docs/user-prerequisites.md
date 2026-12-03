@@ -61,4 +61,22 @@ Internal class/style/event identifiers in the unchanged shared source are not vi
 
 Final reconciliation requires every resource/tool/configuration hash and preserves host-relative mesh/view/supervisor paths under a common installed host root. Missing, changed, extra or incorrectly mapped entries block publication. Plain notices and explicit distribution approval remain required; checksums do not grant rights.
 
+## Acceptance boundary and CI
+
+The neutral `surface` fixture crosses declaration parsing, both adapters, checked staging and relocated Desktop/artifact readback; a station-contract fixture checks the same inventory under a relocated host root. Neither is an actual installed native application. The original dialog template has a pinned pre-refactor hash; real browser checks compare exact computed styles/geometry for light/dark and narrow/wide layouts, exercise file selection, Done, error/Copy, Cancel and X/Escape, and assert no HTTP upload from the packaged adapter. No existing stylesheet is edited.
+
+| Case | Foundation coverage | Required native follow-up |
+| --- | --- | --- |
+| Missing, valid, invalid or incompatible store | Bounded check transcripts and immutable-snapshot evidence shape | Real exact inventory/domain validation and startup check |
+| Cancelled install | Adapter cancellation/result and same-dialog retry | Owned process-tree termination, scratch cleanup and skeleton-only launch |
+| Corner X or Escape | Actual shared view hides without calling Cancel | Launch attachment suppression while hidden owned work drains |
+| Compatible second app | Stable app-independent store identity in frozen metadata | Actual cross-app reuse without prompting and concurrent-install locking |
+| Tampered store | Invalid/incompatible evidence rejection; package/tool/resource tampering refusal | Destination-store byte/reparse/hardlink checks and pinned consumer snapshots |
+| App close, crash, permissions or interrupted publication | Protocol failure states only | Native ownership/recovery and nonblocking input behavior |
+| Desktop, station and both Embed modes | Identical checked closure and final-artifact paths/hashes | Actual native dialog hosting, station install and authenticated published-page admission |
+
+The `Public build targets and leak gates` CI job runs the focused foundation tests with an existing isolated browser even on draft PRs. All new `.test.ts` files also enter the normal control-panel suite. Explicit `CI` dispatch on the implementation branch runs `pnpm -r --no-bail --if-present test` (including complete control-panel and desktop-package suites), plus the native lane's `pnpm host --workspace=.artifacts/native-ci --core-only --tests`. Draft PR CI normally skips broad Node/native lanes; skipped/pending jobs are not passing evidence. Report the exact dispatched head and run, without waiting to hand off.
+
+Native first-run execution, user-store filesystem enforcement, real local picking and published-content bridge admission remain parts 2 and 3. Actual authorized archive conversion, different-account isolation, read-only relocation and station/hardware acceptance require separate measurements; there is no claim of those results here.
+
 No archive choice, original/converted user data, data digests, author receipt or provisioning result is a package build input or portable report field. Tool/code hashes and ordinary redistribution/notice checks remain required. Notices stay plain files: no extra licence dialog, prompt, banner or notice message.

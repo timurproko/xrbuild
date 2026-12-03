@@ -80,4 +80,7 @@ test('foreign, excessive, incompatible and ambiguous evidence fails closed', () 
   }
   assert.throws(() => prerequisiteTranscript(context())({ ...result('failed'), code: 'a'.repeat(8192) }));
   assert.throws(() => prerequisiteTranscript(context())({ version: 1, id: 'operation-one', type: 'progress', step: 'checking', percent: 101 }));
+  const poisoned = prerequisiteTranscript(context());
+  assert.throws(() => poisoned({ ...result('failed'), id: 'foreign' }));
+  assert.throws(() => poisoned(available()), 'an invalid transcript cannot recover into an available result');
 });

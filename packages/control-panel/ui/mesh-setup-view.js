@@ -94,7 +94,12 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
           if (done && adapter.hideFileOnDone) fileRow.hidden = true;
           if (result.retry) { install.hidden = false; install.textContent = 'Install'; fileInput.disabled = choose.disabled = false; }
         }
-      } catch (error) { if (!hidden) { state('failed'); update(adapter.error(error, 'install')); } }
+      } catch (error) {
+        if (!hidden) {
+          state('failed'); const failure = adapter.error(error, 'install'); update(failure);
+          if (failure.retry) { install.hidden = false; fileInput.disabled = choose.disabled = false; }
+        }
+      }
       running = false; cancelling = false;
       if (!hidden) { cancel.disabled = false; cancel.hidden = true; }
     });
