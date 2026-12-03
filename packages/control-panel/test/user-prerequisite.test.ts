@@ -6,9 +6,12 @@ import { prerequisiteRequest, prerequisiteTranscript, prerequisiteCancel, resolv
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
 const declaration = () => ({ version: 2, id: 'surface', label: 'Surface', program: 'engine/tool.exe', settingsVersion: 1, capabilities: [], packagePolicy: { version: 1, prerequisite: surfacePrerequisite() } });
-test('documented declaration parses as the neutral fixture', async () => {
-  const doc = await fs.readFile(new URL('../../../docs/user-prerequisites.md', import.meta.url), 'utf8');
-  assert.deepEqual(userPrerequisite(JSON.parse(/```json\n([\s\S]*?)\n```/.exec(doc)![1])), surfacePrerequisite());
+for (const [label, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) test(`documented declaration parses as the neutral fixture (${label})`, async () => {
+  const source = await fs.readFile(new URL('../../../docs/user-prerequisites.md', import.meta.url), 'utf8');
+  const doc = source.replace(/\r?\n/g, newline);
+  const example = /```json\r?\n([\s\S]*?)\r?\n```/.exec(doc);
+  assert.ok(example, `the documented JSON example is found with ${label} line endings`);
+  assert.deepEqual(userPrerequisite(JSON.parse(example[1])), surfacePrerequisite());
 });
 test('optional prerequisite is data-only, strict, cloned and absent for existing policies', () => {
   const value = declaration(), parsed = handMeshDeclaration(value);
