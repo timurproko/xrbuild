@@ -21,11 +21,11 @@
 
 ## 4. Real SDK delayed-native-launch compatibility
 
-- [ ] 4.1 Add a fixture-controlled native launch mode and focused driver using the real HandMeshClient; verify the unchanged two-second connect succeeds during a longer launch stall, heartbeat/state remain non-ready, and Ready plus geometry arrive after release without reconnect or reload.
-- [ ] 4.2 Retain a genuinely unresponsive gateway negative and authentication/epoch/readiness regressions; verify production SDK timers and test-free supervisor behavior remain unchanged, and close every fixture/browser/server on success and failure.
-- [ ] 4.3 Integrate focused SDK/native checks with the existing package fixture and finite subprocess bound; verify targeted local package checks, record the exact shared files changed against concurrent first-run work, and dispatch CI on the pushed implementation head for full control-panel, desktop-package and native coverage without waiting for results or running the full local suite.
+- [x] 4.1 Add a fixture-controlled native launch mode and focused driver using the real HandMeshClient; verify the unchanged two-second connect succeeds during a longer launch stall, heartbeat/state remain non-ready, and Ready plus geometry arrive after release without reconnect or reload.
+- [x] 4.2 Retain a genuinely unresponsive gateway negative and authentication/epoch/readiness regressions; verify production SDK timers and test-free supervisor behavior remain unchanged, and close every fixture/browser/server on success and failure.
+- [x] 4.3 Integrate focused SDK/native checks with the existing package fixture and finite subprocess bound; verify targeted local package checks, record the exact shared files changed against concurrent first-run work, and dispatch CI on the pushed implementation head for full control-panel, desktop-package and native coverage without waiting for results or running the full local suite.
 
 ## Workflow follow-up
 
-- This commit is planning only. Stop for explicit plan approval before editing implementation or running native implementation tests.
+- The draft plan was approved before implementation; the implementation remains in the same pull request.
 - Keep the pull request draft; do not mark ready or merge. Report published head and pending CI honestly, including any unrelated failure that skips later native steps.

@@ -69,6 +69,7 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
 #if defined(PACKAGED_MESH_TESTING) && !defined(MESH_FIXTURE_ONLY)
 #include "launch_tests.h"
 #include "timing_tests.h"
+#include "sdk_fixture.h"
 #endif
 #ifndef MESH_FIXTURE_ONLY
 void waitReady(PackagedMesh& run, const json& descriptor, const json& hello) {
@@ -122,6 +123,10 @@ int wmain(int argc, wchar_t** argv) {
       require(run.stop(), "Benchmark owned tree must drain"); std::cout << metrics.dump() << '\n'; return 0;
     }
 #ifdef PACKAGED_MESH_TESTING
+    if (argc == 3 && std::wstring(argv[1]) == L"--sdk-launch") {
+      wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
+      sdkLaunchFixture(fs::path(argv[2]) / (L"mesh-sdk-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+    }
     if (argc == 3 && std::wstring(argv[1]) == L"--launch-tests") {
       wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
       launchTests(fs::path(argv[2]) / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());

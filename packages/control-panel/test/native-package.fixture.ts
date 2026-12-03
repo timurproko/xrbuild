@@ -1,6 +1,7 @@
 // Explicit native lane only: compiled payload gates plus a no-device Desktop launch.
 import './portable-native.test.ts';
 import './portable-desktop.fixture.ts';
+import './packaged-mesh-sdk.fixture.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -49,6 +50,8 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
   assert.match(lifecycle, /PASS replacement epochs, retired connects\/frames\/results/);
   assert.match(lifecycle, /PASS malformed and missing manifest fields/);
   assert.match(lifecycle, /PASS malformed negotiation and processor packets/);
+  assert.match(lifecycle, /PASS stalled host connect\/heartbeat\/status/);
+  assert.match(lifecycle, /PASS exact timeout causes/);
   t.diagnostic(lifecycle.trim());
   const app = process.env.XRB_TEST_PACKAGE_APP ?? path.join(root, 'app');
   if (!process.env.XRB_TEST_PACKAGE_APP) {
