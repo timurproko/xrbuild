@@ -1,9 +1,9 @@
 ## 1. Dependency-backed review declarations and provenance
 
-- [ ] 1.1 Resolve the consumer API handoff with the parallel packaging task without editing its files or claiming an unwired end-to-end pass.
-- [ ] 1.2 Add bounded strict optional review declarations to selected version 2 payloads, with exact dependency, destination, per-file digest, findings and reason.
-- [ ] 1.3 Mint opaque build-scoped review capabilities only from independently pinned third-party dependency membership and preserve explicit checked destination mappings.
-- [ ] 1.4 Add declaration/provenance tests for valid pins, non-pinned/authored/app/source files, forged contexts, unsafe mappings and changed inputs.
+- [x] 1.1 Resolve the consumer API handoff with the parallel packaging task without editing its files or claiming an unwired end-to-end pass.
+- [x] 1.2 Add bounded strict optional review declarations to selected version 2 payloads, with exact dependency, destination, per-file digest, findings and reason.
+- [x] 1.3 Mint opaque build-scoped review capabilities only from independently pinned third-party dependency membership and preserve explicit checked destination mappings.
+- [x] 1.4 Add declaration/provenance tests for valid pins, non-pinned/authored/app/source files, forged contexts, unsafe mappings and changed inputs.
 
 ## 2. Exact finding matching at the delivery gate
 
@@ -15,6 +15,7 @@
 
 ## 3. Compatibility coverage and documented review boundary
 
-- [ ] 3.1 Document declaration usage, reviewer responsibilities, independently pinned provenance, protected roots, stale-review failures and the consumer API in a focused gate document.
+- [ ] 3.1 Document declaration usage, reviewer responsibilities, independently pinned provenance, protected roots, stale-review failures and the consumer API in a focused gate document; provide a compact exact real-scan generator and full audit output.
 - [ ] 3.2 Add package/native-source contract regressions and confirm unchanged behavior when the optional mechanism is absent.
+- [ ] 3.4 After PR 111 merges, rebase and wire the consumer provenance context in this same task; until then no working package relief is claimed.
 - [ ] 3.3 Run focused tests plus the requested control-panel and desktop-package package suites before implementation reporting; record exact commands/results and leave actual private supplier data outside core.

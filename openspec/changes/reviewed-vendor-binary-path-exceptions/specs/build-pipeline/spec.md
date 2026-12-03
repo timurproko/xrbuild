@@ -8,6 +8,10 @@ A selected version 2 payload MAY declare bounded reviewed upstream path exceptio
 - **WHEN** a selected dependency's actual bytes and destination match its independent per-file pin and every reviewed upstream path occurrence
 - **THEN** only those occurrences may pass the path gate after verified review-context admission
 
+#### Scenario: Machine-generated review inventory
+- **WHEN** a dependency contains hundreds of upstream path occurrences
+- **THEN** an explicit generator records exact per-file hashes and finding counts/digests with a separate full occurrence audit for human review, without changing pins or declaring approval
+
 #### Scenario: Invalid declaration
 - **WHEN** a selected payload review has unknown fields, excessive bounds, duplicate findings, wildcard destinations or an invalid digest
 - **THEN** Build refuses the declaration before target execution

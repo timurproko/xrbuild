@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { digest, plainPath, portableFile, type ContentPlan } from './package-content.ts';
 import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
+import { prefixVendorReviewFile } from './vendor-path-reviews.ts';
 
 
 export const DELIVERY_MANIFEST = 'xrb-delivery.json';
@@ -190,7 +191,7 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
         if (!prior) {
           destinations.set(key, { id, hash: item.hash, owner: owner.key, kind: node.kind });
           const plan = plans.get(owner.key) ?? { root: owner.bin, files: [] };
-          plan.files.push({ ...item, source, relative }); plans.set(owner.key, plan);
+          plan.files.push(prefixVendorReviewFile({ ...item, source }, relative)); plans.set(owner.key, plan);
         }
       }
       resolved.set(id, result);
