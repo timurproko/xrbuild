@@ -115,15 +115,28 @@ test('prepared runtime copies require both verified receipt and independent supp
   await f.write('owner/xrb-mesh-payload.json', payload);
   await f.write(`user/plugins/surface/cpu1/${MESH_RUNTIME_RECEIPT}`, await meshRuntimeReceipt(owner, runtime));
   const checked = await resolveMeshRuntime(owner, { verify: true, userRoot: path.join(f.root, 'user') });
-  const read = (proof?: object) => readPluginPayload(path.join(f.root, 'owner/bin'), payload, f.context, runtime, { verifiedRuntime: proof });
+  const read = (proof?: object, root = runtime) => readPluginPayload(path.join(f.root, 'owner/bin'), payload, f.context, root, { verifiedRuntime: proof });
   await assert.rejects(read(), /non-dependency/);
   await assert.rejects(read({}), /provenance/);
   const plan = await read(checked.verification);
   assert.ok(plan.files.find(f => f.relative === 'library.dll')!.runtimeProof);
+  const canonical = await read(checked.verification, checked.cwd);
+  const alias = process.platform === 'win32' && /^[a-z]:/i.test(checked.cwd)
+    ? (checked.cwd[0] === checked.cwd[0].toLowerCase() ? checked.cwd[0].toUpperCase() : checked.cwd[0].toLowerCase()) + checked.cwd.slice(1)
+    : path.join(runtime, '.');
+  assert.equal(await fs.realpath(alias), checked.cwd, 'the alias must identify the verified physical runtime');
+  const aliased = await read(checked.verification, alias);
+  const inventory = (value: typeof plan) => value.files.map(f => [f.relative, f.hash]);
+  assert.deepEqual(inventory(plan), inventory(canonical), 'short-name and long-name roots retain exact membership and hashes');
+  assert.deepEqual(inventory(aliased), inventory(canonical), 'drive spelling never changes receipt or supplier-pin requirements');
   const root = path.join(f.root, 'staged'), declared = Object.fromEntries(plan.files.map(f => [`runtime/${f.relative}`, f.hash]));
   for (const file of plan.files) await f.write(`staged/runtime/${file.relative}`, await fs.readFile(file.source!));
   const context = await createVendorReviewContext(root, declared, [{ content: plan, destinations: Object.fromEntries(plan.files.map(f => [f.relative, `runtime/${f.relative}`])) }], [runtime]);
   await verifyDelivery(root, declared, () => {}, 'package', undefined, context);
+  const different = path.join(f.root, 'other-runtime'); await fs.cp(runtime, different, { recursive: true });
+  await assert.rejects(read(checked.verification, different), /provenance/, 'equal bytes at another root do not inherit proof');
+  const linked = path.join(f.root, 'runtime-link'); await fs.symlink(checked.cwd, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(read(checked.verification, linked), /unlinked|provenance/, 'canonical identity never legitimizes a linked root');
   await f.write('owner/deps.lock.json', {});
   await assert.rejects(read(checked.verification), /pin/);
 });

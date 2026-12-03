@@ -42,7 +42,9 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
     const reviews = await loadVendorPathExceptions(value.vendorPathExceptions, context, options.signal);
     const dependencyEntries = new Map<string, string>(), preparedEntries = new Set<string>();
     const proof = verifiedMeshGeneration(options.verifiedRuntime);
-    if (options.verifiedRuntime && (!proof || !meshRuntime || path.resolve(meshRuntime) !== path.resolve(proof.root) || !context || await fs.realpath(await plainPath(context.sourceRoot)) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
+    // Verified roots are canonical; Windows temp paths can use 8.3 or drive-case aliases.
+    // Reject links before comparing physical roots, just as for the owning source directory.
+    if (options.verifiedRuntime && (!proof || !meshRuntime || await fs.realpath(await plainPath(meshRuntime)) !== path.resolve(proof.root) || !context || await fs.realpath(await plainPath(context.sourceRoot)) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
     const receiptFiles = new Map(proof?.files.map(file => [file.file, file]));
     const noticePaths = value.notices ?? [];
     if (!Array.isArray(noticePaths) || noticePaths.length > 64 || new Set(noticePaths).size !== noticePaths.length) throw new Error('invalid payload notices');

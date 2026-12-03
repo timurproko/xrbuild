@@ -46,7 +46,7 @@ test('source-root runtime strings, forged capabilities and bin/dependency entrie
   await assert.rejects(f.read(f.payload, {}), /provenance/);
   const checked = await f.checked();
   const generation = verifiedMeshGeneration(checked.verification)!; generation.root = f.sourceRoot;
-  assert.equal(verifiedMeshGeneration(checked.verification)!.root, f.runtime, 'callers cannot mutate the verifier registry');
+  assert.equal(verifiedMeshGeneration(checked.verification)!.root, await fs.realpath(f.runtime), 'callers cannot mutate the canonical root in the verifier registry');
   await assert.rejects(f.read({ ...f.payload, files: [{ ...f.payload.files[0], from: 'bin' }] }, checked.verification), /forbidden/);
   const other = { ...f.context, sourceRoot: path.join(f.root, 'other') }; await fs.mkdir(other.sourceRoot);
   await assert.rejects(readPluginPayload(f.runtime, f.payload, other, f.runtime, { verifiedRuntime: checked.verification }), /provenance/);
