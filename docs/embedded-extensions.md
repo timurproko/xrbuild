@@ -113,6 +113,24 @@ Plugins must not put credentials, certificates, signing identities or live deplo
 Discovery does not generate keys or authorize publication. Production adapters must stay unavailable until explicitly
 configured and authorized. Configuration is separate from existing runtime/panel preferences in `xrb-plugins.json`.
 
+## Target-machine runtime settings
+
+A plugin can annotate an existing text field in its runtime `settings` with `targetMachinePath: true`:
+
+```json
+{ "key": "calibrationPath", "label": "Calibration data path", "type": "text", "default": "", "targetMachinePath": true }
+```
+
+This remains an ordinary field in the plugin's existing **Settings** panel. It is not a Hands control or a
+per-preset value. The annotation is a boolean, valid only for text runtime settings, never panel-only or service
+`config` fields. Omitted or false retains the usual package path policy; empty and relative values keep their
+existing behavior. Defaults should remain empty rather than contain an author's machine path.
+
+The declaration identifies a file supplied on the target machine, such as a rig-owned calibration file. It does
+not copy, read, validate or provision that file during Build. Only the selected provider's exact declared setting
+can carry its absolute target path; author roots and all other package leak checks remain protected. See
+[delivery prerequisites](delivery-prerequisites.md) for admission and reporting.
+
 ## Service factories and containment
 
 Existing static `publisher` / `packager` exports remain supported for plugins without a config declaration. Without a
