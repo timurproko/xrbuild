@@ -103,8 +103,9 @@ test('clean supplier files produce no stale reviews and cancellation cannot prod
   await assert.rejects(generateVendorPathReviews({ ...options, signal: abort.signal }), /abort/i);
 });
 
-test('prepared runtime copies require both verified receipt and independent supplier file pins/mapping', async t => {
+for (const kind of ['dir', 'file']) test(`prepared runtime copies require both verified receipt and independent supplier ${kind} pins/mapping`, async t => {
   const f = await reviewFixture(t, 'R:/publisher/build/source.cpp\0');
+  await f.write('owner/deps.json', [{ id: 'supplier', kind, dest: kind === 'file' ? 'supplier/library.dll' : 'supplier' }]);
   const generated = await generateVendorPathReviews({ ...f.context, files: [{ dependency: 'supplier', dependencyPath: 'library.dll', path: 'library.dll' }], reason: 'Supplier build metadata' });
   const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'cpu1' }, capabilities: [], packagePolicy: { version: 1 }, settingsVersion: 1 });
   const runtime = path.join(f.root, 'user/plugins/surface/cpu1'), owner = { owner: 'workspace:surface', sourceRoot: f.context.sourceRoot, declaration };

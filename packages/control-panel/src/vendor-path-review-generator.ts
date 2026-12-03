@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { dependencyProjection, dependencyMember } from './dependency-payload.ts';
 import { fileURLToPath } from 'node:url';
 import { digest, plainPath, portableFile, runtimePortableFile } from './package-content.ts';
 import { scanDeliveryFile } from './delivery-scan.ts';
@@ -37,12 +38,11 @@ export async function generateVendorPathReviews(options: { sourceRoot: string; d
     parseVendorPathExceptions({ version: 1, files: [{ ...input, sha256: '0'.repeat(64), findings: { count: 1, sha256: '0'.repeat(64) }, reason: options.reason }] });
     runtimePortableFile(input.dependencyPath);
     if (seen.has(input.path.toLowerCase())) throw new Error('Duplicate supplier review input destination'); seen.add(input.path.toLowerCase());
-    const matches = sources?.filter((s: any) => s.id === input.dependency);
-    if (matches?.length !== 1 || !['dir', 'archive'].includes(matches[0].kind)) throw new Error('Supplier review input has no unique dependency');
-    portableFile(matches[0].dest);
-    const source = path.join(options.dependencyRoot, matches[0].dest, input.dependencyPath), hash = await digest(source, signal);
+    const projection = dependencyProjection(sources, input.dependency, options.dependencyRoot);
+    portableFile(projection.dependency.dest);
+    const { source, key } = dependencyMember(projection, input.dependencyPath), hash = await digest(source, signal);
     if (input.sha256 !== undefined && input.sha256 !== hash) throw new Error('Supplier catalogue hash does not match the independently pinned file');
-    if (!Object.hasOwn(pins, `${matches[0].dest}/${input.dependencyPath}`) || pins[`${matches[0].dest}/${input.dependencyPath}`] !== hash) throw new Error('Supplier review generator requires an independent matching per-file pin');
+    if (!Object.hasOwn(pins, key) || pins[key] !== hash) throw new Error('Supplier review generator requires an independent matching per-file pin');
     const scan = await scanDeliveryFile(source, input.path, true, signal, true, roots);
     if (scan.marker || scan.sensitive || scan.protectedAuthor) throw new Error(`Protected finding in ${input.path}; cannot generate an upstream path review`);
     if (await digest(source, signal) !== hash) throw new Error('Supplier bytes changed during review generation');

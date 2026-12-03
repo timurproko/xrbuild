@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { dependencyProjection, dependencyMember } from './dependency-payload.ts';
 import { createHash } from 'node:crypto';
 import { digest, plainPath, portableFile, runtimePortableFile, type ContentPlan, type ContentFile, type PluginPayloadContext } from './package-content.ts';
 
@@ -28,7 +29,7 @@ export function parseVendorPathExceptions(value: unknown): VendorPathExceptions 
   if (v.version !== 1 || !Array.isArray(v.files) || !v.files.length || v.files.length > MAX_VENDOR_REVIEW_FILES || Buffer.byteLength(JSON.stringify(v)) > MAX_VENDOR_REVIEW_BYTES) throw new Error('Invalid or oversized vendor path exceptions');
   const seen = new Set<string>();
   for (const f of v.files) {
-    if (!keys(f, ['dependency', 'path', 'sha256', 'findings', 'reason', ...(Object.hasOwn(f ?? {}, 'dependencyPath') ? ['dependencyPath'] : [])]) || typeof f.dependency !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(f.dependency) || typeof f.sha256 !== 'string' || !SHA.test(f.sha256) ||
+    if (!keys(f, ['dependency', 'path', 'sha256', 'findings', 'reason', ...(Object.hasOwn(f ?? {}, 'dependencyPath') ? ['dependencyPath'] : [])]) || typeof f.dependency !== 'string' || typeof f.sha256 !== 'string' || !SHA.test(f.sha256) ||
       !keys(f.findings, ['count', 'sha256']) || !Number.isSafeInteger(f.findings.count) || f.findings.count < 1 || f.findings.count > 65536 || typeof f.findings.sha256 !== 'string' || !SHA.test(f.findings.sha256) ||
       typeof f.reason !== 'string' || !f.reason.trim() || f.reason.length > 300 || /[\x00-\x1f\x7f]|(?:[a-z]:[\\/]|\\\\|\/(?:home|Users|tmp)\/)|(?:password|private.?key|credential)\s*[:=]/i.test(f.reason)) throw new Error('Invalid vendor path exception record');
     // Operational-name privileges are separate. Neither privilege may admit sensitive names.
@@ -84,16 +85,15 @@ export async function resolveVendorPathReviews(plan: ContentPlan, declaration: V
     const item = plan.files.find(f => f.relative === review.path);
     const prepared = preparedEntries.has(review.path) && !!review.dependencyPath && !!preparedRoot;
     if (!item || dependencyEntries.get(review.path) !== review.dependency && !prepared) throw new Error('Unused vendor path exception or non-dependency payload');
-    const matches = sources?.filter((s: any) => s.id === review.dependency);
-    if (matches?.length !== 1 || !['dir', 'archive'].includes(matches[0].kind)) throw new Error('Vendor path exception has no unique pinned dependency');
-    const dep = matches[0]; portableFile(dep.dest);
-    const root = path.resolve(context.dependencyRoot, dep.dest), source = path.resolve(item.source ?? path.join(plan.root, item.relative));
-    if (!under(path.resolve(context.dependencyRoot), root) || (prepared ? !under(path.resolve(preparedRoot!), source) : !under(root, source))) throw new Error('Vendor path exception source is outside its dependency');
+    const projection = dependencyProjection(sources, review.dependency, context.dependencyRoot);
+    portableFile(projection.dependency.dest);
+    const root = projection.root, source = path.resolve(item.source ?? path.join(plan.root, item.relative));
+    if (prepared ? !under(path.resolve(preparedRoot!), source) : !under(root, source)) throw new Error('Vendor path exception source is outside its dependency');
     const relative = prepared ? review.dependencyPath! : path.relative(root, source).split(path.sep).join('/');
     runtimePortableFile(relative);
     if (!prepared && review.dependencyPath !== undefined && review.dependencyPath !== relative) throw new Error('Vendor path exception pin mapping differs from dependency source');
-    const pinnedSource = path.join(root, relative);
-    if (!Object.hasOwn(pins, `${dep.dest}/${relative}`) || pins[`${dep.dest}/${relative}`] !== review.sha256 || item.hash !== review.sha256 || await digest(source, signal) !== review.sha256 || await digest(pinnedSource, signal) !== review.sha256) throw new Error('Vendor path exception requires matching independent per-file pin and bytes');
+    const { source: pinnedSource, key } = dependencyMember(projection, relative);
+    if (!Object.hasOwn(pins, key) || pins[key] !== review.sha256 || item.hash !== review.sha256 || await digest(source, signal) !== review.sha256 || await digest(pinnedSource, signal) !== review.sha256) throw new Error('Vendor path exception requires matching independent per-file pin and bytes');
     const token = Object.freeze({});
     proofs.set(token, { file: { ...item }, review: structuredClone(review), roots: [context.sourceRoot, context.dependencyRoot, plan.root, ...(preparedRoot ? [preparedRoot] : [])], dependencies: [...dependencies, { file: pinnedSource, hash: review.sha256 }] });
     (item as ReviewedFile)[PROOF] = token; // Symbol survives ordinary plan spreads, never JSON/portable output.
