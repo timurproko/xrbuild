@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { REPO } from '../src/env.ts';
@@ -23,7 +24,7 @@ async function scratch() {
 test('portable compiler policy maps nested source/dependency/generated paths and preserves opt-out', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
   const root = await scratch();
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
-  const core = path.join(root, 'Source with spaces'), deps = path.join(core, 'dependencies'), build = path.join(core, 'generated build');
+  const core = path.join(root, 'Source with spaces ü'), deps = path.join(core, 'dependencies'), build = path.join(core, 'generated build');
   await fs.mkdir(deps, { recursive: true });
   await fs.writeFile(path.join(core, 'main.cpp'), '#include <cstdio>\nconst char* dependency(); const char* generated();\nint main(){puts(__FILE__);puts(dependency());puts(generated());}\n');
   await fs.writeFile(path.join(deps, 'dep.cpp'), 'const char* dependency(){return __FILE__;}\n');
@@ -66,7 +67,8 @@ test('real built host and supervisor pass the unchanged delivery gate; all nativ
   await copyContent(plan, staged);
   const declared = Object.fromEntries(plan.files.map(file => [`runtime/${file.relative}`, file.hash]));
   await verifyDelivery(root, declared); // No authored-binary path review or scanner waiver.
-  const roots = [REPO, ...JSON.parse(process.env.XRB_TEST_PORTABLE_ROOTS ?? '[]') as string[]];
+  const roots = [REPO, os.homedir(), runtime!, ...(process.env.XRB_TEST_NATIVE_WORKSPACE ? [process.env.XRB_TEST_NATIVE_WORKSPACE] : []),
+    ...JSON.parse(process.env.XRB_TEST_PORTABLE_ROOTS ?? '[]') as string[]];
   for (const file of plan.files.filter(file => /\.(exe|dll)$/i.test(file.relative))) {
     const native = path.join(staged, file.relative);
     const result = await scanDeliveryFile(native, `runtime/${file.relative}`);
@@ -77,7 +79,7 @@ test('real built host and supervisor pass the unchanged delivery gate; all nativ
     try {
       for await (const chunk of handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 })) {
         const bytes = Buffer.concat([tail, chunk]);
-        for (const text of [bytes.toString('latin1'), bytes.toString('utf16le'), bytes.subarray(1).toString('utf16le')])
+        for (const text of [bytes.toString('utf8'), bytes.toString('latin1'), bytes.toString('utf16le'), bytes.subarray(1).toString('utf16le')])
           assert.equal(containsProtectedAuthorPath(text, roots), false, `${file.relative}: actual protected author/build root`);
         tail = Buffer.from(bytes.subarray(-16384));
       }

@@ -30,9 +30,29 @@ an outdated package cannot override this admission check. Read-only discovery cr
 starts no compiler; invalid managed state never falls back to the source-local host. Failed or
 cancelled rebuilds remain inactive, preserving previous packages and already-running generations.
 
-The source fingerprint includes all files under `native/cmake/`; changing an included policy is a
-build input even if executable timestamps appear newer. Output membership and hashes are still
-checked independently. The receipt is author-side cache metadata, never portable package content.
+The source fingerprint hashes actual source bytes, including all files under `native/cmake/`;
+changing an included policy is a build input even if timestamps appear newer or are restored.
+The receipt retains the existing whole-runtime metadata fingerprint and additionally binds
+`portableOutput`, a SHA-256 identity of selected package files and their per-file SHA-256 hashes.
+Unlike inode/mtime metadata, this identity survives copying and detects same-size replacement.
+The receipt is author-side cache metadata, never portable package content.
+
+## Publication checks
+
+Before activation, `packages/control-panel/src/portable-native.ts` scans the copied immutable
+runtime, not just its build directory. It checks every selected native artifact for absolute paths
+and full real home/core/workspace/dependency/build roots, with streaming encoded/UTF-16 support.
+The only supplier compatibility is the existing delivery gate's exact pinned browser-runtime
+hashes; neither the authored host nor supervisor has a path exception. Actual author roots block
+supplier files too. Vendor-review trailing-name fingerprints are not used as producer identity:
+the checkout basename can also be the deliberately retained development branding. Supplier-review
+protection at the delivery gate is unchanged.
+
+Input/output changes during copying, verification, cancellation or receipt publication cannot
+activate a partial generation. SHA-256 of copied bytes must match the source inventory and the
+verified inventory written to the receipt; normal delivery scanning and archive reconciliation
+still run independently. Development/test executables not admitted to the package are not silently
+made distributable by scanning the host closure.
 
 ## Focused Windows checks
 
@@ -48,7 +68,15 @@ unchanged content gate on the actual host, browser runtime and packaged supervis
 independent streaming scan of every native package member. `XRB_TEST_ROOT` selects disposable
 output. No inert PE fixture is a substitute for this lane.
 
-The native CI package fixture also runs these checks using its freshly rebuilt managed runtime.
+`portable-desktop.fixture.ts` builds and reconciles a real ZIP, extracts it under a spaces/non-ASCII
+path, hides its test-owned author app/runtime inputs and removes ambient development tools from
+PATH. A Windows write-deny ACL (data/append/attribute rights, not the shared synchronization right)
+is enforced and tested before launch. The host must render a captured page, exit normally, leave
+all installed membership/hashes unchanged and drain every CEF child. Only test-owned ACLs and
+inputs are restored during cleanup; no shared checkout/runtime is renamed or denied.
+
+The native CI package fixture also runs these checks using its freshly rebuilt managed runtime,
+then scans every native Hand package artifact including its public provider and fixture worker.
 Ordinary Node CI without that runtime explicitly skips the real-host check. Use the existing manual
 CI dispatch on the exact branch/head to obtain native coverage before relying on it; draft automatic
 checks do not build the host.

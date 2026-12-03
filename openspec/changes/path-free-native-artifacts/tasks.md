@@ -17,14 +17,14 @@ These three groups match the draft PR's Implementation outcomes in order. This c
 
 ## 3. Managed runtime publication rejects path-bearing output before activation
 
-- [ ] 3.1 Add a focused pre-publication native-output verifier reusing existing path/protected-root scan semantics, with no delivery-gate edits or new allowlist; successful-build contamination, linked-object leakage, cancellation and scan-to-copy replacement tests must prevent a complete active receipt and identify the affected member.
-- [ ] 3.2 Bind the checked immutable runtime bytes to the complete receipt and preserve independent ordinary package verification; focused cache/packaging tests cover source-local explicit input, stale managed selection, unchanged supplier compatibility and final installed path/hash reconciliation without branded-byte sanitization claims.
-- [ ] 3.3 Build a real Desktop ZIP with a built app, extract to a different spaces/non-ASCII path and launch offline with author locations unavailable, install content read-only and no ambient development tools; observe rendered startup, normal shutdown, unchanged installed hashes and no surviving owned children, recording exact commands and unavailable hardware/runtime evidence.
-- [ ] 3.4 Run targeted affected control-panel/Desktop tests, rebuilt native host tests and real-built-artifact gate tests, then submit existing integration/native CI on the exact implementation head without changing parallel-owned workflow files; document results and limitations, stop test-owned apps/servers, and report without waiting for CI or claiming full-suite/local hardware acceptance.
+- [x] 3.1 Add a focused pre-publication native-output verifier reusing existing path/protected-root scan semantics, with no delivery-gate edits or new allowlist; successful-build contamination, linked-object leakage, cancellation and scan-to-copy replacement tests must prevent a complete active receipt and identify the affected member.
+- [x] 3.2 Bind the checked immutable runtime bytes to the complete receipt and preserve independent ordinary package verification; focused cache/packaging tests cover source-local explicit input, stale managed selection, unchanged supplier compatibility and final installed path/hash reconciliation without branded-byte sanitization claims.
+- [x] 3.3 Build a real Desktop ZIP with a built app, extract to a different spaces/non-ASCII path and launch offline with author locations unavailable, install content read-only and no ambient development tools; observe rendered startup, normal shutdown, unchanged installed hashes and no surviving owned children, recording exact commands and unavailable hardware/runtime evidence.
+- [x] 3.4 Run targeted affected control-panel/Desktop tests, rebuilt native host tests and real-built-artifact gate tests, then submit existing integration/native CI on the exact implementation head without changing parallel-owned workflow files; document results and limitations, stop test-owned apps/servers, and report without waiting for CI or claiming full-suite/local hardware acceptance.
 
 ## Workflow follow-up
 
-- Obtain plan approval before implementation; this draft contains planning artifacts only.
+- Plan approval was received before implementation. Integration/native CI is submitted on the final implementation head; pending CI is not a native pass.
 - C2b.2 separately completes genuinely neutral host/supervisor/provider/ABI/config artifacts, end-user names/text/resources and built-app/default offline native Desktop source export, using the proposed naming/configuration table in design.md.
 - C2c separately implements authenticated published-content mesh. First-run prerequisites and destination-path settings stay with their parallel owners.
 - Real private-provider package regeneration and calibrated hardware/target installation acceptance require their owners; a public native smoke test is not a substitute.

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { HOST_RECEIPT, HOST_LOCK, HOST_PORTABLE_POLICY } from '../src/host-artifacts.ts';
+import { HOST_RECEIPT, HOST_LOCK, HOST_PORTABLE_POLICY, writeHostReceipt } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog, pluginOwnsPath } from '../src/extension-catalog.ts';
 import { savePluginPrefs } from '../src/plugin-manager.ts';
@@ -141,6 +141,43 @@ test('host rebuilds publish core-scoped immutable runtimes without changing inst
   assert.equal(await fs.readFile(path.join(hp.stateRoot, aside, 'xrb_legacy.dll'), 'utf8'), 'legacy cache');
 });
 
+test('successful contaminated compiles, copy replacement and verification cancellation never activate a runtime', async t => {
+  const f = await fixture(t), options = { coreOnly: true, cmake: 'fixture', generator: 'fixture' };
+  const good = await rebuildHost(f.core, f.workspace, f.ctx, options), hp = hostCachePaths(f.core, f.workspace);
+  for (const [member, bytes] of [
+    ['xrb-host.exe', Buffer.from('assert: C:\\Users\\build-author\\wrapper\\source.cc')],
+    ['mesh-supervisor.exe', Buffer.from(`assert: ${path.join(f.workspace, 'generated-source.cpp')}`, 'utf16le')],
+  ] as const) {
+    await assert.rejects(rebuildHost(f.core, f.workspace, { ...f.ctx, async run(cmd, args) {
+      await f.ctx.run(cmd, args);
+      if (args[0] === '--build') await fs.writeFile(path.join(hp.releaseDir, member), bytes);
+    } }, options), /absolute author\/build path/);
+    assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /failed/);
+    assert.equal(await fs.readFile(good.exe, 'utf8'), 'complete');
+    if (member === 'mesh-supervisor.exe') await fs.unlink(path.join(hp.releaseDir, member));
+  }
+  const original = fs.cp;
+  try {
+    fs.cp = async (...args: Parameters<typeof fs.cp>) => {
+      await original(...args);
+      if (String(args[1]).endsWith('xrb-host.exe')) await fs.writeFile(args[1], 'copy was replaced');
+    };
+    await assert.rejects(rebuildHost(f.core, f.workspace, f.ctx, options), /output changed during rebuild/);
+  } finally { fs.cp = original; }
+  const controller = new AbortController();
+  await assert.rejects(rebuildHost(f.core, f.workspace, { ...f.ctx, signal: controller.signal, line(text) {
+    if (text.startsWith('Verifying portable')) controller.abort(new Error('cancelled verification'));
+  } }, options), /cancelled verification/);
+  const state = JSON.parse(await fs.readFile(path.join(hp.stateRoot, HOST_RECEIPT), 'utf8'));
+  assert.equal(state.status, 'failed'); assert.equal(state.runtime, undefined);
+  assert.equal(await fs.readFile(good.exe, 'utf8'), 'complete');
+  assert.equal((await rebuildHost(f.core, f.workspace, f.ctx, options)).outdated, false);
+  const receiptFile = path.join(hp.stateRoot, HOST_RECEIPT), before = await fs.readFile(receiptFile);
+  const receipt = JSON.parse(before.toString());
+  await assert.rejects(writeHostReceipt(f.core, f.workspace, 'complete', receipt.inputs, receipt.runtime, receipt.output, receipt.portableOutput, controller.signal), /cancelled verification/);
+  assert.deepEqual(await fs.readFile(receiptFile), before, 'cancelled receipt commit cannot replace valid state');
+});
+
 test('portable recipe migration refuses old caches without fallback, mutation or timestamp bypass', async t => {
   const f = await fixture(t), options = { coreOnly: true, cmake: 'fixture', generator: 'fixture' };
   await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'development fallback');
@@ -169,6 +206,12 @@ test('portable recipe migration refuses old caches without fallback, mutation or
     assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /changed.*rebuild/i);
     await rebuildHost(f.core, f.workspace, f.ctx, options);
   }
+  const policyFile = await f.write(f.core, 'native/cmake/BytePolicy.cmake', 'version A');
+  await rebuildHost(f.core, f.workspace, f.ctx, options);
+  const policyStat = await fs.stat(policyFile);
+  await fs.writeFile(policyFile, 'version B');
+  await fs.utimes(policyFile, policyStat.atime, policyStat.mtime);
+  assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /changed.*rebuild/i, 'source bytes, not timestamps, bind the recipe');
   await assert.rejects(rebuildHost(f.core, f.workspace, { ...f.ctx, async run() { throw new DOMException('cancelled compile', 'AbortError'); } }, options), /cancelled compile/);
   assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /failed/);
   const rebuilt = await rebuildHost(f.core, f.workspace, f.ctx, options);
@@ -192,7 +235,7 @@ test('failed, foreign, malformed and changed host state never falls back to the 
   assert.equal(await fs.readFile(hostPaths(f.core).exe, 'utf8'), 'packaged');
   f.fail(false); const rebuilt = await rebuildHost(f.core, f.workspace, f.ctx, options);
   const file = path.join(hostCachePaths(f.core, f.workspace).stateRoot, HOST_RECEIPT), bytes = await fs.readFile(file), receipt = JSON.parse(bytes.toString());
-  for (const bad of ['{ secret-do-not-echo', 'x'.repeat(16385), JSON.stringify({ ...receipt, core: 'elsewhere' }), JSON.stringify({ ...receipt, runtime: '../escape' })]) {
+  for (const bad of ['{ secret-do-not-echo', 'x'.repeat(16385), JSON.stringify({ ...receipt, core: 'elsewhere' }), JSON.stringify({ ...receipt, runtime: '../escape' }), JSON.stringify({ ...receipt, portableOutput: '0'.repeat(64) })]) {
     await fs.writeFile(file, bad);
     const status = await resolvedHostPaths(f.core, f.workspace);
     assert.ok(status.problem); assert.ok(!status.problem.includes('secret-do-not-echo'));
