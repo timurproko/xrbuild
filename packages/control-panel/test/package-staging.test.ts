@@ -6,6 +6,9 @@ import { REPO } from '../src/env.ts';
 import { peFixture } from './pe.fixture.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { prepareDelivery, buildDelivery } from '../src/build-pipeline.ts';
+import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { stagedHostConfig } from '../src/host-package-config.ts';
 
 async function fixture(t: TestContext) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
@@ -33,6 +36,45 @@ test('every adapter receives checked selected inputs, and desktop restaging reta
   const out = path.join(f.root, 'desktop'); await stageDesktopPackage(staged, out);
   assert.equal(await fs.readFile(path.join(out, 'plugins/tracker/data/model.bin'), 'utf8'), 'MODEL');
   await assert.rejects(fs.access(path.join(out, 'plugins/unused')));
+});
+
+test('complete config is authoritative, frozen for both target contracts and copied byte-for-byte by Desktop', async t => {
+  const f = await fixture(t);
+  const profile = handProfile({ offsetMm: { x: 27 }, sizeFactor: 1.2 });
+  const config = { ...f.options.config, plugins: { tracker: { quality: 'high', nested: { threshold: .6 } } }, handProfile: profile };
+  for (const embed of [true, false]) {
+    const options = { ...f.options, config, embed, launchUrl: 'https://example.test/apps/frozen/' };
+    const staged = await prepareDelivery(options, path.join(f.root, `complete-${embed}`));
+    const original = await stagedHostConfig(staged.stagedTree!, staged.config!);
+    assert.deepEqual(original.config.handProfile, profile);
+    assert.deepEqual(original.config.plugins, config.plugins);
+    assert.ok(Object.isFrozen(staged.config!.plugins.tracker));
+    config.plugins.tracker.nested.threshold = .8;
+    const folder = path.join(f.root, `desktop-${embed}`);
+    await stageDesktopPackage(staged, folder);
+    assert.deepEqual(await fs.readFile(path.join(folder, 'xrb-app.json')), original.bytes);
+    await assert.rejects(stagedHostConfig(staged.stagedTree!, { ...staged.selection, plugins: {} }), /disagrees/);
+    config.plugins.tracker.nested.threshold = .6;
+    for (const modern of [true, false]) {
+      const inspect = (snapshot: typeof config) => {
+        assert.deepEqual(snapshot.handProfile, profile);
+        assert.deepEqual(snapshot.plugins, config.plugins);
+        assert.throws(() => { snapshot.plugins.tracker.nested.threshold = 0; }, TypeError);
+      };
+      await buildDelivery(modern ? { name: 'modern', needs: { built: true }, async build(o) {
+        inspect(o.project.config as typeof config); return { file: '', sizeBytes: 0 };
+      } } : { name: 'legacy', async build(o) { inspect(o.config as typeof config); return { file: '', sizeBytes: 0 }; } }, options, path.join(f.root, `target-${embed}-${modern}`));
+    }
+  }
+});
+
+test('frozen config metadata uses the exact portable JSON representation, including negative zero', async t => {
+  const f = await fixture(t);
+  const staged = await prepareDelivery({ ...f.options, config: { ...f.options.config, plugins: { tracker: { gain: -0 } } } }, path.join(f.root, 'json-representation'));
+  const checked = await stagedHostConfig(staged.stagedTree!, staged.config!);
+  assert.equal(Object.is((checked.config.plugins.tracker as any).gain, -0), false);
+  await stageDesktopPackage(staged, path.join(f.root, 'json-package'));
+  assert.deepEqual(await fs.readFile(path.join(f.root, 'json-package/xrb-app.json')), checked.bytes);
 });
 
 test('WebXR adapters get app-only snapshots and static project metadata is explicitly omitted, not shipped', async t => {

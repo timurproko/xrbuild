@@ -10,6 +10,12 @@ export const meshMaxAge = (frame: { maxAgeMs?: number }) => frame.maxAgeMs ?? ME
 export const MESH_PROTOCOL_VERSION = 2;
 export const MESH_CAPABILITIES = ['final-pose-observations-v1', 'live-configure-v1', 'preparation-progress-v1'] as const;
 export type MeshCapability = typeof MESH_CAPABILITIES[number];
+/** Host-to-consumer states, deliberately not processor capabilities. */
+export const MESH_STATE_CAPABILITIES = ['verification-phase-v1'] as const;
+export type MeshStateCapability = typeof MESH_STATE_CAPABILITIES[number];
+export function validMeshStateCapabilities(v: unknown): v is MeshStateCapability[] {
+  return Array.isArray(v) && v.length <= 1 && v.every(c => MESH_STATE_CAPABILITIES.includes(c));
+}
 export function validMeshCapabilities(v: unknown): v is MeshCapability[] {
   return Array.isArray(v) && v.length <= MESH_CAPABILITIES.length && new Set(v).size === v.length
     && v.every(c => MESH_CAPABILITIES.includes(c));
@@ -28,11 +34,11 @@ export function validMeshObservations(v: unknown): v is HandObservations {
 export const MESH_MAX_BYTES = 2 * 1024 * 1024, MESH_MAX_VERTICES = 16384, MESH_MAX_INDICES = 32768 * 3;
 export interface MeshPose { id: number; handedness: string; keypoints: Vec3[]; observations?: HandObservations }
 export interface MeshFrame { type: 'frame'; epoch: string; sequence: number; revision: number; sentMs: number; sampleMs: number; hands: MeshPose[]; drawingStatus?: string;
-  version?: 2; runId?: string; settingsGeneration?: number; drawingGeneration?: number | null; protocolVersion?: 2; capabilities?: MeshCapability[]; maxAgeMs?: number }
+  version?: 2; runId?: string; settingsGeneration?: number; drawingGeneration?: number | null; protocolVersion?: 2; capabilities?: MeshCapability[]; stateCapabilities?: MeshStateCapability[]; maxAgeMs?: number }
 export const MESH_PREPARATION_STEPS = ['runtime', 'assets', 'models', 'device', 'warming'] as const;
 export interface MeshState {
   step?: typeof MESH_PREPARATION_STEPS[number] | null;
-  runId: string; phase: 'Preparing' | 'Ready' | 'Failed' | 'Stopped'; reason: string | null; progress: number | null;
+  runId: string; phase: 'Verifying' | 'Preparing' | 'Ready' | 'Failed' | 'Stopped'; reason: string | null; progress: number | null;
   requestedGeneration: number; appliedGeneration: number | null; drawingGeneration: number | null; savedRevision: string | null;
   owner: string | null; id: string | null;
 }
@@ -40,9 +46,10 @@ export interface MeshSurface { id: number; topology: string; positions: Float32A
 /** SDK-local drawing metadata; never encoded by the processor result codec. */
 export interface MeshDrawSurface extends MeshSurface { transform?: number[]; sourceAgeMs?: number; residualM?: number; fitHeld?: boolean; anchorHeld?: boolean }
 export interface MeshResult { type: 'result'; epoch: string; sequence: number; revision: number; meshes: MeshSurface[]; version?: 2; runId?: string; settingsGeneration?: number }
-export function validMeshState(v: unknown): v is MeshState {
+export function validMeshState(v: unknown, verification = false): v is MeshState {
   return object(v) && typeof v.runId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(v.runId)
-    && ['Preparing', 'Ready', 'Failed', 'Stopped'].includes(v.phase as string) && integer(v.requestedGeneration)
+    && (['Preparing', 'Ready', 'Failed', 'Stopped'].includes(v.phase as string) || verification && v.phase === 'Verifying') && integer(v.requestedGeneration)
+    && (v.phase !== 'Verifying' || v.appliedGeneration === null && v.drawingGeneration === null)
     && (v.appliedGeneration === null || integer(v.appliedGeneration) && v.appliedGeneration <= v.requestedGeneration)
     && (v.drawingGeneration === null || integer(v.drawingGeneration) && v.drawingGeneration === v.appliedGeneration)
     && (v.step === undefined || v.step === null || MESH_PREPARATION_STEPS.includes(v.step as typeof MESH_PREPARATION_STEPS[number]))
@@ -62,6 +69,7 @@ export function validMeshFrame(v: unknown): v is MeshFrame {
   return meshAssociation(v) && object(v) && v.type === 'frame' && typeof v.sentMs === 'number' && Number.isFinite(v.sentMs)
     && typeof v.sampleMs === 'number' && Number.isFinite(v.sampleMs)
     && (v.protocolVersion === undefined || v.protocolVersion === 2 && validMeshCapabilities(v.capabilities))
+    && (v.stateCapabilities === undefined || validMeshStateCapabilities(v.stateCapabilities))
     && (v.version === undefined || v.version === 2 && typeof v.runId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(v.runId) && integer(v.settingsGeneration))
     && (v.drawingGeneration === undefined || v.drawingGeneration === null || integer(v.drawingGeneration))
     && (v.maxAgeMs === undefined || integer(v.maxAgeMs) && (v.maxAgeMs as number) >= 100 && (v.maxAgeMs as number) <= MESH_HOLD_LIMIT_MS)

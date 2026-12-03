@@ -3,7 +3,7 @@ import { meshDiagnostics, meshDiagnostic, meshDiagnosticClient, tagMeshDiagnosti
 export { meshDiagnostics } from './hand-mesh-diagnostics.ts';
 import { meshMotion, retainedMeshMotion, rebaseRetainedMeshTransform } from './hand-mesh-motion.ts';
 import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
-import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
+import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, MESH_STATE_CAPABILITIES, validMeshStateCapabilities, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
 
 export function meshRuntime(value: string | undefined): MeshRuntime | null {
   if (!value) return null;
@@ -43,6 +43,7 @@ export class HandMeshClient {
   private closed = false;
   private connected = false;
   private protocol: 1 | 2 = 1;
+  private verificationState = false;
   private runId = '';
   private settingsGeneration = 1;
   private configuration: MeshState | null = null;
@@ -77,13 +78,15 @@ export class HandMeshClient {
     this.runtime = runtime; this.fetcher = fetcher; this.now = now;
     const controller = new AbortController(); this.controller = controller;
     const timer = setTimeout(() => controller.abort(), 2000);
-    void this.send('/connect', { ...this.frame([], 0), protocolVersion: 2, capabilities: [...MESH_CAPABILITIES] }, controller.signal).then(async r => {
+    void this.send('/connect', { ...this.frame([], 0), protocolVersion: 2, capabilities: [...MESH_CAPABILITIES], stateCapabilities: [...MESH_STATE_CAPABILITIES] }, controller.signal).then(async r => {
       if (this.closed) return;
       if (!r.ok) throw new Error('mesh connection refused');
       if (r.status === 200) {
         const hello = await r.json();
         if (hello.protocolVersion !== 2 || !validMeshCapabilities(hello.capabilities) || typeof hello.runId !== 'string'
           || !/^[a-zA-Z0-9-]{1,80}$/.test(hello.runId) || !Number.isSafeInteger(hello.settingsGeneration) || hello.settingsGeneration < 0) throw new Error('mesh negotiation failed');
+        if (hello.stateCapabilities !== undefined && !validMeshStateCapabilities(hello.stateCapabilities)) throw new Error('mesh state negotiation failed');
+        this.verificationState = hello.stateCapabilities?.includes('verification-phase-v1') === true;
         this.protocol = 2; this.runId = hello.runId; this.settingsGeneration = hello.settingsGeneration;
         if (hello.state !== undefined) this.applyState(hello.state);
       }
@@ -96,7 +99,7 @@ export class HandMeshClient {
     }).finally(() => clearTimeout(timer));
   }
   private applyState(value: unknown): void {
-    if (!validMeshState(value) || value.runId !== this.runId) throw new Error('Invalid mesh configuration state');
+    if (!validMeshState(value, this.verificationState) || value.runId !== this.runId) throw new Error('Invalid mesh configuration state');
     if (value.requestedGeneration < this.settingsGeneration) return;
     if (value.requestedGeneration !== this.settingsGeneration) { this.settingsGeneration = value.requestedGeneration; this.invalidate('settings-generation'); }
     this.configuration = { ...value };
@@ -160,7 +163,7 @@ export class HandMeshClient {
       // Drawing-generation evidence describes a fresh fit, not indefinite held visual availability.
       if (!fitHeld && (!drawnFrame || age < this.sourceAge(drawnFrame))) { drawnFrame = held.frame; drawnId = id; }
     }
-    this.status = meshes.length ? meshes.some(m => m.fitHeld) ? 'Running (held fit)' : 'Running' : this.configuration?.phase === 'Preparing' ? 'Preparing'
+    this.status = meshes.length ? meshes.some(m => m.fitHeld) ? 'Running (held fit)' : 'Running' : this.configuration?.phase === 'Verifying' ? 'Verifying' : this.configuration?.phase === 'Preparing' ? 'Preparing'
       : this.configuration?.reason ? `Skeleton fallback: ${this.configuration.reason}` : 'Skeleton fallback: mesh not ready or current';
     this.drawing = this.protocol === 2 && meshes.length && drawingEnabled && drawnFrame
       ? { generation: this.settingsGeneration, frame: drawnFrame, id: drawnId, expiresAt: Infinity } : null;

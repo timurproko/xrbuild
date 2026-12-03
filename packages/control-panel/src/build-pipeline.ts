@@ -5,7 +5,8 @@ import { PrerequisiteError } from './delivery-prerequisites.ts';
 import { logDeliveryDecisions } from './delivery-report.ts';
 import type { DeliveryTarget, PackagerBuildOptions, PackagerBuildResult, TargetBuildOptions } from './packagers.ts';
 import { packagerHandUse, resolvePackagerInputs, stageResolvedInputs } from './package-staging.ts';
-import { assertPackageDestination, plainPath, stagedContentFingerprint } from './package-content.ts';
+import { assertPackageDestination, plainPath, stagedContentFingerprint, digest } from './package-content.ts';
+import { artifactInventory, reconcileArtifact, publishArtifact, installedPath } from './hosted-artifact.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
@@ -57,6 +58,21 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
     outputFolders: [...options.source!.outputFolders ?? [], folder, options.out, options.workDir], log: options.log }, `${folder}-source`) : undefined;
   const staged = await prepareDelivery(options, folder, staticProjectRoot);
   const trees = [staged.stagedTree!, ...(source ? [source] : [])];
+  const hand = packagerHandUse(options).hand;
+  if (hand && !target.artifact && 'identityFields' in target) throw new Error(`Target ${target.name}: update the Hand packager with a final artifact reconstruction adapter`);
+  const finalOut = staged.out;
+  // Format callbacks are also used for staging-only materialization. Real Hand artifacts
+  // always remain quarantined until their format has proved the complete installed tree.
+  const quarantine = target.artifact || hand ? await (async () => {
+    await plainPath(finalOut, true); await fs.mkdir(finalOut, { recursive: true });
+    return fs.mkdtemp(path.join(finalOut, '.delivery-'));
+  })() : undefined;
+  if (quarantine) { staged.out = quarantine; staged.workDir = path.join(quarantine, 'work'); }
+  try {
+  const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
+    project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
+      selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
+  const expected = target.artifact ? artifactInventory(input, await withTargetAccess(target.name, trees.map(tree => tree.root), [], () => Promise.resolve(target.artifact!.plan(input)))) : undefined;
   const checkTrees = async (phase: string) => {
     const findings = await Promise.all(trees.map(async tree => {
       try { if (await stagedContentFingerprint(tree.root) === tree.fingerprint) return ''; } catch { /* missing or unreadable is changed too */ }
@@ -70,9 +86,6 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
   let result: PackagerBuildResult;
   try {
     if (target.needs) {
-      const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
-        project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
-          selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
       const tools = target.prepare ? bindTargetTools(target.name, await target.prepare(input)) : undefined;
       await checkTrees('preparation ');
       result = await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => target.build(tools ? Object.freeze({ ...input, tools }) : input), tools);
@@ -84,6 +97,22 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
     await checkTrees('');
   }
   options.log(`measurement: target completed in ${Math.round(performance.now() - started)} ms`);
+  if (target.artifact && expected && quarantine) {
+    const relative = path.relative(quarantine, path.resolve(result.file)).replaceAll(path.sep, '/');
+    installedPath(relative);
+    const before = await digest(await plainPath(result.file), options.signal);
+    const measured = await withTargetAccess(target.name, trees.map(tree => tree.root), [staged.out], () => reconcileArtifact(result.file, expected, target.artifact!.inspect.bind(target.artifact), options.signal));
+    await checkTrees('reconciliation ');
+    if (await digest(result.file, options.signal) !== before) throw new Error('Artifact changed during inspection');
+    result = { ...result, file: await publishArtifact(result.file, finalOut, relative, before, options.signal) };
+    await fs.rm(quarantine, { recursive: true, force: true });
+    options.log(`installed payload: ${measured.files} files, ${measured.bytes} measured bytes; archive reconciled with closure SHA-256`);
+    staged.out = finalOut;
+  } else if (hand) {
+    // No-file callbacks are staging-only APIs, never accepted package publication.
+    const stat = await fs.stat(result.file).catch(() => null);
+    if (stat?.isFile()) throw new Error(`Target ${target.name}: update the Hand packager with a final artifact reconstruction adapter`);
+  }
   const relative = path.relative(path.resolve(staged.out), path.resolve(result.file));
   let measured: number | null = null;
   if (relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
@@ -92,5 +121,6 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
   }
   options.log(measured === null ? 'target archive bytes: unavailable (no regular artifact measured)' : `target archive bytes: ${measured} measured bytes; installed and peak disk measurements unavailable`);
   return measured === null ? result : { ...result, sizeBytes: measured };
+  } finally { if (quarantine) await fs.rm(quarantine, { recursive: true, force: true }); }
 }
 

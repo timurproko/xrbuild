@@ -3,8 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PackagerBuildOptions } from '../../control-panel/src/packagers.ts';
 import { copyContent, plainPath, assertDebugAssets, assertPackageDestination, stagedContentFingerprint, type ContentPlan } from '../../control-panel/src/package-content.ts';
-import { buildDelivery } from '../../control-panel/src/build-pipeline.ts';
+import { buildDelivery, prepareDelivery } from '../../control-panel/src/build-pipeline.ts';
+import { artifactInventory, reconcileArtifact, inspectInstalledFolder, type HostedArtifactAdapter } from '../../control-panel/src/hosted-artifact.ts';
+import { inspectZip } from '../../control-panel/src/artifact-zip.ts';
 import { archiveVerifiedFolder } from '../../control-panel/src/target-access.ts';
+import { stagedHostConfig } from '../../control-panel/src/host-package-config.ts';
 
 const invalidFile = /[\\/:*?"<>|\x00-\x1f]/g;
 const safeName = (value: string) => {
@@ -26,25 +29,39 @@ function stagedContent(o: PackagerBuildOptions, prefix: string): ContentPlan {
     .map(([file, hash]) => ({ relative: file.slice(prefix.length + 1), hash })) };
 }
 
+function metadata(o: Pick<PackagerBuildOptions, 'identity' | 'projectName'>) {
+  const title = o.identity.title || o.projectName, id = o.identity.id || safeName(title), version = o.identity.version || '0.1.0';
+  if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Package version must be dotted numbers');
+  return { id, title, version };
+}
+function wrapperFiles(o: Pick<PackagerBuildOptions, 'identity' | 'projectName'>) {
+  const { id, title, version } = metadata(o);
+  return { 'package.json': JSON.stringify({ id, title, version, executable: 'xrb-host.exe' }, null, 2) + '\n',
+    'README.txt': `${title} ${version}\r\n\r\nExtract the whole folder, then run xrb-host.exe.\r\n` };
+}
+export const desktopArtifact: HostedArtifactAdapter = {
+  plan(input) {
+    return { version: 1, paths: Object.fromEntries(Object.keys(input.built.files)
+      .filter(name => input.project.embed !== false || !name.startsWith('app/'))
+      .map(name => [name, name === 'config.json' ? 'xrb-app.json' : name.replace(/^runtime\//, '')])), generated: wrapperFiles(input.project) };
+  }, inspect: inspectZip,
+};
+
 /** Materialises the portable folder before it is zipped. Exported for focused tests. */
 export async function stageDesktopPackage(o: PackagerBuildOptions, folder: string): Promise<{ id: string; title: string; version: string }> {
   if (!o.runtimeDir) throw new Error('the desktop package needs the host runtime');
   if (!o.stagedTree) {
     // Compatibility entry point still uses the same pipeline; only the format-only target sees inputs.
-    let metadata!: { id: string; title: string; version: string };
-    await buildDelivery({ name: 'desktop-package', async build(staged) { metadata = await stageDesktopPackage(staged, folder); return { file: folder, sizeBytes: 0 }; } }, { ...o, out: folder }, await inputFolder(o));
-    return metadata;
+    return stageDesktopPackage(await prepareDelivery({ ...o, out: folder }, await inputFolder(o)), folder);
   }
-  const config = JSON.parse(await fs.readFile(path.join(o.stagedTree.root, 'config.json'), 'utf8'));
-  const title = o.identity.title || o.projectName;
-  const id = o.identity.id || safeName(title);
-  const version = o.identity.version || '0.1.0';
-  if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Package version must be dotted numbers');
+  if (!o.config) throw new Error('Desktop target requires the complete frozen host configuration');
+  const { config, bytes: configBytes } = await stagedHostConfig(o.stagedTree, o.config);
+  const { id, title, version } = metadata(o);
   const runtime = stagedContent(o, 'runtime'), app = stagedContent(o, 'app');
   const embed = o.embed !== false;
   if (!embed && !o.launchUrl) throw new Error('Publish the app first');
   if (embed) assertDebugAssets(app, config.debug);
-  else config.url = o.launchUrl;
+  else if (config.url !== o.launchUrl) throw new Error('Published address disagrees with frozen configuration');
   const plugins = o.plugins.map(name => ({ name, content: stagedContent(o, `plugins/${name}`) }));
   const sources = [o.runtimeDir, o.app, ...plugins.map(plugin => plugin.content.root), ...(o.icon ? [o.icon] : [])];
   await assertPackageDestination(folder, sources);
@@ -54,17 +71,20 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   await copyContent(runtime, folder);
   if (embed) await copyContent(app, path.join(folder, 'app'));
   for (const plugin of plugins) await copyContent(plugin.content, path.join(folder, 'plugins', plugin.name));
-  await fs.writeFile(path.join(folder, 'xrb-app.json'), JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
-  await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ id, title, version, executable: 'xrb-host.exe' }, null, 2) + '\n', { flag: 'wx' });
+  await fs.writeFile(path.join(folder, 'xrb-app.json'), configBytes, { flag: 'wx' });
+  await fs.writeFile(path.join(folder, 'package.json'), wrapperFiles(o)['package.json'], { flag: 'wx' });
   if (o.icon) {
     await fs.copyFile(o.icon, path.join(folder, 'app-icon.png'), constants.COPYFILE_EXCL);
   }
-  await fs.writeFile(path.join(folder, 'README.txt'), `${title} ${version}\r\n\r\nExtract the whole folder, then run xrb-host.exe.\r\n`, { flag: 'wx' });
+  await fs.writeFile(path.join(folder, 'README.txt'), wrapperFiles(o)['README.txt'], { flag: 'wx' });
+  const input = { built: o.stagedTree, project: { ...o, embed }, out: o.out, log: o.log };
+  await reconcileArtifact(folder, artifactInventory(input, await desktopArtifact.plan(input)), inspectInstalledFolder);
   return { id, title, version };
 }
 
 export const packager = {
   name: 'desktop-package',
+  artifact: desktopArtifact,
   target: 'host' as const,
   standalone: true,
   identityFields: [
@@ -94,10 +114,9 @@ export const packager = {
     await archiveVerifiedFolder(stage, temporary);
     if (await stagedContentFingerprint(stage) !== staged) throw new Error('Package staging changed during archive creation');
     await plainPath(temporary);
-    // Exclusive atomic publication on the same filesystem. Existing versions are preserved.
-    await fs.link(temporary, file);
-    await fs.unlink(temporary);
-    o.log(`desktop package: ${file}`);
+    // The pipeline owns final readback and publication. Build only into its quarantine.
+    await fs.rename(temporary, file);
+    o.log(`desktop candidate: ${file}`);
     return { file, sizeBytes: (await fs.stat(file)).size };
   },
 };
