@@ -11,9 +11,9 @@ These three groups match the draft PR's Implementation outcomes in order. This c
 
 ## 2. Managed host caches reject obsolete portable recipes and stale native output
 
-- [ ] 2.1 Version the portable recipe in host receipt creation/admission and include the shared policy plus all relevant CMake/source/dependency inputs in freshness; cache tests reject old complete receipts, missing policy, changed included policy files and changed pins even when executable timestamps appear current.
-- [ ] 2.2 Route an obsolete managed cache through explicit Rebuild guidance and a fresh policy-specific build without deleting earlier runtime generations or falling back to source-local output; exercise ordinary packaging selection, read-only discovery, successful migration, cancellation, failed rebuild and concurrent lock refusal with focused host-cache/build tests.
-- [ ] 2.3 Preserve output-integrity checks and explicit development builds; tests reject replaced runtime members and incomplete receipts while preserving previous packages and author settings, and document the one-time rebuild/recovery behavior alongside the cache changes.
+- [x] 2.1 Version the portable recipe in host receipt creation/admission and include the shared policy plus all relevant CMake/source/dependency inputs in freshness; cache tests reject old complete receipts, missing policy, changed included policy files and changed pins even when executable timestamps appear current.
+- [x] 2.2 Route an obsolete managed cache through explicit Rebuild guidance and a fresh policy-specific build without deleting earlier runtime generations or falling back to source-local output; exercise ordinary packaging selection, read-only discovery, successful migration, cancellation, failed rebuild and concurrent lock refusal with focused host-cache/build tests.
+- [x] 2.3 Preserve output-integrity checks and explicit development builds; tests reject replaced runtime members and incomplete receipts while preserving previous packages and author settings, and document the one-time rebuild/recovery behavior alongside the cache changes.
 
 ## 3. Managed runtime publication rejects path-bearing output before activation
 

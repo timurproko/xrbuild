@@ -536,7 +536,7 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
     await writeHostReceipt(repo, workspace, 'building', inputs);
     started = true;
     ctx.line(`host build cache: ${hp.buildDir}`);
-    await cmakeBuild(cmake, generator, hp.hostDir, hp.buildDir, ctx, [`-DXRB_ROOT=${canonicalFuturePath(repo).split(path.sep).join('/')}`, `-DXRB_THIRD_PARTY=${dependencies.split(path.sep).join('/')}`]);
+    await cmakeBuild(cmake, generator, hp.hostDir, hp.buildDir, ctx, [`-DXRB_ROOT=${canonicalFuturePath(repo).split(path.sep).join('/')}`, `-DXRB_THIRD_PARTY=${dependencies.split(path.sep).join('/')}`, '-DXRB_PORTABLE_PATHS=ON']);
     await nativeDirectory(workspace, hp.releaseDir);
     await plainNativeTree(hp.buildDir);
     const legacy = path.join(hp.releaseDir, 'plugins');

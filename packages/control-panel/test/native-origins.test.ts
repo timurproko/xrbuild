@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { HOST_RECEIPT, HOST_LOCK } from '../src/host-artifacts.ts';
+import { HOST_RECEIPT, HOST_LOCK, HOST_PORTABLE_POLICY } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog, pluginOwnsPath } from '../src/extension-catalog.ts';
 import { savePluginPrefs } from '../src/plugin-manager.ts';
@@ -141,6 +141,43 @@ test('host rebuilds publish core-scoped immutable runtimes without changing inst
   assert.equal(await fs.readFile(path.join(hp.stateRoot, aside, 'xrb_legacy.dll'), 'utf8'), 'legacy cache');
 });
 
+test('portable recipe migration refuses old caches without fallback, mutation or timestamp bypass', async t => {
+  const f = await fixture(t), options = { coreOnly: true, cmake: 'fixture', generator: 'fixture' };
+  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'development fallback');
+  const hp = hostCachePaths(f.core, f.workspace);
+  await f.write(hp.stateRoot, 'b/old-wrapper.obj', 'retain old compiler objects');
+  const good = await rebuildHost(f.core, f.workspace, f.ctx, options);
+  assert.ok(f.calls.some(args => args.includes('-DXRB_PORTABLE_PATHS=ON')));
+  assert.equal(path.basename(hp.buildDir), `b-p${HOST_PORTABLE_POLICY}`);
+  const receiptFile = path.join(hp.stateRoot, HOST_RECEIPT);
+  const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8'));
+  assert.equal(receipt.version, 2); assert.equal(receipt.portablePolicy, HOST_PORTABLE_POLICY);
+  for (const bad of [{ ...receipt, version: 1 }, { ...receipt, portablePolicy: undefined }, { ...receipt, portablePolicy: 0 }]) {
+    await fs.writeFile(receiptFile, JSON.stringify(bad));
+    const before = nativeBinaryFingerprint(f.workspace), calls = f.calls.length;
+    assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /recipe.*rebuild/i);
+    assert.equal((await resolvedHostFreshness(f.core, f.workspace)).exists, false);
+    let queried = false;
+    await listProviders(f.core, f.workspace, false, async () => { queried = true; return base; });
+    assert.equal(queried, false); assert.equal(f.calls.length, calls);
+    assert.equal(nativeBinaryFingerprint(f.workspace), before, 'discovery neither rebuilds nor edits obsolete state');
+  }
+  await fs.writeFile(receiptFile, JSON.stringify(receipt));
+  for (const relative of ['native/cmake/PortableArtifacts.cmake', 'native/cmake/IncludedPolicy.cmake', 'tools/fetch-deps/deps.lock.json']) {
+    await f.write(f.core, relative, 'changed portable build input');
+    assert.equal((await resolvedHostFreshness(f.core, f.workspace)).exists, false, relative);
+    assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /changed.*rebuild/i);
+    await rebuildHost(f.core, f.workspace, f.ctx, options);
+  }
+  await assert.rejects(rebuildHost(f.core, f.workspace, { ...f.ctx, async run() { throw new DOMException('cancelled compile', 'AbortError'); } }, options), /cancelled compile/);
+  assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /failed/);
+  const rebuilt = await rebuildHost(f.core, f.workspace, f.ctx, options);
+  assert.equal(rebuilt.outdated, false);
+  assert.equal(await fs.readFile(good.exe, 'utf8'), 'complete');
+  assert.equal(await fs.readFile(path.join(hp.stateRoot, 'b/old-wrapper.obj'), 'utf8'), 'retain old compiler objects');
+  assert.equal(await fs.readFile(hostPaths(f.core).exe, 'utf8'), 'development fallback');
+});
+
 test('failed, foreign, malformed and changed host state never falls back to the installed executable', async t => {
   const f = await fixture(t);
   await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'packaged');
@@ -185,7 +222,7 @@ test('host locks survive CMake resets and source changes during compilation fail
     await fs.access(lock); assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /lock exists/);
     checked = true; await f.ctx.run(cmd, args);
   } }, options);
-  assert.equal(checked, true); assert.ok((await fs.readdir(hp.stateRoot)).some(name => name.startsWith('b.moved-')));
+  assert.equal(checked, true); assert.ok((await fs.readdir(hp.stateRoot)).some(name => name.startsWith(`${path.basename(hp.buildDir)}.moved-`)));
   await assert.rejects(fs.access(lock));
   await assert.rejects(rebuildHost(f.core, f.workspace, { ...f.ctx, async run(cmd, args) {
     await f.ctx.run(cmd, args);
@@ -269,7 +306,10 @@ test('native run, package and icon jobs use the same published host runtime', as
   assert.notEqual(packaged, fresh.runtimeDir); assert.match(packaged, /package-inputs/);
   assert.equal(await fs.readFile(path.join(packaged, 'xrb-host.exe'), 'utf8'), await fs.readFile(fresh.exe, 'utf8'));
   assert.notEqual((await resolvedHostPaths(f.core, f.workspace)).releaseDir, packaged);
-  f.fail(true); await assert.rejects(rebuildHost(f.core, f.workspace, f.ctx, options));
+  const receiptFile = path.join(hostCachePaths(f.core, f.workspace).stateRoot, HOST_RECEIPT);
+  const obsolete = JSON.parse(await fs.readFile(receiptFile, 'utf8')); delete obsolete.portablePolicy;
+  await fs.writeFile(receiptFile, JSON.stringify(obsolete));
+  f.fail(true);
   panel.desktopSetup.deps.tools = async () => ({ cmake: 'fixture', generator: 'fixture' } as never);
   panel.rebuildDeps.rebuildNative = async (core, workspace) => rebuildHost(core, workspace, f.ctx, options);
   const runRetry = await panel.run(p, 'built'); assert.ok(runRetry);

@@ -20,6 +20,20 @@ Keep PDB/map files outside packages; configure debugger source lookup against th
 roots when investigating a crash. Assertions and required legal/resource content are not removed.
 No post-build byte replacement or author-built-binary exception is allowed.
 
+## Cache migration
+
+Managed rebuilds use receipt version 2 with `portablePolicy: 1` and a fresh `b-p1` compiler
+tree. The earlier `b` folder and immutable runtime generations are retained, not repaired or
+silently removed. A complete legacy receipt, missing/older policy, changed source, changed native
+dependency pins or changed shared CMake policy requires **Rebuild** before reuse. Confirmation of
+an outdated package cannot override this admission check. Read-only discovery creates no files and
+starts no compiler; invalid managed state never falls back to the source-local host. Failed or
+cancelled rebuilds remain inactive, preserving previous packages and already-running generations.
+
+The source fingerprint includes all files under `native/cmake/`; changing an included policy is a
+build input even if executable timestamps appear newer. Output membership and hashes are still
+checked independently. The receipt is author-side cache metadata, never portable package content.
+
 ## Focused Windows checks
 
 Configure a clean build directory with the usual dependency/root arguments plus
