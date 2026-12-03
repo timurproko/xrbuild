@@ -8,10 +8,10 @@
 
 ## 2. One unchanged setup view with panel and host adapters
 
-- [ ] 2.1 Separate panel HTTP/upload/jobs/recovery behavior from the existing renderer while preserving its default public call signature, template/classes and all current CSS; verify existing setup browser and author install/refresh/reinstall tests pass.
-- [ ] 2.2 Add bounded text/state and local-picker adapter hooks plus packaged Done-state file-row hiding; verify fixture adapters preserve required-file gating, selected filename, progress, errors/Copy, Cancel and distinct X/Escape hide behavior without new actions or dialogs.
-- [ ] 2.3 Build the host-consumable resource closure from the same view and actual shared helper/style sources, excluding panel-only recovery/transport; verify matched DOM/computed styles/action geometry in light/dark and narrow/long-label cases with no changed existing style files.
-- [ ] 2.4 Document adapter lifetime, view dismissal versus owned-job cancellation and the lack of production native transport in this part; verify fixture cleanup removes subscriptions without cancelling hidden work.
+- [x] 2.1 Separate panel HTTP/upload/jobs/recovery behavior from the existing renderer while preserving its default public call signature, template/classes and all current CSS; verify existing setup browser and author install/refresh/reinstall tests pass.
+- [x] 2.2 Add bounded text/state and local-picker adapter hooks plus packaged Done-state file-row hiding; verify fixture adapters preserve required-file gating, selected filename, progress, errors/Copy, Cancel and distinct X/Escape hide behavior without new actions or dialogs.
+- [x] 2.3 Build the host-consumable resource closure from the same view and actual shared helper/style sources, excluding panel-only recovery/transport; verify matched DOM/computed styles/action geometry in light/dark and narrow/long-label cases with no changed existing style files.
+- [x] 2.4 Document adapter lifetime, view dismissal versus owned-job cancellation and the lack of production native transport in this part; verify fixture cleanup removes subscriptions without cancelling hidden work.
 
 ## 3. Frozen checked closure and unsupported-consumer refusal
 
