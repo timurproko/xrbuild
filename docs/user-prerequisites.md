@@ -77,6 +77,14 @@ A reserved sibling transaction directory holds the store claim, bounded operatio
 
 Cleanup recognizes previously validated inventory names without requiring tampered retired bytes to pass domain validation again. Unknown retired files are retained outside the live store rather than deleted. Reparse/link or conflicting-ownership failures refuse safely. Current valid bytes can be reused even when obsolete cleanup must be retried. These are local-filesystem process-crash guarantees, not recovery of arbitrary disk damage. Portable packages and build reports contain no user-store snapshots, archive choices or user-data digests.
 
+## Native dialog ownership
+
+The host uses a separate modeless local CEF surface for the existing shared view, not an app frame and not another authored dialog. Its private request context serves only hash-checked pinned resource bytes. Navigation/popups/foreign subresources are denied, and the installer binding is created only for the enrolled browser's owning main frame. Native messages must match that browser, frame, origin and random dialog epoch. Application host info never receives the binding.
+
+Choose file uses the OS picker on its own thread; it neither disables the application nor uploads data. Only local fixed/removable/optical input is admitted, then read into a finite readonly snapshot. The bridge returns a dialog-scoped token, basename and size, never a path. Replacement and close revoke selections. Install progress/results use the foundation adapter unchanged. Cancel and X/Escape remain distinct; hiding disconnects view observers while native work remains owned elsewhere. Done hides the entire file row. Closing a picker pumps owner-window messages instead of deadlocking its UI thread.
+
+The native dialog fixture drives the actual OS filename control and shared view for success, cancellation, X/Escape, navigation refusal and blocked foreign fetches. The existing browser geometry/template/style regression remains independent. Neither fixture claims actual station installation or private converter adoption.
+
 ## Acceptance boundary and CI
 
 The neutral `surface` fixture crosses declaration parsing, both adapters, checked staging and relocated Desktop/artifact readback; a station-contract fixture checks the same inventory under a relocated host root. Neither is an actual installed native application. The original dialog template has a pinned pre-refactor hash; real browser checks compare exact computed styles/geometry for light/dark and narrow/wide layouts, exercise file selection, Done, error/Copy, Cancel and X/Escape, and assert no HTTP upload from the packaged adapter. No existing stylesheet is edited.

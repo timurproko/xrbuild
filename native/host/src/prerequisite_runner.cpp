@@ -134,7 +134,7 @@ Result run(const Operation& op, const std::atomic<bool>& cancel, const std::func
       } else if(action=="append"&&op.install&&token==tokens.at("scratch")) {
         keys(j,{"version","id","type","token","action","file","data"},{"file","data"});auto name=j.at("file").get<std::string>();if(!safePath(name))throw Error("integrity");auto bytes=decode(j.at("data"));
         if(bytes.size()>scratchMax-writeBytes||result.candidate.size()>=4096&&!result.candidate.count(name))throw Error("limit");
-        for(auto& [other,b]:result.candidate){auto left=wide(other),right=wide(name);std::transform(left.begin(),left.end(),left.begin(),towlower);std::transform(right.begin(),right.end(),right.begin(),towlower);if(left==right&&other!=name||left.rfind(right+L"/",0)==0||right.rfind(left+L"/",0)==0)throw Error("integrity");}
+        for(auto& [other,otherBytes]:result.candidate){auto left=wide(other),right=wide(name);std::transform(left.begin(),left.end(),left.begin(),towlower);std::transform(right.begin(),right.end(),right.begin(),towlower);if(left==right&&other!=name||left.rfind(right+L"/",0)==0||right.rfind(left+L"/",0)==0)throw Error("integrity");}
         writeBytes+=bytes.size();auto& out=result.candidate[name];out.insert(out.end(),bytes.begin(),bytes.end());reply["bytes"]=bytes.size();
       }else throw Error("format");send(parentWrite.value,reply);continue;
     }

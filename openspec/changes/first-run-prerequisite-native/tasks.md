@@ -21,11 +21,11 @@ These five groups match the draft PR's Implementation outcomes in order. Plan ap
 
 ## 3. The unchanged shared dialog has a trusted native picker and local transport
 
-- [ ] 3.1 Add a dedicated local CEF dialog resource host and browser/frame/epoch-bound packaged bridge; native browser probes must reject app/foreign frames, stale sessions, navigation, popups and remote subresources without exposing installer methods through ordinary host info.
-- [ ] 3.2 Implement owned asynchronous Windows file picking and pinned bounded readonly file tokens; native tests must cover chooser cancellation, replaced selections, unsafe/oversized files and token revocation with no HTTP upload, raw path or general filesystem API exposed to app content.
-- [ ] 3.3 Connect native progress/install/cancel/hide to the existing packaged adapter and renderer, preserving theme/fonts, styles, icons, Copy and normal actions; browser checks must cover initial/error/running/Done, whole-file-row hiding, Cancel/X/Escape responsiveness and exact template/style/geometry regression pins.
-- [ ] 3.4 Keep all native view-facing errors/details neutral and bounded and notices as plain files; visible-text tests must find no build-tool branding or licence/notice prompts, and focused panel setup/upload/refresh/reinstall tests must remain unchanged.
-- [ ] 3.5 Document trusted bridge lifetime and native token/scratch ownership; teardown tests must revoke bridge listeners while hidden bounded work remains host-owned rather than owned by detached DOM.
+- [x] 3.1 Add a dedicated local CEF dialog resource host and browser/frame/epoch-bound packaged bridge; native browser probes must reject app/foreign frames, stale sessions, navigation, popups and remote subresources without exposing installer methods through ordinary host info.
+- [x] 3.2 Implement owned asynchronous Windows file picking and pinned bounded readonly file tokens; native tests must cover chooser cancellation, replaced selections, unsafe/oversized files and token revocation with no HTTP upload, raw path or general filesystem API exposed to app content.
+- [x] 3.3 Connect native progress/install/cancel/hide to the existing packaged adapter and renderer, preserving theme/fonts, styles, icons, Copy and normal actions; browser checks must cover initial/error/running/Done, whole-file-row hiding, Cancel/X/Escape responsiveness and exact template/style/geometry regression pins.
+- [x] 3.4 Keep all native view-facing errors/details neutral and bounded and notices as plain files; visible-text tests must find no build-tool branding or licence/notice prompts, and focused panel setup/upload/refresh/reinstall tests must remain unchanged.
+- [x] 3.5 Document trusted bridge lifetime and native token/scratch ownership; teardown tests must revoke bridge listeners while hidden bounded work remains host-owned rather than owned by detached DOM.
 
 ## 4. Optional prerequisite startup never blocks app or skeleton interaction
 

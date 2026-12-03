@@ -76,7 +76,8 @@ CefRefPtr<CefV8Value> toV8(CefRefPtr<CefDictionaryValue> dict) {
 
 }  // namespace
 
-void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
+void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
+  if (prerequisite::dialogContextCreated(browser, frame, context)) return;
   if (!info_ || !frame->IsMain()) return;
   CefRefPtr<CefV8Value> host = toV8(info_);
   host->SetValue("hostNow", CefV8Value::CreateFunction("hostNow", new HostNowHandler), kFrozen);

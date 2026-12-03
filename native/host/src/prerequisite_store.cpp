@@ -59,7 +59,7 @@ Json Store::transact(const Bytes* input,const std::atomic<bool>& cancel,const st
     auto child=declaration_.at("store").at("child").get<std::string>();auto live=parent/wide(child);
     auto name=child;std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(tolower(c));});auto txn=parent/wide(".prerequisite-"+hash(Bytes(name.begin(),name.end())).substr(0,24));
     // Validate known-folder ancestry without creating an alternate user root.
-    if(!fs::is_directory(parent))throw Error("permission");auto parentPins=pinDirectories(parent);
+    if(GetDriveTypeW(parent.root_path().c_str())!=DRIVE_FIXED||!fs::is_directory(parent))throw Error("permission");auto parentPins=pinDirectories(parent);
     Lock lock(live,cancel);auto limits=declaration_.at("limits");auto max=limits.at("storeBytes").get<uint64_t>();auto scratchMax=limits.at("scratchBytes").get<uint64_t>();
     const Json claim{{"version",1},{"store",declaration_.at("store")}};
     if(!fs::exists(txn)) {fs::create_directory(txn);record(txn/L"claim.json",claim);}
