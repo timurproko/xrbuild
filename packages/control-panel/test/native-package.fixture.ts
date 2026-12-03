@@ -1,4 +1,5 @@
 // Explicit native lane only: package compiled host/CEF/provider bytes, without starting a host or device.
+import './portable-native.test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';

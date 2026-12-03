@@ -1,0 +1,48 @@
+# Portable native build paths
+
+Managed host rebuilds use `XRB_PORTABLE_PATHS=ON` and the shared policy in
+`native/cmake/PortableArtifacts.cmake`. This is a build-path policy, not the later neutral
+product-identity migration: executable names, host UI/log text and provider ABI remain unchanged.
+Explicit source-local host builds keep their development configuration.
+
+The policy requires MSVC 19.29 or newer and checks that the compiler actually maps `__FILE__`
+in a generated compilation, with unknown-option warnings treated as errors. It applies deterministic
+prefix mapping to the host and linked browser wrapper. The separately compiled packaged
+`mesh-supervisor` always uses it; the authoring `xrb-mesh-supervisor` retains its existing behavior.
+The native package allowlist currently ships no provider-session helper or provider-common library.
+Any newly admitted core-native target must use the same policy and built-byte verification.
+
+Mappings are separate `/pathmap` switches, **not comma-separated values**. Their ordered roots are
+build output → `runtime-build`, dependencies → `runtime-deps`, core source → `runtime-src`.
+Nested dependency/generated files are mapped before the enclosing source root. Paths with spaces
+are supported. Linkers embed only the artifact's PDB basename, never a build-machine symbol path.
+Keep PDB/map files outside packages; configure debugger source lookup against the relative mapped
+roots when investigating a crash. Assertions and required legal/resource content are not removed.
+No post-build byte replacement or author-built-binary exception is allowed.
+
+## Focused Windows checks
+
+Configure a clean build directory with the usual dependency/root arguments plus
+`-DXRB_PORTABLE_PATHS=ON`, then build Release. Run its `host-tests.exe` and
+`packaged-mesh-tests.exe <external-scratch-directory>`.
+
+`node --test packages/control-panel/test/portable-native.test.ts` compiles a small real policy
+probe on Windows, checking nested dependency/generated files, spaces and development opt-out.
+Set `XRB_TEST_PORTABLE_HOST_RUNTIME` to the freshly built Release folder to additionally run the
+unchanged content gate on the actual host, browser runtime and packaged supervisor. Set
+`XRB_TEST_PORTABLE_ROOTS` to a JSON array of actual build/dependency/workspace root paths for an
+independent streaming scan of every native package member. `XRB_TEST_ROOT` selects disposable
+output. No inert PE fixture is a substitute for this lane.
+
+The native CI package fixture also runs these checks using its freshly rebuilt managed runtime.
+Ordinary Node CI without that runtime explicitly skips the real-host check. Use the existing manual
+CI dispatch on the exact branch/head to obtain native coverage before relying on it; draft automatic
+checks do not build the host.
+
+## Remaining boundaries
+
+Path-free output does not make branded bytes neutral. A separate delivery must compile genuinely
+neutral host/provider/ABI/config resources and supply a built-app/default offline native Desktop
+source-export launcher. Published-content mesh and optional first-run prerequisites have separate
+contracts. A public Desktop/supervisor fixture proves neither calibrated device acquisition nor a
+private target's installed behavior.
