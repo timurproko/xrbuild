@@ -2,10 +2,10 @@
 
 ## 1. Exact independently pinned file reviews across generation and resolution
 
-- [ ] 1.1 Add shared dependency lookup/projection semantics and align identity handling with the existing declaration/lock contract; cover dotted IDs, identity boundaries, duplicate/unknown IDs and exact `lock[dest]` lookup with focused tests.
-- [ ] 1.2 Add singleton file-kind payload selection and generator/resolver mapping with exact basename checks, containment and regular-file validation; cover valid file pins, missing/wrong pins, sibling/nested/directory refusal and unchanged directory/archive behavior.
-- [ ] 1.3 Preserve original-file and metadata rechecks and existing prepared-generation review proofs; cover ordinary and prepared single-file review provenance and changed metadata in resolver tests.
-- [ ] 1.4 Document the file-kind basename mapping, single destination lock entry and unchanged review restrictions in supplier-review and payload documentation; verify examples match the generator and payload tests.
+- [x] 1.1 Add shared dependency lookup/projection semantics and align identity handling with the existing declaration/lock contract; cover dotted IDs, identity boundaries, duplicate/unknown IDs and exact `lock[dest]` lookup with focused tests.
+- [x] 1.2 Add singleton file-kind payload selection and generator/resolver mapping with exact basename checks, containment and regular-file validation; cover valid file pins, missing/wrong pins, sibling/nested/directory refusal and unchanged directory/archive behavior.
+- [x] 1.3 Preserve original-file and metadata rechecks and existing prepared-generation review proofs; cover ordinary and prepared single-file review provenance and changed metadata in resolver tests.
+- [x] 1.4 Document the file-kind basename mapping, single destination lock entry and unchanged review restrictions in supplier-review and payload documentation; verify examples match the generator and payload tests.
 
 ## 2. File-review safety through real Build staging and delivery consumers
 

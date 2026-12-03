@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { dependencyProjection, dependencyMember, type DependencyProjection } from './dependency-payload.ts';
 import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
 import { loadVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
 import { digest, plainPath, portableFile, runtimePortableFile, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
@@ -66,18 +67,18 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
         if (!entry || typeof entry !== 'object' || Object.keys(entry).some(k => !['from', 'include', 'to', 'redistributable'].includes(k)) || !Array.isArray(entry.include) || !entry.include.length || entry.include.length > 1024) throw new Error('invalid payload entry');
         if (entry.redistributable !== undefined && entry.redistributable !== true) throw new Error('runtime payload is not approved for redistribution');
         relative(entry.to ?? '.', true);
-        let root: string, pins: Record<string, string> | undefined, prefix = '';
+        let root: string, pins: Record<string, string> | undefined, dependency: DependencyProjection | undefined;
         if (entry.from === 'runtime' && meshRuntime) {
           root = meshRuntime;
         } else if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) {
           if (!context) throw new Error('dependency payload needs its resolved plugin owner');
-          const id = entry.from.slice(11); relative(id);
+          const id = entry.from.slice(11);
           const declaration = JSON.parse(await fs.readFile(await plainPath(path.join(context.sourceRoot, 'deps.json')), 'utf8'));
           const sources = Array.isArray(declaration) ? declaration : declaration.sources;
-          const source = sources?.find((s: any) => s.id === id);
-          if (!source || !['dir', 'archive'].includes(source.kind)) throw new Error(`unknown directory dependency ${id}`);
-          relative(source.dest); prefix = source.dest;
-          root = path.join(context.dependencyRoot, source.dest);
+          dependency = dependencyProjection(sources, id, context.dependencyRoot);
+          const source = dependency.dependency;
+          relative(source.dest);
+          root = dependency.root;
           pins = JSON.parse(await fs.readFile(await plainPath(path.join(context.sourceRoot, 'deps.lock.json')), 'utf8'));
           if (source.kind === 'archive') {
             const pin = pins![`archive:${id}`];
@@ -88,7 +89,12 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
           if (!context && entry.from !== 'bin') throw new Error('plugin-relative payload needs its resolved owner');
           root = entry.from === 'bin' ? bin : path.join(context!.sourceRoot, entry.from);
         }
-        const available = (await inventory(root, '', options.signal)).filter(file => !meshRuntime || file !== '.xrb-hand-mesh-runtime.json');
+        // A file dependency projects a singleton, never its parent directory's inventory.
+        if (dependency?.file !== undefined) {
+          const stat = await fs.lstat(await plainPath(path.join(root, dependency.file)));
+          if (!stat.isFile()) throw new Error('File dependency must be a regular unlinked file');
+        }
+        const available = (dependency?.file !== undefined ? [dependency.file] : await inventory(root, '', options.signal)).filter(file => !meshRuntime || file !== '.xrb-hand-mesh-runtime.json');
         for (const pattern of entry.include) {
           if (typeof pattern !== 'string') throw new Error('include must contain relative patterns');
           const matcher = glob(pattern), matches = available.filter(file => matcher.test(file));
@@ -104,7 +110,10 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
             options.signal?.throwIfAborted();
             const source = path.join(root, file), hash = await digest(source, options.signal);
             if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
-            if (pins && pins[`archive:${entry.from.slice(11)}`] === undefined && pins[`${prefix}/${file}`] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
+            if (pins && dependency && dependency.dependency.kind !== 'archive') {
+              const { key } = dependencyMember(dependency, file);
+              if (!Object.hasOwn(pins, key) || pins[key] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
+            }
             const item: ContentFile = { relative: destination, hash, source };
             if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); preparedEntries.add(destination); }
             if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) dependencyEntries.set(destination, entry.from.slice(11));

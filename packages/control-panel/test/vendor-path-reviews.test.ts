@@ -9,7 +9,7 @@ test('strict compact review schema refuses unbounded, wildcard, duplicate and se
   const record = { dependency: 'supplier', path: 'library.dll', sha256: 'a'.repeat(64), findings: { count: 640, sha256: 'b'.repeat(64) }, reason: 'Supplier build metadata reviewed' };
   assert.equal(parseVendorPathExceptions({ version: 1, files: [record] })!.files[0].findings.count, 640);
   for (const bad of [null, [], { version: 2, files: [record] }, { version: 1, files: [] }, { version: 1, files: [record, record] },
-    ...[{ path: '*.dll' }, { path: '../library.dll' }, { path: '.env' }, { path: 'private.key' }, { dependency: '../supplier' }, { reason: 'C:/Users/author/review' }, { sha256: 'a'.repeat(63) }, { findings: { count: 0, sha256: 'b'.repeat(64) } }, { findings: { count: 65537, sha256: 'b'.repeat(64) } }, { blanket: true }].map(patch => ({ version: 1, files: [{ ...record, ...patch }] }))]) assert.throws(() => parseVendorPathExceptions(bad));
+    ...[{ path: '*.dll' }, { path: '../library.dll' }, { path: '.env' }, { path: 'private.key' }, { dependency: 42 }, { reason: 'C:/Users/author/review' }, { sha256: 'a'.repeat(63) }, { findings: { count: 0, sha256: 'b'.repeat(64) } }, { findings: { count: 65537, sha256: 'b'.repeat(64) } }, { blanket: true }].map(patch => ({ version: 1, files: [{ ...record, ...patch }] }))]) assert.throws(() => parseVendorPathExceptions(bad));
 });
 
 test('independent supplier pins issue non-serialized proof bound to exact staged root/inventory', async t => {

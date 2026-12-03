@@ -558,9 +558,10 @@ Native plugins provide one bounded `xrb-runtime.json` beside their binaries (ins
 ```
 
 `from` is relative to the selected plugin source; `bin` always means its resolved binary directory, including cached
-embedded builds. `dependency:<id>` selects a directory/archive source in that plugin's `deps.json`, with its relative
-`dest` below the resolved third-party root and pins in its own `deps.lock.json`. Directory files must match their
-per-file SHA-256 pins; archives must have the matching prepared archive marker. Every include pattern must match
+embedded builds. `dependency:<id>` selects an exact declared file, directory or archive source in that plugin's `deps.json`, with its relative
+`dest` below the resolved third-party root and pins in its own `deps.lock.json`. IDs are opaque declaration keys (including dotted versions), not filesystem paths; they must match one unique declaration.
+A `file` source selects only the basename of its exact `dest`, pinned at `deps.lock.json[dest]`; include patterns see this singleton, never siblings in its parent directory.
+Directory files must match their per-file SHA-256 pins; archives must have the matching prepared archive marker. Every include pattern must match
 at least one file; `*`, `?` and recursive `**` are supported. `to` defaults to `.` and preserves matched subpaths.
 Absolute paths, variables, traversal, links, duplicate destinations and unpinned/changed directory files fail closed.
 `redistributable: false` refuses delivery until the owner approves redistribution and updates the manifest; there is
