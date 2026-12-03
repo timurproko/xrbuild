@@ -2,9 +2,9 @@
 
 ## 1. Strict prerequisite declaration and operation protocol
 
-- [ ] 1.1 Add the optional version-one prerequisite parser to version-two package policy, with known-folder/store compatibility, bounded text/filter/limits and typed inventoried launches; verify acceptance and unknown-field/version/path/limit rejection in focused contract tests.
-- [ ] 1.2 Define versioned check/install/progress/result/cancel schemas with operation identities and capability operands; verify missing/available/invalid/incompatible/cancelled/failed transcripts and rejection of forged identities, excessive output and success without fresh compatible validation evidence.
-- [ ] 1.3 Document the generic plugin contract, exact bounds, adapter obligations and legacy omission behavior in delivery prerequisites documentation; verify examples parse and existing mesh declaration/package-policy tests remain unchanged.
+- [x] 1.1 Add the optional version-one prerequisite parser to version-two package policy, with known-folder/store compatibility, bounded text/filter/limits and typed inventoried launches; verify acceptance and unknown-field/version/path/limit rejection in focused contract tests.
+- [x] 1.2 Define versioned check/install/progress/result/cancel schemas with operation identities and capability operands; verify missing/available/invalid/incompatible/cancelled/failed transcripts and rejection of forged identities, excessive output and success without fresh compatible validation evidence.
+- [x] 1.3 Document the generic plugin contract, exact bounds, adapter obligations and legacy omission behavior in delivery prerequisites documentation; verify examples parse and existing mesh declaration/package-policy tests remain unchanged.
 
 ## 2. One unchanged setup view with panel and host adapters
 
