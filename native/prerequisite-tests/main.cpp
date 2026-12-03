@@ -4,9 +4,17 @@
 #include <thread>
 #include <tlhelp32.h>
 #include <userenv.h>
+#include <winioctl.h>
 using namespace prerequisite;
 namespace fs=std::filesystem;
 static void require(bool b,const char* what){if(!b)throw std::runtime_error(what);}
+static void junction(const fs::path& link,const fs::path& target) {
+  fs::create_directory(link);Handle h(CreateFileW(link.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr));require(bool(h),"junction handle");
+  auto display=fs::absolute(target).make_preferred().wstring(),sub=L"\\??\\"+display;
+  struct Buffer {DWORD tag;USHORT size,reserved,subOffset,subSize,printOffset,printSize;wchar_t paths[32768];} data{};
+  data.tag=IO_REPARSE_TAG_MOUNT_POINT;data.subSize=USHORT(sub.size()*2);data.printOffset=USHORT((sub.size()+1)*2);data.printSize=USHORT(display.size()*2);data.size=USHORT(8+(sub.size()+display.size()+2)*2);
+  memcpy(data.paths,sub.c_str(),(sub.size()+1)*2);memcpy(reinterpret_cast<char*>(data.paths)+data.printOffset,display.c_str(),(display.size()+1)*2);DWORD written=0;require(DeviceIoControl(h.value,FSCTL_SET_REPARSE_POINT,&data,data.size+8,nullptr,0,&written,nullptr)!=FALSE,"junction create");
+}
 static Json declared(){return {
  {"version",1},{"id","surface-data"},{"store",{{"knownFolder","localAppData"},{"child","SurfaceData"},{"schema","surface-store"},{"version",1},{"compatibility","cpu-one"}}},
  {"texts",{{"title","Install prerequisites"},{"status","Choose a local archive. It stays on this computer."},{"fileLabel","Surface archive"},{"chooseLabel","Choose file..."}}},{"accept",{".zip"}},
@@ -15,6 +23,10 @@ static Json declared(){return {
  {"limits",{{"archiveBytes",268435456},{"memoryBytes",134217728},{"scratchBytes",805306368},{"storeBytes",134217728},{"checkMs",30000},{"installMs",120000}}}};}
 int wmain(int argc,wchar_t**argv){
  try{
+  if(argc==4 && std::wstring(argv[1])==L"--store") {
+    auto package=fs::path(argv[2])/L"package";auto b=readFile(package/L"fixture.exe",128*1024*1024);Json manifest{{"prerequisite",declared()},{"files",Json::array({{{"file","fixture.exe"},{"sha256",hash(b)}}})}};
+    Store store(package,manifest);store.testParent=fs::path(argv[2])/L"user";std::string stage=utf8(argv[3]);if(stage!="install")store.killPoint=[&](const char* label){if(stage==label)ExitProcess(0);};std::atomic<bool> no=false;return store.install(Bytes{1},no).at("state")=="available"?0:8;
+  }
   if(argc==3 && std::wstring(argv[1])==L"--owner-death") {
     Operation value;value.packageRoot=fs::path(argv[2])/L"package";auto b=readFile(value.packageRoot/L"fixture.exe",128*1024*1024);value.packageInventory=Json::array({{{"file","fixture.exe"},{"sha256",hash(b)}}});value.declaration=declared();value.declaration["check"]["args"][0]="hang";value.scratch=fs::path(argv[2])/L"dead";
     std::thread killer([]{Sleep(1500);ExitProcess(0);});std::atomic<bool> no=false;run(value,no);killer.join();return 8;
@@ -38,7 +50,7 @@ int wmain(int argc,wchar_t**argv){
   valid.store["surface.dat"][0]='x';require(perform(valid).terminal["state"]=="invalid","domain rejection");++count;
   auto install=op;install.install=true;auto candidate=perform(install);require(candidate.terminal["state"]=="candidate"&&candidate.candidate.count("surface.dat"),"candidate broker");++count;
   for(auto mode:{"foreign","eof","duplicate","flood","memory","oversized"}){auto test=op;test.declaration["check"]["args"][0]=mode;test.declaration["limits"]["checkMs"]=3000;rejects(test,mode);}
-  for(auto mode:{"traversal","replay","disk"}){auto test=install;test.declaration["install"]["args"][0]=mode;test.declaration["limits"]["storeBytes"]=32;rejects(test,mode);}
+  for(auto mode:{"traversal","replay","disk","collision","ancestor"}){auto test=install;test.declaration["install"]["args"][0]=mode;test.declaration["limits"]["storeBytes"]=32;rejects(test,mode);}
   auto tooLarge=install;tooLarge.declaration["limits"]["archiveBytes"]=1;tooLarge.input=Bytes{1,2};rejects(tooLarge,"oversized archive");
   std::cout<<"descendant probe"<<std::endl;auto spawn=op;spawn.declaration["check"]["args"][0]="descendant";require(perform(spawn).terminal["state"]=="failed","descendant denied");++count;
   std::cout<<"handle probe"<<std::endl;SECURITY_ATTRIBUTES inherited{sizeof(inherited),nullptr,TRUE};Handle secret(CreateEventW(&inherited,TRUE,FALSE,nullptr));auto handles=op;handles.declaration["check"]["args"]=Json::array({"handles",std::to_string(reinterpret_cast<uintptr_t>(secret.value)),{{"capability","user-store"}}});require(perform(handles).terminal["state"]=="failed","unapproved handle denied");++count;
@@ -53,6 +65,29 @@ int wmain(int argc,wchar_t**argv){
   Handle processes(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));PROCESSENTRY32W entry{};entry.dwSize=sizeof(entry);
   if(Process32FirstW(processes.value,&entry))do{if(std::wstring(entry.szExeFile)!=L"fixture.exe")continue;Handle child(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,entry.th32ProcessID));wchar_t path[32768];DWORD size=32768;if(child&&QueryFullProcessImageNameW(child.value,0,path,&size))require(std::wstring(path).find((root/L"dead").make_preferred().wstring())==std::wstring::npos,"job killed on owner death");}while(Process32NextW(processes.value,&entry));
   auto profile=readFile(root/L"dead/sandbox-profile",128);std::string profileName(profile.begin(),profile.end());require(profileName.rfind("LocalOperation",0)==0&&profileName.size()==46,"owned profile marker");require(SUCCEEDED(DeleteAppContainerProfile(wide(profileName).c_str())),"dead profile cleanup");fs::remove_all(root/L"dead");++count;
+  auto user=root/L"user";fs::create_directory(user);Json manifest{{"prerequisite",declared()},{"files",op.packageInventory}};Store store(op.packageRoot,manifest);store.testParent=user;
+  require(store.check(cancel).at("state")=="missing","native missing user store");++count;
+  require(store.install(Bytes{1},cancel).at("state")=="available","native store install");++count;
+  require(store.check(cancel).at("state")=="available","second app reuse");++count;
+  auto live=user/L"SurfaceData";auto good=readFile(live/L"surface.dat",32);fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});require(store.check(cancel).at("state")=="invalid","tampered store");++count;
+  auto child=[&](const std::wstring& stage){std::wstring command=L"\""+std::wstring(executable)+L"\" --store \""+root.wstring()+L"\" "+stage;STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};require(CreateProcessW(executable,command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi)!=FALSE,"store child launch");CloseHandle(pi.hThread);return Handle(pi.hProcess);};
+  for(const auto& stage:{L"before-candidate",L"candidate-written",L"before-complete",L"completed",L"before-retire-record",L"before-retire",L"retired",L"before-promote",L"promoted",L"before-owned-record",L"before-cleanup",L"cleaned"}) {
+    fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});auto proc=child(stage);require(WaitForSingleObject(proc.value,20000)==WAIT_OBJECT_0,"crash point bounded");auto state=store.check(cancel);if(std::wstring(stage)!=L"candidate-written"&&std::wstring(stage)!=L"before-candidate"&&std::wstring(stage)!=L"before-complete")require(state.at("state")=="available","complete new generation recovered despite invalid retired data");require(store.install(Bytes{1},cancel).at("state")=="available","fresh repair after crash");++count;
+  }
+  fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});auto first=child(L"install"),second=child(L"install");require(WaitForSingleObject(first.value,20000)==WAIT_OBJECT_0&&WaitForSingleObject(second.value,20000)==WAIT_OBJECT_0,"concurrent installers bounded");DWORD one=1,two=1;GetExitCodeProcess(first.value,&one);GetExitCodeProcess(second.value,&two);require(one==0&&two==0&&store.check(cancel).at("state")=="available","concurrent apps serialize and recheck");++count;
+  // Exact snapshot, extra-file and hardlink rejection; unknown retired user
+  // entries are retained outside the live store rather than silently deleted.
+  fs::path transaction;for(const auto& entry:fs::directory_iterator(user))if(entry.path().filename().wstring().rfind(L".prerequisite-",0)==0)transaction=entry.path();
+  fs::rename(live,transaction/L"previous");fs::create_directory(transaction/L"next");writeFile(transaction/L"next/surface.dat",Bytes{1});require(store.check(cancel).at("state")=="available","valid previous restored when next incomplete");++count;
+  auto snapshot=capture(live,128,cancel);fs::remove(live/L"surface.dat");writeFile(live/L"surface.dat",Bytes{1});require(snapshot.at("surface.dat")==good,"snapshot remains immutable after replacement");++count;
+  writeFile(live/L"extra.dat",Bytes{2});require(store.check(cancel).at("state")=="invalid","exact extra-file rejection");require(store.install(Bytes{1},cancel).at("state")=="available","repair preserves unknown retired files");
+  bool retained=false;for(const auto& entry:fs::directory_iterator(user))if(entry.path().filename().wstring().rfind(L".prerequisite-",0)==0)retained=fs::exists(entry.path()/L"retained/extra.dat");require(retained,"unknown user file retained");++count;
+  require(CreateHardLinkW((user/L"linked.dat").c_str(),(live/L"surface.dat").c_str(),nullptr)!=FALSE,"hardlink fixture");require(store.check(cancel).at("state")=="invalid","hardlink rejected");fs::remove(user/L"linked.dat");++count;
+  auto incompatible=manifest;incompatible["prerequisite"]["store"]["compatibility"]="other-cpu";Store other(op.packageRoot,incompatible);other.testParent=user;require(other.check(cancel).at("code")=="compatibility","conflicting store claims refuse");++count;
+  auto alias=root/L"linked-user";junction(alias,user);Store linked(op.packageRoot,manifest);linked.testParent=alias;require(linked.check(cancel).at("state")=="failed","reparse ancestor refused");require(RemoveDirectoryW(alias.c_str())!=FALSE,"junction cleanup");++count;
+  Store absent(op.packageRoot,manifest);absent.testParent=root/L"absent";require(absent.check(cancel).at("state")=="failed","no folder fallback");++count;
+  std::atomic<bool> stopHolder=false,stopWaiter=false;auto slowManifest=manifest;slowManifest["prerequisite"]["check"]["args"][0]="hang";Store slow(op.packageRoot,slowManifest);slow.testParent=user;
+  std::thread holder([&]{slow.check(stopHolder);});Sleep(500);Json waited;std::thread waiter([&]{waited=store.check(stopWaiter);});Sleep(100);stopWaiter=true;waiter.join();stopHolder=true;holder.join();require(waited.at("state")=="cancelled","background lock wait cancellation");++count;
   std::cout<<"prerequisite native: "<<count<<" cases passed"<<std::endl;return 0;
  }catch(const std::exception&e){std::cerr<<"prerequisite native failed: "<<e.what()<<std::endl;return 1;}
 }

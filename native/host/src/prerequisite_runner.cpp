@@ -56,9 +56,9 @@ Result run(const Operation& op, const std::atomic<bool>& cancel, const std::func
   for(auto& [name,b]:runtime){auto p=capsule/wide(name);fs::create_directories(p.parent_path());writeFile(p,b);}
   Sid sid;
   const auto containerName=wide("LocalOperation"+randomId().substr(0,32));
+  const auto profileText=utf8(containerName);writeFile(op.scratch/L"sandbox-profile",Bytes(profileText.begin(),profileText.end()));
   if(FAILED(CreateAppContainerProfile(containerName.c_str(),L"Local operation",L"Local operation",nullptr,0,&sid.p)))throw Error("permission");
   struct ProfileCleanup { std::wstring name; ~ProfileCleanup(){DeleteAppContainerProfile(name.c_str());} } profileCleanup{containerName};
-  const auto profileText=utf8(containerName);writeFile(op.scratch/L"sandbox-profile",Bytes(profileText.begin(),profileText.end()));
   LPWSTR sidName=nullptr,folder=nullptr;
   if(!ConvertSidToStringSidW(sid.p,&sidName))throw Error("permission"); Local sidNameOwner{sidName};
   if(FAILED(GetAppContainerFolderPath(sidName,&folder)))throw Error("permission");

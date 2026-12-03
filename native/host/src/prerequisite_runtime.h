@@ -32,6 +32,7 @@ std::string utf8(const std::wstring&);
 std::string randomId();
 std::string hash(const Bytes&);
 bool safePath(const std::string&, bool dot = false);
+std::vector<Handle> pinDirectories(const std::filesystem::path&);
 Bytes readFile(const std::filesystem::path&, uint64_t ceiling);
 void writeFile(const std::filesystem::path&, const Bytes&);
 Json inventory(const Files&);

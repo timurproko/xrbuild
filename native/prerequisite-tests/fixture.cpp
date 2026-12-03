@@ -50,7 +50,7 @@ int main(int argc,char** argv){
       if(mode=="replay")tokens["scratch"]="forged";
       auto j=Json{{"action","append"},{"token",tokens["scratch"]},{"file",mode=="traversal"?"../escape":"surface.dat"},{"data",encoded("surface-v1")}};
       if(mode=="disk")j["data"]=encoded(std::string(4096,'x'));
-      broker(j);send(result("candidate"));return 0;
+      broker(j);if(mode=="collision"||mode=="ancestor"){j["file"]=mode=="collision"?"Surface.dat":"surface.dat/child";broker(j);}send(result("candidate"));return 0;
     }
     auto list=broker({{"action","list"},{"token",tokens["user-store"]}})["files"];
     if(list.empty()){send(result("missing"));return 0;}

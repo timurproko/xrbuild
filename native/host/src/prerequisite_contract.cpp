@@ -96,7 +96,7 @@ Json declaration(const Json& j) {
 }
 // Directory handles deny deletion/replacement while descendant paths are opened. All
 // ancestors are held, including the volume-root chain; never follow a checked-then-swapped path.
-static std::vector<Handle> ancestors(const fs::path& p) {
+std::vector<Handle> pinDirectories(const fs::path& p) {
   auto absolute = fs::absolute(p).lexically_normal(); std::vector<Handle> out; fs::path at = absolute.root_path();
   for (const auto& part : absolute.relative_path()) {
     at /= part; Handle h(CreateFileW(at.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
@@ -104,7 +104,7 @@ static std::vector<Handle> ancestors(const fs::path& p) {
   } return out;
 }
 Bytes readFile(const fs::path& p, uint64_t ceiling) {
-  auto dirs = ancestors(p.parent_path());
+  auto dirs = pinDirectories(p.parent_path());
   Handle h(CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr)); BY_HANDLE_FILE_INFORMATION info{};
   if (!h || !GetFileInformationByHandle(h.value, &info)) throw Error("permission");
   if (info.nNumberOfLinks != 1 || info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) throw Error("integrity");
@@ -112,17 +112,17 @@ Bytes readFile(const fs::path& p, uint64_t ceiling) {
   while (at < b.size()) { DWORD got = 0, amount = DWORD(std::min<size_t>(65536, b.size() - at)); if (!ReadFile(h.value, b.data() + at, amount, &got, nullptr) || !got) throw Error("integrity"); at += got; } return b;
 }
 void writeFile(const fs::path& p, const Bytes& b) {
-  auto dirs = ancestors(p.parent_path()); Handle h(CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)); if (!h) throw Error("permission");
+  auto dirs = pinDirectories(p.parent_path()); Handle h(CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)); if (!h) throw Error("permission");
   size_t at = 0; while (at < b.size()) { DWORD n = 0; if (!WriteFile(h.value, b.data() + at, DWORD(std::min<size_t>(65536, b.size() - at)), &n, nullptr) || !n) throw Error("permission"); at += n; } if (!FlushFileBuffers(h.value)) throw Error("permission");
 }
 Json inventory(const Files& files) { Json out = Json::array(); for (const auto& [name, b] : files) out.push_back({{"file",name},{"bytes",b.size()},{"sha256",hash(b)}}); return out; }
 Files capture(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& cancel) {
-  auto dirs = ancestors(root); Files out; uint64_t size = 0; std::set<std::wstring> seen;
+  auto dirs = pinDirectories(root); Files out; uint64_t size = 0; std::set<std::wstring> seen;
   for (const auto& entry : fs::recursive_directory_iterator(root)) {
     if (cancel) throw Error("interrupted"); auto relative = utf8(entry.path().lexically_relative(root).generic_wstring()); if (!safePath(relative)) throw Error("integrity");
     auto lower = wide(relative); std::transform(lower.begin(), lower.end(), lower.begin(), towlower); if (!seen.insert(lower).second) throw Error("integrity");
     DWORD attr = GetFileAttributesW(entry.path().c_str()); if (attr == INVALID_FILE_ATTRIBUTES || attr & FILE_ATTRIBUTE_REPARSE_POINT) throw Error("integrity");
-    if (attr & FILE_ATTRIBUTE_DIRECTORY) { dirs.push_back(Handle(CreateFileW(entry.path().c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr))); if (!dirs.back()) throw Error("integrity"); continue; }
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) { dirs.push_back(Handle(CreateFileW(entry.path().c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr))); BY_HANDLE_FILE_INFORMATION info{};if (!dirs.back() || !GetFileInformationByHandle(dirs.back().value,&info) || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT || !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) throw Error("integrity"); continue; }
     if (out.size() >= 4096) throw Error("limit"); auto b = readFile(entry.path(), ceiling - size); size += b.size(); out.emplace(relative, std::move(b));
   }
   // Empty directories are not part of an exact file inventory.
@@ -132,6 +132,9 @@ Files capture(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& c
 void verifyEvidence(const Json& r, const Json& d, const std::string& snapshot, const Files& files) {
   keys(r, {"version","id","type","state","store","snapshot","files"}, {"version","id","type","state","store","snapshot","files"});
   const auto& s = d.at("store"); auto expected = Json{{"schema",s.at("schema")},{"version",s.at("version")},{"compatibility",s.at("compatibility")}};
-  if (r.at("version") != 1 || r.at("type") != "result" || r.at("state") != "available" || r.at("snapshot") != snapshot || r.at("store") != expected || files.empty() || r.at("files") != inventory(files)) throw Error("integrity");
+  auto evidence=r.at("files");if(!evidence.is_array()||evidence.size()>4096)throw Error("integrity");
+  for(const auto& item:evidence)keys(item,{"file","bytes","sha256"},{"file","bytes","sha256"});
+  std::sort(evidence.begin(),evidence.end(),[](const Json& a,const Json& b){return a.at("file").get<std::string>()<b.at("file").get<std::string>();});
+  if (r.at("version") != 1 || r.at("type") != "result" || r.at("state") != "available" || r.at("snapshot") != snapshot || r.at("store") != expected || files.empty() || evidence != inventory(files)) throw Error("integrity");
 }
 }
