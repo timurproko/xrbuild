@@ -24,6 +24,14 @@ Supplier-path review generation and delivery SHALL support dependencies of kind 
 - **WHEN** an exactly reviewed file contains a protected author path, credential, key or protected-root raw-byte fingerprint, or uses a sensitive or dot-file path
 - **THEN** generation and delivery retain the existing blocking checks despite matching pins and findings
 
+#### Scenario: One pin in multiple loader locations
+- **WHEN** the same independently pinned supplier file is selected at two exact destinations with a separate matching review record for each
+- **THEN** each copy is checked independently and neither review authorizes a missing, changed or additional unreviewed copy
+
+#### Scenario: Redistributable runtime libraries
+- **WHEN** a selected runtime library has an independent file pin or directory member pin, exact reviewed findings and the required distribution approval and notices
+- **THEN** it uses the same supplier-review mechanism without any supplier-name or system-installation exemption
+
 #### Scenario: Prepared copy of a single-file dependency
 - **WHEN** a selected prepared runtime maps an exact byte-identical file to an independently pinned file dependency
 - **THEN** review admission requires both the original file pin and the existing verified-generation, distribution and destination proofs

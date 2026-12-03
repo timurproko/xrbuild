@@ -9,8 +9,8 @@
 
 ## 2. File-review safety through real Build staging and delivery consumers
 
-- [ ] 2.1 Extend the real Build fixture with independently locked file dependencies and dotted version IDs; add generator-to-Build positive tests proving exact bytes and selected membership in ordinary Desktop delivery, including inline/sidecar cases.
+- [ ] 2.1 Extend the real Build fixture with independently locked file dependencies and dotted version IDs; add generator-to-Build positive tests proving exact bytes and selected membership in ordinary Desktop delivery, including inline/sidecar cases and one supplier pin copied to two loader destinations with separate exact review records for generic redistributable-runtime file and directory pins.
 - [ ] 2.2 Add real Build negatives for wrong hash, additional/missing findings, wrong count/digest, unused review, wrong-file/same-bytes sibling/nested/directory mappings; assert target non-entry and previous-output preservation.
-- [ ] 2.3 Add exact-reviewed file-kind negatives for protected author paths, credential/key content, key/dot filenames and raw-byte author-root fingerprints; retain all existing backstop and gate tests.
+- [ ] 2.3 Add exact-reviewed file-kind negatives for protected author paths, credential/key content, key/dot filenames and raw-byte author-root fingerprints; retain all existing backstop and gate tests, rerun the 1,728-case matrix and earlier reviewer probes, and retain the current backstop if the common-word false positive cannot safely be removed.
 - [ ] 2.4 Cover prepared-copy and native-source file-kind mapping through affected real consumers, retaining independent supplier pins, generation proof and destination binding; document any adopter-specific mapping guidance beside the examples.
 - [ ] 2.5 Run focused generator/resolver/consumer/staging/author-root tests locally with disposable output outside the checkout; verify the existing CI workflow covers the full control-panel and desktop-package suites and dispatch CI on the exact published implementation head if draft events skip them.

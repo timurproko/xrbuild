@@ -9,7 +9,8 @@ Reviewed supplier-path exceptions currently exclude independently pinned single-
 - Admit independently locked `file` dependencies through candidate generation, payload selection, review resolution and existing delivery gates, without directory aliases or sibling discovery.
 - Bind single-file reviews to the exact declared destination and its own SHA-256 lock entry; preserve every existing finding, provenance and protected-content check.
 - Align review/dependency identity handling with the actual dependency declaration and lock contract, including dotted IDs, without granting authority to undeclared identities.
-- Document the exact single-file mapping and add real Build-staging regressions for valid and rejected cases.
+- Document the exact single-file mapping and add real Build-staging regressions for valid and rejected cases, including independently pinned redistributable runtime libraries copied into two loader locations.
+- Require one review record per exact destination when reusing one supplier pin; investigate common-component backstop false positives without weakening scalar-identity protection, retaining the current backstop if safety cannot be established.
 
 ## Capabilities
 

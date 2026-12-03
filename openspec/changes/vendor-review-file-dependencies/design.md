@@ -32,6 +32,14 @@ Do not invent a new relaxed regex or claim a nonexistent lock ID schema. Treat I
 
 Issue the same resolver-owned non-serializable capability, retaining metadata and original-file hashes for rechecks. Ordinary and prepared file projections require staged/source/original hash identity. Continue exact destination, positive finding count, finding digest and nonempty reason checks. No file-kind-specific gate bypass is added: existing protected author paths, credentials, keys, dot-files, branding and raw-byte fingerprints still fail, including malicious exact reviews of protected bytes.
 
+### Repeated destinations and redistributable runtimes
+
+Use one review record per exact payload destination, with the same original dependency path/pin permitted in multiple records. Do not add a multi-destination wildcard or schema variant. Each staged copy receives its own proof and finding/hash checks; missing, changed or additional unreviewed copies fail. Cover two loader locations with generic redistributable-runtime fixtures for both independent file pins and directory per-file pins. System-installed files without independent owner pins never qualify; redistribution/notices remain separate.
+
+### Common-component backstop investigation
+
+A root ending in a common word can create a false positive because the current nearest-distinctive-component heuristic does not know every common word. Requiring two components everywhere would remove the intentional scalar-identity protection and is rejected. Retain the current raw-byte policy unless a narrower refinement can preserve the full 1,728-case matrix and both earlier reviewer probes as well as scalar identity detection. Record any retained false positive explicitly; do not make a generic-word or supplier exemption to achieve a passing production build. Cached author-built host paths are outside this change.
+
 ### Real consumer coverage and documentation
 
 Extend neutral fixtures for independently locked file dependencies, including a dotted version ID. Cover generator output consumed through ordinary Build staging and Desktop output, inline/sidecar parity, prepared-copy provenance and native-source mapping where affected. Assert target non-entry and previous-output preservation for wrong hash, extra/missing/count/digest findings, unused reviews, protected author paths, credential/key content, key/dot filenames, wrong-file/sibling/nested/directory mapping and changed metadata. Include an exact-reviewed raw-byte protected-root case so parser behavior cannot hide a backstop regression.
@@ -48,6 +56,6 @@ Document the basename mapping, single `dest` pin and unchanged restrictions in `
 
 ## Validation and rollout
 
-After implementation approval, run only focused generator, resolver, consumer, staging and author-root regression tests locally; broad control-panel and desktop-package suites belong to CI under the task's later explicit test rule and shared delivery workflow. Inspect workflow coverage and ensure those suites run on the published implementation head; do not wait for CI before handoff. No tests or implementation are part of this planning-only head.
+After implementation approval, run only focused generator, resolver, consumer, staging and author-root regression tests locally; broad control-panel and desktop-package suites belong to CI under the task's later explicit test rule and shared delivery workflow. Inspect workflow coverage and ensure those suites run on the published implementation head; do not wait for CI before handoff. The initial head contained only planning artifacts; implementation follows explicit approval.
 
 Existing declarations remain compatible. File-kind adopters supply the exact file pin and mapping without repinning or aliases. Rollback removes the added admission path and restores fail-closed rejection of file-kind reviews; it does not change supplier bytes or existing reviews.
