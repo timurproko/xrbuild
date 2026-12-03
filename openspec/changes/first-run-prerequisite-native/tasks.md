@@ -1,14 +1,14 @@
 # Tasks
 
-These five groups match the draft PR's Implementation outcomes in order. All implementation boxes remain open until plan approval and a separate instruction to implement.
+These five groups match the draft PR's Implementation outcomes in order. Plan approval and implementation authorization received; boxes track delivered code and focused native checks.
 
 ## 1. Declared native tools run through a bounded host-owned capability transport
 
-- [ ] 1.1 Add strict native frozen-declaration/tool/resource validation and the CEF-free operation harness; shared neutral transcripts must match foundation acceptance/rejection, and changed/missing tools, unsafe operands and unsupported versions must fail before execution.
-- [ ] 1.2 Implement explicit suspended tool launch, current-user restricted/AppContainer authority, inherited-handle allowlisting and kill-on-close tree ownership; real fixture probes must deny ambient user files/network, shell/executable discovery, live-store writes and unapproved handles without changing authoring processes.
-- [ ] 1.3 Add readonly archive/store capability mapping and brokered candidate/temp creation with pre-write byte/count accounting; fixture probes must reject token replay, traversal, sparse/preallocation escape, oversized archives, excess scratch/store bytes and arithmetic overflow before publication.
-- [ ] 1.4 Enforce tree memory, fixed wall time, finite framed IPC/transcripts/diagnostics and exactly one terminal result; native fixtures must cover memory/output floods, hanging progress, malformed frames, duplicate results, abrupt EOF, cancellation and app death with no surviving descendants.
-- [ ] 1.5 Document native framing, grant ownership, brokered output and unsupported-containment refusal in docs/user-prerequisites.md; a neutral adapter fixture must demonstrate the contract without interpreting a legacy CLI exit as availability or requiring ambient build tools.
+- [x] 1.1 Add strict native frozen-declaration/tool/resource validation and the CEF-free operation harness; shared neutral transcripts must match foundation acceptance/rejection, and changed/missing tools, unsafe operands and unsupported versions must fail before execution.
+- [x] 1.2 Implement explicit suspended tool launch, current-user restricted/AppContainer authority, inherited-handle allowlisting and kill-on-close tree ownership; real fixture probes must deny ambient user files/network, shell/executable discovery, live-store writes and unapproved handles without changing authoring processes.
+- [x] 1.3 Add readonly archive/store capability mapping and brokered candidate/temp creation with pre-write byte/count accounting; fixture probes must reject token replay, traversal, sparse/preallocation escape, oversized archives, excess scratch/store bytes and arithmetic overflow before publication.
+- [x] 1.4 Enforce tree memory, fixed wall time, finite framed IPC/transcripts/diagnostics and exactly one terminal result; native fixtures must cover memory/output floods, hanging progress, malformed frames, duplicate results, abrupt EOF, cancellation and app death with no surviving descendants.
+- [x] 1.5 Document native framing, grant ownership, brokered output and unsupported-containment refusal in docs/user-prerequisites.md; a neutral adapter fixture must demonstrate the contract without interpreting a legacy CLI exit as availability or requiring ambient build tools.
 
 ## 2. Shared per-user stores are exactly checked and recoverable across concurrent apps
 
