@@ -1,4 +1,5 @@
 import type { PluginSetting, SettingValue } from './plugin-manager.ts';
+import { userPrerequisite, type UserPrerequisite } from './user-prerequisite.ts';
 import { meshPackageLaunch, type MeshPackageLaunch } from './mesh-package-launch.ts';
 import { validMeshCapabilities, type MeshCapability } from '../../runtime/src/hand-mesh-protocol.ts';
 export interface HandMeshSetting extends PluginSetting { changeMode?: 'live' | 'reprepare' }
@@ -8,6 +9,7 @@ export interface MeshPackagePolicy {
   /** Values the plugin attests execute on CPU; omission attests a fixed CPU processor. */
   execution?: { setting: string; values: SettingValue[] };
   launch?: MeshPackageLaunch;
+  prerequisite?: UserPrerequisite;
 }
 
 /** One optional mesh producer, never an input provider or skeleton modifier. */
@@ -79,7 +81,7 @@ export function handMeshDeclaration(value: unknown): HandMeshDeclaration {
   if (value.packagePolicy !== undefined) {
     const p = value.packagePolicy;
     if (!object(p)) return fail();
-    keys(p, ['version', 'execution', 'launch']);
+    keys(p, ['version', 'execution', 'launch', 'prerequisite']);
     if (p.version !== 1) return fail();
     packagePolicy = { version: 1 };
     if (p.execution !== undefined) {
@@ -94,6 +96,7 @@ export function handMeshDeclaration(value: unknown): HandMeshDeclaration {
     if (p.launch !== undefined) {
       packagePolicy.launch = meshPackageLaunch(p.launch);
     }
+    if (p.prerequisite !== undefined) packagePolicy.prerequisite = userPrerequisite(p.prerequisite);
   }
   return { version: value.version as 1 | 2, id: value.id, label: value.label, program: value.program,
     ...(value.runtime ? { runtime: { ...(value.runtime as { id: string; generation: string }) } } : {}),
