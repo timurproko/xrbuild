@@ -91,6 +91,8 @@ export interface LegacyTarget {
 export type DeliveryTarget = PipelineTarget | LegacyTarget;
 
 export interface PackagerBuildOptions {
+  /** Resolve-time only: actual integration workspace, including settings and output author roots. */
+  workspace?: string;
   /** Resolve-time only: shared source-export producer options. Never forwarded to targets. */
   source?: import('./source-staging.ts').SourceDeliveryOptions;
   /** Pipeline-owned neutral tree. Targets must treat it as read-only. */

@@ -6,6 +6,7 @@ import { buildInventory, inputHash } from './embedded-inputs.ts';
 import { assertPackageDestination, copyContent, digest, plainPath, stagedContentFingerprint } from './package-content.ts';
 import { prepareDeliveryWithReviews } from './build-pipeline.ts';
 import { createVendorReviewContext, type VendorReviewBinding } from './vendor-path-reviews.ts';
+import { bindTargetMachinePaths } from './target-machine-paths.ts';
 import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
@@ -158,10 +159,10 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   for (const item of packages) await write(item.to === '.' ? 'package.json' : `${item.to}/package.json`, JSON.stringify(item.pkg, null, 2) + '\n');
   await write('pnpm-workspace.yaml', stringify({ packages: packages.filter(item => item.to !== '.').map(item => item.to) }));
   await write('pnpm-lock.yaml', stringify({ lockfileVersion: '9.0', settings: lock.settings, importers, packages: resolutions, snapshots }));
-  let nativeReviews: { bindings: VendorReviewBinding[]; roots: string[] } | undefined;
+  let nativeReviews: { bindings: VendorReviewBinding[]; roots: string[]; targetMachinePaths: object } | undefined;
   if (options.native) {
     const generation = await fs.mkdtemp(path.join(path.dirname(folder), 'native-'));
-    const { staged, reviews } = await prepareDeliveryWithReviews({ ...options.native, embed: true, launchUrl: undefined, deliveryContext: 'desktop-export' }, path.join(generation, 'inputs'));
+    const { staged, reviews, targetMachinePaths } = await prepareDeliveryWithReviews({ ...options.native, embed: true, launchUrl: undefined, deliveryContext: 'desktop-export' }, path.join(generation, 'inputs'));
     const mapping = new Map<string, string>();
     for (const name of Object.keys(staged.stagedTree!.files)) {
       signal?.throwIfAborted();
@@ -172,7 +173,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
       await copyContent({ root: staged.stagedTree!.root, files: [{ relative, hash: staged.stagedTree!.files[name], source: path.join(staged.stagedTree!.root, name) }] }, folder, signal);
       declared[relative] = staged.stagedTree!.files[name]; mapping.set(name, relative);
     }
-    nativeReviews = { bindings: reviews.bindings.map(binding => ({ content: binding.content,
+    nativeReviews = { targetMachinePaths, bindings: reviews.bindings.map(binding => ({ content: binding.content,
       destinations: Object.fromEntries(Object.entries(binding.destinations).map(([original, stagedPath]) => {
         const finalPath = mapping.get(stagedPath);
         if (!finalPath) throw new Error('Reviewed native payload was omitted from source export');
@@ -196,10 +197,11 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   return verifySourceTree(folder, declared, options.log, signal, nativeReviews);
 }
 
-async function verifySourceTree(root: string, declared: Record<string, string>, log: (message: string) => void, signal?: AbortSignal, reviews?: { bindings: VendorReviewBinding[]; roots: string[] }): Promise<Readonly<StagedSourceTree>> {
+async function verifySourceTree(root: string, declared: Record<string, string>, log: (message: string) => void, signal?: AbortSignal, reviews?: { bindings: VendorReviewBinding[]; roots: string[]; targetMachinePaths: object }): Promise<Readonly<StagedSourceTree>> {
   log('pipeline: verify source');
   const files = Object.freeze({ ...declared });
   const context = reviews ? await createVendorReviewContext(root, files, reviews.bindings, reviews.roots, signal) : undefined;
-  await verifyDelivery(root, files, log, 'source', signal, context);
+  const targetContext = reviews ? await bindTargetMachinePaths(root, files, reviews.targetMachinePaths, reviews.roots) : undefined;
+  await verifyDelivery(root, files, log, 'source', signal, context, targetContext);
   return Object.freeze({ root, files, fingerprint: await stagedContentFingerprint(root, signal) });
 }

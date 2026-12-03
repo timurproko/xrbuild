@@ -11,6 +11,7 @@ import { meshChoice } from './hand-mesh-state.ts';
 import { resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { frozenHostConfig } from './host-package-config.ts';
+import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
@@ -40,14 +41,14 @@ export function packagerHandUse(options: PackagerBuildOptions): DeliveryUse {
 
 /** Legacy publication preparation; publication adapters are not package targets. */
 export async function stagePackagerInputs(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
-  const closure = await resolvePackagerInputs(options, staticProjectRoot);
+  const closure = await resolvePackagerInputs(options, staticProjectRoot, folder);
   const staged = await stageResolvedInputs(closure, folder, false);
   for (const plugin of closure.plugins) await fs.writeFile(path.join(staged.pluginDirs![plugin.name], RUNTIME_MANIFEST), JSON.stringify({ version: 1, files: plugin.content.files.map(file => file.relative) }), { flag: 'wx' });
   const { stagedTree: _tree, ...legacy } = staged;
   return legacy;
 }
 
-export async function resolvePackagerInputs(input: PackagerBuildOptions, staticProjectRoot = false) {
+export async function resolvePackagerInputs(input: PackagerBuildOptions, staticProjectRoot = false, staging?: string) {
   const options = { ...input, plugins: [...input.plugins], pluginDirs: input.pluginDirs && { ...input.pluginDirs }, identity: { ...input.identity }, selection: structuredClone(input.selection), config: input.config && structuredClone(input.config),
     handProfile: input.handProfile && structuredClone(input.handProfile), handCorrection: structuredClone(input.handCorrection),
     handSelection: input.handSelection && { ...input.handSelection },
@@ -62,7 +63,9 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   const snapshot = profile ? handProfile(profile) : undefined;
   if (!hosted && (options.plugins.length || Object.keys(options.pluginDirs ?? {}).length || options.config || options.debug || options.mesh)) throw new Error('WebXR package inputs must not contain host runtime state');
   const debug = options.debug;
-  const config = hosted ? portableHostConfig({ ...options, config: options.config && { ...options.config, ...(debug ? { debug: portableDebugConfig(debug.config) } : {}) } }) : undefined;
+  const targetMachinePaths = await resolveTargetMachinePaths(options, staging);
+  const config = hosted ? portableHostConfig({ ...options, targetMachinePaths, config: options.config && { ...options.config, ...(debug ? { debug: portableDebugConfig(debug.config) } : {}) } }) : undefined;
+  reportTargetMachinePaths(targetMachinePaths, options.log);
   const libraries = debug ? await debugContent(debug.cardsDir, debug.chartsDir) : null;
   const app = await appContent(options.app, staticProjectRoot), runtime = hosted ? await hostContent(options.runtimeDir) : null;
   if (!libraries) assertDebugAssets(app, config?.debug);
@@ -118,11 +121,12 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.flatMap(plugin => [plugin.content.root, ...plugin.content.files.flatMap(file => file.source ? [file.source] : [])]), ...(options.icon ? [options.icon] : []), ...(mesh ? [mesh.sourceRoot, mesh.content.root, ...mesh.content.files.map(file => file.source!)] : []), ...(libraries ? [libraries.cards.root, libraries.charts.root, ...libraries.cards.files.flatMap(file=>file.source?[file.source]:[])] : [])];
   for (const [key, value] of Object.entries(options.identity)) if (/secret|password|token|credential|signing|certificate|private.?key/i.test(key) || typeof value !== 'string' || value.length > 4096 || /^(?:[a-zA-Z]:[\\/]|[\\/]|file:)/i.test(value)) throw new Error('Package identity contains private or machine-local state');
   await assertPackageDestination(options.out, sources); await assertPackageDestination(options.workDir, sources);
-  return { options, hosted, snapshot, config, app, runtime, plugins, libraries, iconHash, sources, generatedIcon, mesh, prerequisites, decisions, use, document: index };
+  return { options, hosted, snapshot, config, targetMachinePaths, app, runtime, plugins, libraries, iconHash, sources, generatedIcon, mesh, prerequisites, decisions, use, document: index };
 }
 
 export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof resolvePackagerInputs>>, folder: string, neutral = true): Promise<PackagerBuildOptions> {
   const { options, hosted, snapshot, config, app, runtime, plugins, libraries, iconHash, sources, generatedIcon } = closure;
+  await recheckTargetMachinePaths(closure.targetMachinePaths);
   // Normalize only generated overlay paths; app and library source bytes stay untouched.
   const baseConfig = config && options.embed === false ? { ...config, url: options.launchUrl } : config;
   const stagedConfig = neutral && baseConfig?.debug ? { ...baseConfig, debug: { ...baseConfig.debug, module: './app-debug/cards.mjs', charts: './app-debug/charts/index.js' } } : baseConfig;
@@ -163,6 +167,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     icon = path.join(folder, 'app-icon.png'); await fs.copyFile(options.icon, icon, constants.COPYFILE_EXCL);
     if (await iconContent(options.icon) !== iconHash || await iconContent(icon) !== iconHash) throw new Error('Package icon changed during input staging');
   }
+  await recheckTargetMachinePaths(closure.targetMachinePaths);
   await closure.prerequisites.verify();
   for (const plugin of plugins) await plugin.verify();
   await Promise.all([...(closure.mesh ? [verifyMeshPackage(closure.mesh)] : []), verifyContent(app, options.signal), ...(runtime ? [verifyContent(runtime, options.signal)] : []), ...plugins.map(plugin => verifyContent(plugin.content, options.signal)), ...(libraries ? [verifyContent(libraries.cards, options.signal), verifyContent(libraries.charts, options.signal)] : [])]);
