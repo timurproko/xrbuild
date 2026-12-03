@@ -66,6 +66,9 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
     }
   }
 }
+#if defined(PACKAGED_MESH_TESTING) && !defined(MESH_FIXTURE_ONLY)
+#include "launch_tests.h"
+#endif
 #ifdef MESH_FIXTURE_ONLY
 int wmain(int argc, wchar_t** argv) {
   if (argc > 1 && std::wstring(argv[1]) == L"--grandchild") { Sleep(INFINITE); return 0; }
@@ -96,6 +99,12 @@ int wmain(int argc, wchar_t** argv) {
       if (K32GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory))) metrics["peakWorkingSetBytes"] = memory.PeakWorkingSetSize;
       require(run.stop(), "Benchmark owned tree must drain"); std::cout << metrics.dump() << '\n'; return 0;
     }
+#ifdef PACKAGED_MESH_TESTING
+    if (argc == 3 && std::wstring(argv[1]) == L"--launch-tests") {
+      wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
+      launchTests(fs::path(argv[2]) / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+    }
+#endif
     require(argc == 2, "Pass an external scratch directory");
     const fs::path root = fs::path(argv[1]) / (L"mesh-native-" + std::to_wstring(GetCurrentProcessId())); fs::create_directories(root / "hand-mesh");
     wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
@@ -314,7 +323,11 @@ int wmain(int argc, wchar_t** argv) {
     for (int i = 0; i < 100; ++i) { std::error_code error; if (fs::remove(root / "hand-mesh/worker.exe", error)) break; Sleep(50); }
     require(!fs::exists(root / "hand-mesh/worker.exe"), "Stopped worker image must be reclaimable"); { PackagedMesh missing; require(!missing.start(root, selection).is_null(), "Gateway must remain available during validation"); for (int i = 0; i < 100 && missing.status().find("Skeleton fallback") != 0; ++i) Sleep(20); require(missing.status().find("Skeleton fallback") == 0, "Missing runtime must have visible reason"); }
     { PackagedMesh traversal; require(traversal.start(root, {{"version", 1}, {"manifest", "../mesh.json"}}).is_null(), "Traversal must fail"); }
-    fs::remove_all(root); std::cout << "PASS missing runtime and unsafe selection skeleton fallback\n"; return 0;
+    fs::remove_all(root); std::cout << "PASS missing runtime and unsafe selection skeleton fallback\n";
+#ifdef PACKAGED_MESH_TESTING
+    launchTests(root.parent_path() / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+#endif
+    return 0;
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
 #endif

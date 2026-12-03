@@ -9,6 +9,11 @@ target_compile_definitions(mesh-supervisor PRIVATE MESH_PORTABLE UNICODE _UNICOD
 set_target_properties(mesh-supervisor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/PortableArtifacts.cmake")
 xrb_portable_artifact(mesh-supervisor ALWAYS)
+# Separate binary: regression barriers never enter either shipped supervisor.
+add_executable(mesh-supervisor-test main.cpp)
+target_compile_features(mesh-supervisor-test PRIVATE cxx_std_20)
+target_compile_definitions(mesh-supervisor-test PRIVATE MESH_PORTABLE MESH_LAUNCH_TESTING UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+set_target_properties(mesh-supervisor-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_executable(xrb-mesh-supervisor main.cpp)
 target_compile_features(xrb-mesh-supervisor PRIVATE cxx_std_20)
 target_compile_definitions(xrb-mesh-supervisor PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)

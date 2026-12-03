@@ -2,10 +2,10 @@
 
 ## 1. Responsive contained launch and cancellation fence
 
-- [ ] 1.1 Reserve a launch generation and enter Preparing after verified eligibility; move blocking create/bootstrap work outside the state mutex with launch-local handle ownership, contained suspended creation and a checked publication/resume fence; verify no blocking calls remain in the state-lock region.
-- [ ] 1.2 Retire Stop/expiry promptly and terminate/drain cancelled late work before releasing ownership; add test-only host barriers before create and before publication, proving prompt connect/heartbeat/status and retirement, zero cancelled-generation resumes and empty owned trees.
-- [ ] 1.3 Add a test-only supervisor worker-create/resume barrier and injected-clock boundary tests; verify no Ready without identity ACK, preparation expiry with heartbeats, no late revival and no descendant leaks.
-- [ ] 1.4 Preserve long verification, exact inventory, legacy state negotiation and prerequisite gate compatibility; verify existing focused negatives and document responsive launch/Stop semantics in docs/hand-mesh-plugins.md without changing main.cpp or host CMake unless essential.
+- [x] 1.1 Reserve a launch generation and enter Preparing after verified eligibility; move blocking create/bootstrap work outside the state mutex with launch-local handle ownership, contained suspended creation and a checked publication/resume fence; verify no blocking calls remain in the state-lock region.
+- [x] 1.2 Retire Stop/expiry promptly and terminate/drain cancelled late work before releasing ownership; add test-only host barriers before create and before publication, proving prompt connect/heartbeat/status and retirement, zero cancelled-generation resumes and empty owned trees.
+- [x] 1.3 Add a test-only supervisor worker-create/resume barrier and injected-clock boundary tests; verify no Ready without identity ACK, preparation expiry with heartbeats, no late revival and no descendant leaks.
+- [x] 1.4 Preserve long verification, exact inventory, legacy state negotiation and prerequisite gate compatibility; verify existing focused negatives and document responsive launch/Stop semantics in docs/hand-mesh-plugins.md without changing main.cpp or host CMake unless essential.
 
 ## 2. Attributed deadlines and failure measurements
 
