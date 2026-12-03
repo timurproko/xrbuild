@@ -30,6 +30,8 @@ Portable correction snapshots are not supported. An enabled correction does not 
 
 No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embed checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.
 
+The staged host `config.json` is the authoritative portable snapshot. Targets copy its checked bytes, not a reconstruction of provider role names: selected provider settings, skeleton profile, mesh descriptor and auxiliary configuration remain coupled to the same inventoried payloads. Both target signatures receive its deeply frozen metadata counterpart.
+
 Graphs and selected payloads are rechecked through staging. Errors name the qualified prerequisite, failed condition and explicit preparation/rebuild recovery; prior published output is untouched. No private integration is made distributable simply by this core contract.
 
 ## CPU packageability
@@ -68,4 +70,8 @@ Required source/header/library/test/build/config names may pass, but dot-files/d
 
 The job log separately records actual resolve/stage/verify/target durations and the actual regular archive file size when available, not a packager estimate. Install and peak-disk figures remain explicitly unavailable until measured. Abort signals stop inventory/hash/copy/scan work between bounded chunks/files; incomplete staging never publishes output.
 
-First-run user-supplied prerequisites, shared neutral setup-dialog reuse, final target reconciliation, neutral offline built-app exports and host verification-time budgeting are separate follow-on deliveries. Current graphs do not claim to implement user provisioning or grant distribution permission for model data. The current native mesh startup and gateway still admit only local app content: published-content mesh execution needs the separate C2 authenticated top-frame/origin/page-bridge work even though C1 already carries the complete closure for Embed off. Do not equate packaged bytes to tested remote execution.
+Hosted Hand format adapters now derive expected installed paths and SHA-256 from the closure and reconstruct final artifact bytes before exclusive publication. Desktop checks the actual ZIP, not just its input folder. Unsupported Hand target adapters refuse with update guidance; private target migration/installation is not certified by core fixtures. Notices remain plain package files only, with no packaged prompt, dialog, banner, console message or first-run step.
+
+Packaged mesh now has an asynchronous Verifying phase with its own fixed five-minute limit before the full processor Preparing allowance starts. Exact membership/hashes, initial/active consumer watchdogs and cancellation/owned cleanup remain mandatory; negotiated SDK state reporting preserves older consumers. See [native verification evidence and limits](hand-mesh-plugins.md#offline-package-payloads).
+
+First-run user-supplied prerequisites, shared neutral setup-dialog reuse and neutral offline built-app exports remain separate consumer work. Current graphs do not claim to implement user provisioning or grant distribution permission for model data. The current native mesh startup and gateway still admit only local app content: published-content mesh execution needs the separate C2 authenticated top-frame/origin/page-bridge work even though C1 already carries the complete closure for Embed off. Do not equate packaged bytes to tested remote execution.

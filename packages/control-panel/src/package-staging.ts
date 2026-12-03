@@ -10,6 +10,7 @@ import type { DeliveryDecision } from './delivery-prerequisites.ts';
 import { meshChoice } from './hand-mesh-state.ts';
 import { resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { frozenHostConfig } from './host-package-config.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
@@ -57,7 +58,7 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   const use = packagerHandUse(options);
   if (use.hand && options.handSelection && (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(options.handSelection.presetId) || !/^[a-f0-9]{64}$/.test(options.handSelection.revision))) throw new Error('Invalid portable hand preset identity or revision');
   if (use.correctionWarning) options.log(`warning: ${use.correctionWarning}`);
-  const profile = options.handProfile ?? options.selection.handProfile;
+  const profile = options.handProfile ?? options.config?.handProfile ?? options.selection.handProfile;
   const snapshot = profile ? handProfile(profile) : undefined;
   if (!hosted && (options.plugins.length || Object.keys(options.pluginDirs ?? {}).length || options.config || options.debug || options.mesh)) throw new Error('WebXR package inputs must not contain host runtime state');
   const debug = options.debug;
@@ -186,6 +187,6 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   const files = Object.freeze(inventory);
   return { stagedTree: Object.freeze({ root: folder, fingerprint: '', files }), app: path.join(folder, 'app'), runtimeDir: hosted ? path.join(folder, 'runtime') : '',
     ...(hosted ? { pluginDirs } : {}), plugins: [...options.plugins], selection: { input: options.selection.input, ...(options.selection.inputs ? { inputs: [...options.selection.inputs] } : {}), display: options.selection.display, platform: options.selection.platform },
-    handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig, embed: options.embed !== false, launchUrl: options.launchUrl,
+    handPolicy: options.handPolicy, handProfile: snapshot, projectName: options.projectName, identity: { ...options.identity }, config: stagedConfig && frozenHostConfig(stagedConfig), embed: options.embed !== false, launchUrl: options.launchUrl,
     icon, iconColor: options.iconColor, out: options.out, workDir: options.workDir, log: options.log };
 }

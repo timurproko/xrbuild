@@ -21,6 +21,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 export const packager = {
   name: 'fake',
+  artifact: {
+    plan(input) { return { version: 1, paths: Object.fromEntries(Object.keys(input.built.files).filter(n => input.project.embed !== false || !n.startsWith('app/')).map(n => [n,n])) }; },
+    async inspect(file, visit) {
+      const container = JSON.parse(await fs.readFile(file, 'utf8'));
+      for (const [name, encoded] of Object.entries(container.payload)) await visit(name, (async function* () { yield Buffer.from(encoded, 'base64'); })());
+    },
+  },
   identityFields: [
     { key: 'code', label: 'Code', kind: 'text', required: true },
     { key: 'version', label: 'Version', kind: 'version', required: true },
@@ -32,7 +39,8 @@ export const packager = {
     o.log('fake build ' + o.identity.code);
     await fs.mkdir(o.out, { recursive: true });
     const file = path.join(o.out, o.identity.code + '.pkg');
-    await fs.writeFile(file, JSON.stringify({ identity: o.identity, plugins: o.plugins, from: path.basename(path.dirname(o.pluginDirs[o.plugins[0]])), shipped: await fs.readdir(o.pluginDirs[o.plugins[0]]), selection: o.selection, projectName: o.projectName, config: o.config, ...(o.config?.debug ? { debugFiles: await fs.readdir(path.join(o.app, path.dirname(o.config.debug.module))) } : {}), app: path.basename(o.app) }));
+    const payload = Object.fromEntries(await Promise.all(Object.keys(o.stagedTree.files).filter(n => o.embed !== false || !n.startsWith('app/')).map(async name => [name, (await fs.readFile(path.join(o.stagedTree.root, name))).toString('base64')])));
+    await fs.writeFile(file, JSON.stringify({ payload, identity: o.identity, plugins: o.plugins, from: path.basename(path.dirname(o.pluginDirs[o.plugins[0]])), shipped: await fs.readdir(o.pluginDirs[o.plugins[0]]), selection: o.selection, projectName: o.projectName, config: o.config, ...(o.config?.debug ? { debugFiles: await fs.readdir(path.join(o.app, path.dirname(o.config.debug.module))) } : {}), app: path.basename(o.app) }));
     return { file, sizeBytes: (await fs.stat(file)).size };
   },
 };
@@ -198,7 +206,12 @@ test('the build job runs the packager with the app, identity, selection and the 
   const done = await finished(panel, job.id);
   assert.equal(done.state, 'done', done.error ?? '');
   const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', 'D1.pkg'), 'utf8'));
-  assert.deepEqual(out, {
+  const { payload, ...metadata } = out;
+  assert.deepEqual(JSON.parse(Buffer.from(payload['config.json'], 'base64').toString()), out.config);
+  assert.deepEqual(Buffer.from(payload['plugins/fake/xrb_platform_fake.dll'], 'base64'), peFixture());
+  assert.equal(Buffer.from(payload['runtime/xrb-host.exe'], 'base64').toString(), 'exe');
+  assert.ok(payload['app/index.html']); assert.ok(payload['runtime/closure-summary.json']);
+  assert.deepEqual(metadata, {
     identity: { code: 'D1', version: '1.0.0' }, plugins: ['fake'], from: 'plugins', shipped: ['xrb_platform_fake.dll'],
     selection: { input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake' }, projectName: 'Demo',
     config: { handProfile: { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake', plugins: { fake: { code: 'D1', version: '1.0.0' } } }, app: 'app',

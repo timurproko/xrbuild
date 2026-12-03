@@ -71,6 +71,26 @@ test('selected prepared layer freezes verified runtime and settings, relocates a
   assert.deepEqual(config.handMesh, { version: 1, manifest: 'hand-mesh/mesh.json' });
   assert.equal(await fs.readFile(path.join(f.root, 'relocated/hand-mesh/models/weights.bin'), 'utf8'), 'WEIGHTS');
 });
+test('both Embed values preserve complete config and identical mesh bytes without target-time projection', async t => {
+  const f = await fixture(t);
+  const config = { ...f.options.config, plugins: { simulated: { mode: 'precise' } },
+    handProfile: { version: 1 as const, offsetMm: { x: 17, y: -3, z: 2 }, sizeFactor: 1.1, appearance: { showBones: false } } };
+  const manifests = [];
+  for (const embed of [true, false]) {
+    const staged = await prepareDelivery({ ...f.options, config, embed, launchUrl: 'https://example.test/apps/hand/' }, path.join(f.root, `frozen-${embed}`));
+    const folder = path.join(f.root, `package-${embed}`);
+    await stageDesktopPackage(staged, folder);
+    const bytes = await fs.readFile(path.join(folder, 'xrb-app.json'));
+    assert.deepEqual(bytes, await fs.readFile(path.join(staged.stagedTree!.root, 'config.json')));
+    const installed = JSON.parse(bytes.toString());
+    assert.deepEqual(installed.plugins, config.plugins); assert.deepEqual(installed.handProfile, config.handProfile);
+    assert.deepEqual(installed.handMesh, staged.config!.handMesh);
+    manifests.push(await fs.readFile(path.join(folder, 'hand-mesh/mesh.json'), 'utf8'));
+    assert.equal(JSON.parse(manifests.at(-1)!).settings.quality, 2);
+    assert.equal(await fs.readFile(path.join(folder, 'hand-mesh/models/weights.bin'), 'utf8'), 'WEIGHTS');
+  }
+  assert.equal(manifests[0], manifests[1]);
+});
 test('packaged mesh and selected provider debug declarations survive staging together', async t => {
   const f = await fixture(t);
   const topic = { topic: 'device', title: 'Device', group: 'Input', kind: 'metrics' as const, fields: [{ key: 'hz', label: 'Rate' }] };
