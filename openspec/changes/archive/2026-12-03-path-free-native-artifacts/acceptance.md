@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-03-path-free-native-artifacts/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-03-path-free-native-artifacts/acceptance.md",
   "finalizedDate": "2026-12-03",
-  "specBaseSha": "8417dc615b68ca88de9e08b8130c79a21e8916cf",
+  "specBaseSha": "4b03b7935297a57757611efa61b7de91392d3fba",
   "acceptanceScenarios": [
     "Core-built host and supervisor pass the unchanged author-path gate without binary patching or path exceptions.",
     "Portable recipe changes and stale or replaced cached output require Rebuild instead of a source-local fallback.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "Developer identity and provider ABI remain unchanged; neutral branding and offline source export remain C2b.2 proposals."
   ],
   "archiveDigest": "f6e1abff8f246918439e89c6ae4a810c733c71f49b576ce95cb46d64ecc037ea",
-  "specDigest": "1f7451e35cfe6a6bca0147910d36b0ca978b434376a5f000cfa13d162c210e02",
+  "specDigest": "33f5476dda533df9e42fc8c75ffdb747c15bedd2b52207201c5e6c6fe5549da2",
   "tasksDigest": "d5dae1b0ac02655c2bee3a65f77c20387fbf5026922b3fe1a6817ef67332ead4",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
