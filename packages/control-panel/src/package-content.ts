@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { assertRuntimePayloadFile, readPluginPayload } from './plugin-payload.ts';
 import { PANEL_DIR } from './env.ts';
+import { machineLocalValue, permitsTargetMachinePath } from './target-machine-paths.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
 const HOST_FILES = new Set(['xrb-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
@@ -210,7 +211,7 @@ export async function stagedContentFingerprint(root: string, signal?: AbortSigna
 }
 
 /** Only selected provider configuration; do not ship incidental project state. */
-export function portableHostConfig(o: { handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
+export function portableHostConfig(o: { targetMachinePaths?: object; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
   if (!o.config) throw new Error('the desktop package needs the effective host configuration');
   const selection = o.selection, selected = new Set([selection.input, ...(selection.inputs ?? []), selection.display, selection.platform].filter(Boolean));
   for (const id of selected) if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error('Invalid package provider identity');
@@ -218,21 +219,21 @@ export function portableHostConfig(o: { handProfile?: import('../../runtime/src/
   const expected = [...selected].filter(id => !builtins.has(id)).sort();
   if (JSON.stringify([...new Set(o.plugins)].sort()) !== JSON.stringify(expected) || new Set(o.plugins).size !== o.plugins.length) throw new Error('Packaged plugins must exactly match selected providers');
   if (o.config.input !== selection.input || o.config.display !== selection.display || o.config.platform !== selection.platform || JSON.stringify(o.config.inputs ?? []) !== JSON.stringify(selection.inputs ?? [])) throw new Error('Package configuration disagrees with provider selection');
-  const inspect = (value: unknown, depth = 0): unknown => {
+  const inspect = (value: unknown, depth = 0, provider = '', key = ''): unknown => {
     if (depth > 8) throw new Error('Package configuration is too deeply nested');
     if (value === null || typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'string') {
-      if (value.length > 4096 || /^(?:[a-zA-Z]:[\\/]|[\\/]|(?:git\+)?file:)/i.test(value)) throw new Error('Package configuration contains a machine-local path');
+      if (value.length > 4096 || machineLocalValue(value) && !(depth === 1 && permitsTargetMachinePath(o.targetMachinePaths, provider, key, value))) throw new Error('Package configuration contains a machine-local path');
       return value;
     }
-    if (Array.isArray(value)) { if (value.length > 128) throw new Error('Oversized package configuration'); return value.map(item => inspect(item, depth + 1)); }
+    if (Array.isArray(value)) { if (value.length > 128) throw new Error('Oversized package configuration'); return value.map(item => inspect(item, depth + 1, provider)); }
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-      if (/secret|password|token|credential|signing|certificate|private.?key|record|^(?:args|file|path|dir|directory)$/i.test(key)) throw new Error('Package configuration contains private or machine-local state');
-      return [key, inspect(item, depth + 1)];
+      if (/secret|password|token|credential|signing|certificate|private.?key|record|^args$/i.test(key) || /^(?:file|path|dir|directory)$/i.test(key) && !(depth === 0 && permitsTargetMachinePath(o.targetMachinePaths, provider, key, item))) throw new Error('Package configuration contains private or machine-local state');
+      return [key, inspect(item, depth + 1, provider, key)];
     }));
     throw new Error('Package configuration must contain portable JSON values');
   };
-  const plugins = Object.fromEntries(Object.entries(o.config.plugins).filter(([key]) => selected.has(key)).map(([key, value]) => [key, inspect(value)]));
+  const plugins = Object.fromEntries(Object.entries(o.config.plugins).filter(([key]) => selected.has(key)).map(([key, value]) => [key, inspect(value, 0, key)]));
   const debugTopics: PluginDebugConfig = {};
   for (const [provider, entry] of Object.entries(o.config.debugTopics ?? {})) {
     if (!selected.has(provider)) continue;

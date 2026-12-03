@@ -32,6 +32,25 @@ No-Hand builds ignore unused hand choices. Disabled layers are not active. Web p
 
 The staged host `config.json` is the authoritative portable snapshot. Targets copy its checked bytes, not a reconstruction of provider role names: selected provider settings, skeleton profile, mesh descriptor and auxiliary configuration remain coupled to the same inventoried payloads. Both target signatures receive its deeply frozen metadata counterpart.
 
+A selected provider's text runtime setting may declare [`targetMachinePath: true`](embedded-extensions.md#target-machine-runtime-settings).
+Only that provider's direct `plugins.<provider>.<setting>` value in frozen `config.json` can then carry an absolute
+filesystem path. Admission is resolved from the selected catalog owner and checked declaration, not a setting-name
+heuristic, staged flag, string allowlist or supplier review. Windows drive, UNC and POSIX absolute paths are supported;
+file URLs and device namespace paths gain no permission. Empty and relative values retain their existing behavior.
+
+The repository, actual integration workspace, user profile, app/source/dependency/preparation roots and build work,
+staging and output roots remain protected, including normalized traversal, alternate separators/case and encoded
+spellings. Existing protected-author normalization and byte-backstop checks apply; conservative author-fingerprint
+matches also refuse a target value. A declaration never waives credentials, prohibited branding, membership, hashes,
+imports or other leak checks. The final gate excuses only the exact admitted JSON location and value, not identical
+text elsewhere. Shared native-source delivery binds a fresh permission to its final config and preserves strict source
+checks; Desktop still copies and reconciles exact installed configuration bytes for both Embed modes.
+
+The **build job log** states that the package carries a target-machine path setting, naming provider, setting and
+exact value. That file is an external target prerequisite: Build never probes, reads, validates or copies it. The
+portable closure summary does not duplicate its absolute value outside the authorized config node. The plugin's
+existing Settings editor remains its only editor; no Hands control, per-preset storage or packaged notice is added.
+
 Graphs and selected payloads are rechecked through staging. Errors name the qualified prerequisite, failed condition and explicit preparation/rebuild recovery; prior published output is untouched. No private integration is made distributable simply by this core contract.
 
 ## CPU packageability
@@ -74,4 +93,4 @@ Hosted Hand format adapters now derive expected installed paths and SHA-256 from
 
 Packaged mesh now has an asynchronous Verifying phase with its own fixed five-minute limit before the full processor Preparing allowance starts. Exact membership/hashes, initial/active consumer watchdogs and cancellation/owned cleanup remain mandatory; negotiated SDK state reporting preserves older consumers. See [native verification evidence and limits](hand-mesh-plugins.md#offline-package-payloads).
 
-First-run user-supplied prerequisites, shared neutral setup-dialog reuse and neutral offline built-app exports remain separate consumer work. Current graphs do not claim to implement user provisioning or grant distribution permission for model data. The current native mesh startup and gateway still admit only local app content: published-content mesh execution needs the separate C2 authenticated top-frame/origin/page-bridge work even though C1 already carries the complete closure for Embed off. Do not equate packaged bytes to tested remote execution.
+Optional user-supplied prerequisite declarations and shared-dialog delivery are described in [the first-run contract](user-prerequisites.md). Native first-run execution and neutral offline built-app exports remain separate consumer work. Current graphs do not claim to implement user provisioning or grant distribution permission for model data. The current native mesh startup and gateway still admit only local app content: published-content mesh execution needs the separate C2 authenticated top-frame/origin/page-bridge work even though C1 already carries the complete closure for Embed off. Do not equate packaged bytes to tested remote execution.

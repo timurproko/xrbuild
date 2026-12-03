@@ -1,0 +1,108 @@
+// One authored setup view. Adapters own transport/jobs; removing this DOM never owns or stops a job.
+import { iconSvg, setProgressTitle } from './design-system.js';
+import { installJobLogCopy } from './job-log.js';
+const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
+
+export function openSetupView({ adapter, document: doc = globalThis.document }) {
+  return new Promise(resolve => {
+    const dialog = doc.createElement('dialog');
+    dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog hands-mesh-setup';
+    dialog.setAttribute('aria-labelledby', 'hands-mesh-setup-title');
+    dialog.innerHTML = `<div class="xrb-progress-status"><span class="xrb-progress-status-icon" data-state="idle" aria-hidden="true">
+      <span class="xrb-progress-idle">${iconSvg('settings')}</span>
+      <span class="xrb-spinner xrb-spinner-accent xrb-progress-running"></span>
+      <span class="xrb-progress-check">${iconSvg('check-circle')}</span>
+      <span class="xrb-progress-error">${iconSvg('error-circle')}</span>
+    </span><div><h3 id="hands-mesh-setup-title">Install prerequisites</h3><p class="muted" data-setup-message role="status">Reading the setup plan…</p></div>
+      <button type="button" data-setup-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
+    <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
+    <div class="hands-mesh-setup-file" data-setup-file hidden><span class="xrb-field-label" data-setup-file-label></span>
+      <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
+      <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
+      <input type="file" data-setup-file-input hidden></div>
+    <div class="row ask-buttons"><span class="spacer"></span>
+      <button type="button" class="action-button" data-setup-cancel hidden>Cancel</button>
+      <button type="button" class="action-button primary" data-setup-install disabled>Install</button></div>`;
+    doc.body.append(dialog);
+    const status = dialog.querySelector('.xrb-progress-status-icon'), message = dialog.querySelector('[data-setup-message]');
+    const output = dialog.querySelector('[data-setup-output]'), cancel = dialog.querySelector('[data-setup-cancel]'), install = dialog.querySelector('[data-setup-install]');
+    const fileRow = dialog.querySelector('[data-setup-file]'), fileInput = dialog.querySelector('[data-setup-file-input]');
+    const choose = dialog.querySelector('[data-setup-choose]'), fileName = dialog.querySelector('[data-setup-file-name]');
+    const heading = dialog.querySelector('#hands-mesh-setup-title'), title = adapter.title ?? 'Install prerequisites';
+    let plan = null, selected = null, running = false, done = false, hidden = false, cancelling = false;
+    const progress = value => setProgressTitle(heading, title, value);
+    const state = value => { status.dataset.state = value; if (value !== 'running') progress(null); };
+    const update = value => {
+      if (hidden) return;
+      if (value.message !== undefined) message.textContent = value.message;
+      if (value.output !== undefined) { output.textContent = value.output; output.scrollTop = output.scrollHeight; }
+      if (value.progress !== undefined) progress(value.progress);
+    };
+    const fileReady = () => {
+      const file = selected;
+      fileName.textContent = file ? `${file.name} · ${size(file.size)}` : 'No file chosen'; fileName.title = file?.name ?? '';
+      install.disabled = !plan || !!plan.input && !file;
+    };
+    choose.addEventListener('click', async () => {
+      if (!adapter.choose) { fileInput.click(); return; }
+      try { const file = await adapter.choose(); if (!hidden && !running && file) { selected = file; fileReady(); } }
+      catch (error) { if (!hidden) { state('failed'); update(adapter.error(error, 'choose')); } }
+    });
+    fileInput.addEventListener('change', () => { selected = fileInput.files?.[0] ?? null; fileReady(); });
+    const removeCopy = installJobLogCopy(dialog.querySelector('[data-setup-copy]'), async () => output.textContent);
+    const observer = new doc.defaultView.MutationObserver(() => { message.title = message.textContent; });
+    observer.observe(message, { childList: true, characterData: true, subtree: true });
+    const hide = () => {
+      if (hidden) return;
+      hidden = true; observer.disconnect(); removeCopy();
+      if (dialog.open) dialog.close(); dialog.remove();
+      adapter.hide?.({ running, done }); resolve(done);
+    };
+    cancel.addEventListener('click', async () => {
+      if (!running) { hide(); return; }
+      if (cancelling) return;
+      cancelling = true; cancel.disabled = true; update({ message: adapter.cancelling ?? 'Cancelling…' });
+      try { await adapter.cancel(); } catch { cancelling = false; if (!hidden) cancel.disabled = false; }
+    });
+    dialog.querySelector('[data-setup-x]').addEventListener('click', hide);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); hide(); });
+    state('idle'); update({ message: adapter.initialMessage ?? 'Reading the setup plan…', output: adapter.initialOutput ?? 'Reading the setup plan…' });
+    (async () => {
+      try {
+        const value = await adapter.plan();
+        if (hidden) return;
+        plan = value; update(value);
+        if (plan.input) {
+          fileRow.hidden = false; fileInput.accept = plan.input.accept;
+          dialog.querySelector('[data-setup-file-label]').textContent = plan.input.label;
+        }
+        if (adapter.chooseLabel) choose.querySelector('span').textContent = adapter.chooseLabel;
+        if (plan.installText) install.textContent = plan.installText;
+        fileReady();
+      } catch (error) { if (!hidden) { state('failed'); update(adapter.error(error, 'plan')); } }
+    })();
+    install.addEventListener('click', async () => {
+      if (!plan || running || hidden) return;
+      running = true; install.hidden = true; fileInput.disabled = choose.disabled = true; state('running');
+      cancel.hidden = false; cancel.classList.remove('primary');
+      update({ message: adapter.installing ?? 'Installing…', output: 'Starting…' });
+      try {
+        const result = await adapter.install(plan.input ? selected : null, value => update(cancelling ? value.output === undefined ? {} : { output: value.output } : value));
+        done = result.done === true;
+        if (!hidden) {
+          state(result.retry ? 'idle' : done ? 'done' : 'failed'); update(result);
+          if (done && adapter.hideFileOnDone) fileRow.hidden = true;
+          if (result.retry) { install.hidden = false; install.textContent = 'Install'; fileInput.disabled = choose.disabled = false; }
+        }
+      } catch (error) {
+        if (!hidden) {
+          state('failed'); const failure = adapter.error(error, 'install'); update(failure);
+          if (failure.retry) { install.hidden = false; fileInput.disabled = choose.disabled = false; }
+        }
+      }
+      running = false; cancelling = false;
+      if (!hidden) { cancel.disabled = false; cancel.hidden = true; }
+    });
+    dialog.showModal();
+  });
+}
