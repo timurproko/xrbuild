@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
-import { parseVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
+import { loadVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
 import { digest, plainPath, portableFile, runtimePortableFile, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
 
 const runtimeFiles = new WeakMap<object, { source: string; hash: string; relative: string }>();
@@ -39,7 +39,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
   const label = path.basename(context?.sourceRoot ?? path.dirname(bin));
   try {
     if (Object.keys(value).some(k => !['version', 'files', 'notices', 'vendorPathExceptions'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
-    const reviews = parseVendorPathExceptions(value.vendorPathExceptions);
+    const reviews = await loadVendorPathExceptions(value.vendorPathExceptions, context, options.signal);
     const dependencyEntries = new Map<string, string>(), preparedEntries = new Set<string>();
     const proof = verifiedMeshGeneration(options.verifiedRuntime);
     if (options.verifiedRuntime && (!proof || !meshRuntime || path.resolve(meshRuntime) !== path.resolve(proof.root) || !context || await fs.realpath(await plainPath(context.sourceRoot)) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
@@ -115,7 +115,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
     for (const notice of noticePaths) if (!files.some(f => f.relative === notice)) throw new Error(`Missing declared runtime notice ${notice}`);
     if (!meshRuntime && !options.assetsOnly && !files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
     const plan = { root: bin, files: files.sort((a, b) => a.relative.localeCompare(b.relative)) };
-    await resolveVendorPathReviews(plan, reviews, context, dependencyEntries, options.signal, preparedEntries, meshRuntime);
+    await resolveVendorPathReviews(plan, reviews.declaration, context, dependencyEntries, options.signal, preparedEntries, meshRuntime, reviews.input);
     return plan;
   } catch (error) { throw new Error(`Plugin ${label}: ${(error as Error).message}`); }
 }

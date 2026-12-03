@@ -12,6 +12,14 @@ A selected version 2 payload MAY declare bounded reviewed upstream path exceptio
 - **WHEN** a dependency contains hundreds of upstream path occurrences
 - **THEN** an explicit generator records exact per-file hashes and finding counts/digests with a separate full occurrence audit for human review, without changing pins or declaring approval
 
+#### Scenario: Bounded large review sidecar
+- **WHEN** hundreds of selected supplier files exceed the embedded review limit
+- **THEN** a contained owner-relative JSON sidecar supplies up to 4096 records within 1 MiB without enlarging the 64 KiB payload manifest limit, and its hash is rechecked through staging
+
+#### Scenario: Coarse catalogue is not approval
+- **WHEN** the generator reads a packaged-file catalogue of paths, hashes and coarse finding reasons
+- **THEN** it selects only packaged path-only inputs, verifies their independent per-file pins and catalogue hashes, and rescans exact findings before producing review candidates
+
 #### Scenario: Invalid declaration
 - **WHEN** a selected payload review has unknown fields, excessive bounds, duplicate findings, wildcard destinations or an invalid digest
 - **THEN** Build refuses the declaration before target execution
@@ -75,6 +83,22 @@ Supplier reviews SHALL NOT excuse credentials, keys, dot-files, sensitive or uns
 #### Scenario: Existing browser-runtime compatibility
 - **WHEN** an existing built-in reviewed browser-runtime destination retains its pinned bytes
 - **THEN** its current compatibility behavior is preserved while replacement bytes receive the existing full path checks
+
+### Requirement: Ordinary package and native-source consumers preserve review authority
+
+Build and native-source export SHALL bind fresh review contexts from original resolver-proven plans and explicit final destinations before target execution. Prepared mesh copies SHALL retain both supplier-pin and generation provenance. Contexts and source plans SHALL NOT enter target options or portable metadata. Native-source hashes alone SHALL NOT recreate authority.
+
+#### Scenario: Ordinary Desktop Build
+- **WHEN** the selected provider or prepared CPU runtime declares exact valid supplier reviews
+- **THEN** ordinary Build passes its checked vendor bytes through staging and artifact reconciliation with the same SHA-256, with no special Build flag
+
+#### Scenario: Native-source export mapping
+- **WHEN** the same reviewed closure is exported under final native paths
+- **THEN** the source gate uses a new context mapped from original proof-bearing plans and retains strict source branding and protected-root checks
+
+#### Scenario: Missing or changed review
+- **WHEN** a real Build or native-source export has missing, stale, wrong-hash, extra-finding or unused review data, including a sidecar changed after resolution
+- **THEN** delivery refuses before publication and preserves existing output
 
 ### Requirement: Independent author-root byte backstop
 

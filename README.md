@@ -292,6 +292,7 @@ Every package runs **resolve → stage → verify → target**: only the
 selected app/runtime/plugin closure enters a fresh neutral tree, and missing dependencies, author paths or non-app
 build-tool leaks stop delivery before output. App branding is blocking too; the real built Launcher passes with zero branding warnings and its authored scripts unchanged. Plugins declare runtime libraries, models and configuration in a
 [version 2 payload manifest](docs/embedded-extensions.md#desktop-package-content-boundary); older inventories warn.
+Pinned third-party files can declare [exact reviewed upstream-path exceptions](docs/vendor-path-reviews.md), shared by Build and native-source Export; author paths, credentials and prohibited branding remain blocking.
 Desktop uses the built-in portable Windows packager;
 other targets use the packager of the project's platform plugin. [Platform targets](docs/packager-setup.md#pipeline-target-contract) receive only verified read-only trees and one output folder; a target may request the same staged source as Export. The headset target embeds that source before signing, using an explicitly provisioned toolchain and existing identity through its reviewed tool operation. A host package holds the built app,
 `xrb-host.exe`, the selected plugins (from their `bin/`) and `xrb-app.json` with the providers and settings

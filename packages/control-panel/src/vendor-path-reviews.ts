@@ -9,6 +9,8 @@ export interface UpstreamPathFinding { offset: number; encoding: 'latin1' | 'utf
 export interface PathFindingSummary { count: number; sha256: string }
 export interface VendorPathException { dependency: string; /** Required for prepared copies; relative to the independently pinned dependency. */ dependencyPath?: string; path: string; sha256: string; findings: PathFindingSummary; reason: string }
 export interface VendorPathExceptions { version: 1; files: VendorPathException[] }
+export const MAX_VENDOR_REVIEW_FILES = 4096;
+export const MAX_VENDOR_REVIEW_BYTES = 1024 * 1024;
 const SHA = /^[a-f0-9]{64}$/;
 const object = (v: any) => v && typeof v === 'object' && !Array.isArray(v);
 const keys = (v: any, names: string[]) => object(v) && Object.keys(v).length === names.length && Object.keys(v).every(k => names.includes(k));
@@ -23,7 +25,7 @@ export function parseVendorPathExceptions(value: unknown): VendorPathExceptions 
   if (value === undefined) return;
   if (!keys(value, ['version', 'files'])) throw new Error('Invalid vendor path exception declaration');
   const v = value as any;
-  if (v.version !== 1 || !Array.isArray(v.files) || !v.files.length || v.files.length > 256 || Buffer.byteLength(JSON.stringify(v)) > 65536) throw new Error('Invalid or oversized vendor path exceptions');
+  if (v.version !== 1 || !Array.isArray(v.files) || !v.files.length || v.files.length > MAX_VENDOR_REVIEW_FILES || Buffer.byteLength(JSON.stringify(v)) > MAX_VENDOR_REVIEW_BYTES) throw new Error('Invalid or oversized vendor path exceptions');
   const seen = new Set<string>();
   for (const f of v.files) {
     if (!keys(f, ['dependency', 'path', 'sha256', 'findings', 'reason', ...(Object.hasOwn(f ?? {}, 'dependencyPath') ? ['dependencyPath'] : [])]) || typeof f.dependency !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(f.dependency) || typeof f.sha256 !== 'string' || !SHA.test(f.sha256) ||
@@ -38,6 +40,30 @@ export function parseVendorPathExceptions(value: unknown): VendorPathExceptions 
   return structuredClone(v);
 }
 
+/** A sidecar is owner-relative metadata, never copied into the package. Embedded lists keep 64 KiB. */
+export async function loadVendorPathExceptions(value: unknown, context?: PluginPayloadContext, signal?: AbortSignal): Promise<{ declaration?: VendorPathExceptions; input?: { file: string; hash: string } }> {
+  if (typeof value !== 'string') {
+    if (value !== undefined && Buffer.byteLength(JSON.stringify(value)) > 65536) throw new Error('Oversized embedded vendor path exceptions; use an owner-relative sidecar');
+    return { declaration: parseVendorPathExceptions(value) };
+  }
+  if (!context) throw new Error('Vendor path review sidecar requires a resolved owner');
+  runtimePortableFile(value);
+  if (!value.endsWith('.json')) throw new Error('Vendor path review sidecar must be contained JSON');
+  const file = await plainPath(path.join(context.sourceRoot, value)), handle = await fs.open(file, 'r');
+  let bytes: Buffer;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.nlink !== 1) throw new Error('Vendor path review sidecar must be regular and unlinked');
+    const buffer = Buffer.alloc(MAX_VENDOR_REVIEW_BYTES + 1); let size = 0;
+    while (size < buffer.length) { signal?.throwIfAborted(); const read = await handle.read(buffer, size, buffer.length - size, null); if (!read.bytesRead) break; size += read.bytesRead; }
+    if (size > MAX_VENDOR_REVIEW_BYTES) throw new Error('Oversized vendor path review sidecar');
+    bytes = buffer.subarray(0, size);
+  } finally { await handle.close(); }
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  if (await digest(file, signal) !== hash) throw new Error('Vendor path review sidecar changed while reading');
+  return { declaration: parseVendorPathExceptions(JSON.parse(bytes.toString('utf8'))), input: { file, hash } };
+}
+
 interface Proof { file: ContentFile; review: VendorPathException; roots: string[]; dependencies: { file: string; hash: string }[] }
 const PROOF = Symbol('supplier-path-review');
 const proofs = new WeakMap<object, Proof>();
@@ -45,11 +71,11 @@ type ReviewedFile = ContentFile & { [PROOF]?: object };
 const under = (root: string, file: string) => { const r = path.relative(root, file); return !!r && r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r); };
 
 /** Called by the payload resolver only. No public manifest flag, receipt or caller digest is a pin. */
-export async function resolveVendorPathReviews(plan: ContentPlan, declaration: VendorPathExceptions | undefined, context: PluginPayloadContext | undefined, dependencyEntries: ReadonlyMap<string, string>, signal?: AbortSignal, preparedEntries: ReadonlySet<string> = new Set(), preparedRoot?: string) {
+export async function resolveVendorPathReviews(plan: ContentPlan, declaration: VendorPathExceptions | undefined, context: PluginPayloadContext | undefined, dependencyEntries: ReadonlyMap<string, string>, signal?: AbortSignal, preparedEntries: ReadonlySet<string> = new Set(), preparedRoot?: string, reviewInput?: { file: string; hash: string }) {
   if (!declaration) return;
   if (!context) throw new Error('Vendor path exceptions require a resolved dependency owner');
   const metadata = [path.join(context.sourceRoot, 'deps.json'), path.join(context.sourceRoot, 'deps.lock.json')];
-  const dependencies = await Promise.all(metadata.map(async file => ({ file, hash: await digest(file, signal) })));
+  const dependencies = [...await Promise.all(metadata.map(async file => ({ file, hash: await digest(file, signal) }))), ...(reviewInput ? [reviewInput] : [])];
   const depValue = JSON.parse(await fs.readFile(metadata[0], 'utf8'));
   const sources = Array.isArray(depValue) ? depValue : depValue.sources;
   const pins = JSON.parse(await fs.readFile(metadata[1], 'utf8'));
@@ -101,14 +127,20 @@ export function prefixVendorReviewFile(item: ContentFile, relative: string): Con
 export interface VendorReviewBinding { content: ContentPlan; /** Exact original plan-relative path -> staged path. Every reviewed file must map once. */ destinations: Readonly<Record<string, string>> }
 interface Context { root: string; declared: Readonly<Record<string, string>>; inventory: string; files: Map<string, Proof>; protectedRoots: string[] }
 const contexts = new WeakMap<object, Context>();
-async function recheck(proof: Proof, signal?: AbortSignal) {
-  if (await digest(proof.file.source!, signal) !== proof.review.sha256) throw new Error('Reviewed dependency bytes changed');
-  for (const input of proof.dependencies) if (await digest(input.file, signal) !== input.hash) throw new Error('Reviewed dependency pins/declaration changed');
+async function recheck(proof: Proof, signal?: AbortSignal, checked = new Map<string, string>()) {
+  const match = async (file: string, hash: string, message: string) => {
+    signal?.throwIfAborted();
+    if (checked.has(file)) { if (checked.get(file) !== hash) throw new Error(message); return; }
+    if (await digest(file, signal) !== hash) throw new Error(message);
+    checked.set(file, hash);
+  };
+  await match(proof.file.source!, proof.review.sha256, 'Reviewed dependency bytes changed');
+  for (const input of proof.dependencies) await match(input.file, input.hash, 'Reviewed dependency pins/declaration changed');
 }
 /** Trusted consumer boundary: build a fresh context for the actual staged root AND inventory object. */
 export async function createVendorReviewContext(root: string, declared: Readonly<Record<string, string>>, bindings: readonly VendorReviewBinding[], protectedRoots: readonly string[], signal?: AbortSignal): Promise<object> {
   await plainPath(root);
-  const files = new Map<string, Proof>(), roots = [os.homedir(), process.cwd(), ...protectedRoots];
+  const files = new Map<string, Proof>(), roots = [os.homedir(), process.cwd(), ...protectedRoots], checked = new Map<string, string>();
   for (const binding of bindings) {
     for (const item of binding.content.files) {
       const token = (item as ReviewedFile)[PROOF];
@@ -119,7 +151,7 @@ export async function createVendorReviewContext(root: string, declared: Readonly
       runtimePortableFile(target);
       if (!/^(?:plugins\/[^/]+\/|runtime\/|native\/)/.test(target) || /(?:^|\/)app\//.test(target) || files.has(target.toLowerCase())) throw new Error('Unsafe or duplicate vendor review destination');
       if (!Object.hasOwn(declared, target) || declared[target] !== proof.review.sha256) throw new Error('Vendor review destination is not in the exact staged inventory');
-      await recheck(proof, signal);
+      await recheck(proof, signal, checked);
       files.set(target.toLowerCase(), proof); roots.push(...proof.roots);
     }
   }
@@ -137,7 +169,9 @@ export async function checkedVendorReviewContext(root: string, declared: Readonl
   if (!token) return { files: new Map(), protectedRoots: [] };
   const context = contexts.get(token);
   if (!context || context.root !== path.resolve(root) || context.declared !== declared || context.inventory !== canonical(declared)) throw new Error('Invalid or cross-build vendor review context');
-  for (const proof of context.files.values()) await recheck(proof, signal);
+  // Share checks only within this pass; the post-scan call always rehashes a fresh snapshot.
+  const checked = new Map<string, string>();
+  for (const proof of context.files.values()) await recheck(proof, signal, checked);
   return { files: new Map([...context.files].map(([key, p]) => [key, structuredClone(p.review)])), protectedRoots: [...context.protectedRoots] };
 }
 

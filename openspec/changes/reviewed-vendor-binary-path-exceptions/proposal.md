@@ -23,8 +23,8 @@ None.
 
 ## Impact
 
-Primary implementation surface: delivery gate, a new review/provenance helper, plugin payload validation and focused tests. Documentation describes the declaration and trust boundary. No native host, target or packaging-consumer files owned by PR 111 are edited in this task.
+Implementation surface: delivery gate, review/provenance helper, plugin payload validation, generator and ordinary package/native-source consumers. Documentation describes the declaration, trust boundary and exact adoption commands. Native host and target behavior remain unchanged.
 
-Consumer integration is an explicit coordination dependency: existing gate calls carry only staged path/hash inventories and cannot establish third-party provenance. The approved gate API must receive a resolver-issued, build-scoped review context through the consumer work, with equivalent exact mapping for native source exports. Until that integration is present, missing context grants no relief and existing behavior remains in force. The coordinator approved implementing the gate API now and wiring consumers in this same task after PR 111 merges; integration remains explicitly unfinished until then, rather than replaced with a global hash registry or staged self-authorizing manifest.
+PR 111 is now merged; its consumer base is integrated without rewriting published task history. Ordinary Build receives fresh contexts from original resolver plans; native-source export retains those plans and explicitly maps its final native destinations into a separate context. No source path/proof metadata enters target options or portable output. Missing context never discovers an ambient allowlist. Contained, stamped 1 MiB sidecars support hundreds of per-file reviews while ordinary payload manifests retain their 64 KiB limit; the generator can rescan a coarse packaged-file catalogue against independent pins.
 
 The supplied external report contains coarse path findings but not the six requested vendor hashes or individual embedded path strings. Obtaining and reviewing those private inputs is required for downstream adoption, not a reason to invent public exception data.

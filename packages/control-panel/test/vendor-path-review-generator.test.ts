@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { digest } from '../src/package-content.ts';
 import { readPluginPayload } from '../src/plugin-payload.ts';
 import { createVendorReviewContext, summarizePathFindings } from '../src/vendor-path-reviews.ts';
-import { generateVendorPathReviews, vendorPathReviewCli } from '../src/vendor-path-review-generator.ts';
+import { generateVendorPathReviews, vendorPathReviewCli, reviewInputsFromCatalog } from '../src/vendor-path-review-generator.ts';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 import { reviewFixture } from './vendor-review.fixture.ts';
 import { peFixture } from './pe.fixture.ts';
@@ -83,6 +83,16 @@ test('explicit generator CLI writes new candidate/audit files only and never ove
   assert.equal(help.status, 0, help.stderr); assert.match(help.stdout, /--files/);
   const run = spawnSync(process.execPath, [cli, ...args.map(v => v === out ? path.join(f.root, 'cli.json') : v === audit ? path.join(f.root, 'cli-audit.json') : v)], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr); assert.match(run.stdout, /Repository review is required/);
+});
+
+test('coarse catalogues select only packaged path-only inputs and never replace pins or exact rescanning', async t => {
+  const f = await reviewFixture(t, 'R:/publisher/build/source.cpp\0');
+  const row = { path: 'library.dll', sha256: f.hash, packaged: true, findings: ['absolute author path'] };
+  const catalogue = { version: 1, generation: 'cpu1', coreRevision: 'a'.repeat(40), scope: 'Selected files', files: [row, { ...row, path: 'omitted.exe', packaged: false, findings: ['build-tool marker'] }] };
+  assert.deepEqual(reviewInputsFromCatalog(catalogue, 'supplier', 'cpu'), [{ dependency: 'supplier', dependencyPath: 'library.dll', path: 'cpu/library.dll', sha256: f.hash }]);
+  assert.throws(() => reviewInputsFromCatalog({ ...catalogue, files: [{ ...row, findings: ['build-tool marker'] }] }, 'supplier'), /prohibited/);
+  assert.throws(() => reviewInputsFromCatalog({ ...catalogue, files: [{ ...row, sha256: undefined }] }, 'supplier'), /SHA-256/);
+  await assert.rejects(generateVendorPathReviews({ ...f.context, files: [{ dependency: 'supplier', dependencyPath: 'library.dll', path: 'library.dll', sha256: '0'.repeat(64) }], reason: 'Supplier build metadata' }), /catalogue hash/);
 });
 
 test('clean supplier files produce no stale reviews and cancellation cannot produce approval', async t => {

@@ -2,7 +2,7 @@
 
 The delivery gate has an **optional, fail-closed API** for exact reviewed upstream build paths in independently pinned third-party files. It does not sanitize bytes or approve redistribution. Existing built-in browser-runtime compatibility remains unchanged.
 
-**Integration status:** package/native-source consumers do not yet pass this context. Gate, resolver and generator support alone do not enable package relief. Consumer wiring follows the parallel packaging change; until then ordinary builds retain their existing refusals. Native operational-name permission from a prepared runtime receipt is a separate capability, not supplier-path permission.
+**Ordinary Build and native-source export both use this mechanism.** Core resolves reviews from the original owner, binds the actual staged inventory and verifies before invoking a target. Source export retains original resolver proofs and creates a fresh context for its final native destinations; copied hashes cannot grant authority. No new Build flag or environment waiver is needed. Native operational-name permission from a prepared runtime receipt is a separate capability.
 
 ## Who may declare a review
 
@@ -35,9 +35,23 @@ node packages/control-panel/src/vendor-path-review-generator.ts --owner <plugin-
 
 Repeat `--protect` for other author source, workspace and preparation roots. Home, current checkout, owner and dependency roots (including their realpath aliases) are automatically protected by the generator. `--help` prints usage. Output files must be new; the tool never overwrites an input, existing review or audit.
 
+For a generated coarse catalogue shaped as `{ version: 1, files: [{ path, sha256, packaged, findings }] }`, including `LICENSES/VENDOR_FILE_FINDINGS.json`, use the catalogue command instead of manually converting hundreds of files:
+
+```bash
+node packages/control-panel/src/vendor-path-review-generator.ts --owner "<plugin-root>" --dependencies "<workspace>/third_party" --catalog "<plugin-root>/LICENSES/VENDOR_FILE_FINDINGS.json" --dependency supplier --reason "Reviewed supplier build-path inventory" --protect "<workspace>" --protect "<prepared-runtime-root>" --out "<plugin-root>/LICENSES/vendor-path-reviews.json" --audit "<scratch>/vendor-path-review-audit.json"
+```
+
+Only `packaged: true` rows are selected. Included rows must have only the coarse `absolute author path` reason; a branding/credential/other finding is never converted into a waiver. The catalogue hash must match the independent pin and actual original file. Each selected catalogue `path` maps to the same `dependencyPath`; optional `--prefix` adds a payload-entry destination prefix, not a graph/package prefix. If original supplier paths differ, use the explicit `--files` mapping instead. Coarse catalogue reasons select inputs only: the tool rescans bytes to generate every exact occurrence/digest, and catalogue hashes alone never count as independent pins.
+
 The candidate is a compact `vendorPathExceptions` value. The separate audit contains **every exact detected occurrence**, with path value, encoding and byte offset. Its status says repository review is still required. Clean files get no review. Credentials/private-key indicators, prohibited branding and known author roots refuse generation; they are not converted into reviewable findings.
 
-The reviewer examines the audit and only then adopts the candidate as `vendorPathExceptions` in the selected version 2 payload. A generated reason is not evidence that somebody approved it. Do not copy the audit into a delivered app.
+The reviewer examines the audit and only then adopts the candidate. A generated reason is not evidence that somebody approved it. Small lists may be embedded as `vendorPathExceptions` in the selected v2 payload. Large inventories use an owner-relative sidecar reference:
+
+```json
+{ "version": 2, "files": [{ "from": "runtime", "include": ["**/*"], "redistributable": true }], "notices": ["LICENSE.txt"], "vendorPathExceptions": "LICENSES/vendor-path-reviews.json" }
+```
+
+This path is relative to the **owning plugin source root**, not the runtime, bin or payload-manifest directory. Keep the candidate, coarse catalogue and audit outside the generated/runtime payload. Core reads and stamps the sidecar as author verification metadata; it never copies it. Edits after resolution fail just like changed pins. Do not copy either inventory into a delivered app.
 
 ## Payload format and bounds
 
@@ -57,11 +71,20 @@ vendorPathExceptions: {
 
 The finding digest is SHA-256 of UTF-8 `JSON.stringify` over sorted tuples `[byteOffset, encoding, fullDetectedCandidate]`, sorted by numeric offset, encoding and candidate using ordinal string order. Duplicate identical tuples are removed; distinct occurrences are retained. Encodings are `latin1` and `utf16le` (both alignments). Format version 1 fixes this scanner representation; changing it requires regenerating/reviewing inventories, never quietly ignoring mismatches. Byte hashes independently bind the entire file, not just its strings.
 
-A selected declaration allows 1–256 files, 1–65536 findings per file, explanations up to 300 characters and at most 64 KiB of compact declaration JSON. The existing enclosing manifest limit still applies. Unknown keys/versions, malformed digests, duplicate/case-colliding destinations, unsafe paths and out-of-bounds inputs fail. Split an oversized selected inventory into separate bounded payload manifests; do not broaden a digest into a directory wildcard. Hundreds of occurrences fit in a small set of per-file records; tests cover 640 findings across eight files.
+A review list allows 1–4096 files, 1–65536 findings per file and explanations up to 300 characters. Embedded lists must fit within 64 KiB, and the enclosing payload manifest keeps its existing 64 KiB limit. A contained `.json` sidecar, generator input and coarse catalogue are bounded at 1 MiB; this supports hundreds of separately reviewed files without enlarging runtime manifests. Unknown keys/versions, malformed digests, duplicate/case-colliding destinations, unsafe/linked sidecars and excessive inputs fail. Do not broaden a digest into a directory wildcard. Tests cover 640 findings across eight files and a separate real-staging fixture with 618 independently pinned prepared-runtime files.
 
 `dependencyPath` may be omitted for ordinary `dependency:<id>` payload entries whose original source determines it unambiguously. For prepared runtime entries it is **required**, alongside a verified generation receipt, notices/redistribution approval and the separately present original dependency file/per-file pin. The prepared file and independently pinned original must have identical bytes. Ordinary app, plugin `bin`, plugin source and author-built files cannot declare relief. Operational source/config/library filenames still need the existing prepared-runtime privilege independently.
 
 All exceptions in a **selected** payload must resolve and match. Unselected payload storage is not inspected. A clean file, removed occurrence, additional occurrence, changed offset/encoding/value, wrong hash, missing file or unused selected exception fails. No stale records silently linger.
+
+## Plugin adoption checklist
+
+1. Materialize the exact original third-party files under an existing declared dependency, and commit matching per-file `deps.lock.json` entries. For archives/wheels, the plugin's explicit preparation tool must verify their upstream pins before producing this independent immutable supplier-file projection. Keep those original files available during Build/export. Do not substitute self-created receipts, coarse catalogue hashes or first-party output for supplier provenance.
+2. Select only required files in the actual v2 payload. For ordinary `dependency:<id>` entries, map `path` after the entry's `to`; for prepared copies, retain the checked receipt, notices/approval and explicit `dependencyPath` mapping to byte-identical originals. A review sidecar must cover exactly this selected payload, not unused profiles or unrelated graph nodes.
+3. Run either documented generator command from the core checkout, supplying all author workspace/source/preparation roots with `--protect`. The coarse-catalogue command directly accepts the generated inventory described above; different file layouts use the explicit mapping. Output parents must exist and output/audit files must be new. For regeneration use new candidate filenames, review them, then explicitly replace the committed sidecar.
+4. Review the full occurrence audit and supplier provenance. Commit the approved sidecar and the selected payload's owner-relative reference (or a small inline list). Keep redistribution/notices approval separate. Never approve an author-root fingerprint, credential/key or prohibited branding hit.
+5. Re-run the plugin's supported preparation/setup or strict source-only receipt refresh after changing source declarations/pins. Do not hand-edit a runtime receipt: existing source/generation consistency rules still apply. The generic generator does not prepare a runtime or refresh a receipt.
+6. Use ordinary Build or source Export with the selected provider/CPU runtime. Both paths now honor the same reviewed bytes and exact findings automatically. Missing, stale, wrong-hash, extra-finding, unused or protected-content reviews block before publication and retain prior outputs. No source-specific second allowlist is needed.
 
 ## Trusted consumer API
 
