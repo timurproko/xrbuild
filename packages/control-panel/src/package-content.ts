@@ -210,7 +210,7 @@ export async function stagedContentFingerprint(root: string, signal?: AbortSigna
 }
 
 /** Only selected provider configuration; do not ship incidental project state. */
-export function portableHostConfig(o: { handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
+export function portableHostConfig(o: { handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; plugins: string[]; selection: { input: string; inputs?: string[]; display: string; platform: string; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile }; config?: { input: string; inputs?: string[]; display: string; platform: string; plugins: Record<string, unknown>; handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile; debugTopics?: PluginDebugConfig; debug?: DebugOverlayConfig } }) {
   if (!o.config) throw new Error('the desktop package needs the effective host configuration');
   const selection = o.selection, selected = new Set([selection.input, ...(selection.inputs ?? []), selection.display, selection.platform].filter(Boolean));
   for (const id of selected) if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) throw new Error('Invalid package provider identity');
@@ -240,7 +240,7 @@ export function portableHostConfig(o: { handProfile?: import('../../runtime/src/
     if (checked.debugWarnings.length) throw new Error('Invalid packaged debug topics');
     debugTopics[provider] = { id: entry.id, topics: checked.debugTopics };
   }
-  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig } = { ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig } = { ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

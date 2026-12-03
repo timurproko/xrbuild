@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { prepareDelivery, buildDelivery } from '../src/build-pipeline.ts';
+import { containerArtifact, writeContainer } from './helpers/hosted-container.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
@@ -68,16 +69,17 @@ test('one graph crosses selected owners, measures a neutral summary and reaches 
   await stageDesktopPackage(staged, path.join(f.root, 'desktop'));
   assert.equal(await fs.readFile(path.join(f.root, 'desktop/hand-mesh/include/api.h'), 'utf8'), 'REQUIRED HEADER');
   let received: Record<string, string> = {};
-  const result = await buildDelivery({ name: 'station-fixture', needs: { built: true }, async build(input) {
+  const result = await buildDelivery({ name: 'station-fixture', artifact: containerArtifact, needs: { built: true }, async build(input) {
     received = { ...input.built.files };
     assert.deepEqual(input.project.config?.handProfile, staged.config?.handProfile);
     assert.deepEqual(input.project.config?.handMesh, staged.config?.handMesh);
-    await fs.mkdir(input.out, { recursive: true }); const file = path.join(input.out, 'fixture.bin'); await fs.writeFile(file, 'ARCHIVE');
+    const file = path.join(input.out, 'fixture.bin'); await writeContainer(input, file);
     return { file, sizeBytes: 123456 };
   } }, f.options, path.join(f.root, 'station-input'));
   assert.deepEqual(received, staged.stagedTree!.files);
-  assert.equal(result.sizeBytes, 7);
-  assert.ok(f.lines.some(line => /target archive bytes: 7 measured bytes/.test(line)), 'actual output size wins over a target estimate');
+  assert.equal(result.sizeBytes, (await fs.stat(result.file)).size);
+  assert.notEqual(result.sizeBytes, 123456);
+  assert.ok(f.lines.some(line => line.includes(`target archive bytes: ${result.sizeBytes} measured bytes`)), 'actual output size wins over a target estimate');
 });
 test('Embed off carries the same CPU/provider closure and correction is omitted with a report, not refused', async t => {
   const f = await fixture(t);
