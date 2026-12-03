@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { digest, plainPath, portableFile, type ContentPlan } from './package-content.ts';
 import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
-import { prefixVendorReviewFile } from './vendor-path-reviews.ts';
+import { prefixVendorReviewFile, vendorReviewIdentity } from './vendor-path-reviews.ts';
 
 
 export const DELIVERY_MANIFEST = 'xrb-delivery.json';
@@ -157,7 +157,7 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
   };
   for (const id of all.keys()) visit(id);
   const resolved = new Map<string, ResolvedDeliveryNode>(), decisions: DeliveryDecision[] = [], plans = new Map<string, ContentPlan>();
-  const checks: (() => Promise<void>)[] = [], destinations = new Map<string, { id: string; hash: string; owner: string; kind: string }>();
+  const checks: (() => Promise<void>)[] = [], destinations = new Map<string, { id: string; hash: string; owner: string; kind: string; review?: string }>();
   for (const id of ordered) {
     signal?.throwIfAborted();
     const { owner, node, settings } = all.get(id)!;
@@ -187,9 +187,10 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
         bytes += (await fs.stat(await plainPath(source))).size;
         const relative = node.to === '.' ? item.relative : `${node.to}/${item.relative}`;
         const key = `${owner.key}/${relative}`.toLowerCase(), prior = destinations.get(key);
-        if (prior && (prior.hash !== item.hash || prior.owner !== owner.key || prior.kind !== node.kind)) throw new Error(`destination collision between ${prior.id} and ${id}`);
+        const review = vendorReviewIdentity(item);
+        if (prior && (prior.hash !== item.hash || prior.owner !== owner.key || prior.kind !== node.kind || prior.review !== review)) throw new Error(`destination collision between ${prior.id} and ${id}`);
         if (!prior) {
-          destinations.set(key, { id, hash: item.hash, owner: owner.key, kind: node.kind });
+          destinations.set(key, { id, hash: item.hash, owner: owner.key, kind: node.kind, review });
           const plan = plans.get(owner.key) ?? { root: owner.bin, files: [] };
           plan.files.push(prefixVendorReviewFile({ ...item, source }, relative)); plans.set(owner.key, plan);
         }

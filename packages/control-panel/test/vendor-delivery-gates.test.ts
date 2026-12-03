@@ -8,6 +8,7 @@ import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { deliveryFindings, verifyDelivery } from '../src/delivery-gates.ts';
 import { peFixture } from './pe.fixture.ts';
 import { reviewFixture } from './vendor-review.fixture.ts';
+import { resolvePrerequisites } from '../src/delivery-prerequisites.ts';
 
 function supplierPE(text = 'R:/publisher/build/source.cpp', encoding: BufferEncoding = 'latin1') {
   const data = peFixture(['kernel32.dll']); Buffer.from(text + '\0', encoding).copy(data, 3001); return data;
@@ -95,6 +96,36 @@ test('reviewed binaries still reject secrets, private keys, branding and unresol
     const g = await reviewFixture(t, supplierPE()), plan = await g.read();
     await assert.rejects(createVendorReviewContext(path.join(g.root, 'staged'), { [target]: g.hash }, [{ content: plan, destinations: { 'library.dll': target } }], []), /sensitive|forbidden/);
   }
+});
+
+test('supplier reviews cannot borrow temporary host or ABI branding exemptions', async t => {
+  for (const target of ['runtime/xrb-host.exe', 'plugins/device/xrb_library.dll']) {
+    const bytes = supplierPE(); bytes.write('XRBuild tooling\0', 3300);
+    const f = await admitted(t, bytes, target);
+    await assert.rejects(verifyDelivery(f.root, f.declared, () => {}, 'package', undefined, f.token), /marker/);
+  }
+});
+
+test('selected graph prefixes retain proof and conflicting reviews for shared files are refused', async t => {
+  const f = await reviewFixture(t, supplierPE());
+  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths);
+  await f.write('owner/bin/LICENSE.txt', 'Supplier notices');
+  await f.write('owner/notices.json', { version: 2, files: [{ from: 'bin', include: ['LICENSE.txt'], redistributable: true }] });
+  await f.write('owner/library.json', f.manifest);
+  const nodes = [{ id: 'notice', kind: 'notice', label: 'Supplier notice', payload: 'notices.json', redistributable: true },
+    { id: 'library', kind: 'payload', label: 'Supplier library', payload: 'library.json', to: 'supplier', notices: ['notice'], redistributable: true }];
+  await f.write('owner/xrb-delivery.json', { version: 1, nodes });
+  const owner = { ...f.context, key: 'workspace:device', bin: path.join(f.root, 'owner/bin'), userRoot: path.join(f.root, 'user'), settings: {} };
+  const use = { hand: false, mesh: false, context: 'embedded' as const, settings: {} };
+  const graph = await resolvePrerequisites([owner], use), plan = graph.plans.get(owner.key)!;
+  await graph.verify();
+  const root = path.join(f.root, 'staged'), declared: Record<string, string> = {}, destinations: Record<string, string> = {};
+  for (const file of plan.files) { const relative = `runtime/${file.relative}`; await f.write(`staged/${relative}`, await fs.readFile(file.source!)); declared[relative] = file.hash; destinations[file.relative] = relative; }
+  const token = await createVendorReviewContext(root, declared, [{ content: plan, destinations }], []);
+  await verifyDelivery(root, declared, () => {}, 'package', undefined, token);
+  await f.write('owner/other.json', { ...f.manifest, vendorPathExceptions: { version: 1, files: [{ ...f.review, findings: { count: 2, sha256: '0'.repeat(64) } }] } });
+  await f.write('owner/xrb-delivery.json', { version: 1, nodes: [...nodes, { ...nodes[1], id: 'other', payload: 'other.json' }] });
+  await assert.rejects(resolvePrerequisites([owner], use), /collision/);
 });
 
 test('stream boundary and UTF-16 alignments produce one stable exact occurrence per real path', async t => {

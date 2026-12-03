@@ -15,7 +15,7 @@
 
 ## 3. Compatibility coverage and documented review boundary
 
-- [ ] 3.1 Document declaration usage, reviewer responsibilities, independently pinned provenance, protected roots, stale-review failures and the consumer API in a focused gate document; provide a compact exact real-scan generator and full audit output.
-- [ ] 3.2 Add package/native-source contract regressions and confirm unchanged behavior when the optional mechanism is absent.
+- [x] 3.1 Document declaration usage, reviewer responsibilities, independently pinned provenance, protected roots, stale-review failures and the consumer API in a focused gate document; provide a compact exact real-scan generator and full audit output.
+- [x] 3.2 Add package/native-source contract regressions and confirm unchanged behavior when the optional mechanism is absent.
+- [x] 3.3 Run focused tests plus the requested control-panel and desktop-package package suites before implementation reporting; record exact commands/results and leave actual private supplier data outside core.
 - [ ] 3.4 After PR 111 merges, rebase and wire the consumer provenance context in this same task; until then no working package relief is claimed.
-- [ ] 3.3 Run focused tests plus the requested control-panel and desktop-package package suites before implementation reporting; record exact commands/results and leave actual private supplier data outside core.

@@ -40,7 +40,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
   try {
     if (Object.keys(value).some(k => !['version', 'files', 'notices', 'vendorPathExceptions'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
     const reviews = parseVendorPathExceptions(value.vendorPathExceptions);
-    const dependencyEntries = new Map<string, string>();
+    const dependencyEntries = new Map<string, string>(), preparedEntries = new Set<string>();
     const proof = verifiedMeshGeneration(options.verifiedRuntime);
     if (options.verifiedRuntime && (!proof || !meshRuntime || path.resolve(meshRuntime) !== path.resolve(proof.root) || !context || await fs.realpath(await plainPath(context.sourceRoot)) !== proof.sourceRoot)) throw new Error('Invalid verified runtime provenance');
     const receiptFiles = new Map(proof?.files.map(file => [file.file, file]));
@@ -104,7 +104,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
             if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
             if (pins && pins[`archive:${entry.from.slice(11)}`] === undefined && pins[`${prefix}/${file}`] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
             const item: ContentFile = { relative: destination, hash, source };
-            if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); }
+            if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); preparedEntries.add(destination); }
             if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) dependencyEntries.set(destination, entry.from.slice(11));
             seen.add(destination.toLowerCase()); files.push(item);
             if (files.length > 32768) throw new Error('oversized payload');
@@ -115,7 +115,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
     for (const notice of noticePaths) if (!files.some(f => f.relative === notice)) throw new Error(`Missing declared runtime notice ${notice}`);
     if (!meshRuntime && !options.assetsOnly && !files.some(f => /\.dll$/i.test(f.relative))) throw new Error('no declared plugin DLL');
     const plan = { root: bin, files: files.sort((a, b) => a.relative.localeCompare(b.relative)) };
-    await resolveVendorPathReviews(plan, reviews, context, dependencyEntries, options.signal);
+    await resolveVendorPathReviews(plan, reviews, context, dependencyEntries, options.signal, preparedEntries, meshRuntime);
     return plan;
   } catch (error) { throw new Error(`Plugin ${label}: ${(error as Error).message}`); }
 }

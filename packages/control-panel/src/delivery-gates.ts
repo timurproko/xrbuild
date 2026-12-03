@@ -36,7 +36,7 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
         const hash = await digest(file, signal), review = reviews.files.get(relative.toLowerCase());
         if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
         else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
-        const leaks = await scanDeliveryFile(file, relative, profile === 'source', signal, !!review, reviews.protectedRoots);
+        const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review, reviews.protectedRoots);
         if (leaks.marker) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside reviewed host/ABI exceptions' });
         let reviewed = false;
         if (review) {
