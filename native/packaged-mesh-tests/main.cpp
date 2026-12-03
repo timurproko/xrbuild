@@ -70,6 +70,27 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
 #include "launch_tests.h"
 #include "timing_tests.h"
 #endif
+#ifndef MESH_FIXTURE_ONLY
+void waitReady(PackagedMesh& run, const json& descriptor, const json& hello) {
+  const auto began = GetTickCount64(), end = began + 15000;
+  while (true) {
+    const auto status = run.status();
+    if (status == "Ready") break;
+    if (status != "Verifying" && status != "Preparing") throw std::runtime_error("Startup failed: " + status + " " + run.measurements().dump());
+    require(GetTickCount64() < end, "Cold startup smoke has a finite overall deadline");
+    int code; request(descriptor, L"/connect", hello, &code); require(code == 200, "Cold startup consumer must heartbeat"); Sleep(50);
+  }
+  std::cout << "cold startup Ready wallMs=" << GetTickCount64() - began << ' ' << run.measurements().dump() << '\n';
+}
+void waitFailure(PackagedMesh& run, const json& descriptor) {
+  const auto end = GetTickCount64() + 15000;
+  while (run.status().find("Skeleton fallback") != 0) {
+    require(GetTickCount64() < end, "Failure smoke has a finite overall deadline");
+    int code; request(descriptor, L"/connect", {{"epoch", "failure-page"}, {"protocolVersion", 2}}, &code);
+    require(code == 200, "Failure smoke consumer must heartbeat"); Sleep(50);
+  }
+}
+#endif
 #ifdef MESH_FIXTURE_ONLY
 int wmain(int argc, wchar_t** argv) {
   if (argc > 1 && std::wstring(argv[1]) == L"--grandchild") { Sleep(INFINITE); return 0; }
@@ -111,18 +132,17 @@ int wmain(int argc, wchar_t** argv) {
     const fs::path root = fs::path(argv[1]) / (L"mesh-native-" + std::to_wstring(GetCurrentProcessId())); fs::create_directories(root / "hand-mesh");
     wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
     // Launch the purpose-built processor, not this increasingly large test runner.
-    // Keep the existing one-second preparation allowance and all child/tree assertions.
+    // Cold smoke gets a finite launch allowance; injected-clock policy tests keep 1 s.
     const auto fixtureWorker = fs::path(exe).parent_path() / "mesh-fixture.exe";
     fs::copy_file(fixtureWorker, root / "hand-mesh/worker.exe"); fs::copy_file(fs::path(exe).parent_path() / "mesh-supervisor.exe", root / "mesh-supervisor.exe");
     json manifest{{"version", 1}, {"owner", "workspace:fixture"}, {"id", "surface"}, {"protocolVersion", 2}, {"program", "worker.exe"}, {"cwd", "."}, {"args", {"--worker"}}, {"supervisorSha256", hash(root / "mesh-supervisor.exe")}, {"settingsVersion", 1}, {"settings", {{"quality", 2}}}, {"capabilities", json::array()}, {"preparationTimeoutMs", 1000}, {"files", json::array({{{"file", "worker.exe"}, {"sha256", hash(root / "hand-mesh/worker.exe")}}})}};
-    std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump(); const json selection{{"version", 1}, {"manifest", "hand-mesh/mesh.json"}};
+    auto smoke = manifest; smoke["preparationTimeoutMs"] = 10000;
+    std::ofstream(root / "hand-mesh/mesh.json") << smoke.dump(); const json selection{{"version", 1}, {"manifest", "hand-mesh/mesh.json"}};
     {
       PackagedMesh run; auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "Packaged mesh must start");
       json hello{{"epoch", "fixture-epoch"}, {"protocolVersion", 2}, {"capabilities", json::array()}}; int code;
       auto negotiated = json::parse(request(descriptor, L"/connect", hello, &code)); require(code == 200, "Modern consumer must negotiate");
-      for (int i = 0; i < 50 && run.status() != "Ready"; ++i) Sleep(20);
-      if (run.status() != "Ready") std::cerr << "startup: " << run.status() << ' ' << run.measurements().dump() << '\n';
-      require(run.status() == "Ready", "Worker must acknowledge readiness");
+      waitReady(run, descriptor, hello);
       auto bad = descriptor; bad["token"] = std::string(64, '0'); request(bad, L"/frame", {}, &code); require(code == 403, "Bad credentials must fail");
       json points = json::array(); for (int i = 0; i < 21; ++i) points.push_back({0, 0, 0});
       json frame{{"type", "frame"}, {"epoch", "fixture-epoch"}, {"version", 2}, {"runId", negotiated["runId"]}, {"settingsGeneration", 1}, {"sequence", 1}, {"revision", 0}, {"sentMs", 0}, {"sampleMs", 0}, {"hands", json::array({{{"id", 1}, {"handedness", "left"}, {"keypoints", points}}})}};
@@ -166,7 +186,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 #ifdef PACKAGED_MESH_TESTING
     const auto waitFor = [](const std::function<bool()>& condition) {
-      const auto end = GetTickCount64() + 3000;
+      const auto end = GetTickCount64() + 15000;
       while (!condition() && GetTickCount64() < end) Sleep(5);
       require(condition(), "Deterministic lifecycle transition must complete");
     };
@@ -211,9 +231,16 @@ int wmain(int argc, wchar_t** argv) {
     std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
     {
       auto endless = manifest; endless["args"] = {"--endless-progress"}; std::ofstream(root / "hand-mesh/mesh.json") << endless.dump();
-      PackagedMesh run; const auto descriptor = run.start(root, selection); int code;
-      request(descriptor, L"/connect", {{"epoch", "progress-state"}, {"protocolVersion", 2}}, &code);
+      std::atomic<uint64_t> clock{100000}; std::atomic<int> progress{0};
+      PackagedMesh::TestHooks hooks; hooks.now = [&] { return clock.load(); }; hooks.progress = [&] { ++progress; };
+      PackagedMesh run(hooks); const auto descriptor = run.start(root, selection); int code;
+      const json hello{{"epoch", "progress-state"}, {"protocolVersion", 2}};
+      request(descriptor, L"/connect", hello, &code);
+      waitFor([&] { return progress > 0; }); clock += 900; request(descriptor, L"/connect", hello, &code);
+      const auto count = progress.load(); waitFor([&] { return progress > count; });
+      require(run.status() == "Preparing", "Progress within allowance stays non-ready"); clock += 101;
       waitFor([&] { return run.status().find("Skeleton fallback") == 0; });
+      require(run.measurements()["timeoutCause"] == "preparation" && run.measurements()["preparationMs"] == 1001, "Observed progress never renews the hard fake-clock allowance");
       require(run.stop(), "Endless preparation progress cannot renew the allowance or leave descendants");
     }
     std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
@@ -247,12 +274,11 @@ int wmain(int argc, wchar_t** argv) {
     std::cout << "PASS exact hashes/membership/links/case collisions, manifest limits and non-renewable preparation progress\n";
 #endif
     {
-      auto delayed = manifest; delayed["settings"] = {{"delayMs", 150}};
+      auto delayed = smoke; delayed["settings"] = {{"delayMs", 150}};
       std::ofstream(root / "hand-mesh/mesh.json") << delayed.dump();
       PackagedMesh run; const auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "Delayed packaged processor must start");
       const auto hello = json::parse(request(descriptor, L"/connect", {{"epoch", "delayed-page"}, {"protocolVersion", 2}}));
-      for (int i = 0; i < 50 && run.status() != "Ready"; ++i) Sleep(20);
-      require(run.status() == "Ready", "Delayed processor must prepare independently");
+      waitReady(run, descriptor, {{"epoch", "delayed-page"}, {"protocolVersion", 2}});
       json points = json::array(); for (int i = 0; i < 21; ++i) points.push_back({0, 0, 0});
       json frame{{"type", "frame"}, {"epoch", "delayed-page"}, {"version", 2}, {"runId", hello["runId"]}, {"settingsGeneration", 1},
         {"sequence", 0}, {"revision", 0}, {"sentMs", 0}, {"sampleMs", 0}, {"maxAgeMs", 500},
@@ -307,15 +333,15 @@ int wmain(int argc, wchar_t** argv) {
       std::string unicode; for (int i = 0; i < 80; ++i) unicode += "\xE6\xB8\xAC";
       defaults["settings"]["mode"] = unicode; // Declaration limits count UTF-16 units, not UTF-8 bytes.
       std::ofstream(root / "hand-mesh/mesh.json") << defaults.dump();
-      PackagedMesh optional; require(!optional.start(root, selection).is_null(), "Absent optional metadata must use bounded defaults");
-      for (int i = 0; i < 100 && optional.status() != "Ready"; ++i) Sleep(20);
-      require(optional.status() == "Ready", "Slow preparation with optional defaults must not crash the watchdog");
+      PackagedMesh optional; const auto descriptor = optional.start(root, selection); require(!descriptor.is_null(), "Absent optional metadata must use bounded defaults");
+      waitReady(optional, descriptor, {{"epoch", "default-page"}, {"protocolVersion", 2}});
       require(optional.stop(), "Defaulted preparation must clean up its worker tree");
     }
     {
-      auto badOutput = manifest; badOutput["args"] = {"--bad-ready"}; std::ofstream(root / "hand-mesh/mesh.json") << badOutput.dump();
-      PackagedMesh malformed; require(!malformed.start(root, selection).is_null(), "Bad processor output is asynchronous mesh-only failure");
-      for (int i = 0; i < 100 && malformed.status().find("Skeleton fallback") != 0; ++i) Sleep(20);
+      auto badOutput = smoke; badOutput["args"] = {"--bad-ready"}; std::ofstream(root / "hand-mesh/mesh.json") << badOutput.dump();
+      PackagedMesh malformed; const auto descriptor = malformed.start(root, selection); require(!descriptor.is_null(), "Bad processor output is asynchronous mesh-only failure");
+      waitFailure(malformed, descriptor);
+      require(malformed.measurements()["timeoutCause"].is_null(), "Bad Ready must fail decoding rather than an accidental startup timeout");
       require(malformed.status().find("Skeleton fallback") == 0, "Processor decode exceptions must not escape the reader thread");
       require(malformed.stop(), "Malformed processor output must still verify cleanup");
     }
@@ -323,7 +349,7 @@ int wmain(int argc, wchar_t** argv) {
     std::cout << "PASS malformed and missing manifest fields, safe optional defaults and watchdog survival\n";
     std::cout << "PASS malformed negotiation and processor packets stay inside thread exception boundaries\n";
     for (int i = 0; i < 100; ++i) { std::error_code error; if (fs::remove(root / "hand-mesh/worker.exe", error)) break; Sleep(50); }
-    require(!fs::exists(root / "hand-mesh/worker.exe"), "Stopped worker image must be reclaimable"); { PackagedMesh missing; require(!missing.start(root, selection).is_null(), "Gateway must remain available during validation"); for (int i = 0; i < 100 && missing.status().find("Skeleton fallback") != 0; ++i) Sleep(20); require(missing.status().find("Skeleton fallback") == 0, "Missing runtime must have visible reason"); }
+    require(!fs::exists(root / "hand-mesh/worker.exe"), "Stopped worker image must be reclaimable"); { PackagedMesh missing; const auto descriptor = missing.start(root, selection); require(!descriptor.is_null(), "Gateway must remain available during validation"); waitFailure(missing, descriptor); require(missing.status().find("Skeleton fallback") == 0, "Missing runtime must have visible reason"); }
     { PackagedMesh traversal; require(traversal.start(root, {{"version", 1}, {"manifest", "../mesh.json"}}).is_null(), "Traversal must fail"); }
     fs::remove_all(root); std::cout << "PASS missing runtime and unsafe selection skeleton fallback\n";
 #ifdef PACKAGED_MESH_TESTING

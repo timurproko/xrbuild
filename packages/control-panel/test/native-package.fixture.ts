@@ -44,7 +44,7 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
   const owner = { key: 'workspace:surface', sourceRoot, dependencyRoot: root, meta: { handMesh: declaration } };
   await fs.writeFile(path.join(generation, MESH_RUNTIME_RECEIPT), JSON.stringify(await meshRuntimeReceipt({ owner: owner.key, sourceRoot, declaration }, generation)));
   const mesh = { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'mesh-user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } };
-  const lifecycle = execFileSync(path.join(runtimeDir, 'packaged-mesh-tests.exe'), [root], { encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const lifecycle = execFileSync(path.join(runtimeDir, 'packaged-mesh-tests.exe'), [root], { encoding: 'utf8', timeout: 180000, windowsHide: true });
   assert.match(lifecycle, /PASS start, negotiation/);
   assert.match(lifecycle, /PASS replacement epochs, retired connects\/frames\/results/);
   assert.match(lifecycle, /PASS malformed and missing manifest fields/);

@@ -15,9 +15,9 @@
 
 ## 3. Finite cold smoke independent of deadline policy
 
-- [ ] 3.1 Derive realistic finite smoke manifests without changing the common one-second policy manifest; replace readiness sleep loops with a finite monotonic wait, consumer heartbeats and early terminal-failure exit, verified on ordinary, delayed and defaulted startup paths.
-- [ ] 3.2 Make endless-progress deadline coverage clock-driven after observed progress; verify progress never renews the one-second allowance regardless of cold process speed.
-- [ ] 3.3 Record launch/Ready elapsed times using fresh copied executables and isolated run directories with no prewarm; verify at least three bounded standalone/native host test runs from fresh build output and document measured smoke margin and finite outer process deadline.
+- [x] 3.1 Derive realistic finite smoke manifests without changing the common one-second policy manifest; replace readiness sleep loops with a finite monotonic wait, consumer heartbeats and early terminal-failure exit, verified on ordinary, delayed and defaulted startup paths.
+- [x] 3.2 Make endless-progress deadline coverage clock-driven after observed progress; verify progress never renews the one-second allowance regardless of cold process speed.
+- [x] 3.3 Record launch/Ready elapsed times using fresh copied executables and isolated run directories with no prewarm; verify at least three bounded standalone/native host test runs from fresh build output and document measured smoke margin and finite outer process deadline.
 
 ## 4. Real SDK delayed-native-launch compatibility
 
