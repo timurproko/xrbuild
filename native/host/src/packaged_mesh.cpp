@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include "packaged_mesh.h"
+#include "prerequisite_lifecycle.h"
 #include <atomic>
 #include <condition_variable>
 #include <filesystem>
@@ -194,15 +195,16 @@ struct PackagedMesh::Impl {
   mutable std::mutex mutex;
   std::mutex writer;
   std::condition_variable cv;
-  json manifest, frame;
+  json manifest, frame, prerequisiteEvidence;
+  std::shared_ptr<prerequisite::Gate> prerequisite;
   ManifestMetadata metadata;
   std::set<std::string> retiredEpochs;
   std::string token, runId, epoch, phase = "Stopped", reason;
   std::vector<char> result;
-  uint64_t lastRequest = 0, started = 0, preparingAt = 0, dispatched = 0, deliveredAt = 0;
+  uint64_t lastRequest = 0, started = 0, consumerSince = 0, preparingAt = 0, dispatched = 0, deliveredAt = 0;
   uint64_t verifiedFiles = 0, verifiedBytes = 0, verificationMs = 0, preparationMs = 0;
   bool verificationState = false;
-  std::string visiblePhase() const { return phase == "Verifying" && !verificationState ? "Preparing" : phase; }
+  std::string visiblePhase() const { return phase == "AwaitingPrerequisite" ? "Stopped" : phase == "Verifying" && !verificationState ? "Preparing" : phase; }
   uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
   bool executing = false, connected = false, ready = false;
@@ -227,6 +229,7 @@ struct PackagedMesh::Impl {
         std::lock_guard lock(mutex);
         const auto type = j.value("type", "");
         if (type == "ready" && !ready && phase == "Preparing" && !h[2]) {
+          if (prerequisite && (!prerequisite->eligible() || j.value("prerequisite", json()) != prerequisiteEvidence)) throw std::runtime_error("Prerequisite snapshot was not consumed");
           if (modern() ? !identity(j) || j.value("settings", json()) != manifest["settings"] || j.value("capabilities", json()) != manifest["capabilities"] : j.value("version", 0) != 1) throw std::runtime_error("Mesh readiness mismatch");
           ready = true; phase = "Ready"; preparationMs = now() - preparingAt;
         } else if (type == "preparing" && !ready && modern() && identity(j) && !h[2]) {
@@ -349,10 +352,10 @@ struct PackagedMesh::Impl {
         Sleep(50); bool expired;
         {
           std::lock_guard lock(mutex); const auto time = now();
-          expired = (phase == "Verifying" && time - started > verificationLimit())
+          expired = (prerequisite && ready && !prerequisite->eligible()) || (phase != "AwaitingPrerequisite" && ((phase == "Verifying" && time - started > verificationLimit())
             || (!ready && phase == "Preparing" && time - preparingAt > uint64_t(metadata.preparationMs))
-            || (connected ? time - lastRequest > 2000 : time - started > 30000)
-            || (executing && time - dispatched > 2000);
+            || (connected ? time - lastRequest > 2000 : time - consumerSince > 30000)
+            || (executing && time - dispatched > 2000)));
         }
         if (expired) {
           fail("Mesh verification, preparation, frame or consumer timed out");
@@ -373,13 +376,18 @@ nlohmann::json PackagedMesh::measurements() const {
 }
 PackagedMesh::~PackagedMesh() { stop(); }
 std::string PackagedMesh::status() const { std::lock_guard lock(p->mutex); return p->reason.empty() ? p->phase : "Skeleton fallback: " + p->reason; }
-json PackagedMesh::start(const std::wstring& root, const json& selection) {
+json PackagedMesh::start(const std::wstring& root, const json& selection, PrerequisiteFactory prerequisiteFactory) {
   try {
     if (p->running || p->job || !p->runId.empty() || selection.value("version", 0) != 1 || selection.value("manifest", "") != "hand-mesh/mesh.json") throw std::runtime_error("Invalid packaged mesh selection");
     const auto meshRoot = contained(root, "hand-mesh"), manifestPath = contained(root, "hand-mesh/mesh.json");
     if (std::filesystem::file_size(manifestPath) > 8 * 1024 * 1024) throw std::runtime_error("Mesh manifest too large");
     std::ifstream input(manifestPath); p->manifest = json::parse(input); const auto& m = p->manifest;
     p->metadata = manifestMetadata(m);
+    if (m.contains("prerequisite")) {
+      if (!prerequisiteFactory) throw std::runtime_error("Prerequisite consumer unavailable");
+      p->prerequisite = prerequisiteFactory(meshRoot.wstring(), m);
+      if (!p->prerequisite) throw std::runtime_error("Prerequisite consumer unavailable");
+    }
     p->token = randomId(); p->runId = randomId();
     p->job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{}; limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (!p->job || !SetInformationJobObject(p->job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) throw std::runtime_error("Mesh containment unavailable");
@@ -387,7 +395,7 @@ json PackagedMesh::start(const std::wstring& root, const json& selection) {
     p->listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); sockaddr_in address{}; address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(p->listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) || listen(p->listener, 4)) throw std::runtime_error("Mesh socket unavailable");
     int addressSize = sizeof(address); getsockname(p->listener, reinterpret_cast<sockaddr*>(&address), &addressSize);
-    p->running = true; p->verifying = true; p->phase = "Verifying"; p->started = p->now();
+    p->running = true; p->verifying = true; p->phase = "Verifying"; p->started = p->now(); p->consumerSince = p->started;
     // Hashing large immutable runtimes and all processor preparation stay off the host/input thread.
     p->prepare = std::thread([this, root, meshRoot]() noexcept { try {
     const auto& m = p->manifest;
@@ -421,6 +429,14 @@ json PackagedMesh::start(const std::wstring& root, const json& selection) {
     std::unique_lock phaseLock(p->mutex);
     if (!active() || p->phase != "Verifying") return;
     p->verifying = false; p->verificationMs = p->now() - p->started;
+    if (p->prerequisite) {
+      p->phase = "AwaitingPrerequisite";
+      phaseLock.unlock();
+      const auto evidence = p->prerequisite->awaitSnapshot(p->running);
+      phaseLock.lock();
+      if (!p->running || evidence.is_null() || !p->prerequisite->eligible()) return;
+      p->prerequisiteEvidence = evidence; p->consumerSince = p->now();
+    }
     p->phase = "Preparing"; p->preparingAt = p->now();
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE}; HANDLE handles[3]{};
     bool ok = CreatePipe(&handles[0], &p->input, &security, 65536) && CreatePipe(&p->output, &handles[1], &security, 65536);
@@ -440,6 +456,7 @@ json PackagedMesh::start(const std::wstring& root, const json& selection) {
     if (!p->running) return;
     p->reader = std::thread([this]() noexcept { p->readLoop(); });
     json start{{"type", "start"}, {"version", m["protocolVersion"]}, {"owner", m["owner"]}, {"id", m["id"]}, {"settingsVersion", m["settingsVersion"]}, {"settings", m["settings"]}, {"ownerLoss", "exit-on-stdin-end"}, {"limits", {{"hands", 2}, {"vertices", 16384}, {"triangles", 32768}, {"bytes", maxPacket}}}};
+    if (p->prerequisite) start["prerequisite"] = p->prerequisiteEvidence;
     if (p->modern()) { start["runId"] = p->runId; start["settingsGeneration"] = 1; start["savedRevision"] = nullptr; start["capabilities"] = m["capabilities"]; }
     if (!p->sendPacket(start)) throw std::runtime_error("Mesh start unavailable");
     phaseLock.unlock();
@@ -455,6 +472,7 @@ json PackagedMesh::start(const std::wstring& root, const json& selection) {
 bool PackagedMesh::stop() {
   { std::lock_guard lock(p->mutex); p->running = false; p->verifying = false; p->ready = false; }
   p->cv.notify_all();
+  if (p->prerequisite) p->prerequisite->stop();
   if (p->verificationThread) CancelSynchronousIo(p->verificationThread);
   else if (p->prepare.joinable()) CancelSynchronousIo(p->prepare.native_handle());
   if (p->listener != INVALID_SOCKET) { closesocket(p->listener); p->listener = INVALID_SOCKET; }

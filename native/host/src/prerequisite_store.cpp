@@ -110,7 +110,7 @@ Json Store::transact(const Bytes* input,const std::atomic<bool>& cancel,const st
     };
     auto validate=[&](const fs::path& path)->Json {
       if(!fs::exists(path))return {{"state","missing"}};
-      try{return normalized(execute(capture(path,max,cancel),false,nullptr).terminal);}
+      try{auto result=execute(capture(path,max,cancel),false,nullptr).terminal;auto out=normalized(result);if(result.at("state")=="available")out["files"]=result.at("files");return out;}
       catch(const Error& e){if(cancel||std::string(e.what())=="permission"||std::string(e.what())=="interrupted")throw;return {{"state","invalid"},{"code",e.what()}};}
     };
     auto complete=txn/L"complete.json";bool recorded=fs::exists(complete);

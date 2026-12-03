@@ -1,5 +1,6 @@
 #include <winsock2.h>
 #include "prerequisite_runtime.h"
+#include "prerequisite_lifecycle.h"
 #include <iostream>
 #include <thread>
 #include <tlhelp32.h>
@@ -88,6 +89,22 @@ int wmain(int argc,wchar_t**argv){
   Store absent(op.packageRoot,manifest);absent.testParent=root/L"absent";require(absent.check(cancel).at("state")=="failed","no folder fallback");++count;
   std::atomic<bool> stopHolder=false,stopWaiter=false;auto slowManifest=manifest;slowManifest["prerequisite"]["check"]["args"][0]="hang";Store slow(op.packageRoot,slowManifest);slow.testParent=user;
   std::thread holder([&]{slow.check(stopHolder);});Sleep(500);Json waited;std::thread waiter([&]{waited=store.check(stopWaiter);});Sleep(100);stopWaiter=true;waiter.join();stopHolder=true;holder.join();require(waited.at("state")=="cancelled","background lock wait cancellation");++count;
+  auto until=[&](auto condition){auto begin=GetTickCount64();while(!condition()&&GetTickCount64()-begin<5000)Sleep(2);require(condition(),"lifecycle state deadline");};
+  std::atomic<bool> supplied=false;std::atomic<int> checks=0;
+  auto check=[&](const std::atomic<bool>& abort){++checks;for(int i=0;i<20&&!abort;++i)Sleep(2);return abort?Json{{"state","cancelled"}}:supplied?Json{{"state","available"},{"files",inventory(Files{{"surface.dat",good}})}}:Json{{"state","missing"}};};
+  auto convert=[&](const Bytes&,const std::atomic<bool>& abort,const std::function<void(const Json&)>& progress){if(progress)progress({{"step","converting"},{"percent",50}});for(int i=0;i<100&&!abort;++i)Sleep(2);if(abort)return Json{{"state","cancelled"}};supplied=true;return check(abort);};
+  {Lifecycle lifecycle(declared(),check,convert);auto began=GetTickCount64();lifecycle.start();require(GetTickCount64()-began<100,"startup is nonblocking");int skeletonFrames=0;while(lifecycle.state().at("busy")==true){++skeletonFrames;Sleep(1);}require(skeletonFrames>10&&lifecycle.takePrompt()&&!lifecycle.takePrompt(),"skeleton frames continue; prompt once");++count;
+    std::atomic<bool> meshRunning=true;Json attachment;std::thread preparing([&]{attachment=lifecycle.awaitSnapshot(meshRunning);});std::atomic<bool> finished=false;lifecycle.install(Bytes{1},{},[&](Json result){require(result.at("state")=="available","visible completion");finished=true;});until([&]{return !lifecycle.state().at("busy").get<bool>();});preparing.join();require(!attachment.is_null()&&attachment.contains("inventorySha256")&&lifecycle.eligible(),"fresh checked epoch attachment");until([&]{return finished.load();});require(finished&&checks>=3,"fresh check after install and before attachment");lifecycle.stop();require(!lifecycle.eligible(),"stop retires attachment");++count;}
+  {Lifecycle reuse(declared(),check,convert);reuse.start();until([&]{return !reuse.state().at("busy").get<bool>();});require(reuse.eligible()&&!reuse.takePrompt(),"valid compatible second launch never prompts");reuse.stop();++count;}
+  supplied=false;
+  {Lifecycle cancelled(declared(),check,convert);cancelled.start();until([&]{return !cancelled.state().at("busy").get<bool>();});cancelled.takePrompt();std::atomic<bool> done=false;cancelled.install(Bytes{1},{},[&](Json result){require(result.at("state")=="cancelled","Cancel stops conversion");done=true;});Sleep(30);cancelled.cancel();until([&]{return done.load();});require(!cancelled.eligible()&&!supplied&&!cancelled.takePrompt(),"cancelled launch skeleton-only");cancelled.stop();++count;}
+  {Lifecycle hiddenJob(declared(),check,convert);hiddenJob.start();until([&]{return !hiddenJob.state().at("busy").get<bool>();});hiddenJob.takePrompt();std::atomic<bool> done=false;hiddenJob.install(Bytes{1},{},[&](Json result){require(result.at("state")=="available","hidden bounded work completes");done=true;});Sleep(30);hiddenJob.hide();until([&]{return done.load();});require(supplied&&!hiddenJob.eligible(),"hide suppresses attachment without cancelling");hiddenJob.stop();++count;}
+  {Lifecycle next(declared(),check,convert);next.start();until([&]{return !next.state().at("busy").get<bool>();});require(next.eligible()&&!next.takePrompt(),"hidden completed store reused next start");next.stop();++count;}
+  supplied=true;
+  {Lifecycle changed(declared(),check,convert);changed.start();until([&]{return !changed.state().at("busy").get<bool>();});supplied=false;std::atomic<bool> mesh=true;Json attestation;std::thread preparing([&]{attestation=changed.awaitSnapshot(mesh);});until([&]{return !changed.state().at("available").get<bool>();});require(changed.takePrompt(),"tampering before attachment requests setup");std::atomic<bool> done=false;changed.install(Bytes{1},{},[&](Json){done=true;});until([&]{return done.load();});preparing.join();require(!attestation.is_null()&&changed.eligible(),"repaired current epoch can attach after fresh check");changed.stop();++count;}
+  supplied=false;
+  {Lifecycle stopped(declared(),check,convert);stopped.start();stopped.stop();require(!stopped.eligible()&&!stopped.takePrompt(),"late check cannot revive stopped epoch");++count;}
+  {Lifecycle retry(declared(),check,convert);retry.start();until([&]{return !retry.state().at("busy").get<bool>();});require(retry.takePrompt(),"unprovisioned next launch asks again");retry.stop();++count;}
   std::cout<<"prerequisite native: "<<count<<" cases passed"<<std::endl;return 0;
  }catch(const std::exception&e){std::cerr<<"prerequisite native failed: "<<e.what()<<std::endl;return 1;}
 }

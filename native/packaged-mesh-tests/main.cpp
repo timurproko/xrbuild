@@ -2,6 +2,7 @@
 #include <winhttp.h>
 #include <bcrypt.h>
 #include "packaged_mesh.h"
+#include "prerequisite_lifecycle.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -42,7 +43,7 @@ std::wstring releaseName(const json& start) {
   const auto id = start.at("runId").get<std::string>();
   return L"Local\\mesh-fixture-release-" + std::wstring(id.begin(), id.end());
 }
-int worker(bool slowReady = false, bool badReady = false, bool endlessProgress = false) {
+int worker(bool slowReady = false, bool badReady = false, bool endlessProgress = false, bool dropPrerequisite = false) {
   // A descendant that ignores EOF must also be drained by the supervisor.
   wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768); std::wstring command = L"\"" + std::wstring(exe) + L"\" --grandchild"; STARTUPINFOW si{sizeof(si)}; PROCESS_INFORMATION child{};
   if (CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &child)) { CloseHandle(child.hThread); CloseHandle(child.hProcess); }
@@ -52,7 +53,7 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
     std::string bytes(h[1], '\0'); if (!readAll(bytes.data(), h[1])) return 2; auto j = json::parse(bytes);
     if (j["type"] == "start") { if (slowReady) Sleep(500); start = j;
       if (endlessProgress) { start["type"] = "preparing"; while (true) { packet(start); Sleep(20); } }
-      start["type"] = "ready"; if (badReady) start["version"] = "corrupt"; packet(start); }
+      start["type"] = "ready"; if (dropPrerequisite) start.erase("prerequisite"); if (badReady) start["version"] = "corrupt"; packet(start); }
     else if (j["type"] == "stop") { Sleep(INFINITE); return 0; }
     else if (j["type"] == "frame") {
       Sleep(start.at("settings").value("delayMs", 0));
@@ -69,6 +70,7 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
 #ifdef MESH_FIXTURE_ONLY
 int wmain(int argc, wchar_t** argv) {
   if (argc > 1 && std::wstring(argv[1]) == L"--grandchild") { Sleep(INFINITE); return 0; }
+  if (argc > 1 && std::wstring(argv[1]) == L"--drop-prerequisite") return worker(false, false, false, true);
   if (argc > 1 && std::wstring(argv[1]) == L"--slow-worker") return worker(true);
   if (argc > 1 && std::wstring(argv[1]) == L"--bad-ready") return worker(false, true);
   if (argc > 1 && std::wstring(argv[1]) == L"--endless-progress") return worker(false, false, true);
@@ -311,6 +313,24 @@ int wmain(int argc, wchar_t** argv) {
     std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
     std::cout << "PASS malformed and missing manifest fields, safe optional defaults and watchdog survival\n";
     std::cout << "PASS malformed negotiation and processor packets stay inside thread exception boundaries\n";
+    {
+      struct Gate final:prerequisite::Gate {
+        std::atomic<bool> allowed{false},alive{true};
+        json awaitSnapshot(const std::atomic<bool>& running)override{while(running&&alive&&!allowed)Sleep(5);return running&&alive?json{{"version",1},{"snapshot","fixture-snapshot"},{"inventorySha256",std::string(64,'0')}}:json();}
+        bool eligible()const override{return allowed&&alive;}void stop()override{alive=false;}
+      };
+      auto withPrerequisite=manifest;withPrerequisite["prerequisite"]={{"version",1}};
+      std::ofstream(root / "hand-mesh/mesh.json")<<withPrerequisite.dump();
+      {PackagedMesh unsupported;require(unsupported.start(root,selection).is_null(),"Declared prerequisite refuses a missing native factory");}
+      auto gate=std::make_shared<Gate>();PackagedMesh gated;auto descriptor=gated.start(root,selection,[gate](const std::wstring&,const json&){return gate;});require(!descriptor.is_null(),"Prerequisite gateway starts independently");int code=0;
+      auto hello=json{{"epoch","prerequisite-app"},{"protocolVersion",2},{"capabilities",json::array()}};auto connected=json::parse(request(descriptor,L"/connect",hello,&code));require(code==200,"Skeleton consumer connects while prerequisite missing");
+      json frame{{"type","frame"},{"version",2},{"epoch","prerequisite-app"},{"runId",connected["runId"]},{"settingsGeneration",1},{"sequence",0},{"revision",0},{"sentMs",0},{"sampleMs",0},{"hands",json::array()}};
+      auto began=GetTickCount64();for(int i=0;i<20;++i){frame["sequence"]=i;request(descriptor,L"/frame",frame,&code);require(code==204,"Skeleton-only frames stay nonblocking during setup");Sleep(10);}require(GetTickCount64()-began<1500,"Prerequisite does not spend the preparation deadline");
+      gate->allowed=true;for(int i=0;i<100&&gated.status()!="Ready";++i)Sleep(10);require(gated.status()=="Ready","Current prerequisite evidence acknowledged before mesh readiness");gate->allowed=false;for(int i=0;i<100&&gated.status().find("Skeleton fallback")!=0;++i)Sleep(10);require(gated.status().find("Skeleton fallback")==0,"Dismissed epoch cannot continue mesh attachment");require(gated.stop(),"Gated tree cleanup");
+      withPrerequisite["args"]={"--drop-prerequisite"};std::ofstream(root/"hand-mesh/mesh.json")<<withPrerequisite.dump();auto absentAck=std::make_shared<Gate>();absentAck->allowed=true;PackagedMesh unchecked;require(!unchecked.start(root,selection,[absentAck](const std::wstring&,const json&){return absentAck;}).is_null(),"Missing acknowledgment is optional asynchronous failure");for(int i=0;i<100&&unchecked.status().find("Skeleton fallback")!=0;++i)Sleep(10);require(unchecked.status().find("Skeleton fallback")==0,"Processor must acknowledge checked snapshot consumption");require(unchecked.stop(),"Failed gated tree drains");
+      std::ofstream(root/"hand-mesh/mesh.json")<<manifest.dump();
+      std::cout<<"PASS prerequisite waits preserve skeleton frames, preparation budgets and acknowledged current-epoch snapshots\n";
+    }
     for (int i = 0; i < 100; ++i) { std::error_code error; if (fs::remove(root / "hand-mesh/worker.exe", error)) break; Sleep(50); }
     require(!fs::exists(root / "hand-mesh/worker.exe"), "Stopped worker image must be reclaimable"); { PackagedMesh missing; require(!missing.start(root, selection).is_null(), "Gateway must remain available during validation"); for (int i = 0; i < 100 && missing.status().find("Skeleton fallback") != 0; ++i) Sleep(20); require(missing.status().find("Skeleton fallback") == 0, "Missing runtime must have visible reason"); }
     { PackagedMesh traversal; require(traversal.start(root, {{"version", 1}, {"manifest", "../mesh.json"}}).is_null(), "Traversal must fail"); }

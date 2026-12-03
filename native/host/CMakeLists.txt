@@ -29,6 +29,7 @@ set(HOST_SOURCES
   src/prerequisite_runner.cpp
   src/prerequisite_store.cpp
   src/prerequisite_dialog.cpp
+  src/prerequisite_lifecycle.cpp
   src/log.cpp
   src/args.cpp
   src/presenter.cpp

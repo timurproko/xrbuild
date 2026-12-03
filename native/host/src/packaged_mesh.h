@@ -1,6 +1,8 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <functional>
+namespace prerequisite { class Gate; }
 #include "json_util.h"
 #ifdef PACKAGED_MESH_TESTING
 #include <functional>
@@ -21,7 +23,8 @@ class PackagedMesh {
 #endif
   ~PackagedMesh();
   // Empty descriptor means skeleton fallback. All runtime paths are resolved beneath root.
-  nlohmann::json start(const std::wstring& root, const nlohmann::json& selection);
+  using PrerequisiteFactory = std::function<std::shared_ptr<prerequisite::Gate>(const std::wstring&, const nlohmann::json&)>;
+  nlohmann::json start(const std::wstring& root, const nlohmann::json& selection, PrerequisiteFactory prerequisite = {});
   bool stop();
   std::string status() const;
   nlohmann::json measurements() const;

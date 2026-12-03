@@ -29,11 +29,11 @@ These five groups match the draft PR's Implementation outcomes in order. Plan ap
 
 ## 4. Optional prerequisite startup never blocks app or skeleton interaction
 
-- [ ] 4.1 Add the asynchronous lifecycle and narrow host/PackagedMesh hooks so startup, checking, lock waits and recovery do not gate browser/provider/skeleton startup; deterministic and real fixture checks must observe continued skeleton frames while checks/conversion are delayed.
-- [ ] 4.2 Gate optional processor preparation/attachment on a fresh compatible snapshot and current unsuppressed consumer epoch; tests must cover valid-store no-prompt startup, visible install completion, stop/restart/replacement races and stale callbacks without changing existing verification/preparation budgets.
-- [ ] 4.3 Implement one-dialog-per-launch, Cancel tree cleanup and X/Escape hide-without-cancel suppression; tests must cover same-dialog retry, no current-launch attachment after dismissal, next-unprovisioned-start prompting and silent later reuse after hidden completion.
-- [ ] 4.4 Own app-exit/crash cleanup independently of dialog lifetime; native tests must leave no active children or unowned scratch and must recover publication on restart without affecting provider acquisition or another app's store transaction.
-- [ ] 4.5 Document lifecycle transitions and additive compatibility; focused absent-declaration, no-Hand, disabled-mesh, authoring and both-Embed metadata regressions must preserve existing behavior and the current local-only published-content admission boundary.
+- [x] 4.1 Add the asynchronous lifecycle and narrow host/PackagedMesh hooks so startup, checking, lock waits and recovery do not gate browser/provider/skeleton startup; deterministic and real fixture checks must observe continued skeleton frames while checks/conversion are delayed.
+- [x] 4.2 Gate optional processor preparation/attachment on a fresh compatible snapshot and current unsuppressed consumer epoch; tests must cover valid-store no-prompt startup, visible install completion, stop/restart/replacement races and stale callbacks without changing existing verification/preparation budgets.
+- [x] 4.3 Implement one-dialog-per-launch, Cancel tree cleanup and X/Escape hide-without-cancel suppression; tests must cover same-dialog retry, no current-launch attachment after dismissal, next-unprovisioned-start prompting and silent later reuse after hidden completion.
+- [x] 4.4 Own app-exit/crash cleanup independently of dialog lifetime; native tests must leave no active children or unowned scratch and must recover publication on restart without affecting provider acquisition or another app's store transaction.
+- [x] 4.5 Document lifecycle transitions and additive compatibility; focused absent-declaration, no-Hand, disabled-mesh, authoring and both-Embed metadata regressions must preserve existing behavior and the current local-only published-content admission boundary.
 
 ## 5. Neutral native fixtures preserve fail-closed delivery and legacy compatibility
 

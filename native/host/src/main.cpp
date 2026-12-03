@@ -35,6 +35,7 @@
 #include "debug_shortcut.h"
 #include "hand_recording.h"
 #include "packaged_mesh.h"
+#include "prerequisite_lifecycle.h"
 #include "../../provider-session/acquisition.h"
 #include "host_channel.h"
 #include "host_config.h"
@@ -157,6 +158,8 @@ int main() {
   channel::Server chan;
   HandRecorder recorder;
   PackagedMesh packagedMesh;
+  std::shared_ptr<prerequisite::Lifecycle> prerequisiteLifecycle;
+  prerequisite::Dialog prerequisiteDialog;
   std::atomic<int> handState{-1};  // XRB_INPUT_* of the input provider, -1 = no status yet
   std::atomic<int> handCount{0};
   std::atomic<float> handsHz{0};
@@ -557,7 +560,14 @@ int main() {
     }
     // Panel endpoints keep their existing owner. Only a local packaged Hand app may start a frozen layer.
     if (!fileCfg.contains("handMeshRuntime") && fileCfg.contains("handMesh") && url.rfind(std::string(kAppOrigin) + "/", 0) == 0 && !sel.inputs.empty() && !iconRender) {
-      const auto descriptor = packagedMesh.start(dir, fileCfg["handMesh"]);
+      const auto descriptor = packagedMesh.start(dir, fileCfg["handMesh"], [&](const std::wstring& meshRoot, const nlohmann::json& manifest) {
+        auto store = std::make_shared<prerequisite::Store>(meshRoot, manifest);
+        prerequisiteLifecycle = std::make_shared<prerequisite::Lifecycle>(manifest.at("prerequisite"),
+          [store](const std::atomic<bool>& cancel) { return store->check(cancel); },
+          [store](const prerequisite::Bytes& input, const std::atomic<bool>& cancel, const std::function<void(const nlohmann::json&)>& progress) { return store->install(input, cancel, progress); });
+        prerequisiteLifecycle->start();
+        return prerequisiteLifecycle;
+      });
       if (!descriptor.is_null()) fileCfg["handMeshRuntime"] = descriptor;
       else LOGI("[mesh] %s", packagedMesh.status().c_str());
     }
@@ -696,6 +706,13 @@ int main() {
       }
       presenter.pumpMessages();
       CefDoMessageLoopWork();
+      prerequisiteDialog.pump();
+      if (prerequisiteLifecycle && prerequisiteLifecycle->takePrompt()) {
+        const auto lifecycle = prerequisiteLifecycle;
+        if (!prerequisiteDialog.open(presenter.hwnd(), dir, lifecycle->metadata(), fileCfg.value("theme", "system"),
+            [lifecycle](prerequisite::Bytes input, auto progress, auto done) { lifecycle->install(std::move(input), std::move(progress), std::move(done)); },
+            [lifecycle] { lifecycle->cancel(); }, [lifecycle] { lifecycle->hide(); })) lifecycle->hide();
+      }
       if (client->closed()) break;
       if (iconRender) {
         // A few frames after iconReady() the icon frame is surely in the page texture.
@@ -812,6 +829,8 @@ int main() {
     recorder.close();
     machineTopic.stop();
     chan.stop();
+    prerequisiteDialog.close();
+    if (prerequisiteLifecycle) prerequisiteLifecycle->stop();
     client->close();
     for (int i = 0; i < 300 && !client->closed(); i++) {
       CefDoMessageLoopWork();
@@ -824,6 +843,8 @@ int main() {
     cefApp = nullptr;
     CefShutdown();
   } catch (const std::exception& e) {
+    prerequisiteDialog.close();
+    if (prerequisiteLifecycle) prerequisiteLifecycle->stop();
     machineTopic.stop();
     LOGI("[host] ERROR %s", e.what());
     exitCode = 1;

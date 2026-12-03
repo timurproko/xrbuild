@@ -85,6 +85,14 @@ Choose file uses the OS picker on its own thread; it neither disables the applic
 
 The native dialog fixture drives the actual OS filename control and shared view for success, cancellation, X/Escape, navigation refusal and blocked foreign fetches. The existing browser geometry/template/style regression remains independent. Neither fixture claims actual station installation or private converter adoption.
 
+## Nonblocking native lifecycle and processor acknowledgement
+
+The host creates a background lifecycle only for a declared packaged prerequisite. Application/browser/provider/skeleton startup does not join that lifecycle. The existing authenticated local mesh gateway remains responsive with skeleton-only responses while the optional consumer waits; provisioning time spends neither runtime verification nor processor preparation budgets. There is at most one setup dialog per launch, no persistent dismissal flag, and a valid compatible store produces no prompt.
+
+Cancel cancels owned conversion and suppresses this launch's mesh; X/Escape suppress attachment but do not cancel bounded hidden work. Hidden completion can be reused by the next compatible launch. Stop retires the consumer epoch, cancels owned work and ignores late completion. Visible success cannot attach merely because a converter exited: the preparation worker freshly checks the published store again after runtime verification and fences the result against stop/dismissal.
+
+For declared prerequisites only, the normal processor `start` message adds a private `prerequisite` object: `{version:1,snapshot,store:{schema,version,compatibility},inventorySha256}`. The processor must independently capture and domain-validate its exact immutable consumed snapshots, compute the same inventory commitment, and echo that object in `ready` only after a match. The commitment is SHA-256 of compact UTF-8 JSON inventory sorted by safe ASCII file path, with object keys sorted lexicographically (`bytes`, `file`, `sha256`). It fits the existing bounded mesh control frame even at 4096 files. An absent/mismatched acknowledgement disables mesh, not skeleton input. No store path, snapshot evidence or commitment is sent to app pages or written into packages/reports. Ordinary processors without a prerequisite keep their existing handshake.
+
 ## Acceptance boundary and CI
 
 The neutral `surface` fixture crosses declaration parsing, both adapters, checked staging and relocated Desktop/artifact readback; a station-contract fixture checks the same inventory under a relocated host root. Neither is an actual installed native application. The original dialog template has a pinned pre-refactor hash; real browser checks compare exact computed styles/geometry for light/dark and narrow/wide layouts, exercise file selection, Done, error/Copy, Cancel and X/Escape, and assert no HTTP upload from the packaged adapter. No existing stylesheet is edited.
