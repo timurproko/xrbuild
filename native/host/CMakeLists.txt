@@ -60,7 +60,13 @@ set_target_properties(xrb-host PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS /ENTRY:
 # Symbols and a map file in Release too: crash offsets in field logs can be resolved.
 target_compile_options(xrb-host PRIVATE /Zi)
 target_link_options(xrb-host PRIVATE /DEBUG /OPT:REF /OPT:ICF /MAP /PDBALTPATH:xrb-host.pdb)
-# CEF wrapper assertion strings and the PE debug directory must not retain author/cache paths.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/PortableArtifacts.cmake")
+if(XRB_PORTABLE_PATHS)
+  foreach(portable_target xrb-host libcef_dll_wrapper)
+    xrb_portable_artifact(${portable_target})
+  endforeach()
+else()
+# Preserve the explicit source-local development configuration.
 get_filename_component(PORTABLE_CORE_ROOT "${XRB_ROOT}" ABSOLUTE)
 get_filename_component(PORTABLE_DEPS_ROOT "${THIRD_PARTY}" ABSOLUTE)
 file(TO_NATIVE_PATH "${PORTABLE_CORE_ROOT}" PORTABLE_CORE_ROOT)
@@ -70,6 +76,7 @@ foreach(portable_target xrb-host libcef_dll_wrapper)
     "/pathmap:${PORTABLE_CORE_ROOT}=runtime-src"
     "/pathmap:${PORTABLE_DEPS_ROOT}=runtime-deps")
 endforeach()
+endif()
 
 set(HOST_OUT "$<TARGET_FILE_DIR:xrb-host>")
 COPY_FILES(xrb-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
@@ -108,7 +115,7 @@ endforeach()
 add_dependencies(packaged-mesh-tests mesh-fixture)
 target_compile_definitions(packaged-mesh-tests PRIVATE PACKAGED_MESH_TESTING)
 target_compile_definitions(mesh-fixture PRIVATE MESH_FIXTURE_ONLY)
-target_compile_options(mesh-fixture PRIVATE /experimental:deterministic "/pathmap:${PORTABLE_CORE_ROOT}=runtime-src" "/pathmap:${PORTABLE_DEPS_ROOT}=runtime-deps")
+xrb_portable_artifact(mesh-fixture ALWAYS)
 target_link_options(mesh-fixture PRIVATE /PDBALTPATH:mesh-fixture.pdb)
 
 add_library(xrb_test_legacy SHARED "${XRB_PLUGIN_SDK}/tests/legacy_plugin.c")

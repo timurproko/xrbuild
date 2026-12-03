@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
+import { portableNativeFingerprint, verifyPortableNativeRuntime } from './portable-native.ts';
 import type { JobContext } from './jobs.ts';
 import { containedPath, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint, NATIVE_RECEIPT, writeNativeReceipt } from './plugin-artifacts.ts';
@@ -536,7 +538,7 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
     await writeHostReceipt(repo, workspace, 'building', inputs);
     started = true;
     ctx.line(`host build cache: ${hp.buildDir}`);
-    await cmakeBuild(cmake, generator, hp.hostDir, hp.buildDir, ctx, [`-DXRB_ROOT=${canonicalFuturePath(repo).split(path.sep).join('/')}`, `-DXRB_THIRD_PARTY=${dependencies.split(path.sep).join('/')}`]);
+    await cmakeBuild(cmake, generator, hp.hostDir, hp.buildDir, ctx, [`-DXRB_ROOT=${canonicalFuturePath(repo).split(path.sep).join('/')}`, `-DXRB_THIRD_PARTY=${dependencies.split(path.sep).join('/')}`, '-DXRB_PORTABLE_PATHS=ON']);
     await nativeDirectory(workspace, hp.releaseDir);
     await plainNativeTree(hp.buildDir);
     const legacy = path.join(hp.releaseDir, 'plugins');
@@ -547,11 +549,19 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
     }
     if (!(await fs.lstat(hp.exe)).isFile()) throw new Error('Host build produced no executable');
     const output = nativeBinaryFingerprint(hp.releaseDir);
+    const portableOutput = await portableNativeFingerprint(hp.releaseDir, ctx.signal);
     const runtime = await fs.mkdtemp(path.join(hp.stateRoot, 'r-'));
-    for (const name of await fs.readdir(hp.releaseDir))
+    for (const name of await fs.readdir(hp.releaseDir)) {
+      ctx.signal?.throwIfAborted();
       await fs.cp(path.join(hp.releaseDir, name), path.join(runtime, name), { recursive: true, force: false, errorOnExist: true });
-    if (output !== nativeBinaryFingerprint(hp.releaseDir) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
-    await writeHostReceipt(repo, workspace, 'complete', inputs, path.basename(runtime));
+    }
+    if (output !== nativeBinaryFingerprint(hp.releaseDir) || portableOutput !== await portableNativeFingerprint(runtime, ctx.signal) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
+    const copiedOutput = nativeBinaryFingerprint(runtime);
+    ctx.line('Verifying portable native output before runtime activation');
+    await verifyPortableNativeRuntime(runtime, [os.homedir(), canonicalFuturePath(repo), canonicalFuturePath(workspace), dependencies, hp.buildDir], ctx.signal);
+    if (copiedOutput !== nativeBinaryFingerprint(runtime) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during portable verification; rebuild again');
+    ctx.signal?.throwIfAborted();
+    await writeHostReceipt(repo, workspace, 'complete', inputs, path.basename(runtime), copiedOutput, portableOutput, ctx.signal);
   } catch (error) {
     if (started) await writeHostReceipt(repo, workspace, 'failed', inputs);
     throw error;

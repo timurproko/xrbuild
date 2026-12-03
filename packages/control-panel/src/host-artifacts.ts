@@ -1,12 +1,16 @@
 // Core-bound host builds and immutable published runtimes; discovery never creates state.
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint } from './plugin-artifacts.ts';
+import { portableNativeFingerprint } from './portable-native.ts';
 
 export const HOST_RECEIPT = '.xrb-host-build.json';
 export const HOST_LOCK = '.xrb-host-build.lock';
+// Keep in step with native/cmake/PortableArtifacts.cmake. A new policy gets a
+// fresh compiler tree, never the old cache's path-bearing wrapper objects.
+export const HOST_PORTABLE_POLICY = 1;
 const MAX_RECEIPT = 16384;
 
 /** Legacy/source-development layout, also the packaged runtime before a local rebuild exists. */
@@ -16,17 +20,18 @@ export function hostPaths(repo: string) {
     sources: ['src', 'CMakeLists.txt', 'tests', 'testpages'].map(name => path.join(hostDir, name)).concat([
       ...['main.cpp', 'CMakeLists.txt'].map(name => path.join(repo, 'native/mesh-supervisor', name)),
       path.join(repo, 'native/plugin-sdk/include'), path.join(repo, 'native/plugin-sdk/tests'), path.join(repo, 'tools/fetch-deps/deps.lock.json'),
+      path.join(repo, 'native/cmake'),
       ...['acquisition.h', 'acquisition_main.cpp', 'main.cpp', 'supervise.cpp', 'published_frame.h', 'input_registry.cpp', 'CMakeLists.txt', 'tests'].map(name => path.join(repo, 'native/provider-session', name)),
     ]) };
 }
 export function hostCachePaths(repo: string, workspace: string) {
   const core = canonicalFuturePath(repo), user = canonicalFuturePath(workspace);
   const key = createHash('sha256').update(process.platform === 'win32' ? core.toLowerCase() : core).digest('hex').slice(0, 20);
-  const stateRoot = path.join(user, 'build', 'native', `h-${key}`), buildDir = path.join(stateRoot, 'b');
+  const stateRoot = path.join(user, 'build', 'native', `h-${key}`), buildDir = path.join(stateRoot, `b-p${HOST_PORTABLE_POLICY}`);
   return { ...hostPaths(core), stateRoot, buildDir, releaseDir: path.join(buildDir, 'Release'), exe: path.join(buildDir, 'Release', 'xrb-host.exe') };
 }
 export function hostSourceFingerprint(repo: string): string {
-  const hash = createHash('sha256');
+  const hash = createHash('sha256').update(`portable-policy:${HOST_PORTABLE_POLICY}\0`);
   const core = canonicalFuturePath(repo);
   for (const file of hostPaths(core).sources) {
     let current = core;
@@ -35,7 +40,16 @@ export function hostSourceFingerprint(repo: string): string {
       if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Host source path contains a symbolic link or junction');
     }
     hash.update(file).update('\0');
-    hash.update(lstatSync(file, { throwIfNoEntry: false }) ? nativeBinaryFingerprint(file) : 'missing').update('\0');
+    if (lstatSync(file, { throwIfNoEntry: false })) {
+      nativeBinaryFingerprint(file); // Preserve regular/unlinked source restrictions.
+      const visit = (entry: string) => {
+        const stat = lstatSync(entry);
+        hash.update(path.relative(core, entry)).update(stat.isDirectory() ? '\0d\0' : '\0f\0');
+        if (stat.isDirectory()) for (const name of readdirSync(entry).sort()) visit(path.join(entry, name));
+        else hash.update(readFileSync(entry)).update('\0');
+      };
+      visit(file);
+    } else hash.update('missing\0');
   }
   return hash.digest('hex');
 }
@@ -96,30 +110,40 @@ export async function resolvedHostPaths(repo: string, workspace: string): Promis
     }
     if (lstatSync(path.join(hp.stateRoot, HOST_LOCK), { throwIfNoEntry: false })) throw new Error('Host rebuild lock exists; wait for completion or verify the previous builder stopped');
     const { receipt, builtMs } = await readReceipt(path.join(hp.stateRoot, HOST_RECEIPT));
-    if (receipt?.version !== 1 || receipt.core !== canonicalFuturePath(repo) || receipt.source !== hp.hostDir || receipt.status !== 'complete')
-      throw new Error('Host rebuild is incomplete, failed or belongs to another core/source');
+    if (receipt?.core !== canonicalFuturePath(repo) || receipt.source !== hp.hostDir || receipt.status !== 'complete')
+      throw new Error('Host rebuild is incomplete, failed or belongs to another core/source; rebuild the host');
+    if (receipt.version !== 2 || receipt.portablePolicy !== HOST_PORTABLE_POLICY)
+      throw new Error('Host portable build recipe is obsolete or missing; rebuild the host');
     if (typeof receipt.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.inputs) || typeof receipt.runtime !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(receipt.runtime)) throw new Error('Invalid host runtime receipt');
+    if (receipt.inputs !== hostSourceFingerprint(repo)) throw new Error('Host source, dependency pins or portable recipe changed; rebuild the host');
     const releaseDir = path.join(hp.stateRoot, receipt.runtime), exe = path.join(releaseDir, 'xrb-host.exe');
     await nativeDirectory(workspace, releaseDir);
-    if (!(await fs.lstat(exe)).isFile() || nativeBinaryFingerprint(releaseDir) !== receipt.output) throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');
+    if (!(await fs.lstat(exe)).isFile() || nativeBinaryFingerprint(releaseDir) !== receipt.output
+      || typeof receipt.portableOutput !== 'string' || await portableNativeFingerprint(releaseDir) !== receipt.portableOutput) throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');
     return { ...base, releaseDir, exe, rebuilt: true, inputs: receipt.inputs, builtMs };
   } catch (error) { return { ...base, problem: (error as Error).message }; }
 }
 
-export async function writeHostReceipt(repo: string, workspace: string, status: 'building' | 'complete' | 'failed', inputs: string, runtime?: string): Promise<void> {
+export async function writeHostReceipt(repo: string, workspace: string, status: 'building' | 'complete' | 'failed', inputs: string, runtime?: string, verifiedOutput?: string, portableOutput?: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   await validateHostCache(repo, workspace, false, true);
   const hp = hostCachePaths(repo, workspace), file = path.join(hp.stateRoot, HOST_RECEIPT), temporary = `${file}.${randomUUID()}.tmp`;
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (stat && (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)) throw new Error('Unsafe host build receipt');
   if (!/^[a-f0-9]{64}$/.test(inputs) || status === 'complete' && (!runtime || !/^r-[a-zA-Z0-9]{6}$/.test(runtime))) throw new Error('Invalid host receipt fields');
   if (runtime) await nativeDirectory(workspace, path.join(hp.stateRoot, runtime));
-  const content = JSON.stringify({ version: 1, core: canonicalFuturePath(repo), source: hp.hostDir, status, inputs, runtime,
-    output: status === 'complete' && runtime ? nativeBinaryFingerprint(path.join(hp.stateRoot, runtime)) : undefined });
+  if (status === 'complete' && (!verifiedOutput || !portableOutput || nativeBinaryFingerprint(path.join(hp.stateRoot, runtime!)) !== verifiedOutput
+    || await portableNativeFingerprint(path.join(hp.stateRoot, runtime!)) !== portableOutput))
+    throw new Error('Host output changed after portable verification; rebuild the host');
+  signal?.throwIfAborted();
+  const content = JSON.stringify({ version: 2, portablePolicy: HOST_PORTABLE_POLICY, core: canonicalFuturePath(repo), source: hp.hostDir, status, inputs, runtime,
+    output: status === 'complete' ? verifiedOutput : undefined, portableOutput: status === 'complete' ? portableOutput : undefined });
   if (Buffer.byteLength(content) > MAX_RECEIPT) throw new Error('Oversized host build receipt');
   try {
     const handle = await fs.open(temporary, 'wx', 0o600);
     try { await handle.writeFile(content); await handle.sync(); }
     finally { await handle.close(); }
+    signal?.throwIfAborted();
     await fs.rename(temporary, file);
   } finally { await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
 }
