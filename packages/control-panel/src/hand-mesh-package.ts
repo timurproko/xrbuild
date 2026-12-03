@@ -7,6 +7,8 @@ import { meshPackageReason } from './hand-package-support.ts';
 import { readDeliveryDeclaration, readDeliveryJson, resolvePrerequisites, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { handMeshSettings } from './hand-mesh-contract.ts';
 import { resolveMeshPackageArguments } from './mesh-package-launch.ts';
+import { userPrerequisite, resolvePrerequisiteLaunch } from './user-prerequisite.ts';
+import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 import { resolveMeshRuntime, meshSourceFingerprint, type MeshRuntimeOptions } from './hand-mesh-runtime.ts';
 import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
@@ -60,14 +62,22 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const cwd = packageLaunch?.cwd ?? (declaration.runtime ? '.' : path.posix.dirname(program.relative));
   // Validate explicit paths against the final destination inventory, including legacy launch arguments.
   const args = resolveMeshPackageArguments(packageLaunch?.args ?? declaration.args, cwd, content.files.map(item => item.relative));
+  const prerequisite = declaration.packagePolicy?.prerequisite === undefined ? undefined : userPrerequisite(declaration.packagePolicy.prerequisite);
+  if (prerequisite && delivery?.use.context === 'desktop-export') throw new Error('User-supplied prerequisites require an updated native export consumer');
+  if (prerequisite) {
+    prerequisite.check = resolvePrerequisiteLaunch(prerequisite.check, content.files.map(f => f.relative));
+    prerequisite.install = resolvePrerequisiteLaunch(prerequisite.install, content.files.map(f => f.relative));
+  }
+  const resources = prerequisite ? await buildPrerequisiteResources(delivery?.signal) : undefined;
   const supervisor = await plainPath(path.join(runtimeDir, 'mesh-supervisor.exe'));
   const supervisorContent: ContentPlan = { root: runtimeDir, files: [{ relative: 'mesh-supervisor.exe', hash: await digest(supervisor) }] };
   const manifest = JSON.stringify({ version: 1, owner: owner.key, id: declaration.id, protocolVersion: declaration.version,
     program: program.relative, cwd, args,
     settingsVersion: declaration.settingsVersion, settings, supervisorSha256: supervisorContent.files[0].hash, capabilities: declaration.capabilities ?? [], preparationTimeoutMs: declaration.preparationTimeoutMs ?? 10000,
-    files: content.files.map(item => ({ file: item.relative, sha256: item.hash })) }, null, 2) + '\n';
+    files: content.files.map(item => ({ file: item.relative, sha256: item.hash })),
+    ...(prerequisite ? { prerequisite: { ...prerequisite, resources: { view: 'prerequisites/index.html', module: 'prerequisites/setup.mjs', files: resources!.hashes } } } : {}) }, null, 2) + '\n';
   if (await meshSourceFingerprint(owner.sourceRoot, delivery?.signal) !== inputs) throw new Error('Mesh source changed during package resolution');
-  return { content, supervisor: supervisorContent, manifest, sourceRoot: owner.sourceRoot, inputs, prerequisites, signal: delivery?.signal, generation: declaration.runtime?.generation,
+  return { content, supervisor: supervisorContent, manifest, prerequisite, resources, sourceRoot: owner.sourceRoot, inputs, prerequisites, signal: delivery?.signal, generation: declaration.runtime?.generation,
     async verifyRuntime() { await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, options); } };
 }
 
@@ -75,4 +85,5 @@ export async function verifyMeshPackage(mesh: NonNullable<Awaited<ReturnType<typ
   if (await meshSourceFingerprint(mesh.sourceRoot, mesh.signal) !== mesh.inputs) throw new Error('Mesh source changed during staging');
   await mesh.verifyRuntime();
   await mesh.prerequisites?.verify();
+  await mesh.resources?.verify();
 }

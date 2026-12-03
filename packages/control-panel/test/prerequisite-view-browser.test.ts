@@ -16,7 +16,7 @@ test('the existing authored template is unchanged and resources contain no autho
   for (const [file, text] of Object.entries(resources.files)) assert.doesNotMatch(text, /XR Build|\/api\/|setup-input|XMLHttpRequest|Choose Rebuild|https?:\/\//i, file);
   for (const file of ['design-system.css', 'style.css', 'hands.css']) {
     const source = await fs.readFile(new URL(`../ui/${file}`, import.meta.url), 'utf8');
-    assert.equal(resources.files[file], source.replace(/\/\*[\s\S]*?\*\//g, ''), 'actual stylesheet bytes, only comments omitted');
+    assert.equal(resources.files[file], source.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, ''), 'actual stylesheet bytes, only comments omitted');
   }
   await resources.verify();
 });

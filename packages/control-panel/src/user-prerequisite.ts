@@ -92,7 +92,7 @@ export function prerequisiteRequest(v: unknown, context: PrerequisiteOperationCo
 /** A bounded transcript validator, not a sandbox, filesystem verifier or authority to launch a process. */
 export function prerequisiteTranscript(context: PrerequisiteOperationContext) {
   let terminal = false, total = 0;
-  return (v: unknown) => {
+  const parse = (v: unknown) => {
     prerequisiteKeys(v, ['version', 'id', 'type', 'state', 'step', 'percent', 'code', 'store', 'snapshot', 'files']);
     const n = bytes(v); total += n;
     if (terminal || total > 2 ** 20 || v.version !== 1 || v.id !== context.id) bad();
@@ -127,6 +127,7 @@ export function prerequisiteTranscript(context: PrerequisiteOperationContext) {
     } else bad();
     return structuredClone(v);
   };
+  return (v: unknown) => { try { return parse(v); } catch (error) { terminal = true; throw error; } };
 }
 export function prerequisiteCancel(v: unknown, id: string) {
   prerequisiteKeys(v, ['version', 'id', 'type']);

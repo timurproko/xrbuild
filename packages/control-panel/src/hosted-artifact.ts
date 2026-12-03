@@ -32,6 +32,15 @@ export function artifactInventory(input: TargetBuildOptions, plan: HostedArtifac
     if (!/^[a-f0-9]{64}$/.test(hash) || names.has(name.toLowerCase())) throw new Error(`Conflicting installed path: ${name}`);
     names.add(name.toLowerCase()); expected[name] = hash;
   };
+  if (input.project.config?.handMesh?.prerequisite) {
+    const host = plan.paths['runtime/xrb-host.exe'];
+    if (!host) throw new Error('Prerequisite artifact drops its host');
+    const base = path.posix.dirname(installedPath(host));
+    for (const source of Object.keys(input.built.files).filter(p => /^runtime\/(?:hand-mesh\/|prerequisites\/|mesh-supervisor\.exe$)/.test(p))) {
+      const relative = source.slice('runtime/'.length), expectedPath = base === '.' ? relative : `${base}/${relative}`;
+      if (plan.paths[source] !== expectedPath) throw new Error(`Prerequisite artifact changes a host-relative path: ${source}`);
+    }
+  }
   for (const [source, hash] of Object.entries(input.built.files)) {
     if (input.project.embed === false && source.startsWith('app/')) {
       if (Object.hasOwn(plan.paths, source)) throw new Error(`Online package must omit local app content: ${source}`);

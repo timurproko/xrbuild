@@ -15,10 +15,10 @@
 
 ## 3. Frozen checked closure and unsupported-consumer refusal
 
-- [ ] 3.1 Project prerequisite tools/configuration/resources through mesh resolution, staging and frozen target metadata; verify contained program/cwd/operand inventory, no author-store reads or canary data/receipts/digests in output, and identical closure for both Embed values.
-- [ ] 3.2 Add checked host/target capability metadata bound to actual artifact hashes and require support only for opting-in packages; verify stale/forged metadata, old hosts, unsupported targets and unsupported source consumers refuse with update guidance while ordinary packages stay unchanged.
-- [ ] 3.3 Add exact resolver-issued first-party resource proofs for audited non-visible view identifiers; verify copied/changed/remapped resources, added visible branding, author paths, secrets and extra findings remain blocked through staging and artifact reconstruction.
-- [ ] 3.4 Preserve prerequisite configuration/resources through Desktop final-container reconciliation and a neutral station-contract fixture; verify missing/extra/tampered tool/view/config bytes preserve prior output, and document real-target support as unimplemented until the native follow-ups.
+- [x] 3.1 Project prerequisite tools/configuration/resources through mesh resolution, staging and frozen target metadata; verify contained program/cwd/operand inventory, no author-store reads or canary data/receipts/digests in output, and identical closure for both Embed values.
+- [x] 3.2 Add checked host/target capability metadata bound to actual artifact hashes and require support only for opting-in packages; verify stale/forged metadata, old hosts, unsupported targets and unsupported source consumers refuse with update guidance while ordinary packages stay unchanged.
+- [x] 3.3 Add exact resolver-issued first-party resource proofs for audited non-visible view identifiers; verify copied/changed/remapped resources, added visible branding, author paths, secrets and extra findings remain blocked through staging and artifact reconstruction.
+- [x] 3.4 Preserve prerequisite configuration/resources through Desktop final-container reconciliation and a neutral station-contract fixture; verify missing/extra/tampered tool/view/config bytes preserve prior output, and document real-target support as unimplemented until the native follow-ups.
 
 ## 4. Cross-surface neutral fixture acceptance and delivery boundary
 

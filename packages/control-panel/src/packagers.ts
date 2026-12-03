@@ -43,7 +43,7 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 
 /** Which provider runs each role (the project's selection). */
 export interface RoleSelection {
-  handMesh?: { version: 1; manifest: 'hand-mesh/mesh.json' };
+  handMesh?: { version: 1; manifest: 'hand-mesh/mesh.json'; prerequisite?: { version: 1; id: string; view: 'prerequisites/index.html' } };
   debug?: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig;
   handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
   handProfileRun?: import('../../runtime/src/hand-profile-control.ts').HandProfileEnvelope;
@@ -74,6 +74,7 @@ export interface TargetBuildOptions {
 
 export interface PipelineTarget {
   name: string;
+  prerequisites?: { version: 1 };
   artifact?: import('./hosted-artifact.ts').HostedArtifactAdapter;
   needs: { built: true; source?: boolean };
   /** Resolve reviewed machine resources before entering the target boundary; setup hooks are unchanged. */
@@ -83,6 +84,7 @@ export interface PipelineTarget {
 
 export interface LegacyTarget {
   name: string;
+  prerequisites?: { version: 1 };
   artifact?: import('./hosted-artifact.ts').HostedArtifactAdapter;
   needs?: undefined;
   build(o: PackagerBuildOptions): Promise<PackagerBuildResult>;
@@ -239,6 +241,8 @@ function isPackager(p: unknown): p is Packager {
   const o = p as Partial<Packager> | null;
   return !!o && typeof o.name === 'string' && !!o.name && (o.label === undefined || (typeof o.label === 'string' && !!o.label.trim() && o.label.length <= 80))
     && Array.isArray(o.identityFields) && typeof o.validate === 'function' && typeof o.build === 'function'
+    && (o.prerequisites === undefined || !!o.prerequisites && typeof o.prerequisites === 'object' && !Array.isArray(o.prerequisites)
+      && Object.keys(o.prerequisites).every(key => key === 'version') && o.prerequisites.version === 1)
     && (o.artifact === undefined || !!o.artifact && typeof o.artifact.plan === 'function' && typeof o.artifact.inspect === 'function')
     && (o.needs === undefined || !!o.needs && typeof o.needs === 'object' && !Array.isArray(o.needs)
       && Object.keys(o.needs).every(key => key === 'built' || key === 'source') && o.needs.built === true
