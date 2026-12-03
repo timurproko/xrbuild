@@ -41,6 +41,8 @@ function pathCandidates(text: string, binary: boolean): { index: number; value: 
   }
   return found;
 }
+/** Same path recognizer for a structurally restricted config scan view. */
+export function containsDeliveryPath(text: string): boolean { return pathCandidates(text, false).length > 0; }
 const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\bAKIA[0-9A-Z]{16}\b|\b(?:password|client_secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?[a-z0-9_+\/.=-]{8,}/i;
 
 /** Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics. */
