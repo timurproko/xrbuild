@@ -202,6 +202,6 @@ async function verifySourceTree(root: string, declared: Record<string, string>, 
   const files = Object.freeze({ ...declared });
   const context = reviews ? await createVendorReviewContext(root, files, reviews.bindings, reviews.roots, signal) : undefined;
   const targetContext = reviews ? await bindTargetMachinePaths(root, files, reviews.targetMachinePaths, reviews.roots) : undefined;
-  await verifyDelivery(root, files, log, 'source', signal, context, targetContext);
+  await verifyDelivery(root, files, log, 'source', signal, context, undefined, targetContext);
   return Object.freeze({ root, files, fingerprint: await stagedContentFingerprint(root, signal) });
 }

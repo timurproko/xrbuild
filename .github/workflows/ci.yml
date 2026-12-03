@@ -156,6 +156,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: corepack install
+      - name: Shared prerequisite foundation fixtures
+        shell: pwsh
+        run: |
+          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'An existing browser is required for the shared prerequisite view checks' }
+          $env:XRB_TEST_BROWSER = $browser
+          New-Item -ItemType Directory -Force $env:XRB_TEST_ROOT | Out-Null
+          node --test --test-concurrency=1 packages/control-panel/test/user-prerequisite.test.ts packages/control-panel/test/setup-adapters.test.ts packages/control-panel/test/prerequisite-view-browser.test.ts packages/control-panel/test/prerequisite-delivery.test.ts packages/control-panel/test/prerequisite-foundation.test.ts packages/control-panel/test/hand-mesh-setup-browser.test.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-foundation
       - run: node --test --test-concurrency=1 packages/control-panel/test/public-build.fixture.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate

@@ -10,6 +10,8 @@ import type { DeliveryDecision } from './delivery-prerequisites.ts';
 import { meshChoice } from './hand-mesh-state.ts';
 import { resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
+import { assertPrerequisiteHost } from './prerequisite-support.ts';
+import { SETUP_RESOURCE_PREFIX } from './prerequisite-resources.ts';
 import { frozenHostConfig } from './host-package-config.ts';
 import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
@@ -78,9 +80,10 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
       settings: settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {} }];
   });
   const mesh = hosted && options.mesh && use.mesh ? await resolveMeshPackage(options.mesh, options.runtimeDir, { owners, use, signal: options.signal }) : null;
+  if (mesh?.resources) await assertPrerequisiteHost(options.runtimeDir, mesh.resources.hashes);
   const prerequisites = mesh?.prerequisites ?? await resolvePrerequisites(owners, use, undefined, options.signal);
   if (mesh && runtime && config) {
-    config.handMesh = { version: 1, manifest: 'hand-mesh/mesh.json' };
+    config.handMesh = { version: 1, manifest: 'hand-mesh/mesh.json', ...(mesh.prerequisite ? { prerequisite: { version: 1, id: mesh.prerequisite.id, view: 'prerequisites/index.html' } } : {}) };
     runtime.files.push(...mesh.supervisor.files, ...mesh.content.files.map(file => ({ ...file, relative: `hand-mesh/${file.relative}` })));
   }
   const plugins = await Promise.all(options.plugins.map(async name => {
@@ -112,6 +115,8 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
     if (!prerequisites.declaredOwners.has(key)) decisions.push(await legacyDeliveryDecision(`${key}/runtime`, plugin.name, 'Selected provider through compatible inventory', plugin.content, undefined, options.signal));
   }
   if (mesh && !mesh.prerequisites) decisions.push(await legacyDeliveryDecision('mesh/runtime', 'CPU mesh runtime and notices', 'Selected supported CPU mesh', mesh.content, mesh.generation, options.signal));
+  if (mesh?.resources) decisions.push({ id: 'mesh/prerequisite-view', label: 'Prerequisite dialog', status: 'included', reason: 'Shared checked setup view and resources',
+    files: Object.keys(mesh.resources.files).length, bytes: Object.values(mesh.resources.files).reduce((sum, text) => sum + Buffer.byteLength(text), 0) });
   if (!use.hand) decisions.push({ id: 'hand', label: 'Hands', status: 'excluded', reason: 'No Hand input', files: 0, bytes: null });
   else if (!mesh) decisions.push({ id: 'mesh', label: 'Mesh', status: 'excluded', reason: 'Mesh None or off', files: 0, bytes: null });
   if (use.correctionWarning) decisions.push({ id: 'correction', label: 'Correction', status: 'excluded', reason: use.correctionWarning, files: 0, bytes: null });
@@ -156,6 +161,10 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   if (runtime) await copyContent(runtime, path.join(folder, 'runtime'), options.signal);
   if (closure.mesh) await fs.writeFile(path.join(folder, 'runtime/hand-mesh/mesh.json'), closure.mesh.manifest, { flag: 'wx' });
+  if (closure.mesh?.resources) {
+    await fs.mkdir(path.join(folder, SETUP_RESOURCE_PREFIX), { recursive: true });
+    for (const [name, bytes] of Object.entries(closure.mesh.resources.files)) await fs.writeFile(path.join(folder, SETUP_RESOURCE_PREFIX, name), bytes, { flag: 'wx' });
+  }
   const pluginDirs: Record<string, string> = {};
   for (const plugin of plugins) {
     const target = path.join(folder, 'plugins', plugin.name);
@@ -177,6 +186,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     ...(libraries ? [...libraries.cards.files.map(file => [`app/${debugRoot}/${file.relative}`, file.hash]), ...libraries.charts.files.map(file => [`app/${debugRoot}/charts/${file.relative}`, file.hash])] : []),
     ...(runtime?.files.map(file => [`runtime/${file.relative}`, file.hash]) ?? []),
     ...(closure.mesh ? [['runtime/hand-mesh/mesh.json', hash(closure.mesh.manifest)]] : []),
+    ...Object.entries(closure.mesh?.resources?.hashes ?? {}).map(([name, hash]) => [SETUP_RESOURCE_PREFIX + name, hash]),
     ...plugins.flatMap(plugin => plugin.content.files.map(file => [`plugins/${plugin.name}/${file.relative}`, file.hash])),
     ...(icon ? [['app-icon.png', iconHash!]] : []),
   ]);

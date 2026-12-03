@@ -14,6 +14,7 @@ import { digest, portableHostConfig } from '../src/package-content.ts';
 import { stageDesktopPackage, packager } from '../../desktop-package/src/packager.ts';
 import { readZipEntry } from '../src/packages.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
+import { bindPrerequisiteResources, buildPrerequisiteResources, SETUP_RESOURCE_PREFIX } from '../src/prerequisite-resources.ts';
 
 const destination = 'C:/Rig data/calib_param_v1.json';
 async function fixture(t: TestContext) {
@@ -131,12 +132,12 @@ test('final config scan is structural, bound to exact bytes/inventory/root, and 
   const f = await fixture(t), folder = path.join(f.root, 'gate-stage');
   const closure = await resolvePackagerInputs(f.options, false, folder), staged = await stageResolvedInputs(closure, folder);
   const files = staged.stagedTree!.files, context = await bindTargetMachinePaths(folder, files, closure.targetMachinePaths);
-  await verifyDelivery(folder, files, undefined, 'package', undefined, undefined, context);
+  await verifyDelivery(folder, files, undefined, 'package', undefined, undefined, undefined, context);
   await assert.rejects(verifyDelivery(folder, files), /absolute author path/);
-  await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, {}), /cross-build/);
+  await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, undefined, {}), /cross-build/);
   const copy = path.join(f.root, 'gate-copy'); await fs.cp(folder, copy, { recursive: true });
-  await assert.rejects(verifyDelivery(copy, files, undefined, 'package', undefined, undefined, context), /cross-build/);
-  await assert.rejects(verifyDelivery(folder, { ...files }, undefined, 'package', undefined, undefined, context), /cross-build/);
+  await assert.rejects(verifyDelivery(copy, files, undefined, 'package', undefined, undefined, undefined, context), /cross-build/);
+  await assert.rejects(verifyDelivery(folder, { ...files }, undefined, 'package', undefined, undefined, undefined, context), /cross-build/);
   const original = JSON.parse(await fs.readFile(path.join(folder, 'config.json'), 'utf8'));
   for (const alter of [
     (config: any) => { config.anotherLocation = destination; },
@@ -149,9 +150,33 @@ test('final config scan is structural, bound to exact bytes/inventory/root, and 
     await fs.writeFile(path.join(folder, 'config.json'), JSON.stringify(config));
     const changed = Object.freeze({ ...files, 'config.json': await digest(path.join(folder, 'config.json')) });
     const fresh = await bindTargetMachinePaths(folder, changed, closure.targetMachinePaths);
-    await assert.rejects(verifyDelivery(folder, changed, undefined, 'package', undefined, undefined, fresh), /machine-local|location or value changed/);
-    await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, context), /changed|cross-build/);
+    await assert.rejects(verifyDelivery(folder, changed, undefined, 'package', undefined, undefined, undefined, fresh), /machine-local|location or value changed/);
+    await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, undefined, context), /changed|cross-build/);
   }
+});
+
+test('target-path and prerequisite-resource contexts compose without sharing authority', async t => {
+  const f = await fixture(t), folder = path.join(f.root, 'combined-contexts');
+  const closure = await resolvePackagerInputs(f.options, false, folder), staged = await stageResolvedInputs(closure, folder);
+  const bundle = await buildPrerequisiteResources();
+  await fs.mkdir(path.join(folder, SETUP_RESOURCE_PREFIX), { recursive: true });
+  const inventory = { ...staged.stagedTree!.files };
+  for (const [name, text] of Object.entries(bundle.files)) {
+    await fs.writeFile(path.join(folder, SETUP_RESOURCE_PREFIX, name), text);
+    inventory[SETUP_RESOURCE_PREFIX + name] = bundle.hashes[name];
+  }
+  const files = Object.freeze(inventory);
+  const resources = await bindPrerequisiteResources(bundle, folder, files);
+  const target = await bindTargetMachinePaths(folder, files, closure.targetMachinePaths);
+  await verifyDelivery(folder, files, undefined, 'package', undefined, undefined, resources, target);
+  await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, resources), /absolute author path/);
+  await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, undefined, target), /build-tool marker/);
+  await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, target, resources), /resource authority/);
+  await assert.rejects(verifyDelivery(folder, files, undefined, 'source', undefined, undefined, resources, target), /not valid for source exports/);
+  await fs.writeFile(path.join(folder, 'app/other.json'), JSON.stringify({ calibrationPath: destination }));
+  const changed = Object.freeze({ ...files, 'app/other.json': await digest(path.join(folder, 'app/other.json')) });
+  const rebound = await bindTargetMachinePaths(folder, changed, closure.targetMachinePaths);
+  await assert.rejects(verifyDelivery(folder, changed, undefined, 'package', undefined, undefined, resources, rebound), /app\/other.json: absolute author path/);
 });
 
 test('a declared path key is scoped to its scalar but cannot waive credentials or raw args', async t => {
