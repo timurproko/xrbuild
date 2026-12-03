@@ -33,7 +33,7 @@ safe reset, once, without rerunning process or manufacturing additional gesture 
 **Required follow-up:** the independently developed `@app/runtime/hand-refiner` / `refineHandStep` currently
 returns corrected capture-time joints, provenance and residuals only. A temporal adapter supplying smoothing,
 constraint-preserving display prediction and module-specific temporal evidence is still required for owns-smoothing.
-It must not be advertised as supplied by capture-only refinement. The **Experimental refiner** adapter
+It must not be advertised as supplied by capture-only refinement. The **Corrective skeleton** adapter (id `experimental-refiner`)
 truthfully declares `pre-filter`, not plugin-owned prediction. It is not enabled by default or a quality claim.
 `handCorrectionModules()` lists lazy metadata/factories. `registerHandCorrection({owner,id,label,filteringPolicy,load})`
 adds a neutral module through the same hook; duplicate identities are refused. Registration never calls `load`.
@@ -66,7 +66,7 @@ The qualified catalog owner plus local ID identifies the correction, for example
 modules do not win by directory order or borrow another owner's module. Availability means declaration/closure
 checked, **not runtime ready**, selected in a preset or active. `discoverHandCorrectionPlugins` and
 `handCorrectionRegistry` remain server-side passive APIs. The live catalog adds explicit lazy core registrations,
-including Experimental refiner. A module exports its `HandCorrectionModule` as the ES-module default export.
+including Corrective skeleton. A module exports its `HandCorrectionModule` as the ES-module default export.
 
 Settings reuse the existing mesh **data** schema only: at most eight boolean, finite bounded number or select
 fields with valid defaults, 1–16 unique select choices, and at most 2 KiB of supplied values. Unknown keys,

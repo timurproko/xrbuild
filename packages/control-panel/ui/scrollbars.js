@@ -36,6 +36,8 @@ export function installOverlayScrollbars(doc = document) {
       host.append(layer);layers.set(host,layer);
       if (typeof layer.showPopover === 'function') {
         try { layer.showPopover(); } catch { layer.removeAttribute('popover'); }
+        // Notices (toasts) stay in front of this new top-layer element.
+        doc.dispatchEvent(new win.Event('xrb-layer-open'));
       }
     }
     return layer;

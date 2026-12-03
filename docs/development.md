@@ -127,11 +127,14 @@ choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupie
 never stops or switches another panel. Device/host capture still has the normal single-owner limits.
 
 The first launch copies plugins (including `bin/`), dependencies, project sources/built `dist/`, settings and
-configuration into `.artifacts/dev-panel/workspace`. Declared installed hand-processing runtimes are verified,
+configuration into the snapshot's `workspace` folder. The snapshot lives outside Git, in
+`~/.xrbuild-dev/<checkout-folder>-<hash>` (one per checkout; `--help` prints this checkout's path), because
+plugins may refuse runtime files inside a checkout: MANO keeps its licensed models out of Git and will not run
+from a snapshot inside one. Declared installed hand-processing runtimes are verified,
 copied from `~/.xrbuild`, and bound to the copied source without bypassing content checks. Companion installed
 device generations in the same runtime namespace are copied too, without download/build caches; their own
 plugin-owned installation checks still apply. A separate local
-home under `.artifacts/dev-panel/home` isolates runtime/setup state and logs, including plugin code that uses
+home under the snapshot's `home` folder isolates runtime/setup state and logs, including plugin code that uses
 `os.homedir()`. Use `--source-user-root=<path>` only when the installed runtime home differs from `~/.xrbuild`.
 Missing, stale or invalid runtimes are reported rather than installed/downloaded or silently accepted.
 The current core still needs its own host build when running native apps; workspace plugin binaries are reused
@@ -150,9 +153,10 @@ XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuil
 ```
 
 `--refresh` deliberately replaces development settings with the source copy, preparing a fresh snapshot first.
-The previous snapshot is retained in a reported `.artifacts/dev-panel.backup-*` sibling for recovery; backups
+The previous snapshot is retained in a reported `<snapshot>.backup-*` sibling for recovery; backups
 are not deleted automatically. `--workspace=<snapshot-storage>` selects a different storage root for an
-independent preview; it is **not** a live workspace selector here. Each root records its source and refuses
+independent preview; it is **not** a live workspace selector here. A root inside a Git checkout is
+accepted with a warning, since plugins like MANO will not run from it. Each root records its source and refuses
 reuse with another source. Preparation/running panels hold a sibling `.lock`; refresh refuses while in use.
 After a crash, inspect the PID recorded in that lock and remove it only once its panel is stopped.
 

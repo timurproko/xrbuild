@@ -14,10 +14,13 @@ function host(doc, root) {
     layer = doc.createElement('div'); layer.className = 'xrb-toasts'; layer.setAttribute('role', 'region'); layer.setAttribute('aria-label', 'Notifications');
     if (typeof layer.showPopover === 'function') layer.setAttribute('popover', 'manual');
     (root === doc ? doc.body : root).append(layer);
-    // Stay visible over a fullscreen viewer and above dialogs: a manual popover lives in the top layer.
+    // Stay visible over a fullscreen viewer, dialogs and the overlay scrollbars: a manual popover lives in the top
+    // layer, where the one shown last is in front, so the toasts move to the front again whenever another layer opens.
     const show = () => { try { layer.hidePopover?.(); layer.showPopover?.(); } catch {} };
+    layer.xrbRaise = show;
     show(); doc.addEventListener('fullscreenchange', show);
     doc.addEventListener('xrb-dialog-open', show);
+    doc.addEventListener('xrb-layer-open', show);
   }
   return layer;
 }
@@ -25,6 +28,7 @@ function host(doc, root) {
 export function toast({ title, message = '', tone = 'info', actions = [], id = null, timeoutMs } = {}, doc = globalThis.document, root = doc) {
   if (!doc || !title) return { close() {} };
   const layer = host(doc, root);
+  if (!layer.childElementCount) layer.xrbRaise?.();
   if (id && open.has(id)) open.get(id).close(true);
   const card = doc.createElement('div');
   card.className = 'xrb-toast'; if (id) card.dataset.toastId = String(id); card.dataset.tone = TONES.has(tone) ? tone : 'info';

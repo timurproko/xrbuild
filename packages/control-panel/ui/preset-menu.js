@@ -55,7 +55,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   }
   function refreshRead() {
     if(disposed||reading)return reading;
-    const sequence=++readSequence;button.setAttribute('aria-busy','true');
+    // A background re-read: the menu shows its own loading text, so the button does not spin.
+    const sequence=++readSequence;
     const request=Promise.resolve().then(load).then(next=>{
       if(disposed||sequence!==readSequence)return;
       const changed=JSON.stringify(state)!==JSON.stringify(next);state=next;
@@ -64,7 +65,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       if(disposed||sequence!==readSequence||menu.hidden)return;
       onError(error);if(!state)menu.innerHTML='<div role="status">Could not load presets.</div><button type="button" role="menuitem" data-preset-retry>Retry</button>';
       positionFloating(menu,placement());
-    }).finally(()=>{if(reading===request){reading=null;if(!disposed)button.removeAttribute('aria-busy');}});
+    }).finally(()=>{if(reading===request)reading=null;});
     reading=request;return request;
   }
   function open() {

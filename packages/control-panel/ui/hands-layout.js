@@ -19,7 +19,7 @@ export function mountTabOverflow(bar) {
   const firstAction = bar.querySelector('.hands-tab-action');
   bar.insertBefore(more, firstAction);
   const tabs = () => [...bar.querySelectorAll(':scope > [role="tab"]')];
-  const tabIcons = { setup: 'settings', geometry: 'transform', appearance: 'eye', post: 'hand', log: 'terminal' };
+  const tabIcons = { setup: 'settings', geometry: 'transform', appearance: 'eye', post: 'layers', log: 'terminal' };
   for (const tab of tabs()) {
     const label = tab.textContent.trim(), text = document.createElement('span'), icon = document.createElement('span');
     tab.setAttribute('aria-label', label); tab.dataset.tabLabel = label;

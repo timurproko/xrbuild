@@ -20,12 +20,13 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
       const name = queue.shift()!; if (seen.has(name)) continue; seen.add(name);
       const response = await fetch(base + name); assert.equal(response.status, 200, name);
       const source = await response.text(); assert.doesNotMatch(source, /from\s*['"][^'"]*\.ts['"]/);
-      for (const match of source.matchAll(/from\s*['"](\.[^'"]+)['"]/g)) queue.push(new URL(match[1], base + name).pathname);
+      // Lazy modules (a correction layer's import()) are part of the closure too: a missing one only fails once it is added.
+      for (const match of source.matchAll(/(?:from\s*|import\(\s*)['"](\.[^'"]+)['"]/g)) queue.push(new URL(match[1], base + name).pathname);
     }
     assert.ok(seen.has('/sdk/launch-parameters.js'), 'source policy includes its bounded launch-compatibility helper');
     assert.ok(seen.has('/sdk/hand-mesh-visual.js'), 'standard drawing dependency is included in the exact browser closure');
     assert.ok(seen.has('/sdk/hand-mesh-retention.js'), 'the runtime-owned retention policy is in the checked browser closure');
-    for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules'])
+    for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules', 'hand-correction-refiner', 'hand-refiner', 'hand-calibration'])
       assert.ok(seen.has(`/sdk/${name}.js`), 'the correction ingress and lazy registration closure coexist with mesh retention');
     for (const name of ['/vendor/three.module.js', '/vendor/OrbitControls.js']) assert.equal((await fetch(base + name)).status, 200);
     for (const name of ['/sdk/index.js', '/sdk/pointer.js', '/sdk/debug-overlay-live.js', '/sdk/component-settings-client.js', '/sdk/hands.ts', '/sdk/../../package.json']) assert.equal((await fetch(base + name)).status, 404, name);

@@ -29,7 +29,7 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
   t.after(async () => { panel.runner.s.phase = 'idle'; await app.close(); await f.cleanup(); });
   const origin = `http://127.0.0.1:${port}`;
   const request = async (method = 'GET', suffix = '', body?: object) => { const r = await fetch(origin + '/api/hands/correction' + suffix, { method, headers: { origin, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, data: await r.json() as any }; };
-  let snapshot = (await request()).data; assert.equal(snapshot.choice.selected, null); assert.equal(snapshot.plugins[0].label, 'Experimental refiner');
+  let snapshot = (await request()).data; assert.equal(snapshot.choice.selected, null); assert.equal(snapshot.plugins[0].label, 'Corrective skeleton');
   await assert.rejects(fs.stat(path.join(f.workspace, 'config/hands/profile.json')), /ENOENT/);
   const appLive = new LiveHands(handProfile(), snapshot.revision), sessionLive = new LiveHands(handProfile(), snapshot.revision);
   panel.liveHands = appLive; panel.activeHandPresetId = 'default'; panel.runner.s.phase = 'running'; panel.nativeHandPolicy = null;

@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot } from '../../packages/control-panel/src/dev-workspace.ts';
+import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot } from '../../packages/control-panel/src/dev-workspace.ts';
 import { probe } from '../../packages/control-panel/src/server.ts';
 
 const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -17,7 +17,7 @@ async function main() {
   }
   if (flags.has('--help')) {
     console.log('Usage: node tools/dev-panel/dev-panel.mjs --from=<existing-workspace> [--workspace=<snapshot-storage>] [--refresh] [--open] [--source-user-root=<installed-runtime-home>]\n' +
-      'Defaults: snapshot .artifacts/dev-panel in this core; port 5192 (override XRB_PANEL_PORT).\n' +
+      `Defaults: snapshot ${defaultDevSnapshotRoot(core)} (outside Git, one per checkout); port 5192 (override XRB_PANEL_PORT).\n` +
       'Reuse keeps local settings; --refresh replaces them from source and retains the previous snapshot as a backup.\n' +
       'Copies declared installed runtimes from ~/.xrbuild by default. Never pulls, installs or writes back to the source.');
     return;
@@ -26,10 +26,12 @@ async function main() {
   const port = Number(process.env.XRB_PANEL_PORT ?? 5192);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('XRB_PANEL_PORT must be an integer from 1 to 65535');
   if (await probe(port) !== 'free') throw Error(`Port ${port} is occupied. No panel was stopped or switched; choose another XRB_PANEL_PORT.`);
-  const options = { core, source: path.resolve(values.get('--from')), root: path.resolve(values.get('--workspace') ?? path.join(core, '.artifacts/dev-panel')),
+  const options = { core, source: path.resolve(values.get('--from')), root: path.resolve(values.get('--workspace') ?? defaultDevSnapshotRoot(core)),
     sourceUserRoot: values.has('--source-user-root') ? path.resolve(values.get('--source-user-root')) : undefined,
     refresh: flags.has('--refresh'), log: console.log };
   const { root } = await devSnapshotPaths(options);
+  const checkout = await containingGitCheckout(root);
+  if (checkout) console.warn(`[dev-panel] Warning: ${root} is inside the Git checkout ${checkout}. Plugins that keep runtime files out of Git (MANO) will not run there; omit --workspace to use ${defaultDevSnapshotRoot(core)}.`);
   const unlock = await lockDevSnapshot(root);
   try {
     const snapshot = await prepareDevSnapshot(options);

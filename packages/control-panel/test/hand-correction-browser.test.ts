@@ -22,7 +22,7 @@ test('correction reuses layer controls, stays Off by default and saves without c
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]')`);
     assert.equal(await evaluate(`document.querySelector('[data-correction-selector]').value`), '');
-    assert.equal(await evaluate(`document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]').textContent`), 'Experimental refiner');
+    assert.equal(await evaluate(`document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]').textContent`), 'Corrective skeleton');
     await assert.rejects(fs.stat(path.join(workspace, 'config/hands/profile.json')), /ENOENT/);
     await evaluate(`{ const draft=document.querySelector('[data-field="sizeFactor"]');draft.value='.9';draft.dispatchEvent(new Event('input',{bubbles:true}));const select=document.querySelector('[data-correction-selector]');select.value='core/experimental-refiner';select.dispatchEvent(new Event('change',{bubbles:true})); }`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.dirty==='false' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }

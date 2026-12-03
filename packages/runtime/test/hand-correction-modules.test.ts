@@ -35,7 +35,7 @@ test('registry is lazy and extensible; duplicate identities do not win by order'
 });
 test('experimental refiner is an immutable capture-only pre-filter adapter with explicit solver outcomes and reset', async () => {
   const entry = handCorrectionModules().find(m => m.id === 'experimental-refiner')!;
-  assert.match(entry.label, /Experimental/); const module = await entry.load(); assert.equal(module.filteringPolicy, 'pre-filter');
+  assert.equal(entry.label, 'Corrective skeleton'); const module = await entry.load(); assert.equal(module.filteringPolicy, 'pre-filter');
   const instance = module.create({ version: 1, settingsVersion: 1, settings: { maxIterations: 0 } });
   const input = capture(), before = JSON.stringify(input);
   const result = correctionProcessOutput(input, instance.process(input)); assert.equal(result.status, 'budget-exhausted'); assert.equal(JSON.stringify(input), before);

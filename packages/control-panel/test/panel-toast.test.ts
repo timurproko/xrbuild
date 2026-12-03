@@ -14,3 +14,14 @@ test('core and plugins raise toasts through one validated path', () => {
     assert.equal(sent[1].title.length, 120); assert.equal(sent[1].tone, 'info', 'unknown tones fall back to info');
   } finally { setPanelNotifier(null); }
 });
+
+test('toasts stay in front of the overlay scrollbars and other top-layer elements', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const toastSource = await readFile(new URL('../ui/toast.js', import.meta.url), 'utf8');
+  const scrollbarSource = await readFile(new URL('../ui/scrollbars.js', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
+  assert.match(css, /\.xrb-toasts \{ position: fixed; inset: auto 16px calc\(var\(--xrb-bottom-reserve, 0px\) \+ 12px\) auto;/, 'toasts sit above the status bar');
+  assert.match(scrollbarSource, /showPopover\(\);[^\n]*\n[^\n]*\n\s*doc\.dispatchEvent\(new win\.Event\('xrb-layer-open'\)\)/, 'a new scrollbar layer announces itself');
+  assert.match(toastSource, /doc\.addEventListener\('xrb-layer-open', show\)/, 'the toasts move back to the front');
+  assert.match(toastSource, /if \(!layer\.childElementCount\) layer\.xrbRaise\?\.\(\);/, 'a first toast is raised above every open layer');
+});

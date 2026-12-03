@@ -16,5 +16,5 @@ export function registerHandCorrection(registration: CorrectionRegistration): ()
   return () => { if (registrations.get(key)?.load === registration.load) registrations.delete(key); };
 }
 export function handCorrectionModules(): readonly CorrectionRegistration[] { return [...registrations.values()]; }
-registerHandCorrection({ owner: 'core', id: 'experimental-refiner', label: 'Experimental refiner', filteringPolicy: 'pre-filter',
+registerHandCorrection({ owner: 'core', id: 'experimental-refiner', label: 'Corrective skeleton', filteringPolicy: 'pre-filter',
   load: async () => (await import('./hand-correction-refiner.ts')).default });
