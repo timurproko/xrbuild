@@ -1,6 +1,8 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <vector>
+#include <functional>
 #include "json_util.h"
 #ifdef PACKAGED_MESH_TESTING
 #include <functional>
@@ -25,10 +27,16 @@ class PackagedMesh {
   ~PackagedMesh();
   // Empty descriptor means skeleton fallback. All runtime paths are resolved beneath root.
   nlohmann::json start(const std::wstring& root, const nlohmann::json& selection);
+  // Native page transport has no browser-reachable socket. Its owner supplies
+  // an immediately revocable document-eligibility fence, checked before spawn.
+  struct Response { int status = 503; std::string state, statusText; std::vector<char> body; };
+  bool startBridge(const std::wstring& root, const nlohmann::json& selection, std::function<bool()> admitted);
+  Response exchange(const std::string& route, const nlohmann::json& request);
   bool stop();
   std::string status() const;
   nlohmann::json measurements() const;
  private:
+  nlohmann::json startImpl(const std::wstring&, const nlohmann::json&, bool, std::function<bool()>);
   struct Impl;
   std::unique_ptr<Impl> p;
 };

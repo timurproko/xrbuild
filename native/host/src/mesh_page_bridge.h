@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <vector>
+#include <map>
 #include "include/cef_browser.h"
 #include "include/cef_process_message.h"
 #include "include/cef_v8.h"
@@ -21,7 +22,7 @@ class BrowserBridge {
  public:
   using Current = std::shared_ptr<std::atomic<bool>>;
   using Exchange = std::function<Reply(const std::string&, const nlohmann::json&, Current)>;
-  BrowserBridge(Policy policy, Exchange exchange, std::function<void()> drain);
+  BrowserBridge(Policy policy, Exchange exchange, std::function<void()> drain, std::function<Reply(const nlohmann::json&, Current)> channel = {});
   ~BrowserBridge();
   void bind(CefRefPtr<CefBrowser> browser);
   void loaded(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame);
@@ -42,12 +43,13 @@ class RendererBridge : public CefV8Handler {
   bool Execute(const CefString&, CefRefPtr<CefV8Value>, const CefV8ValueList&, CefRefPtr<CefV8Value>&, CefString&) override;
   IMPLEMENT_REFCOUNTING(RendererBridge);
  private:
-  void send();
+  void send(int sequence);
   CefRefPtr<CefFrame> frame_;
   CefRefPtr<CefV8Context> context_;
-  CefRefPtr<CefV8Value> callback_;
-  std::string url_, nonce_, token_, route_, body_;
+  struct Pending { CefRefPtr<CefV8Value> callback; std::string route, body; };
+  std::map<int, Pending> pending_;
+  std::string url_, nonce_, token_, epoch_;
   int sequence_ = 0;
-  bool released_ = false, retired_ = false, pending_ = false;
+  bool released_ = false, retired_ = false;
 };
 }  // namespace meshpage

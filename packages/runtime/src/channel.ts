@@ -37,6 +37,7 @@ import {
 } from './protocol.ts';
 import { MSG_HAND_PROFILE, MSG_ACK_HAND_PROFILE, decodeProfileControl, encodeProfileControl, type HandProfileAck } from './hand-profile-control.ts';
 import type { HostInfo } from './host.ts';
+import { NativeChannel } from './native-channel.ts';
 
 /** The subset of WebSocket the channel uses (lets tests pass a fake). */
 export interface SocketLike {
@@ -109,7 +110,9 @@ export class HostChannel {
 
   constructor(host: HostInfo, options: ChannelOptions = {}) {
     this.host = host;
-    this.createSocket = options.createSocket ?? ((url) => new WebSocket(url) as unknown as SocketLike);
+    this.createSocket = options.createSocket ?? (host.channelRequest && host.meshActive
+      ? () => new NativeChannel(host)
+      : (url) => new WebSocket(url) as unknown as SocketLike);
     this.pageNow = options.pageNow ?? (() => performance.now());
     this.setTimer = options.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = options.clearTimeout ?? ((h) => clearTimeout(h as number));

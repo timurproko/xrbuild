@@ -49,6 +49,10 @@ class HostRenderer : public CefRenderProcessHandler {
 class HostApp : public CefApp, public CefBrowserProcessHandler {
  public:
   explicit HostApp(bool gpu) : gpu_(gpu), renderer_(new HostRenderer) {}
+  bool publishedContent = false;
+  void OnBeforeChildProcessLaunch(CefRefPtr<CefCommandLine> command) override {
+    if (publishedContent) command->AppendSwitch("app-published-content");
+  }
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return renderer_; }
   void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> cl) override {
@@ -68,10 +72,11 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
     // The app origin (https://app.local) counts as "public" to Chromium, so its WebSocket to
     // the host channel on 127.0.0.1 would need a Local Network Access permission that an
     // embedded browser can never grant: the connection is opened and dropped silently.
-    cl->AppendSwitchWithValue("disable-features",
-                              "LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,"
-                              "PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,"
-                              "BlockInsecurePrivateNetworkRequests");
+    if (!publishedContent && !cl->HasSwitch("app-published-content"))
+      cl->AppendSwitchWithValue("disable-features",
+                                "LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,"
+                                "PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,"
+                                "BlockInsecurePrivateNetworkRequests");
     cl->AppendSwitch("disable-pinch");
     // A station agent may run elevated, so the app inherits an admin token. Chromium then tries
     // to "de-elevate" by relaunching itself through Explorer - which the kiosk station has
@@ -171,6 +176,11 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (type == PET_VIEW && onSoftwareFrame) onSoftwareFrame(buffer, width, height);
   }
 
+  bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
+                     CefLifeSpanHandler::WindowOpenDisposition, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
+                     CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
+    return meshPage != nullptr;  // A published package admits only its owning browser.
+  }
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
     browser_ = b;
     if (meshPage) meshPage->bind(b);

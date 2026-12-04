@@ -67,6 +67,7 @@ class Admission {
                int64_t sequence, const std::string& route, const std::string& epoch) {
     if (!accepts(browser, frame, url, nonce, token) || sequence < 0 || sequence <= sequence_ || sequence > 9007199254740991LL
       || epoch.empty() || epoch.size() > 80 || epoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos) return false;
+    if (route == "/channel") { sequence_ = sequence; return true; }
     if (route == "/connect") { if (!epoch_.empty()) return false; }
     else if (route != "/frame" || epoch != epoch_) return false;
     epoch_ = epoch; sequence_ = sequence; return true;

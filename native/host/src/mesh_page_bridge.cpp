@@ -5,6 +5,8 @@
 #include <thread>
 #include "include/cef_task.h"
 #include "mesh_page_bridge.h"
+#include "mesh_control.h"
+#include "host_channel.h"
 
 namespace meshpage {
 std::string randomCredential() {
@@ -22,6 +24,12 @@ class Task : public CefTask {
  private: std::function<void()> fn_;
 };
 std::string frameId(CefRefPtr<CefFrame> frame) { return frame ? frame->GetIdentifier().ToString() : ""; }
+void respond(CefRefPtr<CefFrame> frame, const std::string& nonce, int sequence, const Reply& result) {
+  auto response = CefProcessMessage::Create("app-mesh-response"); auto v = response->GetArgumentList();
+  v->SetString(0, nonce); v->SetInt(1, sequence); v->SetInt(2, result.status); v->SetString(3, result.state); v->SetString(4, result.statusText);
+  if (!result.body.empty()) v->SetBinary(5, CefBinaryValue::Create(result.body.data(), result.body.size()));
+  frame->SendProcessMessage(PID_RENDERER, response);
+}
 bool owner(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
   return browser && frame && frame->IsMain() && browser->GetMainFrame() && frameId(frame) == frameId(browser->GetMainFrame());
 }
@@ -30,6 +38,7 @@ struct BrowserBridge::Impl : std::enable_shared_from_this<Impl> {
   Admission admission;
   Exchange exchange;
   std::function<void()> drain;
+  std::function<Reply(const nlohmann::json&, Current)> channel;
   Current current = std::make_shared<std::atomic<bool>>(false);
   std::mutex mutex;
   std::condition_variable cv;
@@ -59,7 +68,8 @@ struct BrowserBridge::Impl : std::enable_shared_from_this<Impl> {
     std::lock_guard lock(mutex); work = {}; busy = false; draining = true; cv.notify_all();
   }
 };
-BrowserBridge::BrowserBridge(Policy policy, Exchange fn, std::function<void()> drain) : p(std::make_shared<Impl>(std::move(policy), std::move(fn), std::move(drain))) {
+BrowserBridge::BrowserBridge(Policy policy, Exchange fn, std::function<void()> drain, std::function<Reply(const nlohmann::json&, Current)> channel) : p(std::make_shared<Impl>(std::move(policy), std::move(fn), std::move(drain))) {
+  p->channel = std::move(channel);
   p->worker = std::thread([state = p] { state->loop(); });
 }
 BrowserBridge::~BrowserBridge() {
@@ -96,13 +106,19 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
   }
   if (args->GetSize() != 6 || args->GetType(3) != VTYPE_INT || args->GetType(4) != VTYPE_STRING || args->GetType(5) != VTYPE_STRING) return true;
   const int sequence = args->GetInt(3); const auto route = args->GetString(4).ToString(), body = args->GetString(5).ToString();
-  if (body.size() > 16384) return true;
-  const auto request = nlohmann::json::parse(body, nullptr, false);
+  if (body.size() > (route == "/channel" ? 32768 : 16384)) return true;
+  const auto request = parseMeshControl(body, route == "/channel" ? 32768 : 16384);
   if (!request.is_object() || !request.contains("epoch") || !request["epoch"].is_string()) return true;
   const auto epoch = request["epoch"].get<std::string>();
   // Refusals do not mutate consumer leases or replace a legitimate request.
-  { std::lock_guard lock(p->mutex); if (p->busy) return true; }
+  { std::lock_guard lock(p->mutex); if (route != "/channel" && p->busy) return true; }
   if (!p->admission.request(browser->GetIdentifier(), frameId(frame), url, nonce, token, sequence, route, epoch)) return true;
+  if (route == "/channel") {
+    Reply result;
+    try { if (p->channel) result = p->channel(request, p->current); } catch (...) {}
+    if (result.body.size() <= channel::kPageBatchBytes) respond(frame, nonce, sequence, result);
+    return true;
+  }
   const auto generation = p->admission.generation(); auto active = p->current; auto state = p;
   std::lock_guard lock(p->mutex); p->busy = true;
   p->work = [state, browser, frame, url, nonce, token, sequence, generation, route, request, active] {
@@ -112,10 +128,7 @@ bool BrowserBridge::message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> f
     CefPostTask(TID_UI, new Task([state, browser, frame, url, nonce, token, sequence, generation, result = std::move(result), active] {
       if (!*active || generation != state->admission.generation() || !owner(browser, frame)
         || !state->admission.accepts(browser->GetIdentifier(), frameId(frame), frame->GetURL().ToString(), nonce, token)) return;
-      auto response = CefProcessMessage::Create("app-mesh-response"); auto v = response->GetArgumentList();
-      v->SetString(0, nonce); v->SetInt(1, sequence); v->SetInt(2, result.status); v->SetString(3, result.state); v->SetString(4, result.statusText);
-      if (!result.body.empty()) v->SetBinary(5, CefBinaryValue::Create(result.body.data(), result.body.size()));
-      frame->SendProcessMessage(PID_RENDERER, response);
+      respond(frame, nonce, sequence, result);
     }));
   };
   p->cv.notify_all(); return true;
@@ -129,25 +142,34 @@ void RendererBridge::registerPage() {
 void RendererBridge::release() {
   if (released_) return;
   auto m = CefProcessMessage::Create("app-mesh-release"); auto v = m->GetArgumentList(); v->SetString(0, url_); v->SetString(1, nonce_); v->SetString(2, token_); frame_->SendProcessMessage(PID_BROWSER, m);
-  released_ = true; token_.clear(); callback_ = nullptr; context_ = nullptr; frame_ = nullptr;
+  released_ = true; token_.clear(); pending_.clear(); context_ = nullptr; frame_ = nullptr;
 }
 bool RendererBridge::Execute(const CefString& name, CefRefPtr<CefV8Value>, const CefV8ValueList& args, CefRefPtr<CefV8Value>& result, CefString& exception) {
   const auto current = CefV8Context::GetCurrentContext(), entered = CefV8Context::GetEnteredContext();
   const bool active = !released_ && !retired_ && context_ && current && entered && current->IsSame(context_) && entered->IsSame(context_) && frame_->GetURL().ToString() == url_;
   if (name == "meshActive") { result = CefV8Value::CreateBool(active); return true; }
-  if (!active || pending_ || sequence_ >= INT_MAX - 1
+  if (!active || pending_.size() >= 2 || sequence_ >= INT_MAX - 1
     || args.size() != 3 || !args[0]->IsString() || !args[1]->IsString() || !args[2]->IsFunction()) {
     exception = "Mesh page request refused"; return true;
   }
   const auto route = args[0]->GetStringValue().ToString(), body = args[1]->GetStringValue().ToString();
-  if ((route != "/connect" && route != "/frame") || body.size() > 16384) { exception = "Mesh page request refused"; return true; }
-  route_ = route; body_ = body; callback_ = args[2]; pending_ = true; ++sequence_; send();
+  const bool channel = name == "channelRequest";
+  if ((channel ? route != "/channel" : route != "/connect" && route != "/frame") || body.size() > (channel ? 32768 : 16384)
+    || std::any_of(pending_.begin(), pending_.end(), [channel](const auto& entry) { return (entry.second.route == "/channel") == channel; })) { exception = "Mesh page request refused"; return true; }
+  const auto request = parseMeshControl(body, channel ? 32768 : 16384);
+  if (!request.is_object() || !request.contains("epoch") || !request["epoch"].is_string()) { exception = "Mesh page request refused"; return true; }
+  const auto epoch = request["epoch"].get<std::string>();
+  if (epoch.empty() || epoch.size() > 80 || epoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos
+    || !channel && (route == "/connect" ? !epoch_.empty() : epoch != epoch_)) { exception = "Mesh page request refused"; return true; }
+  if (!channel && route == "/connect") epoch_ = epoch;
+  const int sequence = ++sequence_; pending_[sequence] = {args[2], route, body}; send(sequence);
   result = CefV8Value::CreateUndefined(); return true;
 }
-void RendererBridge::send() {
-  if (released_ || retired_ || token_.empty() || !pending_) return;
+void RendererBridge::send(int sequence) {
+  if (released_ || retired_ || token_.empty() || !pending_.count(sequence)) return;
+  const auto& pending = pending_.at(sequence);
   auto m = CefProcessMessage::Create("app-mesh-request"); auto v = m->GetArgumentList();
-  v->SetString(0, url_); v->SetString(1, nonce_); v->SetString(2, token_); v->SetInt(3, sequence_); v->SetString(4, route_); v->SetString(5, body_);
+  v->SetString(0, url_); v->SetString(1, nonce_); v->SetString(2, token_); v->SetInt(3, sequence); v->SetString(4, pending.route); v->SetString(5, pending.body);
   frame_->SendProcessMessage(PID_BROWSER, m);
 }
 bool RendererBridge::message(CefRefPtr<CefProcessMessage> message) {
@@ -155,25 +177,27 @@ bool RendererBridge::message(CefRefPtr<CefProcessMessage> message) {
   if (name != "app-mesh-grant" && name != "app-mesh-response" && name != "app-mesh-revoke") return false;
   auto v = message->GetArgumentList();
   if (released_ || !context_ || !context_->IsValid() || v->GetType(0) != VTYPE_STRING || v->GetString(0).ToString() != nonce_) return true;
-  if (name == "app-mesh-revoke") { retired_ = true; token_.clear(); callback_ = nullptr; pending_ = false; return true; }
+  if (name == "app-mesh-revoke") { retired_ = true; token_.clear(); pending_.clear(); return true; }
   if (retired_ || frame_->GetURL().ToString() != url_) return true;
   if (name == "app-mesh-grant") {
-    if (token_.empty() && v->GetSize() == 2 && v->GetType(1) == VTYPE_STRING && hexId(v->GetString(1).ToString())) { token_ = v->GetString(1).ToString(); send(); }
+    if (token_.empty() && v->GetSize() == 2 && v->GetType(1) == VTYPE_STRING && hexId(v->GetString(1).ToString())) { token_ = v->GetString(1).ToString(); for (const auto& [sequence, entry] : pending_) send(sequence); }
     return true;
   }
-  if (!pending_ || !callback_ || v->GetSize() < 5 || v->GetInt(1) != sequence_) return true;
+  if (v->GetSize() < 5 || !pending_.count(v->GetInt(1))) return true;
+  const int sequence = v->GetInt(1);
   if (!context_->Enter()) return true;
   auto response = CefV8Value::CreateObject(nullptr, nullptr);
   response->SetValue("status", CefV8Value::CreateInt(v->GetInt(2)), V8_PROPERTY_ATTRIBUTE_NONE);
   response->SetValue("state", CefV8Value::CreateString(v->GetString(3)), V8_PROPERTY_ATTRIBUTE_NONE);
   response->SetValue("statusText", CefV8Value::CreateString(v->GetString(4)), V8_PROPERTY_ATTRIBUTE_NONE);
   if (v->GetSize() > 5 && v->GetType(5) == VTYPE_BINARY) {
-    auto binary = v->GetBinary(5); if (binary->GetSize() <= 2 * 1024 * 1024) {
+    auto binary = v->GetBinary(5); const auto maximum = pending_.at(sequence).route == "/channel" ? channel::kPageBatchBytes : size_t(2 * 1024 * 1024);
+    if (binary->GetSize() <= maximum) {
       std::vector<char> bytes(binary->GetSize()); binary->GetData(bytes.data(), bytes.size(), 0);
       response->SetValue("body", CefV8Value::CreateArrayBufferWithCopy(bytes.data(), bytes.size()), V8_PROPERTY_ATTRIBUTE_NONE);
     }
   }
-  auto callback = callback_; callback_ = nullptr; pending_ = false;
+  auto callback = pending_.at(sequence).callback; pending_.erase(sequence);
   callback->ExecuteFunction(nullptr, {response}); context_->Exit(); return true;
 }
 }  // namespace meshpage

@@ -54,6 +54,7 @@ enum MessageType : uint8_t {
                         // own "declare" / "data" (app.* and core.* topics); handled by the Server itself
 };
 constexpr uint8_t kVersion = 2;
+constexpr size_t kPageBatchBytes = 16 * 1024 * 1024;  // independent of the 2 MiB mesh-packet cap
 constexpr int kDebugStreams = 8;
 
 double hostTimeMs();  // QPC in milliseconds; identical in every process on this machine
@@ -141,6 +142,12 @@ class Server {
   uint8_t sessionFrameType = 21;
   std::function<void()> onDisconnect;
 
+  // Native page adapter. Handles never enter JS and remain document-owned.
+  struct Client;
+  std::shared_ptr<Client> openPage();
+  void closePage(const std::shared_ptr<Client>& client);
+  std::vector<std::vector<uint8_t>> pageExchange(const std::shared_ptr<Client>& client, const std::vector<std::vector<uint8_t>>& incoming);
+
   ~Server();
   // Binds 127.0.0.1 on a free port and starts accepting. Returns false on failure.
   bool start();
@@ -162,7 +169,6 @@ class Server {
   std::function<void(const std::vector<std::string>& topics)> onDebugWatch;
 
  private:
-  struct Client;
   void acceptLoop();
   void serve(std::shared_ptr<Client> c);
   std::vector<uint8_t> frame(MessageType type, const void* payload, size_t size);

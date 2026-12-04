@@ -950,6 +950,8 @@ static void testSystemRecord() {
   EXPECT(machine::formatGigabytes(1536ull << 20) == "1.5 GB");
 }
 
+#include "page_channel_tests.h"
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
     testArgs();
@@ -960,6 +962,7 @@ int main(int argc, char** argv) {
   testDebugRetentionAndWatch();
   testDebugCoreTopics();
   testDebugChannelLoopback();
+  pageChannelTests();
   testMachineTopic();
   testGpuCounters();
   testSystemRecord();

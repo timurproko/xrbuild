@@ -36,6 +36,7 @@
 #include "hand_recording.h"
 #include "packaged_mesh.h"
 #include "mesh_page_bridge.h"
+#include "host_page_channel.h"
 #include "include/cef_parser.h"
 #include "../../provider-session/acquisition.h"
 #include "host_channel.h"
@@ -375,6 +376,7 @@ int main() {
     CefString(&cs.log_file) = dataDir + L"\\logs\\cef.log";
     CefString(&cs.locale) = "en-US";
     cs.log_severity = LOGSEVERITY_WARNING;  // Chromium's own reasons end up in logs\cef.log
+    cefApp->publishedContent = fileCfg.contains("handMeshAdmission") && bool(meshpage::Policy::read(fileCfg["handMeshAdmission"], url));
     if (!CefInitialize(cefArgs, cs, cefApp, nullptr)) {
       // CefGetExitCode says why (cef_resultcode_t): 21 profile in use, 24 another process owns
       // the cache, 7 missing data files, 31 invalid sandbox state, ...
@@ -568,7 +570,22 @@ int main() {
       const auto policy = meshpage::Policy::read(fileCfg["handMeshAdmission"], url);
       CefURLParts parsed;
       if (policy && CefParseURL(url, parsed) && CefString(&parsed.spec).ToString() == policy.url) {
-        client->meshPage = std::make_shared<meshpage::BrowserBridge>(policy, meshpage::BrowserBridge::Exchange{}, std::function<void()>{});
+        auto pageMesh = std::make_shared<std::unique_ptr<PackagedMesh>>();
+        auto pageChannel = std::make_shared<HostPageChannel>(chan);
+        const auto selection = fileCfg["handMesh"];
+        client->meshPage = std::make_shared<meshpage::BrowserBridge>(policy,
+          [pageMesh, selection, dir](const std::string& route, const nlohmann::json& request, auto current) {
+            if (!*current) return meshpage::Reply{};
+            if (!*pageMesh) {
+              *pageMesh = std::make_unique<PackagedMesh>();
+              if (!(*pageMesh)->startBridge(dir, selection, [current] { return current->load(); })) return meshpage::Reply{};
+            }
+            const auto response = (*pageMesh)->exchange(route, request);
+            return meshpage::Reply{response.status, response.state, response.statusText, response.body};
+          }, [pageMesh, pageChannel] {
+            pageChannel->drainRetired();
+            if (*pageMesh && (*pageMesh)->stop()) pageMesh->reset();
+          }, [pageChannel](const nlohmann::json& request, auto current) { return pageChannel->exchange(request, current); });
         info->SetString("meshPublishedUrl", policy.url);
       }
     }

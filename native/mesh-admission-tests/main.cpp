@@ -1,11 +1,15 @@
 #include <iostream>
 #include <stdexcept>
 #include "mesh_admission.h"
+#include "mesh_control.h"
 using nlohmann::json;
 using namespace meshpage;
 static void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int main() {
   try {
+    check(parseMeshControl("{\"string\":\"[{}]\"}").is_object(), "quoted delimiters are not depth");
+    check(!parseMeshControl(std::string(1000, '[') + "0" + std::string(1000, ']')).is_array(), "nested control is bounded before parsing");
+    check(!parseMeshControl(std::string(16385, ' ')).is_object(), "control byte bound");
     const std::string url = "https://example.test/apps/surface/?v=1#main", nonce(64, 'a'), token(64, 'b');
     const json record{{"version", 1}, {"mode", "published"}, {"appId", std::string(64, 'c')}, {"url", url}, {"origin", "https://example.test"}, {"route", "/apps/surface/?v=1#main"}};
     auto policy = Policy::read(record, url); check(bool(policy), "valid policy");

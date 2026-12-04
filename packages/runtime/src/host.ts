@@ -11,6 +11,8 @@ export interface DisplayInfo {
   pixelsH: number;
 }
 
+export interface NativeMeshReply { status: number; state: string; statusText: string; body?: ArrayBuffer }
+
 export interface HostInfo {
   version: number;
   /** Current native presentation mode; absent on older hosts. */
@@ -22,6 +24,11 @@ export interface HostInfo {
   handProfileJson?: string;
   /** Optional authenticated desktop-run mesh endpoint; absent from portable output. */
   handMeshRuntimeJson?: string;
+  /** Document-authenticated native mesh transport; no URL or JS-visible credential. */
+  meshRequest?(route: '/connect' | '/frame', body: string, reply: (value: NativeMeshReply) => void): void;
+  meshActive?(): boolean;
+  /** Same admitted document's bounded host-channel wire batches. */
+  channelRequest?(route: '/channel', body: string, reply: (value: NativeMeshReply) => void): void;
   /** Frozen debug configuration; absent for None and browser-only launches. */
   debugJson?: string;
   /** Page-scoped native shell bridge; the host rejects non-fullscreen close requests. */

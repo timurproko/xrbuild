@@ -108,7 +108,7 @@ target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-admission-tests PRIVATE JSON_DIAGNOSTICS=1)
 target_include_directories(mesh-admission-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 
-add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp)
+add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp src/packaged_mesh.cpp)
 SET_EXECUTABLE_TARGET_PROPERTIES(mesh-page-tests)
 target_compile_features(mesh-page-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-page-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN JSON_DIAGNOSTICS=1)

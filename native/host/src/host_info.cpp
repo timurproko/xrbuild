@@ -78,16 +78,22 @@ CefRefPtr<CefV8Value> toV8(CefRefPtr<CefDictionaryValue> dict) {
 
 void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
   if (!info_ || !frame->IsMain()) return;
+  if (info_->HasKey("meshPublishedUrl") && info_->GetString("meshPublishedUrl") != frame->GetURL()) return;
   auto pageInfo = info_->Copy(false);
   if (pageInfo->HasKey("meshOwnerUrl") && pageInfo->GetString("meshOwnerUrl") != frame->GetURL()) pageInfo->Remove("handMeshRuntimeJson");
   pageInfo->Remove("meshOwnerUrl");
   const bool publishedMesh = pageInfo->HasKey("meshPublishedUrl") && pageInfo->GetString("meshPublishedUrl") == frame->GetURL();
+  if (pageInfo->HasKey("meshPublishedUrl")) pageInfo->Remove("channel");
   pageInfo->Remove("meshPublishedUrl");
   CefRefPtr<CefV8Value> host = toV8(pageInfo);
   if (publishedMesh) {
     mesh_ = new meshpage::RendererBridge(frame, context);
     host->SetValue("meshRequest", CefV8Value::CreateFunction("meshRequest", mesh_), kFrozen);
     host->SetValue("meshActive", CefV8Value::CreateFunction("meshActive", mesh_), kFrozen);
+    host->SetValue("channelRequest", CefV8Value::CreateFunction("channelRequest", mesh_), kFrozen);
+    auto channel = CefV8Value::CreateObject(nullptr, nullptr);
+    channel->SetValue("url", CefV8Value::CreateString(""), kFrozen);
+    host->SetValue("channel", channel, kFrozen);
     mesh_->registerPage();
   }
   host->SetValue("hostNow", CefV8Value::CreateFunction("hostNow", new HostNowHandler), kFrozen);
