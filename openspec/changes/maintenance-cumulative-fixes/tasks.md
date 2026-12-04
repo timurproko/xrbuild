@@ -18,3 +18,8 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 3.1 Remove the setup-continuation hint from the startup page markup and script, keeping the failure guidance.
 - [x] 3.2 Extend the bootstrap browser test to assert the hint is absent while startup is running.
+
+## 4. A platform choice stays selected while its save is pending
+
+- [x] 4.1 Overlay the pending (or newest queued) platform choice on reloaded project data until the save completes or fails.
+- [x] 4.2 Add a browser test holding the manifest write across reloads, a newer click and a refused save.

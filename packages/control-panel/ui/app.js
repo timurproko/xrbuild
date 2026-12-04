@@ -69,6 +69,7 @@ const state = {
   dashboardScroll: 0,
   fieldErrors: {},
   savingPlatform: null,
+  savingPlatformChoice: null,
   queuedPlatform: null,
 };
 
@@ -387,6 +388,7 @@ async function loadProjects() {
   const retainPublicationEdit = (project) => {
     const pending = state.savingPublication.get(project.id) ?? state.publicationJobViews.get(project.id);
     if (project.manifest) project = { ...project, manifest: settingsWriter.overlay(project.id, project.manifest) };
+    project = retainPlatformPreview(project);
     if (!pending || !project.manifest) return project;
     const publisher = pending.publication.publisher;
     const status = pending.status ?? project.publicationDestinations?.[publisher]?.status ?? project.publication?.status ?? null;
@@ -2612,6 +2614,22 @@ function platformChoiceManifest(p, previous, choice) {
   return { next, target, packaging };
 }
 
+/** The platform a project is still saving (the newest click wins), or null. */
+const pendingPlatformChoice = (id) => state.savingPlatform !== id ? null
+  : state.queuedPlatform?.projectId === id ? state.queuedPlatform.choice : state.savingPlatformChoice;
+
+/**
+ * A project list read while a platform save is in flight still holds the old platform. Keep showing the chosen one,
+ * as the click's own preview does, so a background reload cannot flip the selector back until the save lands.
+ */
+function retainPlatformPreview(project) {
+  const choice = pendingPlatformChoice(project.id);
+  if (!choice || !project.manifest || platformChoiceOf(project.manifest) === choice) return project;
+  const { next, target, packaging } = platformChoiceManifest(project, project.manifest, choice);
+  return { ...project, manifest: next, packaging,
+    publication: target === 'webxr' && !next.platform ? project.publicationStandalone ?? project.publication : project.publication };
+}
+
 function previewPlatformChoice(p, choice) {
   const { next, target, packaging } = platformChoiceManifest(p, p.manifest, choice);
   state.dirty = false;
@@ -2657,6 +2675,7 @@ async function savePlatformChoice(p, choice) {
   const previousPackaging = p.packaging;
   const previousPublication = p.publication;
   state.savingPlatform = p.id;
+  state.savingPlatformChoice = choice;
   state.queuedPlatform = null;
   previewPlatformChoice(p, choice);
   try {

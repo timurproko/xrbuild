@@ -13,6 +13,17 @@ Update SHALL find untracked or ignored local paths that collide with incoming so
 - **WHEN** an untracked local file sits at a parent path of an incoming source file
 - **THEN** Update refuses that repository naming the local file and leaves the index and worktree unchanged
 
+### Requirement: A pending platform choice survives project reloads
+A platform chosen on an app SHALL stay selected from the click until its save completes, including when the project list reloads meanwhile; a newer choice made during the save SHALL be the one shown and saved. A failed save SHALL return the selector to the saved platform.
+
+#### Scenario: Reload during the save
+- **WHEN** the project list reloads while a chosen platform is still being saved
+- **THEN** the selector keeps showing the chosen platform and does not return to the previous one
+
+#### Scenario: Save refused
+- **WHEN** the platform save fails
+- **THEN** the selector shows the platform the server still holds, also after a later reload
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

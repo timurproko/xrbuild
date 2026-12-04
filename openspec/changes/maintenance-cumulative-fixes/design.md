@@ -44,3 +44,14 @@ The footer hint is hidden unless startup failed, where it still says to fix the 
 continuation sentence is removed from markup and script, so it cannot flash before the first state arrives. Closing
 the tab still does not cancel setup; that stays documented in `docs/shortcut-startup.md`. The existing port-switch
 requirement already forbade the hint during a confirmed switch and is widened to every running state.
+
+## Pending platform choice
+
+A platform click previews at once and then saves the whole manifest, which can take seconds for an embedded app's first
+save. Project list reloads are triggered by server events (project, publication status, changed files) and replace
+every project with the server's copy; settings writes are overlaid on that copy, but a pending platform save was not,
+so the selector returned to the old platform until the save landed.
+
+`loadProjects` now applies the pending choice to the incoming project the same way the click's preview does
+(`retainPlatformPreview`), using the newest queued choice when the user clicked again. The overlay exists only while
+`state.savingPlatform` names the project, so a failed or refused save still returns to what the server holds.
