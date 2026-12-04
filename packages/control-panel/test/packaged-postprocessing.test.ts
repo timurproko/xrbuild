@@ -6,6 +6,7 @@ import { REPO } from '../src/env.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import { publishedMeshAdmission } from '../src/published-mesh-admission.ts';
+import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { resolveMeshPackage, type MeshPackageInput } from '../src/hand-mesh-package.ts';
@@ -116,6 +117,7 @@ test('online admission freezes publication identity and refuses missing or incon
   const staged = await stageResolvedInputs(closure, path.join(f.root, 'snapshot'));
   assert.deepEqual(staged.config!.handMeshAdmission, publishedMeshAdmission(launchUrl, { publisher: 'web', id: 'surface' }));
   assert.equal(staged.launchUrl, launchUrl);
+  assert.deepEqual(staged.config!.handProfile, handProfile(), 'An omitted online caller profile freezes core defaults, not later publication metadata');
   await assert.rejects(prepareDelivery({ ...input, publication: undefined }, path.join(f.root, 'missing-identity')), /publication identity/);
   await assert.rejects(prepareDelivery({ ...input, config: { ...input.config, url: launchUrl } }, path.join(f.root, 'inconsistent')), /disagrees/);
 });

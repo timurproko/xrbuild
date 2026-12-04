@@ -38,6 +38,8 @@
 #include "mesh_page_bridge.h"
 #include "host_page_channel.h"
 #include "include/cef_parser.h"
+#include "prerequisite_lifecycle.h"
+#include "mesh_prerequisite_gate.h"
 #include "../../provider-session/acquisition.h"
 #include "host_channel.h"
 #include "host_config.h"
@@ -160,6 +162,8 @@ int main() {
   channel::Server chan;
   HandRecorder recorder;
   PackagedMesh packagedMesh;
+  std::shared_ptr<prerequisite::Lifecycle> prerequisiteLifecycle;
+  prerequisite::Dialog prerequisiteDialog;
   std::atomic<int> handState{-1};  // XRB_INPUT_* of the input provider, -1 = no status yet
   std::atomic<int> handCount{0};
   std::atomic<float> handsHz{0};
@@ -559,11 +563,32 @@ int main() {
       chan.publish(static_cast<channel::MessageType>(handprofile::kProfile), text.data(), text.size());
     } else if (fileCfg.contains("handProfile")) info->SetString("handProfileJson", fileCfg["handProfile"].dump());
     }
-    // Panel endpoints keep their existing owner. Only a local packaged Hand app may start a frozen layer.
-    if (!fileCfg.contains("handMeshRuntime") && fileCfg.contains("handMesh") && url.rfind(std::string(kAppOrigin) + "/", 0) == 0 && !sel.inputs.empty() && !iconRender) {
-      const auto descriptor = packagedMesh.start(dir, fileCfg["handMesh"]);
-      if (!descriptor.is_null()) fileCfg["handMeshRuntime"] = descriptor;
-      else LOGI("[mesh] %s", packagedMesh.status().c_str());
+    // Panel endpoints keep their existing owner. Provisioning is content-mode
+    // independent; only the existing local app origin may receive a mesh gateway.
+    if (!fileCfg.contains("handMeshRuntime") && fileCfg.contains("handMesh") && !sel.inputs.empty() && !iconRender) {
+      const auto makePrerequisite = [&](const std::wstring& meshRoot, const nlohmann::json& manifest) {
+        auto store = std::make_shared<prerequisite::Store>(meshRoot, manifest);
+        prerequisiteLifecycle = std::make_shared<prerequisite::Lifecycle>(manifest.at("prerequisite"),
+          [store](const std::atomic<bool>& cancel) { return store->check(cancel); },
+          [store](const prerequisite::Bytes& input, const std::atomic<bool>& cancel, const std::function<void(const nlohmann::json&)>& progress) { return store->install(input, cancel, progress); });
+        prerequisiteLifecycle->start();
+        return prerequisiteLifecycle;
+      };
+      if (url.rfind(std::string(kAppOrigin) + "/", 0) == 0) {
+        const auto descriptor = packagedMesh.start(dir, fileCfg["handMesh"], makePrerequisite);
+        if (!descriptor.is_null()) fileCfg["handMeshRuntime"] = descriptor;
+        else LOGI("[mesh] %s", packagedMesh.status().c_str());
+      } else {
+        // No published-page installer/mesh authority is granted here. The same
+        // host-owned prerequisite can still be checked/provisioned in its own view.
+        try {
+          const auto& selection = fileCfg.at("handMesh");
+          if (selection.at("version") != 1 || selection.at("manifest") != "hand-mesh/mesh.json") throw prerequisite::Error("format");
+          const auto bytes = prerequisite::readFile(std::filesystem::path(dir) / L"hand-mesh/mesh.json", 8 * 1024 * 1024);
+          const auto manifest = nlohmann::json::parse(bytes);
+          if (manifest.contains("prerequisite")) makePrerequisite((std::filesystem::path(dir) / L"hand-mesh").wstring(), manifest);
+        } catch (...) { LOGI("[prerequisite] Optional setup metadata unavailable"); }
+      }
     }
     // Published mesh authority is document-scoped, never an Origin-wide endpoint.
     if (!fileCfg.contains("handMeshRuntime") && fileCfg.contains("handMesh") && fileCfg.contains("handMeshAdmission") && !sel.inputs.empty() && !iconRender) {
@@ -573,12 +598,17 @@ int main() {
         auto pageMesh = std::make_shared<std::unique_ptr<PackagedMesh>>();
         auto pageChannel = std::make_shared<HostPageChannel>(chan);
         const auto selection = fileCfg["handMesh"];
+        const auto prerequisiteOwner = prerequisiteLifecycle;
         client->meshPage = std::make_shared<meshpage::BrowserBridge>(policy,
-          [pageMesh, selection, dir](const std::string& route, const nlohmann::json& request, auto current) {
+          [pageMesh, selection, dir, prerequisiteOwner](const std::string& route, const nlohmann::json& request, auto current) {
             if (!*current) return meshpage::Reply{};
             if (!*pageMesh) {
               *pageMesh = std::make_unique<PackagedMesh>();
-              if (!(*pageMesh)->startBridge(dir, selection, [current] { return current->load(); })) return meshpage::Reply{};
+              const auto factory = [prerequisiteOwner, current](const std::wstring&, const nlohmann::json& manifest) -> std::shared_ptr<prerequisite::Gate> {
+                if (!prerequisiteOwner || manifest.at("prerequisite") != prerequisiteOwner->metadata()) return {};
+                return std::make_shared<MeshPrerequisiteGate>(prerequisiteOwner, current);
+              };
+              if (!(*pageMesh)->startBridge(dir, selection, [current] { return current->load(); }, factory)) return meshpage::Reply{};
             }
             const auto response = (*pageMesh)->exchange(route, request);
             return meshpage::Reply{response.status, response.state, response.statusText, response.body};
@@ -724,6 +754,14 @@ int main() {
       }
       presenter.pumpMessages();
       CefDoMessageLoopWork();
+      prerequisiteDialog.pump();
+      if (prerequisiteLifecycle && prerequisiteLifecycle->takePrompt()) {
+        const auto lifecycle = prerequisiteLifecycle;
+        const auto theme = fileCfg.contains("theme") && fileCfg.at("theme").is_string() ? fileCfg.at("theme").get<std::string>() : "system";
+        if (!prerequisiteDialog.open(presenter.hwnd(), dir, lifecycle->metadata(), theme,
+            [lifecycle](prerequisite::Bytes input, auto progress, auto done) { lifecycle->install(std::move(input), std::move(progress), std::move(done)); },
+            [lifecycle] { lifecycle->cancel(); }, [lifecycle] { lifecycle->hide(); })) lifecycle->hide();
+      }
       if (client->closed()) break;
       if (iconRender) {
         // A few frames after iconReady() the icon frame is surely in the page texture.
@@ -840,6 +878,8 @@ int main() {
     recorder.close();
     machineTopic.stop();
     chan.stop();
+    prerequisiteDialog.close();
+    if (prerequisiteLifecycle) prerequisiteLifecycle->stop();
     client->close();
     for (int i = 0; i < 300 && !client->closed(); i++) {
       CefDoMessageLoopWork();
@@ -853,6 +893,8 @@ int main() {
     cefApp = nullptr;
     CefShutdown();
   } catch (const std::exception& e) {
+    prerequisiteDialog.close();
+    if (prerequisiteLifecycle) prerequisiteLifecycle->stop();
     machineTopic.stop();
     LOGI("[host] ERROR %s", e.what());
     exitCode = 1;

@@ -1,6 +1,6 @@
 # Tasks
 
-These four groups match the draft PR's Implementation outcomes in order. All boxes remain open in this plan-only publication. Each group includes its own tests and documentation; the final group covers cross-path integration rather than deferring earlier security checks.
+These four groups match the draft PR's Implementation outcomes in order. The plan was explicitly approved before implementation; checked tasks are implemented with their tests. Each group includes its own tests and documentation; the final group covers cross-path integration rather than deferring earlier security checks.
 
 ## 1. Published Hand builds freeze exact app admission with the hand snapshot
 
@@ -24,13 +24,13 @@ These four groups match the draft PR's Implementation outcomes in order. All box
 
 ## 4. Existing package and app behavior remains compatible across content modes
 
-- [ ] 4.1 Add end-to-end integration coverage for actual online packaged mesh drawing, embedded local mesh, panel-managed descriptors, no-Hand, None/off, missing/tampered mesh, older SDK and network-unavailable content; assert neutral visible text, unchanged skeleton/interaction traces and no unintended provider/process starts, and update README's delivered boundary.
-- [ ] 4.2 Build the native host and packaged tests in fresh task-owned output, run native host/lifecycle and CEF admission/policy tests plus only directly affected local package/runtime tests, and record exact commands/results and unsatisfied evidence without weakening existing failures or claiming skipped lanes passed.
-- [ ] 4.3 Wire the new fixtures into the existing native CI lane and dispatch the existing full CI workflow on the pushed implementation head for complete control-panel/desktop-package suites and native coverage; retain all draft outcomes/ticks in order, record exact head/dispatch, stop every disposable app/server and report immediately without waiting for CI.
+- [x] 4.1 Add end-to-end integration coverage for actual online packaged mesh drawing, embedded local mesh, panel-managed descriptors, no-Hand, None/off, missing/tampered mesh, older SDK and network-unavailable content; assert neutral visible text, unchanged skeleton/interaction traces and no unintended provider/process starts, and update README's delivered boundary.
+- [x] 4.2 Build the native host and packaged tests in fresh task-owned output, run native host/lifecycle and CEF admission/policy tests plus only directly affected local package/runtime tests, and record exact commands/results and unsatisfied evidence without weakening existing failures or claiming skipped lanes passed.
+- [x] 4.3 Wire the new fixtures into the existing native CI lane and dispatch the existing full CI workflow on the pushed implementation head for complete control-panel/desktop-package suites and native coverage; retain all draft outcomes/ticks in order, record exact head/dispatch, stop every disposable app/server and report immediately without waiting for CI.
 
 ## Workflow follow-up
 
-- Stop after publishing this draft plan; implement only after explicit plan approval and a request to apply it.
+- The draft plan was approved before implementation, which remains in the same pull request.
 - Keep the PR draft; never mark ready or merge it. Delivery automation owns finalization.
 - Local full-suite runs are excluded by the brief's later rules and shared delivery skill. Full package suites run through the explicit head-bound CI dispatch; fresh native host tests and targeted local tests remain required before implementation handoff.
 - Private runtime/device/install acceptance is separate; these generic fixtures prove admission, transport and unchanged core behavior, not real tracker accuracy or model distribution rights.

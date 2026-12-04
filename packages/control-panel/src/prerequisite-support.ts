@@ -6,7 +6,7 @@ import { PREREQUISITE_CAPABILITY, prerequisiteKeys } from './user-prerequisite.t
 import type { DeliveryTarget } from './packagers.ts';
 import { resourceHash } from './prerequisite-resources.ts';
 
-export const PREREQUISITE_UPDATE = 'Update the host and target for user-supplied prerequisite support; native first-run execution is not available in this foundation release';
+export const PREREQUISITE_UPDATE = 'Update the host and target for user-supplied prerequisite support; reviewed native artifacts and target enrollment are required';
 // No native consumer ships in this part. Only reviewed native artifact sets can be enrolled by a later implementation.
 const AUDITED_HOSTS: ReadonlySet<string> = new Set();
 export function prerequisiteHostMetadata(value: unknown, artifacts: Readonly<Record<string, string>>, resources: Readonly<Record<string, string>>) {

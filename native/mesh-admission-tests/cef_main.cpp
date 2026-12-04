@@ -105,6 +105,9 @@ int main(int argc, char** argv) {
     [pageChannel](const nlohmann::json& request, auto current) { return pageChannel->exchange(request, current); });
   auto info = CefDictionaryValue::Create(); info->SetInt("version", 1); info->SetString("meshPublishedUrl", policy.url);
   info->SetBool("stereo", false);
+  if (!packageRoot.empty()) {
+    nlohmann::json config; std::ifstream configFile(packageRoot / "xrb-app.json"); if (configFile) { configFile >> config; if (config.contains("handProfile")) info->SetString("handProfileJson", config["handProfile"].dump()); }
+  }
   auto display = CefDictionaryValue::Create(); display->SetDouble("widthM", .6); display->SetDouble("heightM", .34); display->SetDouble("tiltRad", 0); display->SetInt("pixelsW", 640); display->SetInt("pixelsH", 480); info->SetDictionary("display", display);
   auto eye = CefDictionaryValue::Create(); eye->SetInt("width", 640); eye->SetInt("height", 480); info->SetDictionary("eye", eye);
   CefWindowInfo window; window.SetAsWindowless(nullptr); CefBrowserSettings browserSettings; browserSettings.windowless_frame_rate = 60;

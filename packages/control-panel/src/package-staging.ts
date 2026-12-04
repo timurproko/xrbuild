@@ -63,11 +63,11 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   if (use.hand && options.handSelection && (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(options.handSelection.presetId) || !/^[a-f0-9]{64}$/.test(options.handSelection.revision))) throw new Error('Invalid portable hand preset identity or revision');
   if (use.correctionWarning) options.log(`warning: ${use.correctionWarning}`);
   const profile = options.handProfile ?? options.config?.handProfile ?? options.selection.handProfile;
-  const snapshot = profile ? handProfile(profile) : undefined;
+  const snapshot = profile ? handProfile(profile) : use.mesh && options.embed === false ? handProfile() : undefined;
   if (!hosted && (options.plugins.length || Object.keys(options.pluginDirs ?? {}).length || options.config || options.debug || options.mesh)) throw new Error('WebXR package inputs must not contain host runtime state');
   const debug = options.debug;
   const targetMachinePaths = await resolveTargetMachinePaths(options, staging);
-  const config = hosted ? portableHostConfig({ ...options, targetMachinePaths, config: options.config && { ...options.config, ...(debug ? { debug: portableDebugConfig(debug.config) } : {}) } }) : undefined;
+  const config = hosted ? portableHostConfig({ ...options, handProfile: snapshot, targetMachinePaths, config: options.config && { ...options.config, ...(debug ? { debug: portableDebugConfig(debug.config) } : {}) } }) : undefined;
   if (config && use.mesh && options.embed === false) {
     const admission = publishedMeshAdmission(options.launchUrl, options.publication);
     if (options.config?.url !== undefined && options.config.url !== admission.url

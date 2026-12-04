@@ -43,14 +43,14 @@ test('real builds refuse unsupported hosts and targets; valid-looking metadata c
   const metadata = { version: 1, capabilities: ['user-prerequisite-v1'], files, resources: bundle.hashes };
   assert.deepEqual(prerequisiteHostMetadata(metadata, files, bundle.hashes), metadata, 'consistency parser is not an authority grant');
   await f.write('host/host-prerequisites.json', metadata);
-  await assert.rejects(assertPrerequisiteHost(f.options.runtimeDir, bundle.hashes), /not available in this foundation/);
+  await assert.rejects(assertPrerequisiteHost(f.options.runtimeDir, bundle.hashes), /reviewed native artifacts and target enrollment are required/);
   for (const value of [{ ...metadata, extra: true }, { ...metadata, version: 2 }, { ...metadata, files: { ...files, 'xrb-host.exe': 'a'.repeat(64) } }, { ...metadata, resources: {} }]) assert.throws(() => prerequisiteHostMetadata(value, files, bundle.hashes));
   const target = { name: 'station', needs: { built: true as const }, async build() { throw new Error('must not run'); } };
   await assert.rejects(buildDelivery(target, f.options, path.join(f.root, 'target-blocked')), /Target station: Update/);
   assert.throws(() => assertPrerequisiteTarget({ ...target, prerequisites: { version: 1 } }), /Update/);
   const capableContract = { ...target, prerequisites: { version: 1 as const }, artifact: desktopArtifact };
   assert.doesNotThrow(() => assertPrerequisiteTarget(capableContract));
-  await assert.rejects(buildDelivery(capableContract, f.options, path.join(f.root, 'host-blocked')), /not available in this foundation/);
+  await assert.rejects(buildDelivery(capableContract, f.options, path.join(f.root, 'host-blocked')), /reviewed native artifacts and target enrollment are required/);
   assert.throws(() => assertPrerequisiteTarget({ ...capableContract, needs: { built: true, source: true } }), /Update/);
   await assert.rejects(fs.access(f.options.out));
 });

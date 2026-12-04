@@ -23,21 +23,24 @@
 #include "include/cef_process_message.h"
 #include "include/cef_request_handler.h"
 #include "mesh_page_bridge.h"
+#include "prerequisite_dialog.h"
 
 // Renderer side: puts a read-only window.__XRB_HOST__ in every main frame before
 // any page script runs. Built from the dictionary the browser process passes as
 // CreateBrowser's extra_info (keys documented in host_info.h).
 class HostRenderer : public CefRenderProcessHandler {
  public:
-  void OnBrowserCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefDictionaryValue> extra) override {
+  void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra) override {
+    if (prerequisite::dialogBrowserCreated(browser, extra)) return;
     if (extra) info_ = extra->Copy(false);
   }
+  void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override { prerequisite::dialogBrowserDestroyed(browser); }
   void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override;
-  void OnContextReleased(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context>) override {
-    if (frame->IsMain() && mesh_) { mesh_->release(); mesh_ = nullptr; }
+  void OnContextReleased(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override {
+    if (frame->IsMain() && mesh_ && mesh_->owns(context)) { mesh_->release(); mesh_ = nullptr; }
   }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
-    return source == PID_BROWSER && frame->IsMain() && mesh_ && mesh_->message(message);
+    return source == PID_BROWSER && frame->IsMain() && mesh_ && mesh_->ownsFrame(frame) && mesh_->message(message);
   }
   IMPLEMENT_REFCOUNTING(HostRenderer);
 

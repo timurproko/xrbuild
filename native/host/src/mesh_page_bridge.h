@@ -37,6 +37,8 @@ class BrowserBridge {
 class RendererBridge : public CefV8Handler {
  public:
   RendererBridge(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
+  bool owns(CefRefPtr<CefV8Context> context) const { return context_ && context && context_->IsSame(context); }
+  bool ownsFrame(CefRefPtr<CefFrame> frame) const { return frame_ && frame && frame_->GetIdentifier() == frame->GetIdentifier() && frame_->GetBrowser()->GetIdentifier() == frame->GetBrowser()->GetIdentifier(); }
   void registerPage();
   void release();
   bool message(CefRefPtr<CefProcessMessage> message);

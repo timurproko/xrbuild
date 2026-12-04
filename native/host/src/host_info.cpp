@@ -13,6 +13,7 @@
 // Built in the browser process as a CefDictionaryValue (CreateBrowser extra_info)
 // and turned into read-only V8 objects in the renderer.
 #include "cef_client.h"
+#include "page_channel_compat.h"
 #include "host_channel.h"
 #include <atomic>
 
@@ -76,7 +77,8 @@ CefRefPtr<CefV8Value> toV8(CefRefPtr<CefDictionaryValue> dict) {
 
 }  // namespace
 
-void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
+void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
+  if (prerequisite::dialogContextCreated(browser, frame, context)) return;
   if (!info_ || !frame->IsMain()) return;
   if (info_->HasKey("meshPublishedUrl") && info_->GetString("meshPublishedUrl") != frame->GetURL()) return;
   auto pageInfo = info_->Copy(false);
@@ -92,7 +94,7 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> f
     host->SetValue("meshActive", CefV8Value::CreateFunction("meshActive", mesh_), kFrozen);
     host->SetValue("channelRequest", CefV8Value::CreateFunction("channelRequest", mesh_), kFrozen);
     auto channel = CefV8Value::CreateObject(nullptr, nullptr);
-    channel->SetValue("url", CefV8Value::CreateString(""), kFrozen);
+    channel->SetValue("url", CefV8Value::CreateString(kPageChannelAddress), kFrozen);
     host->SetValue("channel", channel, kFrozen);
     mesh_->registerPage();
   }
@@ -106,5 +108,9 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> f
   context->GetGlobal()->SetValue("__APP_HOST__", host, kFrozen);
   // Deprecated bridge alias for apps built before the neutral runtime.
   context->GetGlobal()->SetValue("__XRB_HOST__", host, kFrozen);
+  if (publishedMesh) {
+    CefRefPtr<CefV8Value> result; CefRefPtr<CefV8Exception> error;
+    context->Eval(kPageChannelCompat, frame->GetURL(), 0, result, error);
+  }
   // Escape belongs to SDK return navigation only. No automatic session-close fallback.
 }

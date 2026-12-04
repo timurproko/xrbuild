@@ -18,7 +18,7 @@ test('published admission rejects credentials, parser ambiguities, unsafe routes
   for (const url of ['', 'http://example.test/a/', 'https://u:p@example.test/a/', 'https://example.test/a/../b/',
     'https://example.test/a/%2e%2e/b/', 'https://example.test/a/%2fother', 'https://example.test/a/%5cother',
     'https://example.test/a/%252e', 'https://example.test/a/%00', 'https://example.test/a/%zz', 'https://example.test/a/\n',
-    'https://example.test/a\\other', ' https://example.test/', 'file:///a/']) assert.throws(() => publishedMeshAdmission(url, identity), /exact HTTPS/);
+    'https://example.test/a\\other', ' https://example.test/', 'file:///a/', 'https:example.test/a/', 'https://@example.test/a/', 'https://example.test/a/?token=private']) assert.throws(() => publishedMeshAdmission(url, identity), /exact HTTPS/);
   for (const v of [undefined, { publisher: '', id: 'ok' }, { publisher: 'web', id: '../other' }, { ...identity, token: 'secret' }]) {
     assert.throws(() => publishedMeshAdmission('https://example.test/a/', v), /publication identity/);
   }
