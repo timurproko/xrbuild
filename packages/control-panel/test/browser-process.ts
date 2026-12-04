@@ -50,6 +50,16 @@ export function browserTreePids(rows: ProcessRecord[], root: number, lifetime: B
   return rows.filter(row => row.pid === root ? lifetime.exitedAt === undefined && row.born >= lifetime.startedAt : owned.has(row.pid)).map(row => row.pid);
 }
 
+export async function terminateBrowserProcesses(rows: Pick<ProcessRecord, 'pid' | 'born'>[]) {
+  // Hold handles so PID reuse cannot redirect termination. Concurrent exit is benign;
+  // the caller's following inventory, not PowerShell's last-command status, proves exit.
+  await shell(`foreach($row in (ConvertFrom-Json ${quote(JSON.stringify(rows))})) {
+    $p=$null; try { $p=[Diagnostics.Process]::GetProcessById($row.pid); $null=$p.Handle;
+      if(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() -eq $row.born) { $p.Kill() }
+    } catch {} finally { if($p) { $p.Dispose() } }
+  }; exit 0`);
+}
+
 /** Snapshot descendants AND profile-owned processes, including a child whose launcher already exited. */
 export async function reapBrowser(child: ChildProcess, profile: string, log: (event: string, detail?: object) => void, lifetime: BrowserLifetime) {
   if (!child.pid) return;
@@ -79,11 +89,7 @@ export async function reapBrowser(child: ChildProcess, profile: string, log: (ev
       if (process.platform === 'win32' && remaining.length) {
         // Never taskkill /T: it follows reused parent PIDs without our generation checks.
         // Hold each process handle, check its birth identity, then kill only that generation.
-        await shell(`foreach($row in (ConvertFrom-Json ${quote(JSON.stringify(remaining))})) {
-          $p=$null; try { $p=[Diagnostics.Process]::GetProcessById($row.pid); $null=$p.Handle;
-            if(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() -eq $row.born) { $p.Kill() }
-          } catch {} finally { if($p) { $p.Dispose() } }
-        }`);
+        await terminateBrowserProcesses(remaining);
         reaped.push(...remaining.map(row => ({ ...row, until: Date.now() })));
       } else if (process.platform !== 'win32' && remaining.length) {
         try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }

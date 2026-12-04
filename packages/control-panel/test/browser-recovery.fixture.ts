@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { startBrowserWithRetry, BrowserStartupTimeout, BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { reapBrowser, browserProcessAlive, browserTreePids, inspectBrowserVersion, type BrowserLifetime } from './browser-process.ts';
+import { reapBrowser, browserProcessAlive, browserTreePids, inspectBrowserVersion, terminateBrowserProcesses, type BrowserLifetime } from './browser-process.ts';
 import { withBrowser } from './browser-fixture.ts';
 
 test('file-version diagnostics cannot block startup or cache a rejected probe', async () => {
@@ -117,7 +117,11 @@ test('owned process tree is fully reaped, even if its launcher has exited', { ti
         child.once('error', reject);
       });
       assert.ok(leaf > 0);
-      if (exitLauncher) await new Promise<void>(resolve => child.once('close', () => resolve()));
+      if (process.platform === 'win32' && !exitLauncher) {
+        await terminateBrowserProcesses([{pid:leaf,born:0},{pid:1000000000,born:0}]);
+        assert.doesNotThrow(()=>process.kill(leaf,0),'wrong generation must not be killed; a disappeared PID is harmless');
+      }
+      if (exitLauncher && child.exitCode === null && child.signalCode === null) await new Promise<void>(resolve => child.once('close', () => resolve()));
       await reapBrowser(child, profile, () => {}, lifetime);
       assert.throws(() => process.kill(leaf, 0), { code: 'ESRCH' });
     } finally {
