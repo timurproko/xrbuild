@@ -39,7 +39,7 @@ class Lifecycle final : public Gate {
   std::thread worker_;
   std::atomic<bool> cancel_{false};
   bool running_ = false, available_ = false, suppressed_ = false, busy_ = false, prompt_ = false,
-       asked_ = false;
+       asked_ = false, dismissed_ = false;
   uint64_t epoch_ = 0;
   struct Job {
     Bytes input;

@@ -60,7 +60,7 @@ void Lifecycle::install(Bytes input, std::function<void(Json)> progress, std::fu
   bool refused = false;
   {
     std::lock_guard lock(mutex_);
-    if (!running_ || busy_ || queued_)
+    if (!running_ || dismissed_ || busy_ || queued_)
       refused = true;
     else {
       cancel_ = false;
@@ -80,7 +80,12 @@ void Lifecycle::cancel() {
 }
 void Lifecycle::hide() {
   std::lock_guard lock(mutex_);
+  // The shared renderer reports hide, not Cancel. Packaged native ownership
+  // retires that launch and cancels work independently of the removed view.
+  // Never join here: this callback also runs on the dialog/app UI thread.
+  dismissed_ = true;
   suppressed_ = true;
+  cancel_ = true;
   prompt_ = false;
   cv_.notify_all();
 }
@@ -98,6 +103,8 @@ void Lifecycle::stop() {
     CancelSynchronousIo(worker_.native_handle());
     worker_.join();
   }
+  std::lock_guard lock(mutex_);
+  busy_ = false;
 }
 bool Lifecycle::takePrompt() {
   std::lock_guard lock(mutex_);

@@ -23,7 +23,7 @@ test('closure contains inventoried converter/resources, not provisioned user dat
     assert.equal(JSON.parse(manifest).prerequisite.store.child, 'SurfaceData');
     assert.deepEqual(JSON.parse(manifest).prerequisite.helpLink, helpLink, 'only declared help metadata survives the checked closure');
     assert.equal('helpLink' in (staged.config?.handMesh?.prerequisite ?? {}), false, 'host config remains a manifest/view reference, not a second help declaration');
-    assert.equal(Object.keys(staged.stagedTree!.files).filter(p => p.startsWith(SETUP_RESOURCE_PREFIX)).length, 5);
+    assert.equal(Object.keys(staged.stagedTree!.files).filter(p => p.startsWith(SETUP_RESOURCE_PREFIX)).length, 6);
     assert.equal(Object.isFrozen(staged.config?.handMesh?.prerequisite), true);
     const all = await Promise.all(Object.keys(staged.stagedTree!.files).map(p => fs.readFile(path.join(staged.stagedTree!.root, p), 'utf8')));
     assert.doesNotMatch(all.join('\n'), /USER DATA MUST NEVER SHIP|SOURCE ARCHIVE MUST NEVER SHIP|mesh-runtime-receipt|local-data|archive.zip/);

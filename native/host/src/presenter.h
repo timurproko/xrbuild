@@ -17,6 +17,7 @@ class Presenter {
   // Mouse in window client pixels; the host maps it onto the page.
   std::function<void(int x, int y, bool down, bool up)> onMouse;
   std::function<void()> onQuit;
+  std::function<void()> onResize;
   // Keyboard messages for the page (WM_KEYDOWN / WM_KEYUP / WM_CHAR and their SYS variants).
   std::function<void(UINT msg, WPARAM w, LPARAM l)> onKey;
   // On a 3D display the system cursor would be woven like the picture and appear in the
@@ -52,6 +53,7 @@ class Presenter {
   // keepAlpha: write the page's transparency (straight alpha), else an opaque image.
   bool savePagePng(const std::wstring& path, bool keepAlpha = false);
   void pumpMessages();
+  void closeWindow();  // destroy native parent while CEF child-window observers are still alive
 
   long long sharedFrames() const { return sharedFrames_; }
   long long softwareFrames() const { return softwareFrames_; }
