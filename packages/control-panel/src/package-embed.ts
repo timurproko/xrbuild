@@ -13,5 +13,5 @@ export async function packagePublication(m: Manifest, platform: string, publishe
   const launchUrl = publicationUrl(found.publisher, publication.slug);
   const url = new URL(launchUrl);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Published app requires an HTTPS address');
-  return { embed, launchUrl };
+  return { embed, launchUrl, publication: { publisher: publication.publisher, id: publication.id } };
 }

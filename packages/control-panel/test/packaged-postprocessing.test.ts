@@ -4,10 +4,13 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
+import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
+import { publishedMeshAdmission } from '../src/published-mesh-admission.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { resolveMeshPackage, type MeshPackageInput } from '../src/hand-mesh-package.ts';
-import { stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { packager, stageDesktopPackage } from '../../desktop-package/src/packager.ts';
+import { inspectZip } from '../src/artifact-zip.ts';
 
 async function fixture(t: TestContext) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
@@ -26,7 +29,7 @@ async function fixture(t: TestContext) {
   await write(`user/plugins/surface/g1/${MESH_RUNTIME_RECEIPT}`, await receipt());
   const mesh: MeshPackageInput = { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: { 'workspace:surface/surface': { version: 1, values: { quality: 2 } } } } };
   const selection = { input: 'simulated', inputs: ['simulated'], display: 'desktop', platform: '' };
-  const options = { mesh, app: path.join(root, 'app'), runtimeDir: path.join(root, 'host'), plugins: [], selection, handPolicy: 'native' as const, config: { ...selection, plugins: {} }, projectName: 'Surface', identity: { version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
+  const options = { mesh, publication: { publisher: 'web', id: 'surface' }, app: path.join(root, 'app'), runtimeDir: path.join(root, 'host'), plugins: [], selection, handPolicy: 'native' as const, config: { ...selection, plugins: {} }, projectName: 'Surface', identity: { version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
   return { root, options, write, receipt };
 }
 test('package launch binds typed paths to staged cwd and inventory, never author runtime membership', async t => {
@@ -85,11 +88,36 @@ test('both Embed values preserve complete config and identical mesh bytes withou
     const installed = JSON.parse(bytes.toString());
     assert.deepEqual(installed.plugins, config.plugins); assert.deepEqual(installed.handProfile, config.handProfile);
     assert.deepEqual(installed.handMesh, staged.config!.handMesh);
+    assert.deepEqual(installed.handMeshAdmission, embed ? undefined : publishedMeshAdmission('https://example.test/apps/hand/', f.options.publication));
+    assert.ok(!JSON.stringify(installed).includes('token'));
     manifests.push(await fs.readFile(path.join(folder, 'hand-mesh/mesh.json'), 'utf8'));
     assert.equal(JSON.parse(manifests.at(-1)!).settings.quality, 2);
     assert.equal(await fs.readFile(path.join(folder, 'hand-mesh/models/weights.bin'), 'utf8'), 'WEIGHTS');
   }
   assert.equal(manifests[0], manifests[1]);
+});
+test('online Desktop ZIP retains exact frozen admission config and no local app', { skip: process.platform !== 'win32' }, async t => {
+  const f = await fixture(t), launchUrl = 'https://example.test/apps/surface/';
+  const result = await packager.build({ ...f.options, embed: false, launchUrl });
+  let config: any;
+  await inspectZip(result.file, async (name, bytes) => {
+    assert.ok(!name.startsWith('app/'));
+    const chunks: Buffer[] = []; for await (const chunk of bytes) if (name === 'xrb-app.json') chunks.push(Buffer.from(chunk));
+    if (name === 'xrb-app.json') config = JSON.parse(Buffer.concat(chunks).toString());
+  });
+  assert.deepEqual(config.handMeshAdmission, publishedMeshAdmission(launchUrl, f.options.publication));
+  assert.ok(config.handMesh); assert.equal(config.url, launchUrl);
+});
+test('online admission freezes publication identity and refuses missing or inconsistent caller metadata', async t => {
+  const f = await fixture(t), launchUrl = 'https://example.test/apps/surface/';
+  const input = { ...f.options, embed: false, launchUrl };
+  const closure = await resolvePackagerInputs(input);
+  input.publication.id = 'changed-after-resolution'; input.launchUrl = 'https://example.test/other/';
+  const staged = await stageResolvedInputs(closure, path.join(f.root, 'snapshot'));
+  assert.deepEqual(staged.config!.handMeshAdmission, publishedMeshAdmission(launchUrl, { publisher: 'web', id: 'surface' }));
+  assert.equal(staged.launchUrl, launchUrl);
+  await assert.rejects(prepareDelivery({ ...input, publication: undefined }, path.join(f.root, 'missing-identity')), /publication identity/);
+  await assert.rejects(prepareDelivery({ ...input, config: { ...input.config, url: launchUrl } }, path.join(f.root, 'inconsistent')), /disagrees/);
 });
 test('packaged mesh and selected provider debug declarations survive staging together', async t => {
   const f = await fixture(t);

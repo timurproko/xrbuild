@@ -15,7 +15,7 @@ test('online packages require the selected published route on every platform', a
     status = { state: 'published', deployedSlug: 'other' };
     await assert.rejects(packagePublication(m, platform, publishers), /Publish the app first/);
     status = { state: 'published', deployedSlug: 'sample' };
-    assert.deepEqual(await packagePublication(m, platform, publishers), { embed: false, launchUrl: 'https://example.test/apps/sample/' });
+    assert.deepEqual(await packagePublication(m, platform, publishers), { embed: false, launchUrl: 'https://example.test/apps/sample/', publication: { publisher: 'web', id: 'id' } });
     assert.equal(packagePublicationReady({ manifest: m, publicationDestinations: { web: { status } } }), true);
     assert.deepEqual(await packagePublication(withPackageEmbed(m, platform, true), platform, { found: [], problems: [] }), { embed: true });
     await assert.rejects(packagePublication({ ...m, publication: undefined }, platform, publishers), /Publish the app first/);

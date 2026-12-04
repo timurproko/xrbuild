@@ -26,6 +26,8 @@ Every selected software node needs `redistributable: true`; every payload entry 
 
 Embed chooses only whether app content is local or opened from its published address. Both modes carry the same selected tracker and CPU mesh closure; Embed off still requires the canonical published address. It never adds a mesh packageability restriction.
 
+New online mesh builds also freeze `handMeshAdmission` version 1 with mode `published`, an opaque stable publication `appId`, canonical HTTPS `url`, exact `origin` and `route` (pathname, query and fragment). This comes from the selected publisher/app identity, not a package title or page assertion, and is inventoried with the provider/profile/mesh config. No route-prefix or origin-wide permission is granted; unsafe or credential-bearing addresses refuse Build. Targets preserve its exact config bytes. Old online packages without admission metadata remain skeleton-only until rebuilt; no credential is stored in either package or published content.
+
 Portable correction snapshots are not supported. An enabled correction does not block Build: one isolated policy logs that correction is not carried into the package and the packaged app runs without it. The portable closure report records this omission and no live correction descriptor/credentials are included.
 
 No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embed checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.

@@ -4,9 +4,9 @@ These four groups match the draft PR's Implementation outcomes in order. All box
 
 ## 1. Published Hand builds freeze exact app admission with the hand snapshot
 
-- [ ] 1.1 Extend the selected publisher/package snapshot to retain stable publisher/app identity and canonical HTTPS URL/origin/exact pathname-search-fragment route; add publication/resolver tests for identity consistency, normalization, credential/control/escape/traversal negatives and unchanged embedded/no-Hand behavior.
-- [ ] 1.2 Freeze versioned admission metadata in the authoritative portable config alongside provider/profile/mesh settings, never ephemeral credentials; test post-resolution publisher/preset changes, direct caller validation and config/metadata equality through staging and installed Desktop ZIP readback.
-- [ ] 1.3 Retain final closure/hash gates and Embed-independent tracker/CPU mesh inclusion; test missing/changed admission metadata and identical hand payloads across modes, and document the new record, exact-route boundary and legacy skeleton-only behavior in delivery prerequisites.
+- [x] 1.1 Extend the selected publisher/package snapshot to retain stable publisher/app identity and canonical HTTPS URL/origin/exact pathname-search-fragment route; add publication/resolver tests for identity consistency, normalization, credential/control/escape/traversal negatives and unchanged embedded/no-Hand behavior.
+- [x] 1.2 Freeze versioned admission metadata in the authoritative portable config alongside provider/profile/mesh settings, never ephemeral credentials; test post-resolution publisher/preset changes, direct caller validation and config/metadata equality through staging and installed Desktop ZIP readback.
+- [x] 1.3 Retain final closure/hash gates and Embed-independent tracker/CPU mesh inclusion; test missing/changed admission metadata and identical hand payloads across modes, and document the new record, exact-route boundary and legacy skeleton-only behavior in delivery prerequisites.
 
 ## 2. Native mesh admission is bound to the owning top-frame document
 

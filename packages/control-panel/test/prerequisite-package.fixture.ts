@@ -40,7 +40,7 @@ export async function prerequisitePackageFixture(t: TestContext) {
 export async function stagePrerequisiteFixture(f: Awaited<ReturnType<typeof prerequisitePackageFixture>>, folder: string, embed = true) {
   const p = f.declaration.packagePolicy!.prerequisite;
   delete f.declaration.packagePolicy!.prerequisite; await f.receipt();
-  const options = { ...f.options, embed, launchUrl: 'https://example.test/surface/' };
+  const options = { ...f.options, embed, publication: { publisher: 'web', id: 'surface' }, launchUrl: 'https://example.test/surface/' };
   const closure = await resolvePackagerInputs(options);
   f.declaration.packagePolicy!.prerequisite = p; await f.receipt();
   closure.mesh = await resolveMeshPackage(f.options.mesh, f.options.runtimeDir);

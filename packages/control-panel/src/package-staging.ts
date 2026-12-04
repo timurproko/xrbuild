@@ -13,6 +13,7 @@ import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { assertPrerequisiteHost } from './prerequisite-support.ts';
 import { SETUP_RESOURCE_PREFIX } from './prerequisite-resources.ts';
 import { frozenHostConfig } from './host-package-config.ts';
+import { publishedMeshAdmission } from './published-mesh-admission.ts';
 import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
@@ -53,7 +54,7 @@ export async function stagePackagerInputs(options: PackagerBuildOptions, folder:
 export async function resolvePackagerInputs(input: PackagerBuildOptions, staticProjectRoot = false, staging?: string) {
   const options = { ...input, plugins: [...input.plugins], pluginDirs: input.pluginDirs && { ...input.pluginDirs }, identity: { ...input.identity }, selection: structuredClone(input.selection), config: input.config && structuredClone(input.config),
     handProfile: input.handProfile && structuredClone(input.handProfile), handCorrection: structuredClone(input.handCorrection),
-    handSelection: input.handSelection && { ...input.handSelection },
+    handSelection: input.handSelection && { ...input.handSelection }, publication: input.publication && { ...input.publication },
     pluginPayloads: input.pluginPayloads && structuredClone(input.pluginPayloads),
     mesh: input.mesh && { ...input.mesh, catalog: structuredClone(input.mesh.catalog), choice: structuredClone(input.mesh.choice) } };
   options.signal?.throwIfAborted();
@@ -67,6 +68,13 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   const debug = options.debug;
   const targetMachinePaths = await resolveTargetMachinePaths(options, staging);
   const config = hosted ? portableHostConfig({ ...options, targetMachinePaths, config: options.config && { ...options.config, ...(debug ? { debug: portableDebugConfig(debug.config) } : {}) } }) : undefined;
+  if (config && use.mesh && options.embed === false) {
+    const admission = publishedMeshAdmission(options.launchUrl, options.publication);
+    if (options.config?.url !== undefined && options.config.url !== admission.url
+      || options.config?.handMeshAdmission !== undefined && JSON.stringify(options.config.handMeshAdmission) !== JSON.stringify(admission)) throw new Error('Published hand mesh admission disagrees with frozen configuration');
+    config.handMeshAdmission = admission;
+    options.launchUrl = admission.url;
+  }
   reportTargetMachinePaths(targetMachinePaths, options.log);
   const libraries = debug ? await debugContent(debug.cardsDir, debug.chartsDir) : null;
   const app = await appContent(options.app, staticProjectRoot), runtime = hosted ? await hostContent(options.runtimeDir) : null;
