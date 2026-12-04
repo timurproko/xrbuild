@@ -24,6 +24,6 @@
 
 ## 5. Layers tab in the Hands dialog
 
-- [ ] 5.1 Mount the shared module in the dialog with the preset or running-copy requests and the dialog's write queue
-- [ ] 5.2 Rename the tab to Layers, remove the rule that hides the picker and remove button, and let the Display row follow layer changes
-- [ ] 5.3 Cover adding and removing a filter and a hand mesh in the dialog with a browser test
+- [x] 5.1 Mount the shared module in the dialog with the preset or running-copy requests and the dialog's write queue
+- [x] 5.2 Rename the tab to Layers, remove the rule that hides the picker and remove button, and let the Display row follow layer changes
+- [x] 5.3 Cover adding and removing a filter and a hand mesh in the dialog with a browser test
