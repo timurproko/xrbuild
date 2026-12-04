@@ -1,0 +1,6957 @@
+{
+  "version": 1,
+  "sharedValidator": {
+    "commit": "453e6b82ba5e194bc1dd5cf681c531e02718f070",
+    "path": "packages/control-panel/ui/setup-help.js",
+    "sha256": "91531ef5075814d6bfe1f85384ffba1c5481c22bc1523e7151435a1081951cb8"
+  },
+  "cases": [
+    {
+      "absent": true,
+      "shared": {
+        "accepted": true,
+        "helpLink": null
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/models?version=1#archive"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": " Help ",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Help",
+          "url": "https://example.org/models?version=1#archive"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": " Help﻿",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Help",
+          "url": "https://example.org/models?version=1#archive"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦",
+          "url": "https://example.org/models?version=1#archive"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "url": "https://example.org/models?version=1#archive"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "HTTPS://example.org/a%20b"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "HTTPS://example.org/a%20b"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:443/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org:443/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:0/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org:0/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[::1]:8443/help"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://[::1]:8443/help"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://127.0.0.1/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://127.0.0.1/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/#part"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/#part"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/?q=%25"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/?q=%25"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/%FF"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/%FF"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/café"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/café"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://xn--caf-dma.example/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://xn--caf-dma.example/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://café.example/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://café.example/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org./help"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org./help"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://127.1/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://127.1/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://%65xample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://%65xample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:/help"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org:/help"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:000443/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org:000443/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:000000000000000000000443/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org:000000000000000000000443/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://999.1.1.1/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://1.2.3.256/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.123/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://09/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://0x7f.1/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://0x7f.1/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://0xffffffff/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://0xffffffff/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://0x100000000/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://4294967296/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[::ffff:127.0.0.1]/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://[::ffff:127.0.0.1]/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[::1]suffix/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[::1]:bad/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:12:34/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa^mple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa|mple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa%23mple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa%2fmple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa%5cmple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa%C0%AFmple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/%FF"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/%FF"
+        }
+      }
+    },
+    {
+      "value": null,
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": [],
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": [
+        {
+          "text": "Download here",
+          "url": "https://example.org/models?version=1#archive"
+        }
+      ],
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {},
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive",
+        "extra": true
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦📦",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "<b>Help</b>",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Help\nlink",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": " ﻿",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "javascript:alert(1)"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "file:///archive.zip"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "data:text/html,test"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "http://example.org"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "//example.org"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "/models"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https:"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https:/example.org"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https:///example.org"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[bad"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[]/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:bad"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org:65536/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://user:pass@example.org"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://@example.org"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/ bad"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/\npath"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/\\path"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/%xx"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/%0a"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/%7f"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/%"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/\"quoted"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/'quoted"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/<tag>"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa%20mple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exa%mple.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://?q=1"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://#part"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0000"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0001"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0002"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0003"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0004"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0005"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0006"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0007"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\b"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\t"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\n"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u000b"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\f"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\r"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u000e"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u000f"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0010"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0011"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0012"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0013"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0014"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0015"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0016"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0017"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0018"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u0019"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u001a"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u001b"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u001c"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u001d"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u001e"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive\u001f"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive "
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive　"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/models?version=1#archive﻿"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://."
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://."
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://.."
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://.."
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://foo..bar/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://foo..bar/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://xn--/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://xn--/"
+        }
+      },
+      "conservativeRefusal": "Invalid IDNA/ACE label"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://xn--a/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://xn--a/"
+        }
+      },
+      "conservativeRefusal": "Invalid IDNA/ACE label"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[1::]/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://[1::]/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://[::ffff:192.168.01.1]/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://%ef%bc%91%ef%bc%92%ef%bc%97.1/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://%ef%bc%91%ef%bc%92%ef%bc%97.1/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ｅxample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ｅxample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example。org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example。org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example．org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example．org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example｡org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example｡org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://example.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://a‍b.com/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://İ.example/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://İ.example/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ß.example/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ß.example/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://​.example/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://​.example/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://example.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¡ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¡ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¢ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¢ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex£ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex£ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¤ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¤ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¥ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¥ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¦ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¦ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex§ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex§ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¨ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex©ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex©ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exªample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exªample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex«ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex«ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¬ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¬ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex­ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex­ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex®ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex®ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¯ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex°ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex°ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex±ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex±ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex²ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex²ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex³ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex³ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex´ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exµample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exµample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¶ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¶ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex·ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex·ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¸ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¹ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¹ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exºample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exºample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex»ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex»ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¼ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¼ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex½ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex½ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¾ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¾ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex¿ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex¿ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÀample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÀample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÁample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÁample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÂample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÂample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÃample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÃample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÄample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÄample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÅample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÅample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÆample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÆample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÇample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÇample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÈample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÈample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÉample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÉample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÊample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÊample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exËample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exËample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÌample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÌample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÍample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÍample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÎample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÎample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÏample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÏample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÐample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÐample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÑample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÑample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÒample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÒample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÓample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÓample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÔample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÔample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÕample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÕample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÖample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÖample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex×ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex×ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exØample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exØample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÙample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÙample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÚample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÚample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÛample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÛample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÜample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÜample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÝample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÝample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÞample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÞample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exßample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exßample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exàample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exàample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exáample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exáample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exâample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exâample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exãample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exãample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exäample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exäample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exåample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exåample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exæample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exæample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exçample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exçample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exèample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exèample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exéample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exéample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exêample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exêample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exëample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exëample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exìample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exìample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exíample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exíample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exîample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exîample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exïample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exïample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exðample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exðample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exñample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exñample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exòample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exòample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exóample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exóample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exôample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exôample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exõample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exõample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exöample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exöample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex÷ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex÷ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exøample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exøample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exùample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exùample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exúample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exúample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exûample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exûample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exüample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exüample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exýample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exýample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exþample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exþample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exÿample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exÿample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĀample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĀample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exāample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exāample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĂample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĂample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exăample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exăample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĄample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĄample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exąample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exąample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĆample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĆample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exćample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exćample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĈample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĈample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĉample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĉample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĊample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĊample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exċample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exċample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exČample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exČample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exčample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exčample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĎample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĎample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exďample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exďample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĐample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĐample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exđample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exđample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĒample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĒample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exēample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exēample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĔample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĔample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĕample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĕample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĖample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĖample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exėample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exėample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĘample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĘample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exęample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exęample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĚample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĚample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exěample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exěample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĜample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĜample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĝample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĝample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĞample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĞample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exğample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exğample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĠample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĠample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exġample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exġample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĢample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĢample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exģample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exģample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĤample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĤample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĥample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĥample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĦample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĦample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exħample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exħample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĨample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĨample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĩample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĩample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĪample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĪample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exīample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exīample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĬample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĬample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĭample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĭample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĮample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĮample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exįample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exįample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exİample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exİample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exıample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exıample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĲample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĲample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĳample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĳample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĴample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĴample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĵample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĵample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĶample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĶample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exķample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exķample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĸample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĸample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĹample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĹample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĺample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĺample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĻample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĻample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exļample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exļample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĽample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĽample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exľample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exľample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exĿample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exĿample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŀample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŀample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŁample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŁample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exłample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exłample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŃample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŃample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exńample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exńample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŅample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŅample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exņample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exņample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŇample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŇample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exňample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exňample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŉample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŉample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŊample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŊample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŋample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŋample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŌample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŌample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exōample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exōample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŎample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŎample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exŏample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exŏample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex​ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex​ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‌ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‍ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‎ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‏ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‐ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‐ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‑ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‑ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‒ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‒ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex–ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex–ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex—ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex—ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex―ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex―ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‖ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‖ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‗ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‘ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‘ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex’ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex’ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‚ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‚ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‛ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‛ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex“ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex“ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex”ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex”ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex„ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex„ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‟ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‟ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex†ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex†ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‡ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‡ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex•ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex•ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‣ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‣ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex․ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‥ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex…ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‧ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‧ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‪ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‫ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‬ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‭ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‮ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‰ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‰ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‱ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‱ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex′ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex′ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex″ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex″ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‴ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‴ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‵ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‵ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‶ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‶ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‷ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‷ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‸ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‸ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‹ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‹ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex›ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex›ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex※ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex※ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‼ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‼ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‽ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‽ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‾ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex‿ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex‿ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁀ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁀ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁁ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁁ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁂ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁂ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁃ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁃ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁄ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁄ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁅ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁅ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁆ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁆ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁇ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁈ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁉ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁊ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁊ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁋ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁋ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁌ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁌ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁍ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁍ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁎ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁎ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁏ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁏ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁐ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁐ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁑ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁑ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁒ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁒ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁓ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁓ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁔ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁔ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁕ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁕ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁖ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁖ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁗ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁗ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁘ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁘ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁙ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁙ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁚ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁚ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁛ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁛ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁜ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁜ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁝ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁝ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁞ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁞ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁠ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁠ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁡ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁡ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁢ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁢ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁣ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁣ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁤ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁤ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁥ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁦ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁧ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁨ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁩ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁪ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁪ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁫ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁫ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁬ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁬ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁭ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁭ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁮ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁮ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex⁯ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex⁯ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＀ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex！ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex！ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＂ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＂ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＃ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＄ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＄ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex％ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＆ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＆ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＇ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＇ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex（ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex（ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex）ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex）ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＊ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＊ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＋ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＋ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex，ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex，ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex－ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex－ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex．ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex．ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex／ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex０ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex０ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex１ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex１ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex２ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex２ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex３ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex３ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex４ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex４ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex５ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex５ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex６ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex６ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex７ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex７ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex８ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex８ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex９ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex９ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex：ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex；ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex；ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＜ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＝ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＝ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＞ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex？ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＠ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＡample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＡample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＢample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＢample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＣample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＣample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＤample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＤample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＥample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＥample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＦample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＦample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＧample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＧample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＨample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＨample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＩample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＩample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＪample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＪample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＫample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＫample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＬample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＬample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＭample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＭample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＮample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＮample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＯample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＯample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＰample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＰample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＱample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＱample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＲample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＲample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＳample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＳample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＴample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＴample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＵample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＵample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＶample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＶample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＷample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＷample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＸample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＸample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＹample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＹample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exＺample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exＺample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex［ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＼ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex］ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＾ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex＿ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex＿ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｀ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｀ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exａample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exａample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｂample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｂample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｃample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｃample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｄample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｄample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｅample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｅample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｆample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｆample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｇample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｇample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｈample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｈample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｉample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｉample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｊample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｊample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｋample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｋample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｌample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｌample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｍample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｍample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｎample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｎample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｏample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｏample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｐample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｐample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｑample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｑample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｒample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｒample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｓample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｓample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｔample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｔample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｕample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｕample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｖample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｖample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｗample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｗample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｘample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｘample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｙample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｙample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｚample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｚample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｛ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｛ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｜ample.org/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｝ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｝ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex～ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex～ample.org/"
+        }
+      },
+      "conservativeRefusal": "Windows URI boundary refuses this host spelling"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｟ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｟ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｠ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｠ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｡ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｡ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｢ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｢ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex｣ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex｣ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex､ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex､ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://ex･ample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://ex･ample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｦample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｦample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｧample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｧample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｨample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｨample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｩample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｩample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｪample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｪample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｫample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｫample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｬample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｬample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｭample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｭample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｮample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｮample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://exｯample.org/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://exｯample.org/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://xn--abc/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://xn--abc/"
+        }
+      },
+      "conservativeRefusal": "Invalid IDNA/ACE label"
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://a..b/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://a..b/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://a_/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://a_/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://_/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://_/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://-a/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://-a/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://a-/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://a-/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://­/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://​/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://１２７.1/"
+      },
+      "shared": {
+        "accepted": true,
+        "helpLink": {
+          "text": "Download here",
+          "url": "https://１２７.1/"
+        }
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://١٢٧.1/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://a‌b/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    },
+    {
+      "value": {
+        "text": "Download here",
+        "url": "https://a‍b/"
+      },
+      "shared": {
+        "accepted": false
+      }
+    }
+  ]
+}

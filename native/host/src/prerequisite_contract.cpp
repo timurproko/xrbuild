@@ -8,6 +8,13 @@
 #include <urlmon.h>
 #include <ws2tcpip.h>
 #include <optional>
+// The application requires Windows 11. Expose the SDK types while loading the
+// system IDNA entry points lazily, only for declarations which contain help.
+#pragma push_macro("NTDDI_VERSION")
+#undef NTDDI_VERSION
+#define NTDDI_VERSION NTDDI_WIN10_RS3
+#include <icu.h>
+#pragma pop_macro("NTDDI_VERSION")
 #pragma comment(lib, "urlmon.lib")
 #pragma comment(lib, "oleaut32.lib")
 namespace prerequisite {
@@ -154,6 +161,38 @@ static void helpIPv4(std::string host) {
     if (!n || *n >= ceiling) throw Error("format");
   }
 }
+static std::string helpDomain(const std::string& host) {
+  // UTS #46 with the shared URL parser's bidi/context-J and nontransitional
+  // checks. Windows URI parsing alone accepts invalid embedded joiners.
+  struct SystemIcu {
+    HMODULE module = LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    ~SystemIcu() { if (module) FreeLibrary(module); }
+  } library;
+  if (!library.module) throw Error("format");
+  auto open = reinterpret_cast<decltype(&uidna_openUTS46)>(GetProcAddress(library.module, "uidna_openUTS46"));
+  auto convert = reinterpret_cast<decltype(&uidna_nameToASCII_UTF8)>(GetProcAddress(library.module, "uidna_nameToASCII_UTF8"));
+  auto close = reinterpret_cast<decltype(&uidna_close)>(GetProcAddress(library.module, "uidna_close"));
+  if (!open || !convert || !close) throw Error("format");
+  UErrorCode status = U_ZERO_ERROR;
+  auto idna = open(UIDNA_CHECK_BIDI | UIDNA_CHECK_CONTEXTJ | UIDNA_NONTRANSITIONAL_TO_ASCII, &status);
+  if (U_FAILURE(status) || !idna) throw Error("format");
+  UIDNAInfo info = UIDNA_INFO_INITIALIZER;
+  char ascii[8192]{};
+  const auto size = convert(idna, host.data(), int32_t(host.size()), ascii, sizeof(ascii), &info, &status);
+  close(idna);
+  // WHATWG does not require STD3, DNS length or hyphen-position checks. All
+  // other errors (especially contextual joiners/bidi and invalid ACE) refuse.
+  constexpr uint32_t tolerated = UIDNA_ERROR_EMPTY_LABEL | UIDNA_ERROR_LABEL_TOO_LONG |
+      UIDNA_ERROR_DOMAIN_NAME_TOO_LONG | UIDNA_ERROR_LEADING_HYPHEN |
+      UIDNA_ERROR_TRAILING_HYPHEN | UIDNA_ERROR_HYPHEN_3_4;
+  if (U_FAILURE(status) || size <= 0 || size >= sizeof(ascii) || (info.errors & ~tolerated))
+    throw Error("format");
+  std::string result(ascii, size);
+  if (result.find_first_of(" #%/:<>?@[\\]^|") != std::string::npos ||
+      std::any_of(result.begin(), result.end(), [](unsigned char c) { return c <= 32 || c == 127; }))
+    throw Error("format");
+  return result;
+}
 static Json helpLink(const Json& j) {
   keys(j, {"text", "url"}, {"text", "url"});
   if (!j.at("text").is_string() || !j.at("url").is_string()) throw Error("format");
@@ -196,8 +235,25 @@ static Json helpLink(const Json& j) {
   if (authority.front() == '[') {
     auto end = authority.find(']');
     if (end == std::string::npos) throw Error("format");
+    auto addressText = authority.substr(1, end - 1);
+    // InetPton accepts leading zeros in dotted IPv4 tails; WHATWG forbids them.
+    if (addressText.find('.') != std::string::npos) {
+      auto tail = addressText.substr(addressText.rfind(':') + 1);
+      unsigned parts = 0;
+      for (size_t at = 0;;) {
+        auto dot = tail.find('.', at);
+        auto part = tail.substr(at, dot == std::string::npos ? dot : dot - at);
+        if (++parts > 4 || part.empty() || part.size() > 3 ||
+            (part.size() > 1 && part.front() == '0') ||
+            part.find_first_not_of("0123456789") != std::string::npos || std::stoul(part) > 255)
+          throw Error("format");
+        if (dot == std::string::npos) break;
+        at = dot + 1;
+      }
+      if (parts != 4) throw Error("format");
+    }
     IN6_ADDR address{};
-    if (InetPtonW(AF_INET6, wide(authority.substr(1, end - 1)).c_str(), &address) != 1)
+    if (InetPtonW(AF_INET6, wide(addressText).c_str(), &address) != 1)
       throw Error("format");
     if (end + 1 < authority.size()) {
       if (authority[end + 1] != ':') throw Error("format");
@@ -219,7 +275,7 @@ static Json helpLink(const Json& j) {
     if (unescaped.empty() || unescaped.find_first_of(" #%/:<>?@[\\]^|") != std::string::npos)
       throw Error("format");
     wide(unescaped);  // Reject invalid percent-encoded UTF-8 in the hostname.
-    helpIPv4(unescaped);
+    helpIPv4(helpDomain(unescaped));
   }
   unsigned portNumber = 0;
   for (auto c : port) {

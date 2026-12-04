@@ -2,16 +2,14 @@
 
 ## Why
 
-The shared prerequisite dialog and native runtime exist, but real packages still refuse first-run admission, Desktop-native export rejects the declaration, and targets are not enrolled. Complete that integration so optional local data can be installed once per Windows user and reused across packaged apps without blocking skeleton interaction.
+The shared optional help link must not reach packages before the native consumer accepts its declaration and can open it safely. Deliver the native prerequisite parser and trusted external-help bridge first, independently of the shared-view revision.
 
 ## What Changes
 
-- Admit only reviewed native host/supervisor artifacts with exact shared-resource identity; enroll Desktop and the checked station-style target contract, retaining refusal for unsupported or unverifiable paths.
-- Preserve the declared converter, prerequisite metadata and local dialog in both Embed modes and Desktop-native source exports, including final installed-path/hash reconciliation. Embed selects app content only; the hand module stays local.
-- Add strict native acceptance of the optional helpLink contract introduced by PR 123 and a trusted no-target bridge operation opening only its immutable declared HTTPS URL in the system browser.
-- **BREAKING** for the packaged adapter only: no Cancel action; Install stays in its existing position and is disabled during work. X/Escape or app exit cancel owned conversion safely, suppress late mesh attachment and leave the store recoverable. This supersedes part two's hide-without-cancel rule; panel authoring remains unchanged.
-- Exercise a real built neutral package for missing/valid/tampered stores, cross-app reuse, local picking and close/exit recovery, with no user-facing build-tool branding or extra licence/notice messages.
-- Consume PR 123's merged layout/adapters without redesign and PR 122's merged published-page admission without reimplementing its native path.
+- Accept optional exact helpLink metadata with bounded plain caption and strict HTTPS validation, including conservative host validation at the native boundary.
+- Expose a no-target help operation only to the current trusted dialog. Open only the immutable host-declared URL in the default system browser; preserve navigation and popup denial.
+- Preserve declarations without helpLink, existing picker/install/cancel/hide behavior, shared resources and production package refusal unchanged.
+- Add native parser, shared-validator corpus and real CEF injected-opener coverage, with fresh native validation and broad suites in CI.
 
 ## Capabilities
 
@@ -21,8 +19,19 @@ None.
 
 ### Modified Capabilities
 
-- `packaged-prerequisites`: supported delivery and export enrollment, immutable native help opening, adapter-specific running/close behavior and real-package acceptance across app-content modes.
+- `packaged-prerequisites`: native optional-help validation, immutable external opening and omission compatibility only.
 
 ## Impact
 
-Native prerequisite contract/dialog/lifecycle modules and their tests; prerequisite capability/resource admission; Desktop packager and native-source staging; common target/artifact reconciliation; focused real-package fixtures and CI enrollment; prerequisite documentation. Shared view/packaged-adapter changes wait for PR 123 to merge, and published mesh admission remains owned by PR 122. No private source, product names, archive/model bytes, provisioning receipts or user-data digests enter this public change. Actual private target adoption and destination hardware/account certification remain separately measured integration work, not claims inferred from neutral fixtures.
+Native prerequisite contract/dialog and tests, native CI fixture enrollment and prerequisite documentation. No shared adapter, stylesheet, lifecycle or production package/export admission change. The scope was explicitly narrowed after review so native support can land before the shared-view change.
+
+## Explicitly Deferred Follow-up Work
+
+Original outcomes 2–5 are not delivered by this PR and are not acceptance claims:
+
+- Packaged-only no-Cancel policy, disabled stationary Install and safe close cancellation, preserving the shared layout and panel behavior.
+- Reviewed native artifact and Desktop/station-style target enrollment with the complete local hand/prerequisite closure in both Embed modes.
+- Desktop-native export with exact destination-bound resource/tool/configuration provenance and extracted-artifact reconciliation.
+- Real built-package first-run acceptance for skeleton responsiveness, picker defaults/filter, install/activation, cross-app reuse, tamper repair and close/quit/crash recovery.
+
+These require a new PR after this native slice and the shared dialog merge. Online app-content acceptance must also consume the separately owned published-page admission work. Private installer/hardware, different-account and proprietary-data measurements remain separate; no private source or user provisioned data enters this public change.

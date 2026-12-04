@@ -6,7 +6,14 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { buildPrerequisiteResources } from '../../packages/control-panel/src/prerequisite-resources.ts';
 import { surfacePrerequisite } from '../../packages/control-panel/test/user-prerequisite.fixture.ts';
-const [executable, workerFile, scratch] = process.argv.slice(2);
+import { resolvedHostPaths } from '../../packages/control-panel/src/host-artifacts.ts';
+const [explicitExecutable, explicitWorker, explicitScratch] = process.argv.slice(2);
+const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
+const executable = explicitExecutable ?? process.env.XRB_TEST_PREREQUISITE_DIALOG ?? (workspace
+  ? path.join((await resolvedHostPaths(path.resolve(import.meta.dirname, '../..'), path.resolve(workspace))).releaseDir, 'prerequisite-dialog-tests.exe')
+  : undefined);
+const workerFile = explicitWorker ?? process.env.XRB_TEST_PREREQUISITE_WORKER;
+const scratch = explicitScratch ?? process.env.XRB_TEST_ROOT;
 assert.ok(executable && workerFile && scratch, 'supply freshly built dialog harness, contained worker and task-owned output folder');
 await fs.mkdir(scratch, { recursive: true });
 const root = await fs.mkdtemp(path.join(scratch, 'native-help-'));

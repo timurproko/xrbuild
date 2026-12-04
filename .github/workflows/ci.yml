@@ -234,6 +234,14 @@ jobs:
       - name: Native prerequisite containment and recovery
         shell: pwsh
         run: .artifacts/prerequisite-native/Release/prerequisite-tests.exe "$env:RUNNER_TEMP/prerequisite-native"
+      - name: Native prerequisite help declaration corpus
+        run: node native/prerequisite-tests/help-link-parity.mjs .artifacts/prerequisite-native/Release/prerequisite-tests.exe "${{ runner.temp }}/prerequisite-help"
+      - name: Native prerequisite immutable external help bridge
+        run: node native/prerequisite-tests/dialog-help.fixture.mjs
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-help
       # The ordinary managed host build also produced the real shared-dialog harness.
       # Resolve its immutable runtime read-only; do not create a second host build recipe.
       - run: node --test --test-concurrency=1 packages/control-panel/test/prerequisite-native.fixture.ts

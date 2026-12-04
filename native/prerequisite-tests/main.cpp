@@ -83,6 +83,9 @@ int wmain(int argc, wchar_t** argv) {
         if (!test.value("absent", false)) value["helpLink"] = test.at("value");
         try {
           auto parsed = declaration(value);
+          if (test.value("absent", false)) {
+            require(parsed == value, "declaration without help is unchanged");
+          }
           results.push_back({{"accepted", true}, {"helpLink", parsed.value("helpLink", Json())}});
         } catch (const std::exception&) {
           results.push_back({{"accepted", false}});
@@ -151,6 +154,11 @@ int wmain(int argc, wchar_t** argv) {
       return run(value, cancel);
     };
     int count = 0;
+    const auto legacy = declared();
+    const auto beforeIcu = GetModuleHandleW(L"icu.dll");
+    require(declaration(legacy) == legacy && GetModuleHandleW(L"icu.dll") == beforeIcu,
+            "no-help declaration is unchanged and does not load help-specific IDNA support");
+    ++count;
     auto rejects = [&](Operation value, const char* what) {
       bool refused = false;
       try {
