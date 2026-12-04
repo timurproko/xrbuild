@@ -21,6 +21,9 @@ class App : public CefApp, public CefRenderProcessHandler, public CefBrowserProc
   void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> line) override {
     line->AppendSwitch("disable-gpu");
     line->AppendSwitch("no-proxy-server");
+    line->AppendSwitch("disable-background-timer-throttling");
+    line->AppendSwitch("disable-renderer-backgrounding");
+    line->AppendSwitch("disable-backgrounding-occluded-windows");
     // Exercise the host's denial rather than Chromium's earlier gesture policy.
     line->AppendSwitch("disable-popup-blocking");
   }
@@ -211,11 +214,17 @@ int wmain(int argc, wchar_t** argv) {
       wait([&] { return dialog.testResult().value("blocked", false); });
       require(dialog.testResult().at("one") == 1 && dialog.testResult().at("appBridge") == "undefined",
               "isolated local view only");
+    } else if (action == "forged-done") {
+      dialog.testExecute("__localPrerequisiteSend(JSON.stringify({id:91,action:'hide',value:{running:false,done:true}}))");
+      wait([&] { return dialog.closed(); });
+      require(hidden && !installed && lifecycle->state().at("suppressed") == true,
+              "renderer Done alone cannot preserve or authorize an unavailable prerequisite");
     } else if (action == "closed") {
       dialog.testExecute(
           "document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}))");
       wait([&] { return dialog.closed(); });
-      require(hidden && !cancel && !installed, "Escape hides without cancellation");
+      require(hidden && !cancel && !installed && lifecycle->state().at("suppressed") == true,
+              "Escape retires native ownership without an adapter Cancel action");
     } else {
       dialog.testExecute(
           "[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Choose file')).click()");
@@ -290,20 +299,42 @@ int wmain(int argc, wchar_t** argv) {
         dialog.testExecute(
             "[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Install').click()");
         wait([&] { return installed; });
+        const bool dismissing = action == "hidden" || action == "escape-running" ||
+                                action == "window-close" || action == "quit";
+        if (action == "cancelled" || dismissing) {
+          wait([&] {
+            dialog.testExecute(
+                "if(document.body.innerText.includes('Installing prerequisites'))"
+                "__localPrerequisiteSend(JSON.stringify({id:15,action:'test',value:{running:true,"
+                "noCancel:document.querySelector('[data-setup-cancel]').hidden,"
+                "installDisabled:document.querySelector('[data-setup-install]').disabled,"
+                "inRow:document.querySelector('[data-setup-install]').parentElement==="
+                "document.querySelector('[data-setup-choose]').parentElement}}))");
+            return dialog.testResult().value("running", false);
+          });
+          require(dialog.testResult().at("noCancel") == true &&
+                      dialog.testResult().at("installDisabled") == true && dialog.testResult().at("inRow") == true,
+                  "real packaged running view retains disabled row Install and no Cancel");
+        }
         if (action == "cancelled")
-          dialog.testExecute(
-              "[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Cancel').click()");
+          // Probe the internal native operation, never a nonexistent UI action.
+          dialog.testExecute("__localPrerequisiteSend(JSON.stringify({id:91,action:'cancel',value:null}))");
         if (action == "hidden") dialog.testExecute("document.querySelector('[data-setup-x]').click()");
-        if (action == "hidden") {
+        if (action == "escape-running")
+          dialog.testExecute("document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}))");
+        if (action == "window-close") dialog.testCloseWindow();
+        if (action == "quit") dialog.close();
+        if (action == "quit") lifecycle->stop();
+        if (dismissing) {
           wait([&] { return dialog.closed(); });
-          require(hidden && !cancel, "hidden job remains owned");
+          require(hidden && !cancel, "dismissal stays distinct from the adapter Cancel action");
           wait([&] { return !lifecycle->state().at("busy").get<bool>(); });
-          require(lifecycle->state().at("available") == true && !lifecycle->eligible(),
-                  "hidden completed store cannot attach this launch");
+          require(lifecycle->state().at("available") == false && !lifecycle->eligible(),
+                  "dismissal cancels conversion and prevents late attachment");
           Lifecycle next(config.at("prerequisite"), check, convert);
           next.start();
           wait([&] { return !next.state().at("busy").get<bool>(); });
-          require(next.eligible() && !next.takePrompt(), "next compatible app reuses store without a prompt");
+          require(!next.eligible() && next.takePrompt(), "next unprovisioned app recovers and offers reinstall");
           next.stop();
         } else {
           wait([&] {

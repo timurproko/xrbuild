@@ -60,6 +60,12 @@ Real hosted Hand packagers without an adapter refuse with update guidance before
 
 Third-party notices are carried only as ordinary package files. They introduce no packaged dialog, prompt, banner, console message or first-run step. This adapter contract does not add packaged UI.
 
+## Local first-run prerequisite packages
+
+An opting-in native target declares `needs: { built: true }`, `prerequisites: { version: 1 }` and its complete final-artifact reconstruction adapter. Desktop implements this signature. Station-style targets use the same local closure and host-relative mapping: keep the frozen config, converter/validator, supervisor and all prerequisite resources together beneath the installed host root. Both Embed modes carry identical local hand/prerequisite bytes; only app content and its authenticated published address change. No app page receives installer authority.
+
+The runtime must come from the current reviewed, sealed managed host producer or an explicitly audited prebuilt artifact set; a sidecar/capability flag alone grants nothing. Unsupported targets, source-needing consumers and unreviewed/stale runtimes refuse with update guidance. Native source export remains unsupported until separate neutral-host and destination-provenance work; do not rename a binary or relax the scanner. See [user prerequisites](user-prerequisites.md). The neutral station-format test exercises actual built/extracted packages, not a private installer or device certification.
+
 ## Reviewed external-tool operations
 
 Raw `spawn`, `exec`, `execFile`, worker creation and native addon loading remain forbidden in target builds. Use the fixed `archiveVerifiedFolder(folder, file)` capability for ZIP output: it accepts checked paths, not a shell command, and archives the complete directory including hidden files.

@@ -85,6 +85,17 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
   ]) assert.ok(native.includes(step), `nightly job keeps ${step}`);
 });
 
+test('native GUI isolation preserves the canonical host CLI and runs actual packages before independent live checks', () => {
+  const native = job('native');
+  assert.match(native, /XRB_TEST_DESKTOP_RUNNER:.*prerequisite-desktop-runner\.exe/);
+  assert.match(native, /prerequisite-desktop-runner\.exe -- cmd\.exe \/d \/s \/c "pnpm host --workspace=\.artifacts\/native-ci --core-only --tests"/);
+  assert.doesNotMatch(native, /-- node packages\/control-panel\/src\/rebuild-host\.ts/);
+  const packages = native.indexOf('name: Real Desktop and station first-run packages in both Embed modes');
+  const live = native.indexOf('name: Isolated live session SDK browser checks');
+  assert.ok(packages >= 0 && live > packages);
+  assert.match(native.slice(packages, live), /prerequisite-desktop-runner\.exe -- node --test[^\n]*prerequisite-built-package\.fixture\.ts/);
+});
+
 test('fast PR checks remain path-selected and the required check accepts only intentional skips', () => {
   const changes = job('changes');
   assert.doesNotMatch(changes, /outputs\.native|native=true|native=\$\(/);

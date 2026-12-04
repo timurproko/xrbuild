@@ -3,7 +3,7 @@
 //
 //   xrb-host.exe --url=<url>             show a page
 //   xrb-host.exe --app-dir=<folder>      show <folder>/index.html (served as https://app.local/)
-//   xrb-host.exe --title=<app name>      set the native window title (default: XR Build)
+//   xrb-host.exe --title=<app name>      set the native window title (default: App)
 //   xrb-host.exe --display=<name>        desktop (built in) or a display plugin; --input=, --platform= likewise
 //   xrb-host.exe --plugin.<name>.<key>=<value>   configuration for one provider
 //   xrb-host.exe --view=2d               start a stereo display in 2D (mono page); the view can be
@@ -320,6 +320,7 @@ int main() {
     if (!fullscreen) LOGI("[host] display %s: windowed 2D", display.name.c_str());
 
     Presenter presenter;
+    presenter.onResize = [&] { prerequisiteDialog.resize(); };
     presenter.onQuit = [&] { quit = true; };
     // The window exists before the display's output starts (what stereo display runtimes expect).
     bool sceneCursor = true;
@@ -755,7 +756,9 @@ int main() {
       presenter.pumpMessages();
       CefDoMessageLoopWork();
       prerequisiteDialog.pump();
-      if (prerequisiteLifecycle && prerequisiteLifecycle->takePrompt()) {
+      // CreateBrowser is asynchronous. Do not consume the optional prompt until
+      // the owning application browser exists; providers keep running meanwhile.
+      if (client->browser() && prerequisiteLifecycle && prerequisiteLifecycle->takePrompt()) {
         const auto lifecycle = prerequisiteLifecycle;
         const auto theme = fileCfg.contains("theme") && fileCfg.at("theme").is_string() ? fileCfg.at("theme").get<std::string>() : "system";
         if (!prerequisiteDialog.open(presenter.hwnd(), dir, lifecycle->metadata(), theme,
@@ -888,8 +891,13 @@ int main() {
     // CefShutdown still pumps window messages: a mouse move must not reach the released client.
     presenter.onMouse = nullptr;
     presenter.onKey = nullptr;
+    presenter.onResize = nullptr;
+    presenter.onQuit = nullptr;
     client->meshPage.reset();  // drain page-owned work before CEF shutdown
     client = nullptr;
+    // The full-client native child installs observers on its parent HWND. Retire
+    // that native parent before CEF tears down its window-observer infrastructure.
+    presenter.closeWindow();
     cefApp = nullptr;
     CefShutdown();
   } catch (const std::exception& e) {

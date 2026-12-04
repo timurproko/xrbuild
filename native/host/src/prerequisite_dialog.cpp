@@ -4,11 +4,13 @@
 #include <objbase.h>
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
+#include <algorithm>
 #include <deque>
 #include <mutex>
 #include <thread>
 #include <optional>
 #include "include/cef_app.h"
+#include "include/cef_task.h"
 #include "include/cef_client.h"
 #include "include/cef_request_context.h"
 #include "include/cef_request_context_handler.h"
@@ -23,6 +25,20 @@ namespace {
 constexpr char origin[] = "https://prerequisite.local/";
 constexpr char view[] = "https://prerequisite.local/index.html";
 std::map<int, std::string> enrolled;  // renderer-thread only, never populated from page messages
+class CloseSurface : public CefTask {
+  CefRefPtr<CefBrowser> browser_;
+ public:
+  explicit CloseSurface(CefRefPtr<CefBrowser> browser) : browser_(std::move(browser)) {}
+  void Execute() override {
+    // DoClose has returned. Destroy only this native child, never let CEF send
+    // its default WM_CLOSE notification to the application's top-level window.
+    if (browser_->IsValid()) {
+      const auto window = browser_->GetHost()->GetWindowHandle();
+      if (window && IsWindow(window)) DestroyWindow(window);
+    }
+  }
+  IMPLEMENT_REFCOUNTING(CloseSurface);
+};
 class Sender : public CefV8Handler {
   CefRefPtr<CefFrame> frame_;
   std::string nonce_;
@@ -91,13 +107,21 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
   };
   std::function<void()> cancel, hide;
   CefRefPtr<CefBrowser> browser;
+  HWND ownerWindow = nullptr;
   CefRefPtr<CefRequestContext> context;
+  void fitOwner() {
+    if (!ownerWindow || !browser || closing) return;
+    RECT client{};
+    if (GetClientRect(ownerWindow, &client))
+      SetWindowPos(browser->GetHost()->GetWindowHandle(), HWND_TOP, 0, 0,
+                   client.right, client.bottom, SWP_NOACTIVATE);
+  }
   std::atomic<bool> closing = false;
   std::atomic<HWND> picker = nullptr;
   std::atomic<int> browserId = -1;
   std::thread chooser;
   std::atomic<bool> chooserDone = true;
-  bool choosing = false, installing = false, hidden = false;
+  bool choosing = false, installing = false, hidden = false, completed = false, keepAvailable = false;
   std::mutex mutex;
   std::deque<std::function<void()>> queue;
   std::optional<std::pair<int, Json>> latestProgress;
@@ -119,7 +143,10 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
     closing = true;
     if (!hidden) {
       hidden = true;
-      if (hide) hide();
+      // Closing a completed view is not dismissal of pending work. The host
+      // already freshly validated publication; keep the acknowledged consumer
+      // alive when the user reveals the app after Done.
+      if (hide && !keepAvailable) hide();
     }
     token.clear();
     Bytes{}.swap(selected);
@@ -135,7 +162,7 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
     if (browser) browser->GetHost()->CloseBrowser(true);
   }
   void choose(int id) {
-    if (choosing || installing) {
+    if (choosing || installing || completed) {
       reply(id, nullptr);
       return;
     }
@@ -161,7 +188,18 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
         folders = self->testFolders;
 #endif
         auto initial = prerequisite::picker::folder(folders).make_preferred().wstring();
-        if (initial.size() >= 32768) throw Error("permission");
+        if (initial.size() >= 32766) throw Error("permission");
+        // lpstrInitialDir alone is overridden by Windows' per-application last
+        // visited directory. Seed an explicit path with only the declared file
+        // patterns; a trailing directory separator alone is an invalid filename.
+        std::wstring pattern;
+        for (const auto& extension : self->declaration.at("accept")) {
+          if (!pattern.empty()) pattern += L";";
+          pattern += L"*" + wide(extension.get<std::string>());
+        }
+        const auto initialFile = initial + L"\\" + pattern;
+        if (initialFile.size() >= 32768) throw Error("permission");
+        std::copy(initialFile.begin(), initialFile.end(), file);
         auto filter = prerequisite::picker::filter(self->declaration.at("accept"));
         std::pair<std::atomic<HWND>*, std::atomic<bool>*> hook{&self->picker, &self->closing};
         OPENFILENAMEW request{};
@@ -264,15 +302,24 @@ class Dialog::State::Client : public CefClient,
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
     s_->browser = b;
     s_->browserId = b->GetIdentifier();
+    s_->fitOwner();
     if (s_->closing) b->GetHost()->CloseBrowser(true);
   }
-  bool DoClose(CefRefPtr<CefBrowser>) override {
+  bool DoClose(CefRefPtr<CefBrowser> browser) override {
     s_->revoke();
+    if (s_->ownerWindow) {
+      CefPostTask(TID_UI, new CloseSurface(browser));
+      return true;
+    }
     return false;
   }
   void OnBeforeClose(CefRefPtr<CefBrowser>) override {
+    // Native window destruction can reach this hook without DoClose. Retire
+    // authority on both paths; revoke is idempotent and never waits on workers.
+    s_->revoke();
     s_->browserId = -1;
     s_->browser = nullptr;
+    if (s_->context) s_->context->ClearSchemeHandlerFactories();
     s_->context = nullptr;
   }
   bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
@@ -368,8 +415,10 @@ class Dialog::State::Client : public CefClient,
         keys(j.at("value"), {"running", "done"}, {"running", "done"});
         if (!j.at("value").at("running").is_boolean() || !j.at("value").at("done").is_boolean())
           throw Error("format");
+        s_->keepAvailable = j.at("value").at("done") == true && j.at("value").at("running") == false &&
+                            s_->completed && !s_->installing;
         s_->dismiss();
-      } else if (action == "install" && !s_->installing && !s_->choosing && j.at("value").is_string() &&
+      } else if (action == "install" && !s_->completed && !s_->installing && !s_->choosing && j.at("value").is_string() &&
                  !s_->token.empty() && j.at("value") == s_->token) {
         installRequest = true;
         s_->installing = true;
@@ -380,7 +429,8 @@ class Dialog::State::Client : public CefClient,
             [state, id](Json result) {
               state->post([state, id, result] {
                 state->installing = false;
-                if (result.value("state", "") == "available") {
+                state->completed = result.value("state", "") == "available";
+                if (state->completed) {
                   state->token.clear();
                   Bytes{}.swap(state->selected);
                 }
@@ -420,6 +470,7 @@ bool Dialog::open(HWND owner, const std::filesystem::path& runtimeRoot, const Js
     s->cancel = std::move(cancel);
     s->hide = std::move(hide);
     s->theme = theme == "light" || theme == "dark" ? theme : "system";
+    s->ownerWindow = owner;
     const auto& files = s->declaration.at("resources").at("files");
     uint64_t total = 0;
     for (auto& [name, digest] : files.items()) {
@@ -434,15 +485,24 @@ bool Dialog::open(HWND owner, const std::filesystem::path& runtimeRoot, const Js
     s->context = CefRequestContext::CreateContext(contextSettings, nullptr);
     s->context->RegisterSchemeHandlerFactory("https", "prerequisite.local", new State::Factory(s));
     CefWindowInfo wi;
-    wi.SetAsPopup(owner, L"Install prerequisites");
-    wi.style = WS_POPUP | WS_VISIBLE;
-    wi.ex_style = WS_EX_TOOLWINDOW;
-    RECT screen{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &screen, 0);
-    int width = std::min(960L, screen.right - screen.left),
-        height = std::min(640L, screen.bottom - screen.top);
-    wi.bounds = CefRect(screen.left + (screen.right - screen.left - width) / 2,
-                        screen.top + (screen.bottom - screen.top - height) / 2, width, height);
+    if (owner) {
+      RECT client{};
+      if (!GetClientRect(owner, &client)) throw Error("permission");
+      wi.SetAsChild(owner, CefRect(0, 0, client.right, client.bottom));
+    } else {
+      // Standalone native harness only; real packages always supply their owner.
+      wi.SetAsPopup(nullptr, L"Install prerequisites");
+      wi.style = WS_POPUP | WS_VISIBLE;
+      wi.ex_style = WS_EX_TOOLWINDOW;
+      RECT screen{};
+      SystemParametersInfoW(SPI_GETWORKAREA, 0, &screen, 0);
+      int width = std::min(960L, screen.right - screen.left), height = std::min(640L, screen.bottom - screen.top);
+      wi.bounds = CefRect(screen.left + (screen.right - screen.left - width) / 2,
+                          screen.top + (screen.bottom - screen.top - height) / 2, width, height);
+    }
+    // Match the native owner's Alloy OSR app. An unowned standalone harness
+    // retains CEF's default window runtime and ordinary top-level close handling.
+    if (owner) wi.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
     CefBrowserSettings settings;
     CefRefPtr<CefDictionaryValue> extra = CefDictionaryValue::Create();
     extra->SetString("prerequisiteDialog", s->nonce);
@@ -457,6 +517,7 @@ bool Dialog::open(HWND owner, const std::filesystem::path& runtimeRoot, const Js
     return false;
   }
 }
+void Dialog::resize() { if (state_) state_->fitOwner(); }
 void Dialog::pump() {
   if (!state_) return;
   std::deque<std::function<void()>> queue;
@@ -494,6 +555,18 @@ void Dialog::close() {
     else
       s->chooser.detach();  // revoked state remains owned by the closing picker
   }
+  // CEF requires every browser/request-context observer to retire before
+  // CefShutdown. This is owner teardown, not the responsive X/Escape callback.
+  const auto deadline = GetTickCount64() + 2000;
+  while (s->browser && GetTickCount64() < deadline) {
+    CefDoMessageLoopWork();
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
+    Sleep(5);
+  }
   state_.reset();
 }
 bool Dialog::closed() const { return !state_ || state_->closing; }
@@ -503,6 +576,10 @@ void Dialog::testExecute(const std::string& code) {
 }
 void Dialog::testNavigate() {
   if (state_ && state_->browser) state_->browser->GetMainFrame()->LoadURL("https://foreign.invalid/");
+}
+void Dialog::testCloseWindow() {
+  if (state_ && state_->browser)
+    PostMessageW(GetAncestor(state_->browser->GetHost()->GetWindowHandle(), GA_ROOT), WM_CLOSE, 0, 0);
 }
 Json Dialog::testResult() const { return state_ ? state_->testResult : Json(); }
 HWND Dialog::testPicker() const { return state_ ? state_->picker.load() : nullptr; }

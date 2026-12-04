@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { PackagerBuildOptions } from '../../control-panel/src/packagers.ts';
+import type { PackagerBuildOptions, TargetBuildOptions } from '../../control-panel/src/packagers.ts';
 import { copyContent, plainPath, assertDebugAssets, assertPackageDestination, stagedContentFingerprint, type ContentPlan } from '../../control-panel/src/package-content.ts';
 import { buildDelivery, prepareDelivery } from '../../control-panel/src/build-pipeline.ts';
 import { artifactInventory, reconcileArtifact, inspectInstalledFolder, type HostedArtifactAdapter } from '../../control-panel/src/hosted-artifact.ts';
@@ -85,6 +85,8 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
 export const packager = {
   name: 'desktop-package',
   artifact: desktopArtifact,
+  needs: { built: true } as const,
+  prerequisites: { version: 1 } as const,
   target: 'host' as const,
   standalone: true,
   identityFields: [
@@ -99,7 +101,13 @@ export const packager = {
     if (typeof identity.version !== 'string' || !/^\d+(\.\d+){1,3}$/.test(identity.version)) errors.push({ field: 'version', message: 'the version must be dotted numbers' });
     return errors;
   },
-  async build(o: PackagerBuildOptions): Promise<{ file: string; sizeBytes: number }> {
+  async build(input: PackagerBuildOptions | TargetBuildOptions): Promise<{ file: string; sizeBytes: number }> {
+    const o: PackagerBuildOptions = 'built' in input ? {
+      ...input.project, stagedTree: input.built, runtimeDir: path.join(input.built.root, 'runtime'), app: path.join(input.built.root, 'app'),
+      plugins: [...new Set(Object.keys(input.built.files).flatMap(name => /^plugins\/([^/]+)\//.exec(name)?.[1] ?? []))],
+      ...(input.built.files['app-icon.png'] ? { icon: path.join(input.built.root, 'app-icon.png') } : {}),
+      out: input.out, workDir: path.join(input.out, 'work'), log: input.log,
+    } : input;
     if (!o.stagedTree) return buildDelivery(packager, o, await inputFolder(o));
     const sources = [o.runtimeDir, o.app, ...Object.values(o.pluginDirs ?? {}), ...(o.icon ? [o.icon] : [])];
     await assertPackageDestination(o.workDir, sources); await assertPackageDestination(o.out, sources);
