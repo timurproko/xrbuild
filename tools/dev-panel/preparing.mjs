@@ -48,8 +48,8 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
   const close = () => closed ??= new Promise(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
   return {
     port: server.address().port,
-    /** The latest launcher line becomes the step shown; its `[dev-panel]` prefix is for the terminal only. */
-    step(line) { state.step = String(line).replace(/^\[dev-panel\]\s*/, ''); },
+    /** The latest launcher line becomes the step shown; its `[dev-panel]` prefix and folder paths are for the terminal only. */
+    step(line) { state.step = String(line).replace(/^\[dev-panel\]\s*/, '').replace(/(?:\s+(?:to|at))?\s+(?:[A-Za-z]:[\\/]|\/)[^\s;]+/g, ''); },
     files(count) { state.files = count; },
     /** Publishes the failure and keeps it up until a watching page has read it (never longer than the hold). */
     async fail(message) {

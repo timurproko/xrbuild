@@ -24,6 +24,8 @@ test('the preparing page answers every document path, its own assets and the pro
   assert.equal((await get(page.port, '/app.js')).status, 404);
   assert.equal((await get(page.port, '/api/ping')).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${page.port}/api/preparing`, { method: 'POST' })).status, 405);
+  page.step('[dev-panel] Copying workspace to C:\\Users\\someone\\.dev\\snapshot.preparing-1 (Git and build caches excluded)…');
+  assert.equal((await (await get(page.port, '/api/preparing')).json() as { step: string }).step, 'Copying workspace (Git and build caches excluded)…', 'folder paths stay in the terminal');
   page.step('[dev-panel] Copying workspace…'); page.files(12);
   assert.deepEqual(await (await get(page.port, '/api/preparing')).json(), { preparing: true, step: 'Copying workspace…', files: 12, failed: null });
 });
