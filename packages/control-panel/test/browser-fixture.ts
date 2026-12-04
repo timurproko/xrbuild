@@ -35,7 +35,7 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
   const log = (event: string, detail: object = {}) => console.log('[browser]', JSON.stringify({ event, at: new Date().toISOString(), attempt, phase, elapsedMs: Math.round(performance.now() - started), phaseMs: Math.round(performance.now() - phaseStarted), ...detail }));
   const enter = (next: string, detail?: object) => { phase = next; phaseStarted = performance.now(); log('phase', detail); };
   log('selected', { binary, image: process.env.ImageVersion, runner: process.env.RUNNER_NAME, region: process.env.RUNNER_REGION });
-  log('binary-version', { binary, fileVersion: await browserFileVersion(binary) });
+  log('binary-version', { binary, ...await browserFileVersion(binary) });
   let profile: string | undefined, processHandle: ReturnType<typeof spawn> | undefined, socket: WebSocket | undefined, lifetime: BrowserLifetime;
   const reap = async () => {
     enter('cleanup'); socket?.close(); socket = undefined;

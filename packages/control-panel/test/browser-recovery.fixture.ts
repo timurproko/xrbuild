@@ -4,8 +4,14 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { startBrowserWithRetry, BrowserStartupTimeout, BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { reapBrowser, browserProcessAlive, browserTreePids, type BrowserLifetime } from './browser-process.ts';
+import { reapBrowser, browserProcessAlive, browserTreePids, inspectBrowserVersion, type BrowserLifetime } from './browser-process.ts';
 import { withBrowser } from './browser-fixture.ts';
+
+test('file-version diagnostics cannot block startup or cache a rejected probe', async () => {
+  assert.deepEqual(await inspectBrowserVersion(async()=> '158.0.0.1'), {fileVersion:'158.0.0.1'});
+  assert.deepEqual(await inspectBrowserVersion(async()=> {throw new Error('injected metadata timeout')}), {versionProbeError:'Error: injected metadata timeout'});
+  assert.match((await inspectBrowserVersion(async()=> '')).versionProbeError!, /Empty browser file version/);
+});
 
 test('tree discovery excludes old orphans and a reused launcher PID generation', () => {
   const rows = [
@@ -19,6 +25,10 @@ test('tree discovery excludes old orphans and a reused launcher PID generation',
   ];
   assert.deepEqual(browserTreePids(rows,10,{startedAt:100,exitedAt:200}),[11,12,14,15]);
   assert.deepEqual(browserTreePids(rows.slice(0,-1),10,{startedAt:100}),[10,11,12,14,15]);
+  assert.deepEqual(browserTreePids([
+    {pid:42,parent:11,born:140,profile:false}, // late child observed only after its parent was reaped
+    {pid:43,parent:11,born:170,profile:false}, // reused dead parent's PID
+  ],10,{startedAt:100,exitedAt:130},[{pid:11,parent:10,born:110,profile:false,until:150}]),[42]);
 });
 
 test('access-denied liveness is never mistaken for a reaped Windows process', () => {
