@@ -50,3 +50,8 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 10.1 Keep the Embed toggle enabled during a platform save, show the choice made, and write it after that save.
 - [x] 10.2 Update the Embed browser test: the toggle is not disabled and its write waits for the platform request.
+
+## 11. Hands tabs make room for the preset action
+
+- [x] 11.1 Re-measure the Hands tab bar when a tab action is added or changes size, so tabs become icons when needed.
+- [x] 11.2 Add a browser test that adds and fills a tab action after mount.

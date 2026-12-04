@@ -75,6 +75,15 @@ The Build Embed toggle SHALL stay enabled while a platform choice for the same a
 - **WHEN** a platform save is pending and the person changes Embed
 - **THEN** the toggle shows the new value, no second manifest write starts until the platform save completes, and both the platform and the Embed value are then saved
 
+### Requirement: Hands tabs make room for a late tab action
+
+The Hands side panel tab bar SHALL choose between labelled tabs, icon tabs and the overflow menu again whenever a tab action is added, removed or changes size, so an action that appears after the page loaded stays inside the panel.
+
+#### Scenario: Preset action arrives after the tabs
+
+- **WHEN** labelled tabs fill the bar and the preset action is then added and filled
+- **THEN** the tabs become icons and the action stays inside the bar
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

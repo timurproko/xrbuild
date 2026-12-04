@@ -29,6 +29,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - Unselected text tabs show the same hover fill as other controls instead of only a brighter label.
 - Unselected segmented choices hover like a dropdown instead of looking nearly selected.
 - The Build Embed toggle is no longer disabled while a platform choice saves; a choice made then is written after it.
+- Hands tabs switch to icons when the preset icon would not fit, instead of pushing it outside the panel.
 - Rebuild links again: the prerequisite test program now links the Windows sockets library it uses.
 
 ## Impact
@@ -38,5 +39,6 @@ still being saved redrew the selector from the server's old value, so people cli
 - `tools/panel-bootstrap/ui/` startup page and its browser test.
 - `packages/control-panel/ui/app.js` and a new platform switch browser test.
 - `packages/control-panel/ui/design-system.css` and a new tab hover browser test.
+- `packages/control-panel/ui/hands-layout.js` and a new tab action browser test.
 - `native/host/CMakeLists.txt`.
 - `control-panel` spec: the Maintenance status bar and startup hint requirements and new Update scaling and pending platform choice requirements.

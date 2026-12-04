@@ -99,3 +99,10 @@ manifest and an Embed write based on the old manifest could undo the platform. T
 made during the save is remembered per platform, shown at once, and written through the settings writer onto the
 manifest the platform save produced. Only the newest choice is written, and nothing is written if it equals the saved
 value.
+
+## Hands tab action
+
+The Hands side panel prefers labelled tabs, then icon tabs, then an overflow menu. It measured only on bar resize, tab
+selection and action visibility. The preset menu's slot is appended to the bar and filled after that mount, which
+changed none of those, so with a narrow panel the labels stayed and the preset icon was pushed outside the card. The
+bar now also re-measures when a child is added or removed and when any action changes size.
