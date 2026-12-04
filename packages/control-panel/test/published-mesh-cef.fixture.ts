@@ -14,6 +14,7 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { publishedMeshAdmission } from '../src/published-mesh-admission.ts';
+import { checkPublishedAddress } from '../src/package-embed.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
@@ -83,18 +84,67 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
     }
   `, resolveDir: path.resolve('packages/runtime'), sourcefile: 'published-fixture.ts' }, bundle: true, write: false, format: 'esm', platform: 'browser' });
   const sdkScript = bundle.outputFiles[0].text;
+  const channelBundle = await build({ stdin: { contents: `
+    import {HostChannel} from './src/channel.ts';
+    import {NativeChannel} from './src/native-channel.ts';
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    export function watchHands(legacy=false){
+      const host=globalThis.__APP_HOST__;if(!host?.display||!host?.channelRequest)throw Error('Missing skeleton host metadata');
+      const channel=new HostChannel(host,legacy?{createSocket:url=>new WebSocket(url)}:{});let count=0;
+      channel.onHands(m=>{if(m.hands.length)++count;});
+      return {close:()=>channel.close(),async advance(label){const before=count,start=performance.now();while(count<before+6&&performance.now()-start<5000)await wait(5);if(count<before+6)throw Error('Skeleton stopped '+label);console.log('SKELETON '+label+' frames='+count);}};
+    }
+    export async function measureCadence(){
+      const host=globalThis.__APP_HOST__,native=new NativeChannel(host),old=new WebSocket(host.fixtureChannelUrl);old.binaryType='arraybuffer';
+      const samples=[new Map(),new Map()];
+      function sample(index,data){const view=new DataView(data);if(view.getUint8(0)===2)samples[index].set(view.getUint32(4,true),{capture:view.getFloat64(8,true),received:host.hostNow()});}
+      native.onmessage=e=>sample(0,e.data);old.onmessage=e=>sample(1,e.data);
+      await wait(500);const start=host.hostNow();await wait(3000);const end=host.hostNow();await wait(100);
+      const values=samples.map(map=>[...map.values()].filter(s=>s.capture>=start&&s.capture<=end));
+      const percentile=(list,q)=>list.sort((a,b)=>a-b)[Math.floor((list.length-1)*q)];
+      const stats=values.map(list=>({frames:list.length,hz:list.length*1000/(end-start),p50:percentile(list.map(s=>s.received-s.capture),.5),p95:percentile(list.map(s=>s.received-s.capture),.95)}));
+      const result={native:stats[0],websocket:stats[1]};native.close();old.close();console.log('CADENCE '+JSON.stringify(result));
+      if(stats[0].frames<270||stats[0].frames<stats[1].frames*.98)throw Error('Pushed channel lost cadence');
+      if(stats[0].p50>stats[1].p50+1||stats[0].p95>stats[1].p95+1)throw Error('Pushed channel added latency beyond 1 ms scheduling tolerance');
+      console.log('DONE cadence');
+    }
+  `, resolveDir: path.resolve('packages/runtime'), sourcefile: 'channel-fixture.ts' }, bundle: true, write: false, format: 'esm', platform: 'browser' });
   const script = `
+    import {watchHands,measureCadence} from '/channel-fixture.js';
     const wait = ms => new Promise(r=>setTimeout(r,ms));
     const host=globalThis.__APP_HOST__;
     if(location.pathname==='/child/') {
-      let refused=false; try {parent.__APP_HOST__.meshRequest('/frame','{"epoch":"fixture"}',()=>{});} catch {refused=true;}
-      parent.postMessage({child:refused},'*');
-    } else if(location.pathname==='/apps/surface/' && location.hostname==='localhost' && !location.search && !location.hash) { (async()=>{
+      let refused=false,channelRefused=false; try {parent.__APP_HOST__.meshRequest('/frame','{"epoch":"fixture"}',()=>{});} catch {refused=true;}
+      try {parent.__APP_HOST__.channelListen(()=>{});}catch{channelRefused=true;}
+      parent.postMessage({child:refused&&channelRefused},'*');
+    } else if('__ACTION__'==='early-replace'){(async()=>{const skeleton=watchHands();await skeleton.advance('early-replace');if(host.meshActive?.())throw Error('Early route change retained mesh');skeleton.close();console.log('DONE early-route-skeleton');})().catch(e=>console.log('DONE FAILURE '+e.message));
+    } else if('__ACTION__'==='cadence'){measureCadence().catch(e=>console.log('DONE FAILURE '+e.message));
+    } else if(host?.meshRequest && location.pathname==='/apps/surface/') { (async()=>{
+      const skeleton=watchHands('__ACTION__'.startsWith('legacy-'));
+      await skeleton.advance('initial');
       if(!host?.meshRequest) throw Error('missing bridge');
       const response=await new Promise(r=>host.meshRequest('/connect','{"epoch":"fixture"}',r));
       if(response.status!==200) throw Error('admission failed'); console.log('CONNECTED');
       if('__ACTION__'==='navigate') {location.href='/redirect-foreign/';return;}
-      if('__ACTION__'==='inflight') {host.meshRequest('/frame','{"epoch":"fixture","testDelayMs":300}',()=>console.log('FAILURE late-response'));setTimeout(()=>location.href='/redirect-foreign/',100);return;}
+      if('__ACTION__'==='inflight') {host.meshRequest('/frame','{"epoch":"fixture","testDelayMs":300}',r=>{if(r.status===200)console.log('FAILURE late-response');});setTimeout(()=>location.href='/redirect-foreign/',100);return;}
+      if('__ACTION__'==='reopen') {skeleton.close();await wait(100);const next=watchHands();await next.advance('reopened');next.close();console.log('DONE channel-reopened');return;}
+      if('__ACTION__'==='busy') {
+        const call=body=>new Promise(r=>host.meshRequest('/frame',JSON.stringify({epoch:'fixture',...body}),r));
+        if((await call({testDelayMs:1500})).status!==408)throw Error('Native deadline did not release pending slot');
+        if((await call({})).status!==429)throw Error('Busy refusal was not answered');
+        await wait(700);
+        for(let i=0;i<100;i++)if((await call({})).status!==200)throw Error('Fast request/reply race stuck pending');
+        await skeleton.advance('after-busy');console.log('DONE busy-recovered');return;
+      }
+      if('__ACTION__'.includes('route-')) {
+        if('__ACTION__'.endsWith('push'))history.pushState({},'', '?state=1');
+        if('__ACTION__'.endsWith('replace'))history.replaceState({},'', '?state=2');
+        if('__ACTION__'.endsWith('hash'))location.hash='pose';
+        if('__ACTION__'.endsWith('strip'))history.replaceState({},'', location.pathname);
+        await skeleton.advance('__ACTION__');
+        if(host.meshActive())throw Error('URL change retained exact-URL mesh');
+        skeleton.close();console.log('DONE route-skeleton');return;
+      }
       if('__ACTION__'==='reload') {if(!sessionStorage.getItem('did-reload')){sessionStorage.setItem('did-reload','yes');location.reload();}else console.log('DONE fresh-reload');return;}
       if('__ACTION__'==='replay') {let refused=false;try{host.meshRequest('/connect','{"epoch":"replayed"}',()=>console.log('FAILURE replayed response'));}catch{refused=true;}if(!refused)throw Error('replayed connect accepted');console.log('DONE replay-denied');return;}
       for(const src of ['/child/', '__FOREIGN_ORIGIN__'+'/child/']) {
@@ -104,19 +154,23 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
       const popup=window.open('__FOREIGN_ORIGIN__'+'/other/'); if(popup){popup.close();throw Error('popup inherited browser');}
       history.pushState({},'', '/other/'); await wait(100);
       if(host.meshActive()) throw Error('navigation kept admission');
+      await skeleton.advance('other-route');
       history.pushState({},'', '/apps/surface/'); await wait(100);
       if(host.meshActive()) throw Error('route return revived admission');
+      await skeleton.advance('route-return');skeleton.close();
       console.log('DONE admitted-frame-and-revocation');
     })().catch(e=>console.log('DONE FAILURE '+e.message));
-    } else { console.log('DONE '+(host?.meshRequest?'FAILURE foreign bridge':'foreign-denied')); }
+    } else { (async()=>{if(host?.meshRequest)throw Error('Foreign mesh bridge');const skeleton=watchHands();await skeleton.advance('refused-document');skeleton.close();console.log('DONE foreign-denied');})().catch(e=>console.log('DONE FAILURE '+e.message)); }
   `;
   const server = https.createServer({ key: await fs.readFile(key), cert: certificate }, (req, res) => {
+    if (req.url === '/channel-fixture.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(channelBundle.outputFiles[0].text); return; }
+    if (action === 'canonical-redirect' && req.url === '/apps/surface/') { res.writeHead(302, { location: '/apps/surface/index.html' }); res.end(); return; }
     if (req.url === '/fixture.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(sdkScript.replaceAll('__APP_MODE__', appMode)); return; }
     if (action === 'unavailable') { res.writeHead(503, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Content unavailable</title><script>console.log("DONE content-unavailable")</script>'); return; }
     if (nativeMode) { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Published hand fixture</title><script>globalThis.__APP_HAND_POLICY__="webxr";globalThis.__APP_HAND_PROFILE__={version:1,offsetMm:{x:1000,y:0,z:0},sizeFactor:1};</script><script type="module" src="/fixture.js"></script>'); return; }
     if (req.url === '/redirect-foreign/') { res.writeHead(302, { location: foreignOrigin + '/other/' }); res.end(); return; }
     if (req.url === '/redirect/') { res.writeHead(302, { location: '/other/' }); res.end(); return; }
-    res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<!doctype html><title>Published hand fixture</title><script>${script.replaceAll('__ACTION__', action).replaceAll('__FOREIGN_ORIGIN__', foreignOrigin)}</script>`);
+    res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<!doctype html><title>Published hand fixture</title>${action === 'early-replace' ? '<script>history.replaceState({}, "", "?boot=1")</script>' : ''}<script type="module">${script.replaceAll('__ACTION__', action).replaceAll('__FOREIGN_ORIGIN__', foreignOrigin)}</script>`);
   });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
@@ -127,8 +181,27 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
   foreignOrigin = `https://localhost:${(foreign.address() as any).port}`;
   const policy = publishedMeshAdmission(origin + '/apps/surface/', { publisher: 'fixture', id: 'surface' });
   const policyFile = path.join(root, 'policy.json'); await fs.writeFile(policyFile, JSON.stringify(policy));
+  await fs.writeFile(path.join(root, 'sample-hands.bin'), Buffer.from(handsMessage([{ id: 1 }], 0)));
+  const fixtureFetch = ((address, init) => new Promise<Response>((resolve, reject) => {
+    // Test-only trust of this fixture's CA, with normal hostname/TLS verification.
+    https.get(String(address), { ca: certificate, signal: init?.signal ?? undefined }, response => {
+      response.resume(); resolve(new Response(null, { status: response.statusCode, headers: Object.fromEntries(Object.entries(response.headers).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) }));
+    }).on('error', reject);
+  })) as typeof fetch;
+  await checkPublishedAddress(policy.url, fixtureFetch);
+  action = 'canonical-redirect';
+  await assert.rejects(checkPublishedAddress(policy.url, fixtureFetch), /redirects to .*index.html.*publish again/);
+  action = 'cadence';
+  const cadence = await exec(path.join(runtime!, 'mesh-page-tests.exe'), [policy.url, policyFile, pin, path.join(root, 'cache-cadence'), '', 'cadence'], { timeout: 35000, maxBuffer: 1024 * 1024 });
+  t.diagnostic(cadence.stdout); assert.match(cadence.stdout, /DONE cadence/); assert.ok(!cadence.stdout.includes('FAILURE'), cadence.stdout);
   for (const [name, url, expected, exchanges] of [
     ['admitted', policy.url, 'admitted-frame-and-revocation', 1],
+    ['canonical-redirect', policy.url, 'foreign-denied', 0],
+    ['busy', policy.url, 'busy-recovered', 102],
+    ['reopen', policy.url, 'channel-reopened', 1],
+    ['early-replace', policy.url, 'early-route-skeleton', 0],
+    ['route-strip', policy.url + '?campaign=selected', 'route-skeleton', 1],
+    ...['route-push', 'route-replace', 'route-hash', 'legacy-route-push', 'legacy-route-replace', 'legacy-route-hash'].map(name => [name, policy.url, 'route-skeleton', 1] as const),
     ['same-origin-other-app', origin + '/other/', 'foreign-denied', 0],
     ['redirect', origin + '/redirect/', 'foreign-denied', 0],
     ['foreign-origin', foreignOrigin + '/other/', 'foreign-denied', 0],
@@ -140,12 +213,14 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
     ['inflight', policy.url, 'foreign-denied', 2],
     ['unavailable', policy.url, 'content-unavailable', 0],
   ] as const) {
-    action = name === 'navigate-redirect' ? 'navigate' : ['replay', 'reload', 'inflight', 'unavailable'].includes(name) ? name : '';
+    action = name === 'navigate-redirect' ? 'navigate' : ['replay', 'reload', 'inflight', 'unavailable', 'canonical-redirect', 'busy', 'reopen', 'early-replace'].includes(name) || name.includes('route-') ? name : '';
+    await fs.writeFile(policyFile, JSON.stringify(name === 'route-strip' ? publishedMeshAdmission(url, { publisher: 'fixture', id: 'surface' }) : policy));
     const { stdout, stderr } = await exec(path.join(runtime!, 'mesh-page-tests.exe'), [url, policyFile, pin, path.join(root, `cache-${name}`)], { timeout: 35000, maxBuffer: 1024 * 1024 });
     t.diagnostic(stdout); if (stderr) t.diagnostic(stderr);
     assert.ok(!stdout.includes('FAILURE'), stdout); assert.ok(stdout.includes(`DONE ${expected}`), stdout);
     assert.ok(stdout.includes(`EXCHANGES ${exchanges}`), stdout);
   }
+  await fs.writeFile(policyFile, JSON.stringify(policy));
   nativeMode = true; action = '';
   const app = path.join(root, 'app'), sourceRoot = path.join(root, 'layer'), generation = path.join(root, 'user/plugins/surface/g1');
   for (const dir of [app, sourceRoot, generation]) await fs.mkdir(dir, { recursive: true });

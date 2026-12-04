@@ -80,19 +80,27 @@ CefRefPtr<CefV8Value> toV8(CefRefPtr<CefDictionaryValue> dict) {
 void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
   if (prerequisite::dialogContextCreated(browser, frame, context)) return;
   if (!info_ || !frame->IsMain()) return;
-  if (info_->HasKey("meshPublishedUrl") && info_->GetString("meshPublishedUrl") != frame->GetURL()) return;
   auto pageInfo = info_->Copy(false);
   if (pageInfo->HasKey("meshOwnerUrl") && pageInfo->GetString("meshOwnerUrl") != frame->GetURL()) pageInfo->Remove("handMeshRuntimeJson");
   pageInfo->Remove("meshOwnerUrl");
   const bool publishedMesh = pageInfo->HasKey("meshPublishedUrl") && pageInfo->GetString("meshPublishedUrl") == frame->GetURL();
-  if (pageInfo->HasKey("meshPublishedUrl")) pageInfo->Remove("channel");
+  const bool publishedChannel = pageInfo->HasKey("meshPublishedUrl");
+  if (publishedChannel) pageInfo->Remove("channel");
   pageInfo->Remove("meshPublishedUrl");
   CefRefPtr<CefV8Value> host = toV8(pageInfo);
-  if (publishedMesh) {
-    mesh_ = new meshpage::RendererBridge(frame, context);
-    host->SetValue("meshRequest", CefV8Value::CreateFunction("meshRequest", mesh_), kFrozen);
-    host->SetValue("meshActive", CefV8Value::CreateFunction("meshActive", mesh_), kFrozen);
+  if (publishedChannel) {
+    // A replacement context may arrive before the old release callback. Join
+    // its native reader while this renderer still owns the old handler.
+    if (mesh_) mesh_->release();
+    mesh_ = new meshpage::RendererBridge(frame, context, publishedMesh);
+    if (publishedMesh) {
+      host->SetValue("meshRequest", CefV8Value::CreateFunction("meshRequest", mesh_), kFrozen);
+      host->SetValue("meshActive", CefV8Value::CreateFunction("meshActive", mesh_), kFrozen);
+    }
     host->SetValue("channelRequest", CefV8Value::CreateFunction("channelRequest", mesh_), kFrozen);
+    host->SetValue("channelActive", CefV8Value::CreateFunction("channelActive", mesh_), kFrozen);
+    host->SetValue("channelListen", CefV8Value::CreateFunction("channelListen", mesh_), kFrozen);
+    host->SetValue("channelUnlisten", CefV8Value::CreateFunction("channelUnlisten", mesh_), kFrozen);
     auto channel = CefV8Value::CreateObject(nullptr, nullptr);
     channel->SetValue("url", CefV8Value::CreateString(kPageChannelAddress), kFrozen);
     host->SetValue("channel", channel, kFrozen);
@@ -108,7 +116,7 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   context->GetGlobal()->SetValue("__APP_HOST__", host, kFrozen);
   // Deprecated bridge alias for apps built before the neutral runtime.
   context->GetGlobal()->SetValue("__XRB_HOST__", host, kFrozen);
-  if (publishedMesh) {
+  if (publishedChannel) {
     CefRefPtr<CefV8Value> result; CefRefPtr<CefV8Exception> error;
     context->Eval(kPageChannelCompat, frame->GetURL(), 0, result, error);
   }

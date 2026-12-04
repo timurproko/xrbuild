@@ -110,7 +110,7 @@ export class HostChannel {
 
   constructor(host: HostInfo, options: ChannelOptions = {}) {
     this.host = host;
-    this.createSocket = options.createSocket ?? (host.channelRequest && host.meshActive
+    this.createSocket = options.createSocket ?? (host.channelRequest && (host.channelActive || host.meshActive)
       ? () => new NativeChannel(host)
       : (url) => new WebSocket(url) as unknown as SocketLike);
     this.pageNow = options.pageNow ?? (() => performance.now());

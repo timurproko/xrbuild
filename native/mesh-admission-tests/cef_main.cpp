@@ -79,13 +79,15 @@ int main(int argc, char** argv) {
   channel::Server channel; channel.start();
   auto pageChannel = std::make_shared<HostPageChannel>(channel);
   std::unique_ptr<PackagedMesh> mesh;
+  const bool policyOnly = argc == 7 && std::string(argv[6]) == "policy-only";
+  const bool cadence = argc == 7 && std::string(argv[6]) == "cadence";
   const auto packageRoot = argc == 6 ? std::filesystem::path(argv[5]) : std::filesystem::path{};
   std::vector<char> hands;
-  if (!packageRoot.empty()) { std::ifstream stream(packageRoot / "sample-hands.bin", std::ios::binary); hands.assign(std::istreambuf_iterator<char>(stream), {}); }
+  { std::ifstream stream((packageRoot.empty() ? std::filesystem::path(argv[2]).parent_path() : packageRoot) / "sample-hands.bin", std::ios::binary); hands.assign(std::istreambuf_iterator<char>(stream), {}); }
   CefRefPtr<Client> client(new Client(argv[3], policy.origin));
   client->onConsole = [&](const std::string& line) { std::cout << line << std::endl; if (line.rfind("DONE ", 0) == 0) done = true; };
-  client->onLoadError = [&](const std::string& line) { std::cout << "LOAD " << line << std::endl; if (argc == 7) done = true; };
-  if (argc == 7) {
+  client->onLoadError = [&](const std::string& line) { std::cout << "LOAD " << line << std::endl; if (policyOnly) done = true; };
+  if (policyOnly) {
     std::ifstream scriptFile(argv[5]); const std::string script(std::istreambuf_iterator<char>(scriptFile), {});
     client->afterLoad = [script](CefRefPtr<CefFrame> frame) { frame->ExecuteJavaScript(script, frame->GetURL(), 0); };
   }
@@ -97,7 +99,7 @@ int main(int argc, char** argv) {
         if (!mesh) { mesh = std::make_unique<PackagedMesh>(); if (!mesh->startBridge(packageRoot, {{"version", 1}, {"manifest", "hand-mesh/mesh.json"}}, [current] { return current->load(); })) return reply; }
         const auto response = mesh->exchange(route, request); return meshpage::Reply{response.status, response.state, response.statusText, response.body};
       }
-      const auto delay = request.value("testDelayMs", 0); if (delay > 0 && delay <= 1000) Sleep(delay);
+      const auto delay = request.value("testDelayMs", 0); if (delay > 0 && delay <= 2000) Sleep(delay);
       reply.status = 200; const std::string text = "{\"admitted\":true}"; reply.body.assign(text.begin(), text.end());
     }
     return reply;
@@ -105,6 +107,8 @@ int main(int argc, char** argv) {
     [pageChannel](const nlohmann::json& request, auto current) { return pageChannel->exchange(request, current); });
   auto info = CefDictionaryValue::Create(); info->SetInt("version", 1); info->SetString("meshPublishedUrl", policy.url);
   info->SetBool("stereo", false);
+  // Test-only old WebSocket reference. No production host field is added.
+  if (cadence) info->SetString("fixtureChannelUrl", channel.url());
   if (!packageRoot.empty()) {
     nlohmann::json config; std::ifstream configFile(packageRoot / "xrb-app.json"); if (configFile) { configFile >> config; if (config.contains("handProfile")) info->SetString("handProfileJson", config["handProfile"].dump()); }
   }
@@ -112,14 +116,24 @@ int main(int argc, char** argv) {
   auto eye = CefDictionaryValue::Create(); eye->SetInt("width", 640); eye->SetInt("height", 480); info->SetDictionary("eye", eye);
   CefWindowInfo window; window.SetAsWindowless(nullptr); CefBrowserSettings browserSettings; browserSettings.windowless_frame_rate = 60;
   CefBrowserHost::CreateBrowser(window, client, argv[1], browserSettings, info, nullptr);
-  const auto deadline = GetTickCount64() + 40000; uint64_t publishedAt = 0;
-  while (!done && GetTickCount64() < deadline) {
-    if (hands.size() > 32 && GetTickCount64() - publishedAt >= 16) {
-      publishedAt = GetTickCount64(); const auto time = channel::hostTimeMs(); memcpy(hands.data() + 16, &time, 8);
-      channel.publish(channel::kHands, hands.data() + 16, hands.size() - 16);
+  const auto deadline = GetTickCount64() + 40000;
+  std::atomic<bool> publishing{true};
+  std::thread producer([&] {
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    double next = 0;
+    while (publishing) {
+      const auto now = channel::hostTimeMs();
+      if (hands.size() > 32 && now >= next) {
+        next = now + (cadence ? 1000.0 / 120 : 8);
+        memcpy(hands.data() + 16, &now, 8); channel.publish(channel::kHands, hands.data() + 16, hands.size() - 16);
+      }
+      if (timer) { LARGE_INTEGER due{}; due.QuadPart = -10000; SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE); WaitForSingleObject(timer, 1000); }
+      else Sleep(1);
     }
-    CefDoMessageLoopWork(); Sleep(2);
-  }
+    if (timer) CloseHandle(timer);
+  });
+  while (!done && GetTickCount64() < deadline) { CefDoMessageLoopWork(); Sleep(cadence ? 16 : 2); }
+  publishing = false; producer.join();
   client->close(); for (int i = 0; i < 500 && !client->closed(); ++i) { CefDoMessageLoopWork(); Sleep(2); }
   client->meshPage.reset(); pageChannel.reset(); channel.stop(); client = nullptr; app = nullptr; CefShutdown();
   std::cout << "EXCHANGES " << exchanges << std::endl;

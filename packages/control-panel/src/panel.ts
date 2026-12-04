@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { defaultIcon } from '../../app-icon/src/icon.ts';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
 import { projectFile } from './embedded-projects.ts';
-import { packagePublication } from './package-embed.ts';
+import { checkPublishedAddress, packagePublication } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
 import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged, prepareEmbeddedDependencies, projectWritableRoot, embeddedProjectEnvironment, withEmbeddedProjectLock, runEmbeddedProjectScript } from './embedded-project-state.ts';
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
@@ -1808,6 +1808,11 @@ export class Panel {
     try { publication = await packagePublication(m, packaging.platform, this.publishers); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
     const { embed, launchUrl } = publication;
+    const selectedMesh = meshChoice(mesh?.choice);
+    if (!embed && launchUrl && mesh && selectedMesh.selected && selectedMesh.enabled !== false) {
+      try { await checkPublishedAddress(launchUrl); }
+      catch (error) { throw new HttpError(409, (error as Error).message); }
+    }
     const label = str('id') ?? m.name;
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {

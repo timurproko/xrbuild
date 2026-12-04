@@ -146,7 +146,8 @@ class Server {
   struct Client;
   std::shared_ptr<Client> openPage();
   void closePage(const std::shared_ptr<Client>& client);
-  std::vector<std::vector<uint8_t>> pageExchange(const std::shared_ptr<Client>& client, const std::vector<std::vector<uint8_t>>& incoming);
+  void waitPage(const std::shared_ptr<Client>& client, const std::atomic<bool>& active);
+  std::vector<std::vector<uint8_t>> pageExchange(const std::shared_ptr<Client>& client, const std::vector<std::vector<uint8_t>>& incoming, bool drain = true, bool seed = false);
 
   ~Server();
   // Binds 127.0.0.1 on a free port and starts accepting. Returns false on failure.

@@ -27,8 +27,12 @@ export interface HostInfo {
   /** Document-authenticated native mesh transport; no URL or JS-visible credential. */
   meshRequest?(route: '/connect' | '/frame', body: string, reply: (value: NativeMeshReply) => void): void;
   meshActive?(): boolean;
-  /** Same admitted document's bounded host-channel wire batches. */
+  /** Document-scoped skeleton controls, independent of exact-URL mesh admission. */
   channelRequest?(route: '/channel', body: string, reply: (value: NativeMeshReply) => void): void;
+  channelActive?(): boolean;
+  /** Producer-pushed bounded wire batches; the native subscription never exposes a credential. */
+  channelListen?(reply: (value: NativeMeshReply) => void): number;
+  channelUnlisten?(subscription: number): void;
   /** Frozen debug configuration; absent for None and browser-only launches. */
   debugJson?: string;
   /** Page-scoped native shell bridge; the host rejects non-fullscreen close requests. */

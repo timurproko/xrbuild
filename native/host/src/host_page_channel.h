@@ -16,6 +16,11 @@ class HostPageChannel {
   }
   meshpage::Reply exchange(const nlohmann::json& request, meshpage::BrowserBridge::Current current) {
     meshpage::Reply reply;
+    if (request.value("clear", false)) {
+      std::lock_guard lock(mutex_);
+      if (current_ == current) { server_.closePage(client_); client_.reset(); }
+      reply.status = 200; reply.body.resize(4); return reply;
+    }
     if (!*current || !request.contains("frames") || !request["frames"].is_array() || request["frames"].size() > 8) return reply;
     std::vector<std::vector<uint8_t>> incoming;
     for (const auto& value : request["frames"]) {
@@ -24,10 +29,15 @@ class HostPageChannel {
       if (!binary || binary->GetSize() > channel::kDebugMaxPayload + sizeof(channel::Header)) return reply;
       incoming.emplace_back(binary->GetSize()); binary->GetData(incoming.back().data(), incoming.back().size(), 0);
     }
-    std::lock_guard lock(mutex_);
-    if (current_ != current) { server_.closePage(client_); client_.reset(); current_ = current; }
-    if (!client_) client_ = server_.openPage();
-    const auto frames = server_.pageExchange(client_, incoming);
+    std::shared_ptr<channel::Server::Client> client;
+    { std::lock_guard lock(mutex_);
+      if (current_ != current) { server_.closePage(client_); client_.reset(); current_ = current; }
+      if (!client_) client_ = server_.openPage(); client = client_;
+    }
+    const bool waiting = request.value("wait", false);
+    if (waiting) server_.waitPage(client, *current);
+    if (!*current) return reply;
+    const auto frames = server_.pageExchange(client, incoming, waiting, request.value("seed", false));
     reply.status = 200;
     const auto number = [&](uint32_t value) { const auto at = reply.body.size(); reply.body.resize(at + 4); memcpy(reply.body.data() + at, &value, 4); };
     number(uint32_t(frames.size()));

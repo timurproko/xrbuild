@@ -54,6 +54,27 @@ function batch(frame: ArrayBuffer): ArrayBuffer {
   const bytes = new Uint8Array(frame.byteLength + 8); const view = new DataView(bytes.buffer);
   view.setUint32(0, 1, true); view.setUint32(4, frame.byteLength, true); bytes.set(new Uint8Array(frame), 8); return bytes.buffer;
 }
+test('pushed skeleton channel is independent of mesh admission and has no 60 Hz polling gate', async t => {
+  let alive = true, requests = 0, unsubscribed = 0;
+  let push: ((value: NativeMeshReply) => void) | undefined;
+  const host = { channel: { url: '' }, hostNow: () => performance.now(), channelActive: () => alive,
+    channelListen(callback) { push = callback; return 7; },
+    channelUnlisten(id) { assert.equal(id, 7); ++unsubscribed; },
+    channelRequest(route, body, callback) {
+      assert.equal(route, '/channel'); assert.ok(JSON.parse(body).frames.length, 'only outgoing controls request a reply'); ++requests;
+      callback({ status: 200, state: '', statusText: '', body: new ArrayBuffer(4) });
+    } } satisfies Pick<HostInfo, 'channel' | 'hostNow' | 'channelActive' | 'channelListen' | 'channelUnlisten' | 'channelRequest'>;
+  const channel = new HostChannel(host as HostInfo); t.after(() => channel.close());
+  let received = 0; channel.onHands(() => ++received);
+  await wait(10); assert.ok(push); assert.equal(requests, 0, 'idle push transport never polls');
+  for (let i = 0; i < 120; ++i) push({ status: 200, state: '', statusText: '', body: batch(handsMessage([{ id: 1 }], performance.now())) });
+  assert.equal(received, 120); assert.equal(channel.connected, true);
+  channel.sendHeartbeat({ fps: 120 } as any); await wait(10); assert.ok(requests > 0);
+  const before = received; alive = false;
+  push({ status: 200, state: '', statusText: '', body: batch(handsMessage([{ id: 1 }], performance.now())) });
+  assert.equal(channel.connected, false); assert.equal(received, before); assert.equal(unsubscribed, 1);
+});
+
 test('native host channel keeps its wire decoder and independent mesh traffic, including bounded malformed batches', async t => {
   let alive = true, polls = 0;
   const incoming: string[] = [];

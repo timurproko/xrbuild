@@ -158,11 +158,19 @@ void Server::closePage(const std::shared_ptr<Client>& c) {
     changed = debug_.removeClient(c->id); clients_.erase(at);
     if (changed) broadcastWatchedLocked();
   }
+  c->cv.notify_all();
   if (changed) notifyDebugWatch();
 }
-std::vector<std::vector<uint8_t>> Server::pageExchange(const std::shared_ptr<Client>& c, const std::vector<std::vector<uint8_t>>& incoming) {
+void Server::waitPage(const std::shared_ptr<Client>& c, const std::atomic<bool>& active) {
+  if (!c) return;
+  std::unique_lock lock(c->m);
+  c->cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return !active || c->closed || !c->pending.empty() || !c->debugPending.empty(); });
+}
+std::vector<std::vector<uint8_t>> Server::pageExchange(const std::shared_ptr<Client>& c, const std::vector<std::vector<uint8_t>>& incoming, bool drain, bool seed) {
   if (!c || !running_ || incoming.size() > 8) return {};
-  { std::lock_guard lock(clientsMutex_); if (std::find(clients_.begin(), clients_.end(), c) == clients_.end()) return {}; }
+  { std::lock_guard lock(clientsMutex_); if (std::find(clients_.begin(), clients_.end(), c) == clients_.end()) return {};
+    if (seed) { std::lock_guard clientLock(c->m); for (const auto& [type, bytes] : lastFrames_) c->pending[type] = bytes; c->cv.notify_all(); }
+  }
   for (const auto& bytes : incoming) {
     if (bytes.size() < sizeof(Header) || bytes.size() > kDebugMaxPayload + sizeof(Header) || bytes[1] != kVersion || bytes[2] || bytes[3]) continue;
     const auto type = bytes[0];
@@ -174,6 +182,7 @@ std::vector<std::vector<uint8_t>> Server::pageExchange(const std::shared_ptr<Cli
       if (onMessage) onMessage(bytes.data(), bytes.size());
     }
   }
+  if (!drain) return {};
   // Reuse the normal client's newest-per-type queues, including debug watches.
   // One bounded batch; excess newest entries remain queued for the next poll.
   std::vector<std::vector<uint8_t>> output; size_t total = 0;
