@@ -31,3 +31,8 @@ These groups match the draft PR's Implementation outcomes in order.
 ## 6. The app Hands preset shows no unavailability sentence under it
 
 - [x] 6.1 Remove the hint and its helper from the app Hands preset field, keeping the status pill, with a guard test.
+
+## 7. Text tabs show the shared control hover
+
+- [x] 7.1 Paint a rounded hover fill behind unselected text tab labels in the shared control hover colour.
+- [x] 7.2 Add a browser test comparing the tab hover fill with the icon button hover.

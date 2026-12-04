@@ -38,6 +38,20 @@ An app's Hands preset field SHALL show only its label, the preset choice and the
 - **WHEN** an app's preset cannot provide Hand input on the selected Build or Publish platform
 - **THEN** the field shows the preset and its status pill with no explanatory sentence below
 
+### Requirement: Text tabs share the control hover
+
+An unselected, enabled text tab SHALL show on hover a rounded fill behind its label in the same colour as the shared icon button hover, kept inside the tab row, together with the brighter label. The selected tab SHALL show no hover fill and keep only its underline.
+
+#### Scenario: Hovering an unselected tab
+
+- **WHEN** the pointer is over an unselected text tab
+- **THEN** a rounded fill in the shared control hover colour appears behind its label without touching the row divider
+
+#### Scenario: Hovering the selected tab
+
+- **WHEN** the pointer is over the selected text tab
+- **THEN** no hover fill appears and its underline stays
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

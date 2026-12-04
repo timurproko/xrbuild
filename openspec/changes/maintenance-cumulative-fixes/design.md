@@ -68,3 +68,11 @@ On Publish and Build, an app's Hands preset showed a sentence under the field wh
 selected platform ("Desktop: ...: ... The app runs here without hand input."). It repeated the internal reason at
 length beside a status pill that already names the state and carries the reason on hover. The sentence and its helper
 are removed; the pill, the field and availability logic are unchanged.
+
+## Tab hover
+
+Text tabs (sidebar, workflow, console and legacy `.tab`) only brightened their label on hover, while icon buttons,
+dropdowns and status items show a `--surface-2` fill. A tab stretches the full row height, so filling the button
+itself would paint a tall block touching the row's divider. Instead a `::before` behind the label, 28px high like the
+icon hit area, 6px radius and 6px wider than the label on each side, fades in on hover. The selected tab keeps only
+its underline, and a count badge inside a hovered tab switches to `--bg` so it stays readable on the fill.

@@ -26,6 +26,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - A platform choice that is still saving stays selected across background project reloads.
 - The status bar's top line is visible again: the page's bottom fade no longer paints over it.
 - An app's Hands preset no longer shows a long unavailability sentence under it; its status pill already explains.
+- Unselected text tabs show the same hover fill as other controls instead of only a brighter label.
 
 ## Impact
 
@@ -33,5 +34,5 @@ still being saved redrew the selector from the server's old value, so people cli
 - `packages/control-panel/ui/status-bar.js`, its unit and browser tests and README wording.
 - `tools/panel-bootstrap/ui/` startup page and its browser test.
 - `packages/control-panel/ui/app.js` and a new platform switch browser test.
-- `packages/control-panel/ui/design-system.css`.
+- `packages/control-panel/ui/design-system.css` and a new tab hover browser test.
 - `control-panel` spec: the Maintenance status bar and startup hint requirements and new Update scaling and pending platform choice requirements.
