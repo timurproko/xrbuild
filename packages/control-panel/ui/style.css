@@ -395,6 +395,5 @@ dialog.ask .log { max-height: 200px; }
 .hands-adjust-dialog .hands-adjust-spinner { position: absolute; left: calc(50% - 14px); top: calc(50% - 14px); display: none; }
 .hands-adjust-dialog .hands-adjust-body.is-loading .hands-adjust-spinner { display: block; }
 .hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
-.hands-adjust-dialog [data-mesh-layers], .hands-adjust-dialog [data-mesh-layer-remove] { display: none !important; }
 /* The app's in-app Debug overlay switch: a Settings field like the others, the switch under its title at the column start. */
 .settings-debug-switch { display: flex; align-items: center; justify-content: flex-start; min-height: 36px; }

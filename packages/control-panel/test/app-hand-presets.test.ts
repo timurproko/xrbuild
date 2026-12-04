@@ -134,10 +134,10 @@ test('the Hands gear in an app Settings opens the preset Transform and Display a
   assert.match(hands, /id="hands-display-show"/, 'the Hands Display tab mirrors the viewport Display switches');
 });
 
-test('the Hands dialog adds the Mesh tab, and clearing the log is instant', async () => {
+test('the Hands dialog adds the Layers tab, and clearing the log is instant', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
-  assert.match(app, /mesh = mountHandsPostprocessing\(panel\.firstElementChild,/);
-  assert.match(app, /textContent: 'Mesh'/);
+  assert.match(app, /mesh = mountHandLayers\(panel\.firstElementChild, \{/, 'the same Layers tab as the Hands page');
+  assert.match(app, /textContent: 'Layers'/);
   // Log clear: the list empties before the server answers, and comes back only if the request fails.
   const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
   assert.match(consoleSource, /runLines = \[\]; activity = \[\]; cleared = Date\.now\(\);[^\n]*\r?\n    renderLogs\(\);\r?\n    try \{ await Promise\.all\(\[post\('\/api\/run\/clear-log'\), post\('\/api\/activity\/clear'\)\]\); \}/);

@@ -37,7 +37,11 @@ async function fixture(t: TestContext) {
 
 test('snapshot copies plugins, native output, settings and projects without Git/build caches or hard links', async t => {
   const f = await fixture(t), stamp = await devPluginStamp(f.source);
-  const snapshot = await prepareDevSnapshot(f.options);
+  const counts: number[] = [];
+  const snapshot = await prepareDevSnapshot({ ...f.options, progress: files => counts.push(files) });
+  // One call per copied file, counting up: the preparing page shows the latest.
+  assert.ok(counts.length >= 3);
+  assert.deepEqual(counts, counts.map((_, index) => index + 1));
   assert.equal(await fs.readFile(path.join(snapshot.workspace, 'plugins/tracker/bin/provider.dll'), 'utf8'), 'fixture, never executed');
   assert.equal(await fs.readFile(path.join(snapshot.workspace, 'projects/unsorted/sample/dist/index.html'), 'utf8'), 'built app');
   await assert.rejects(fs.access(path.join(snapshot.workspace, '.git')));
