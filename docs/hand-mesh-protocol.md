@@ -65,6 +65,12 @@ All packets have a 12-byte little-endian header: uint32 magic `0x314d5258`, uint
 
 Two mid-detail hands (2,859 vertices and 5,692 triangles each) with positions, normals and full indices are approximately 274 KiB plus the small control header, comfortably under the packet cap. This describes capacity, not a model-performance guarantee.
 
+## Published package document admission
+
+New online mesh packages bind their exact published HTTPS address, origin, stable publication identity and pathname/query/fragment route in `handMeshAdmission`. The native host checks its actual owning top frame and live document, then issues a one-use private native grant for one consumer epoch. This is not an origin allowlist. Frames (including same-origin callers borrowing a bridge function), different routes, redirects and replayed grants cannot use it. Navigation, history/fragment changes, context loss and shutdown retire admission and pending replies; returning to the route cannot revive the old context. A reload needs a new grant. No packaged mesh credential is copied into foreign top-frame metadata or published output.
+
+The published lane uses the authenticated native page bridge rather than adding remote origins to the loopback endpoint. Bounded pose/geometry and skeleton-only recovery stay independent of acquisition. Older online packages without admission metadata remain skeleton-only until rebuilt. Ordinary web visits receive no host capability.
+
 ## Renderer loopback endpoint
 
 The SDK connects once with authenticated `POST /connect`, then sends frames with `POST /frame`; both carry the frame JSON and `Authorization: Bearer <token>`. Exact app/dev origins are checked; preflight permits only POST and the two required headers. `/connect` assigns a consumer epoch and retires the prior one; old frames cannot re-activate it. Credentials never enter URLs, logs or portable output.

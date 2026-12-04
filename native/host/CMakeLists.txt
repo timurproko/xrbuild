@@ -25,6 +25,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../mesh-supervisor" mesh-superviso
 set(HOST_SOURCES
   src/main.cpp
   src/packaged_mesh.cpp
+  src/mesh_page_bridge.cpp
   src/log.cpp
   src/args.cpp
   src/presenter.cpp
@@ -101,6 +102,20 @@ add_dependencies(host-tests libcef_dll_wrapper)
 target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32)
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests xrb-host)  # runs from the same folder as libcef.dll
+
+add_executable(mesh-admission-tests ../mesh-admission-tests/main.cpp)
+target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
+target_compile_definitions(mesh-admission-tests PRIVATE JSON_DIAGNOSTICS=1)
+target_include_directories(mesh-admission-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
+
+add_executable(mesh-page-tests ../mesh-admission-tests/cef_main.cpp src/mesh_page_bridge.cpp src/host_info.cpp src/host_channel.cpp src/debug_topics.cpp src/log.cpp)
+SET_EXECUTABLE_TARGET_PROPERTIES(mesh-page-tests)
+target_compile_features(mesh-page-tests PRIVATE cxx_std_20)
+target_compile_definitions(mesh-page-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN JSON_DIAGNOSTICS=1)
+target_include_directories(mesh-page-tests PRIVATE src "${THIRD_PARTY}/nlohmann" "${XRB_PLUGIN_SDK}/include")
+target_link_libraries(mesh-page-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt)
+add_dependencies(mesh-page-tests xrb-host)
+set_target_properties(mesh-page-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 
 # Focused package-owned mesh lifecycle checks, also invoked by the real package fixture.
 add_executable(packaged-mesh-tests ../packaged-mesh-tests/main.cpp src/packaged_mesh.cpp)

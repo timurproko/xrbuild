@@ -10,10 +10,10 @@ These four groups match the draft PR's Implementation outcomes in order. All box
 
 ## 2. Native mesh admission is bound to the owning top-frame document
 
-- [ ] 2.1 Add a CEF-independent admission state machine and minimal startup/CEF integration requiring the frozen app record, actual owning browser/main frame and current exact URL; deterministic tests reject foreign origin/frame/browser, same-origin other path/query/fragment, missing metadata and CLI override mismatch.
-- [ ] 2.2 Issue a fresh one-use post-admission grant bound to host/document/context/route and one consumer epoch, keeping packaged secrets out of static extra_info; test wrong-host/epoch, replayed grant/token/request and same-origin borrowed-function invocation without disturbing the current consumer.
-- [ ] 2.3 Revoke before navigation/redirect and on same-document address changes, context/render-process loss and shutdown; barrier tests cover navigation during requests, stale grants/replies, reload and return-to-route without revival, with immediate queue/geometry retirement and nonblocking verified owned cleanup.
-- [ ] 2.4 Preserve responsive launch and prerequisite consent eligibility in the shared integration hunks; test independent Verifying/Preparing and consumer clocks, no late spawn/Ready, consent wait/dismissal when available, and document admission/lifetime semantics plus exact concurrent-file overlap in the mesh contract.
+- [x] 2.1 Add a CEF-independent admission state machine and minimal startup/CEF integration requiring the frozen app record, actual owning browser/main frame and current exact URL; deterministic tests reject foreign origin/frame/browser, same-origin other path/query/fragment, missing metadata and CLI override mismatch.
+- [x] 2.2 Issue a fresh one-use post-admission grant bound to host/document/context/route and one consumer epoch, keeping packaged secrets out of static extra_info; test wrong-host/epoch, replayed grant/token/request and same-origin borrowed-function invocation without disturbing the current consumer.
+- [x] 2.3 Revoke before navigation/redirect and on same-document address changes, context/render-process loss and shutdown; barrier tests cover navigation during requests, stale grants/replies, reload and return-to-route without revival, with immediate queue/geometry retirement and nonblocking verified owned cleanup.
+- [x] 2.4 Preserve responsive launch and prerequisite consent eligibility in the shared integration hunks; test independent Verifying/Preparing and consumer clocks, no late spawn/Ready, consent wait/dismissal when available, and document admission/lifetime semantics plus exact concurrent-file overlap in the mesh contract.
 
 ## 3. Published mesh uses bounded authenticated native page transport
 

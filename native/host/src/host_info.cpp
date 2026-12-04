@@ -78,7 +78,18 @@ CefRefPtr<CefV8Value> toV8(CefRefPtr<CefDictionaryValue> dict) {
 
 void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) {
   if (!info_ || !frame->IsMain()) return;
-  CefRefPtr<CefV8Value> host = toV8(info_);
+  auto pageInfo = info_->Copy(false);
+  if (pageInfo->HasKey("meshOwnerUrl") && pageInfo->GetString("meshOwnerUrl") != frame->GetURL()) pageInfo->Remove("handMeshRuntimeJson");
+  pageInfo->Remove("meshOwnerUrl");
+  const bool publishedMesh = pageInfo->HasKey("meshPublishedUrl") && pageInfo->GetString("meshPublishedUrl") == frame->GetURL();
+  pageInfo->Remove("meshPublishedUrl");
+  CefRefPtr<CefV8Value> host = toV8(pageInfo);
+  if (publishedMesh) {
+    mesh_ = new meshpage::RendererBridge(frame, context);
+    host->SetValue("meshRequest", CefV8Value::CreateFunction("meshRequest", mesh_), kFrozen);
+    host->SetValue("meshActive", CefV8Value::CreateFunction("meshActive", mesh_), kFrozen);
+    mesh_->registerPage();
+  }
   host->SetValue("hostNow", CefV8Value::CreateFunction("hostNow", new HostNowHandler), kFrozen);
   static std::atomic<unsigned long long> sequence{0};
   CefRefPtr<ShellHandler> shell = new ShellHandler(frame, frame->GetURL().ToString(),

@@ -35,6 +35,8 @@
 #include "debug_shortcut.h"
 #include "hand_recording.h"
 #include "packaged_mesh.h"
+#include "mesh_page_bridge.h"
+#include "include/cef_parser.h"
 #include "../../provider-session/acquisition.h"
 #include "host_channel.h"
 #include "host_config.h"
@@ -561,10 +563,19 @@ int main() {
       if (!descriptor.is_null()) fileCfg["handMeshRuntime"] = descriptor;
       else LOGI("[mesh] %s", packagedMesh.status().c_str());
     }
+    // Published mesh authority is document-scoped, never an Origin-wide endpoint.
+    if (!fileCfg.contains("handMeshRuntime") && fileCfg.contains("handMesh") && fileCfg.contains("handMeshAdmission") && !sel.inputs.empty() && !iconRender) {
+      const auto policy = meshpage::Policy::read(fileCfg["handMeshAdmission"], url);
+      CefURLParts parsed;
+      if (policy && CefParseURL(url, parsed) && CefString(&parsed.spec).ToString() == policy.url) {
+        client->meshPage = std::make_shared<meshpage::BrowserBridge>(policy, meshpage::BrowserBridge::Exchange{}, std::function<void()>{});
+        info->SetString("meshPublishedUrl", policy.url);
+      }
+    }
     // Ephemeral credential is injected into this app only, never written to the package.
     if (fileCfg.contains("handMeshRuntime") && fileCfg["handMeshRuntime"].is_object()) {
       const auto mesh = fileCfg["handMeshRuntime"].dump();
-      if (mesh.size() <= 512) info->SetString("handMeshRuntimeJson", mesh);
+      if (mesh.size() <= 512) { info->SetString("handMeshRuntimeJson", mesh); info->SetString("meshOwnerUrl", url); }
     }
     if (debugShortcut.key) info->SetString("debugJson", fileCfg["debug"].dump());
     info->SetBool("stereo", stereo);
@@ -820,6 +831,7 @@ int main() {
     // CefShutdown still pumps window messages: a mouse move must not reach the released client.
     presenter.onMouse = nullptr;
     presenter.onKey = nullptr;
+    client->meshPage.reset();  // drain page-owned work before CEF shutdown
     client = nullptr;
     cefApp = nullptr;
     CefShutdown();

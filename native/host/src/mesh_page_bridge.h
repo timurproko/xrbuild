@@ -1,0 +1,53 @@
+#pragma once
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <vector>
+#include "include/cef_browser.h"
+#include "include/cef_process_message.h"
+#include "include/cef_v8.h"
+#include "mesh_admission.h"
+
+namespace meshpage {
+std::string randomCredential();
+struct Reply {
+  int status = 503;
+  std::string state, statusText;
+  std::vector<char> body;
+};
+// Browser-process adapter. All entrypoints except the injected exchange execute
+// on CEF's UI thread. Processing and final owned cleanup use one worker.
+class BrowserBridge {
+ public:
+  using Current = std::shared_ptr<std::atomic<bool>>;
+  using Exchange = std::function<Reply(const std::string&, const nlohmann::json&, Current)>;
+  BrowserBridge(Policy policy, Exchange exchange, std::function<void()> drain);
+  ~BrowserBridge();
+  void bind(CefRefPtr<CefBrowser> browser);
+  void loaded(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame);
+  void retire();
+  void address(const std::string& url);
+  bool message(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message);
+ private:
+  struct Impl;
+  std::shared_ptr<Impl> p;
+};
+// One native handler per top-frame V8 context; credentials never become JS data.
+class RendererBridge : public CefV8Handler {
+ public:
+  RendererBridge(CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context);
+  void registerPage();
+  void release();
+  bool message(CefRefPtr<CefProcessMessage> message);
+  bool Execute(const CefString&, CefRefPtr<CefV8Value>, const CefV8ValueList&, CefRefPtr<CefV8Value>&, CefString&) override;
+  IMPLEMENT_REFCOUNTING(RendererBridge);
+ private:
+  void send();
+  CefRefPtr<CefFrame> frame_;
+  CefRefPtr<CefV8Context> context_;
+  CefRefPtr<CefV8Value> callback_;
+  std::string url_, nonce_, token_, route_, body_;
+  int sequence_ = 0;
+  bool released_ = false, retired_ = false, pending_ = false;
+};
+}  // namespace meshpage
