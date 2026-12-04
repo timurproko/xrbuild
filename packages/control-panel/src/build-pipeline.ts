@@ -12,6 +12,7 @@ import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
 import { createVendorReviewContext, type VendorReviewBinding } from './vendor-path-reviews.ts';
 import { REPO } from './env.ts';
+import { bindTargetMachinePaths } from './target-machine-paths.ts';
 import { bindPrerequisiteResources } from './prerequisite-resources.ts';
 import { assertPrerequisiteTarget } from './prerequisite-support.ts';
 import { meshChoice } from './hand-mesh-state.ts';
@@ -35,7 +36,7 @@ export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, 
   }
   options.log('pipeline: resolve');
   let started = performance.now();
-  const closure = await resolvePackagerInputs(options, staticProjectRoot).catch(error => {
+  const closure = await resolvePackagerInputs(options, staticProjectRoot, folder).catch(error => {
     if (error instanceof PrerequisiteError) logDeliveryDecisions(error.decisions, options.log);
     throw error;
   });
@@ -55,10 +56,11 @@ export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, 
     ...(closure.mesh ? [closure.mesh.sourceRoot, closure.mesh.content.root] : []), ...(options.mesh?.userRoot ? [options.mesh.userRoot] : [])].map(root => path.resolve(root));
   const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal);
   const resources = closure.mesh?.resources ? await bindPrerequisiteResources(closure.mesh.resources, folder, staged.stagedTree!.files) : undefined;
-  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources);
+  const targetContext = await bindTargetMachinePaths(folder, staged.stagedTree!.files, closure.targetMachinePaths);
+  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources, targetContext);
   const fingerprint = await stagedContentFingerprint(folder, options.signal);
   options.log(`measurement: verify completed in ${Math.round(performance.now() - started)} ms`);
-  return { staged: { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) }, reviews: { bindings, roots } };
+  return { staged: { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) }, reviews: { bindings, roots }, targetMachinePaths: closure.targetMachinePaths };
 }
 
 /** Copy and freeze metadata as well as inventories; a target must not mutate the caller's project. */

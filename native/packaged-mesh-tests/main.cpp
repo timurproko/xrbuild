@@ -67,6 +67,32 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
     }
   }
 }
+#if defined(PACKAGED_MESH_TESTING) && !defined(MESH_FIXTURE_ONLY)
+#include "launch_tests.h"
+#include "timing_tests.h"
+#include "sdk_fixture.h"
+#endif
+#ifndef MESH_FIXTURE_ONLY
+void waitReady(PackagedMesh& run, const json& descriptor, const json& hello) {
+  const auto began = GetTickCount64(), end = began + 15000;
+  while (true) {
+    const auto status = run.status();
+    if (status == "Ready") break;
+    if (status != "Verifying" && status != "Preparing" && status != "AwaitingPrerequisite") throw std::runtime_error("Startup failed: " + status + " " + run.measurements().dump());
+    require(GetTickCount64() < end, "Cold startup smoke has a finite overall deadline");
+    int code; request(descriptor, L"/connect", hello, &code); require(code == 200, "Cold startup consumer must heartbeat"); Sleep(50);
+  }
+  std::cout << "cold startup Ready wallMs=" << GetTickCount64() - began << ' ' << run.measurements().dump() << '\n';
+}
+void waitFailure(PackagedMesh& run, const json& descriptor) {
+  const auto end = GetTickCount64() + 15000;
+  while (run.status().find("Skeleton fallback") != 0) {
+    require(GetTickCount64() < end, "Failure smoke has a finite overall deadline");
+    int code; request(descriptor, L"/connect", {{"epoch", "failure-page"}, {"protocolVersion", 2}}, &code);
+    require(code == 200, "Failure smoke consumer must heartbeat"); Sleep(50);
+  }
+}
+#endif
 #ifdef MESH_FIXTURE_ONLY
 int wmain(int argc, wchar_t** argv) {
   if (argc > 1 && std::wstring(argv[1]) == L"--grandchild") { Sleep(INFINITE); return 0; }
@@ -98,22 +124,32 @@ int wmain(int argc, wchar_t** argv) {
       if (K32GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory))) metrics["peakWorkingSetBytes"] = memory.PeakWorkingSetSize;
       require(run.stop(), "Benchmark owned tree must drain"); std::cout << metrics.dump() << '\n'; return 0;
     }
+#ifdef PACKAGED_MESH_TESTING
+    if (argc == 3 && std::wstring(argv[1]) == L"--sdk-launch") {
+      wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
+      sdkLaunchFixture(fs::path(argv[2]) / (L"mesh-sdk-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+    }
+    if (argc == 3 && std::wstring(argv[1]) == L"--launch-tests") {
+      wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
+      launchTests(fs::path(argv[2]) / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+      timingTests(fs::path(argv[2]) / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+    }
+#endif
     require(argc == 2, "Pass an external scratch directory");
     const fs::path root = fs::path(argv[1]) / (L"mesh-native-" + std::to_wstring(GetCurrentProcessId())); fs::create_directories(root / "hand-mesh");
     wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
     // Launch the purpose-built processor, not this increasingly large test runner.
-    // Keep the existing one-second preparation allowance and all child/tree assertions.
+    // Cold smoke gets a finite launch allowance; injected-clock policy tests keep 1 s.
     const auto fixtureWorker = fs::path(exe).parent_path() / "mesh-fixture.exe";
     fs::copy_file(fixtureWorker, root / "hand-mesh/worker.exe"); fs::copy_file(fs::path(exe).parent_path() / "mesh-supervisor.exe", root / "mesh-supervisor.exe");
     json manifest{{"version", 1}, {"owner", "workspace:fixture"}, {"id", "surface"}, {"protocolVersion", 2}, {"program", "worker.exe"}, {"cwd", "."}, {"args", {"--worker"}}, {"supervisorSha256", hash(root / "mesh-supervisor.exe")}, {"settingsVersion", 1}, {"settings", {{"quality", 2}}}, {"capabilities", json::array()}, {"preparationTimeoutMs", 1000}, {"files", json::array({{{"file", "worker.exe"}, {"sha256", hash(root / "hand-mesh/worker.exe")}}})}};
-    std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump(); const json selection{{"version", 1}, {"manifest", "hand-mesh/mesh.json"}};
+    auto smoke = manifest; smoke["preparationTimeoutMs"] = 10000;
+    std::ofstream(root / "hand-mesh/mesh.json") << smoke.dump(); const json selection{{"version", 1}, {"manifest", "hand-mesh/mesh.json"}};
     {
       PackagedMesh run; auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "Packaged mesh must start");
       json hello{{"epoch", "fixture-epoch"}, {"protocolVersion", 2}, {"capabilities", json::array()}}; int code;
       auto negotiated = json::parse(request(descriptor, L"/connect", hello, &code)); require(code == 200, "Modern consumer must negotiate");
-      for (int i = 0; i < 50 && run.status() != "Ready"; ++i) Sleep(20);
-      if (run.status() != "Ready") std::cerr << "startup: " << run.status() << ' ' << run.measurements().dump() << '\n';
-      require(run.status() == "Ready", "Worker must acknowledge readiness");
+      waitReady(run, descriptor, hello);
       auto bad = descriptor; bad["token"] = std::string(64, '0'); request(bad, L"/frame", {}, &code); require(code == 403, "Bad credentials must fail");
       json points = json::array(); for (int i = 0; i < 21; ++i) points.push_back({0, 0, 0});
       json frame{{"type", "frame"}, {"epoch", "fixture-epoch"}, {"version", 2}, {"runId", negotiated["runId"]}, {"settingsGeneration", 1}, {"sequence", 1}, {"revision", 0}, {"sentMs", 0}, {"sampleMs", 0}, {"hands", json::array({{{"id", 1}, {"handedness", "left"}, {"keypoints", points}}})}};
@@ -157,7 +193,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 #ifdef PACKAGED_MESH_TESTING
     const auto waitFor = [](const std::function<bool()>& condition) {
-      const auto end = GetTickCount64() + 3000;
+      const auto end = GetTickCount64() + 15000;
       while (!condition() && GetTickCount64() < end) Sleep(5);
       require(condition(), "Deterministic lifecycle transition must complete");
     };
@@ -202,9 +238,16 @@ int wmain(int argc, wchar_t** argv) {
     std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
     {
       auto endless = manifest; endless["args"] = {"--endless-progress"}; std::ofstream(root / "hand-mesh/mesh.json") << endless.dump();
-      PackagedMesh run; const auto descriptor = run.start(root, selection); int code;
-      request(descriptor, L"/connect", {{"epoch", "progress-state"}, {"protocolVersion", 2}}, &code);
+      std::atomic<uint64_t> clock{100000}; std::atomic<int> progress{0};
+      PackagedMesh::TestHooks hooks; hooks.now = [&] { return clock.load(); }; hooks.progress = [&] { ++progress; };
+      PackagedMesh run(hooks); const auto descriptor = run.start(root, selection); int code;
+      const json hello{{"epoch", "progress-state"}, {"protocolVersion", 2}};
+      request(descriptor, L"/connect", hello, &code);
+      waitFor([&] { return progress > 0; }); clock += 900; request(descriptor, L"/connect", hello, &code);
+      const auto count = progress.load(); waitFor([&] { return progress > count; });
+      require(run.status() == "Preparing", "Progress within allowance stays non-ready"); clock += 101;
       waitFor([&] { return run.status().find("Skeleton fallback") == 0; });
+      require(run.measurements()["timeoutCause"] == "preparation" && run.measurements()["preparationMs"] == 1001, "Observed progress never renews the hard fake-clock allowance");
       require(run.stop(), "Endless preparation progress cannot renew the allowance or leave descendants");
     }
     std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
@@ -238,12 +281,11 @@ int wmain(int argc, wchar_t** argv) {
     std::cout << "PASS exact hashes/membership/links/case collisions, manifest limits and non-renewable preparation progress\n";
 #endif
     {
-      auto delayed = manifest; delayed["settings"] = {{"delayMs", 150}};
+      auto delayed = smoke; delayed["settings"] = {{"delayMs", 150}};
       std::ofstream(root / "hand-mesh/mesh.json") << delayed.dump();
       PackagedMesh run; const auto descriptor = run.start(root, selection); require(!descriptor.is_null(), "Delayed packaged processor must start");
       const auto hello = json::parse(request(descriptor, L"/connect", {{"epoch", "delayed-page"}, {"protocolVersion", 2}}));
-      for (int i = 0; i < 50 && run.status() != "Ready"; ++i) Sleep(20);
-      require(run.status() == "Ready", "Delayed processor must prepare independently");
+      waitReady(run, descriptor, {{"epoch", "delayed-page"}, {"protocolVersion", 2}});
       json points = json::array(); for (int i = 0; i < 21; ++i) points.push_back({0, 0, 0});
       json frame{{"type", "frame"}, {"epoch", "delayed-page"}, {"version", 2}, {"runId", hello["runId"]}, {"settingsGeneration", 1},
         {"sequence", 0}, {"revision", 0}, {"sentMs", 0}, {"sampleMs", 0}, {"maxAgeMs", 500},
@@ -298,15 +340,15 @@ int wmain(int argc, wchar_t** argv) {
       std::string unicode; for (int i = 0; i < 80; ++i) unicode += "\xE6\xB8\xAC";
       defaults["settings"]["mode"] = unicode; // Declaration limits count UTF-16 units, not UTF-8 bytes.
       std::ofstream(root / "hand-mesh/mesh.json") << defaults.dump();
-      PackagedMesh optional; require(!optional.start(root, selection).is_null(), "Absent optional metadata must use bounded defaults");
-      for (int i = 0; i < 100 && optional.status() != "Ready"; ++i) Sleep(20);
-      require(optional.status() == "Ready", "Slow preparation with optional defaults must not crash the watchdog");
+      PackagedMesh optional; const auto descriptor = optional.start(root, selection); require(!descriptor.is_null(), "Absent optional metadata must use bounded defaults");
+      waitReady(optional, descriptor, {{"epoch", "default-page"}, {"protocolVersion", 2}});
       require(optional.stop(), "Defaulted preparation must clean up its worker tree");
     }
     {
-      auto badOutput = manifest; badOutput["args"] = {"--bad-ready"}; std::ofstream(root / "hand-mesh/mesh.json") << badOutput.dump();
-      PackagedMesh malformed; require(!malformed.start(root, selection).is_null(), "Bad processor output is asynchronous mesh-only failure");
-      for (int i = 0; i < 100 && malformed.status().find("Skeleton fallback") != 0; ++i) Sleep(20);
+      auto badOutput = smoke; badOutput["args"] = {"--bad-ready"}; std::ofstream(root / "hand-mesh/mesh.json") << badOutput.dump();
+      PackagedMesh malformed; const auto descriptor = malformed.start(root, selection); require(!descriptor.is_null(), "Bad processor output is asynchronous mesh-only failure");
+      waitFailure(malformed, descriptor);
+      require(malformed.measurements()["timeoutCause"].is_null(), "Bad Ready must fail decoding rather than an accidental startup timeout");
       require(malformed.status().find("Skeleton fallback") == 0, "Processor decode exceptions must not escape the reader thread");
       require(malformed.stop(), "Malformed processor output must still verify cleanup");
     }
@@ -319,22 +361,64 @@ int wmain(int argc, wchar_t** argv) {
         json awaitSnapshot(const std::atomic<bool>& running)override{while(running&&alive&&!allowed)Sleep(5);return running&&alive?json{{"version",1},{"snapshot","fixture-snapshot"},{"inventorySha256",std::string(64,'0')}}:json();}
         bool eligible()const override{return allowed&&alive;}void stop()override{alive=false;}
       };
-      auto withPrerequisite=manifest;withPrerequisite["prerequisite"]={{"version",1}};
+      auto withPrerequisite=smoke;withPrerequisite["prerequisite"]={{"version",1}};
       std::ofstream(root / "hand-mesh/mesh.json")<<withPrerequisite.dump();
       {PackagedMesh unsupported;require(unsupported.start(root,selection).is_null(),"Declared prerequisite refuses a missing native factory");}
       auto gate=std::make_shared<Gate>();PackagedMesh gated;auto descriptor=gated.start(root,selection,[gate](const std::wstring&,const json&){return gate;});require(!descriptor.is_null(),"Prerequisite gateway starts independently");int code=0;
       auto hello=json{{"epoch","prerequisite-app"},{"protocolVersion",2},{"capabilities",json::array()}};auto connected=json::parse(request(descriptor,L"/connect",hello,&code));require(code==200,"Skeleton consumer connects while prerequisite missing");
       json frame{{"type","frame"},{"version",2},{"epoch","prerequisite-app"},{"runId",connected["runId"]},{"settingsGeneration",1},{"sequence",0},{"revision",0},{"sentMs",0},{"sampleMs",0},{"hands",json::array()}};
       auto began=GetTickCount64();for(int i=0;i<20;++i){frame["sequence"]=i;request(descriptor,L"/frame",frame,&code);require(code==204,"Skeleton-only frames stay nonblocking during setup");Sleep(10);}require(GetTickCount64()-began<1500,"Prerequisite does not spend the preparation deadline");
-      gate->allowed=true;for(int i=0;i<100&&gated.status()!="Ready";++i)Sleep(10);require(gated.status()=="Ready","Current prerequisite evidence acknowledged before mesh readiness");gate->allowed=false;for(int i=0;i<100&&gated.status().find("Skeleton fallback")!=0;++i)Sleep(10);require(gated.status().find("Skeleton fallback")==0,"Dismissed epoch cannot continue mesh attachment");require(gated.stop(),"Gated tree cleanup");
-      withPrerequisite["args"]={"--drop-prerequisite"};std::ofstream(root/"hand-mesh/mesh.json")<<withPrerequisite.dump();auto absentAck=std::make_shared<Gate>();absentAck->allowed=true;PackagedMesh unchecked;require(!unchecked.start(root,selection,[absentAck](const std::wstring&,const json&){return absentAck;}).is_null(),"Missing acknowledgment is optional asynchronous failure");for(int i=0;i<100&&unchecked.status().find("Skeleton fallback")!=0;++i)Sleep(10);require(unchecked.status().find("Skeleton fallback")==0,"Processor must acknowledge checked snapshot consumption");require(unchecked.stop(),"Failed gated tree drains");
+      gate->allowed=true;waitReady(gated,descriptor,hello);require(gated.status()=="Ready","Current prerequisite evidence acknowledged before mesh readiness");gate->allowed=false;waitFailure(gated,descriptor);require(gated.status().find("Skeleton fallback")==0,"Dismissed epoch cannot continue mesh attachment");require(gated.stop(),"Gated tree cleanup");
+      withPrerequisite["args"]={"--drop-prerequisite"};std::ofstream(root/"hand-mesh/mesh.json")<<withPrerequisite.dump();auto absentAck=std::make_shared<Gate>();absentAck->allowed=true;PackagedMesh unchecked;const auto uncheckedDescriptor=unchecked.start(root,selection,[absentAck](const std::wstring&,const json&){return absentAck;});require(!uncheckedDescriptor.is_null(),"Missing acknowledgment is optional asynchronous failure");waitFailure(unchecked,uncheckedDescriptor);require(unchecked.status().find("Skeleton fallback")==0,"Processor must acknowledge checked snapshot consumption");require(unchecked.stop(),"Failed gated tree drains");
+#ifdef PACKAGED_MESH_TESTING
+      // Compose first-run consent with the responsive-launch generation fence.
+      // Policy remains 1 s; long consent cannot spend it or the initial lease.
+      auto policy = manifest; policy["prerequisite"] = {{"version", 1}};
+      std::ofstream(root / "hand-mesh/mesh.json") << policy.dump();
+      {
+        auto consent = std::make_shared<Gate>(); LaunchProbe probe("reserved");
+        const auto address = probe.run->start(root, selection, [consent](const std::wstring&, const json&) { return consent; });
+        require(!address.is_null(), "Consent gateway starts without reserving a launch");
+        awaitMesh([&] { return probe.run->status() == "AwaitingPrerequisite"; }, "Verification must yield to consent");
+        probe.clock += 60000; Sleep(120);
+        require(probe.run->status() == "AwaitingPrerequisite" && !probe.reached && probe.resumes == 0,
+                "No launch or watchdog deadline may run behind consent");
+        require(probe.run->measurements()["preparationMs"] == 0 && probe.run->measurements()["consumerMs"] == 0,
+                "Consent wait spends neither preparation nor consumer allowance");
+        consent->allowed = true;
+        awaitMesh([&] { return probe.reached.load(); }, "Only checked consent reserves a launch");
+        Sleep(120);
+        require(probe.run->status() == "Preparing", "Initial consumer origin starts after consent, not verification");
+        probe.clock += 999; int status;
+        request(address, L"/connect", meshHello(), &status); Sleep(60);
+        require(status == 200 && probe.run->status() == "Preparing", "Post-consent stalled launch stays responsive below policy deadline");
+        probe.clock += 2;
+        awaitMesh([&] { return probe.run->status().find("Skeleton fallback") == 0; }, "Preparation expires after consent despite stalled launch");
+        require(probe.run->measurements()["timeoutCause"] == "preparation" && probe.run->measurements()["preparationMs"] == 1001,
+                "Post-consent failure retains the original frozen preparation evidence");
+        probe.release = true;
+        require(probe.run->stop() && probe.resumes == 0, "Expired consent generation cannot resume a late process");
+      }
+      {
+        auto consent = std::make_shared<Gate>(); LaunchProbe probe("reserved");
+        require(!probe.run->start(root, selection, [consent](const std::wstring&, const json&) { return consent; }).is_null(), "Pending consent starts asynchronously");
+        awaitMesh([&] { return probe.run->status() == "AwaitingPrerequisite"; }, "Stop probe must reach consent");
+        require(probe.run->stop() && !consent->alive && !probe.reached && probe.resumes == 0,
+                "Stop retires consent without creating a processor and stops its prerequisite owner");
+      }
+#endif
       std::ofstream(root/"hand-mesh/mesh.json")<<manifest.dump();
       std::cout<<"PASS prerequisite waits preserve skeleton frames, preparation budgets and acknowledged current-epoch snapshots\n";
     }
     for (int i = 0; i < 100; ++i) { std::error_code error; if (fs::remove(root / "hand-mesh/worker.exe", error)) break; Sleep(50); }
-    require(!fs::exists(root / "hand-mesh/worker.exe"), "Stopped worker image must be reclaimable"); { PackagedMesh missing; require(!missing.start(root, selection).is_null(), "Gateway must remain available during validation"); for (int i = 0; i < 100 && missing.status().find("Skeleton fallback") != 0; ++i) Sleep(20); require(missing.status().find("Skeleton fallback") == 0, "Missing runtime must have visible reason"); }
+    require(!fs::exists(root / "hand-mesh/worker.exe"), "Stopped worker image must be reclaimable"); { PackagedMesh missing; const auto descriptor = missing.start(root, selection); require(!descriptor.is_null(), "Gateway must remain available during validation"); waitFailure(missing, descriptor); require(missing.status().find("Skeleton fallback") == 0, "Missing runtime must have visible reason"); }
     { PackagedMesh traversal; require(traversal.start(root, {{"version", 1}, {"manifest", "../mesh.json"}}).is_null(), "Traversal must fail"); }
-    fs::remove_all(root); std::cout << "PASS missing runtime and unsafe selection skeleton fallback\n"; return 0;
+    fs::remove_all(root); std::cout << "PASS missing runtime and unsafe selection skeleton fallback\n";
+#ifdef PACKAGED_MESH_TESTING
+    launchTests(root.parent_path() / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+    timingTests(root.parent_path() / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+#endif
+    return 0;
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }
 #endif

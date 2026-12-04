@@ -554,7 +554,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const api = parts.slice(1).map(decodeURIComponent);
     const is = (m: string, ...segs: string[]) => method === m && api.length === segs.length && segs.every((s, i) => s === '*' || s === api[i]);
 
-    if (method === 'POST' && api[0] === 'update' && (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT))
+    const devSnapshot = opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT;
+    // A development snapshot never updates in place, so it never offers Update: the status bar and Apps stay quiet.
+    if (devSnapshot && is('GET', 'update', 'available')) return sendJson(res, 200, { available: false, devSnapshot: true });
+    if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
     // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery.

@@ -163,6 +163,16 @@ ManifestMetadata manifestMetadata(const json& m) {
   return metadata;
 }
 bool empty(HANDLE job) { JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{}; return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr) && !info.ActiveProcesses; }
+// Launch-local ownership until publication; the job itself outlives prepare.join().
+struct LaunchHandles {
+  HANDLE input = nullptr, output = nullptr;
+  PROCESS_INFORMATION process{};
+  ~LaunchHandles() {
+    if (process.hProcess) { TerminateProcess(process.hProcess, 4); WaitForSingleObject(process.hProcess, 5000); CloseHandle(process.hProcess); }
+    if (process.hThread) CloseHandle(process.hThread);
+    if (input) CloseHandle(input); if (output) CloseHandle(output);
+  }
+};
 bool socketWrite(SOCKET s, const char* data, size_t n) { while (n) { const int sent = send(s, data, int(n), 0); if (sent <= 0) return false; data += sent; n -= sent; } return true; }
 }
 struct PackagedMesh::Impl {
@@ -203,16 +213,47 @@ struct PackagedMesh::Impl {
   std::vector<char> result;
   uint64_t lastRequest = 0, started = 0, consumerSince = 0, preparingAt = 0, dispatched = 0, deliveredAt = 0;
   uint64_t verifiedFiles = 0, verifiedBytes = 0, verificationMs = 0, preparationMs = 0;
+  uint64_t launchGeneration = 0, supervisorLaunchMs = 0;
+  json failureMeasurements;
   bool verificationState = false;
   std::string visiblePhase() const { return phase == "AwaitingPrerequisite" ? "Stopped" : phase == "Verifying" && !verificationState ? "Preparing" : phase; }
   uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
   bool executing = false, connected = false, ready = false;
   bool modern() const noexcept { return metadata.protocol == 2; }
+  // Stable priority if several independent budgets expire on the same inspection.
+  const char* timeoutCause(uint64_t time) const {
+    if (phase == "Failed" || !running || phase == "AwaitingPrerequisite") return nullptr;
+    if (phase == "Verifying" && time - started > verificationLimit()) return "verification";
+    if (!ready && phase == "Preparing" && time - preparingAt > uint64_t(metadata.preparationMs)) return "preparation";
+    if (!connected && time - consumerSince > 30000) return "initial-consumer";
+    if (connected && time - lastRequest > 2000) return "active-consumer";
+    if (executing && time - dispatched > 2000) return "frame";
+    return nullptr;
+  }
+  json elapsed(uint64_t time) const {
+    return {{"verifiedFiles", verifiedFiles}, {"verifiedBytes", verifiedBytes},
+      {"verificationMs", phase == "Verifying" ? time - started : verificationMs},
+      {"preparationMs", phase == "Preparing" ? time - preparingAt : preparationMs},
+      {"consumerMs", phase == "AwaitingPrerequisite" ? 0 : consumerSince ? time - (connected ? lastRequest : consumerSince) : 0}, {"consumerAdmitted", connected},
+      {"frameMs", executing ? time - dispatched : 0}, {"supervisorLaunchMs", supervisorLaunchMs},
+      {"failurePhase", nullptr}, {"timeoutCause", nullptr}};
+  }
+  void failLocked(const char* text, const char* cause = nullptr) {
+    if (phase == "Failed" || !running) return;
+    failureMeasurements = elapsed(now()); failureMeasurements["failurePhase"] = phase;
+    failureMeasurements["timeoutCause"] = cause ? json(cause) : json(nullptr);
+    verifying = false; ++launchGeneration; ready = false; phase = "Failed";
+    reason = cause ? std::string("Mesh ") + cause + " timed out" : text; result.clear(); executing = false;
+  }
   void fail(const char* text) noexcept {
-    verifying = false;
-    try { std::lock_guard lock(mutex); if (phase == "Failed" || !running) return; ready = false; phase = "Failed"; reason = text; result.clear(); executing = false; } catch (...) {}
+    try { std::lock_guard lock(mutex); if (!running) return; failLocked(text, timeoutCause(now())); } catch (...) {}
     cv.notify_all(); if (job) TerminateJobObject(job, 4);
+  }
+  void launchStage(const char* stage) {
+#ifdef PACKAGED_MESH_TESTING
+    if (hooks.launchStage) hooks.launchStage(stage);
+#endif
   }
   json state(bool drawing = false) const { return {{"runId", runId}, {"phase", visiblePhase()}, {"reason", reason.empty() ? json(nullptr) : json(reason)}, {"progress", nullptr}, {"requestedGeneration", 1}, {"appliedGeneration", ready ? json(1) : json(nullptr)}, {"drawingGeneration", drawing && ready ? json(1) : json(nullptr)}, {"savedRevision", nullptr}, {"owner", manifest.value("owner", "")}, {"id", manifest.value("id", "")}}; }
   bool sendPacket(const json& j) { const auto b = packet(j); std::lock_guard lock(writer); return input && writeAll(input, b.data(), DWORD(b.size())); }
@@ -227,6 +268,8 @@ struct PackagedMesh::Impl {
         const json j = json::parse(bytes.begin() + 12, bytes.begin() + 12 + h[1]);
         if (!running) return;
         std::lock_guard lock(mutex);
+        if (phase == "Failed" || !running) return;
+        if (const auto cause = timeoutCause(now())) { failLocked("", cause); throw std::runtime_error("Mesh deadline expired before output admission"); }
         const auto type = j.value("type", "");
         if (type == "ready" && !ready && phase == "Preparing" && !h[2]) {
           if (prerequisite && (!prerequisite->eligible() || j.value("prerequisite", json()) != prerequisiteEvidence)) throw std::runtime_error("Prerequisite snapshot was not consumed");
@@ -234,6 +277,9 @@ struct PackagedMesh::Impl {
           ready = true; phase = "Ready"; preparationMs = now() - preparingAt;
         } else if (type == "preparing" && !ready && modern() && identity(j) && !h[2]) {
           // Progress is deliberately not a deadline renewal.
+#ifdef PACKAGED_MESH_TESTING
+          if (hooks.progress) hooks.progress();
+#endif
         } else if (type == "result" && ready && executing) {
           if (j.value("epoch", "") != frame.value("epoch", "") || j.value("sequence", -1LL) != frame.value("sequence", -1LL) || j.value("revision", -1LL) != frame.value("revision", -1LL)
             || modern() && (j.value("version", 0) != 2 || j.value("runId", "") != runId || j.value("settingsGeneration", 0) != 1)) throw std::runtime_error("Mesh result association mismatch");
@@ -352,13 +398,15 @@ struct PackagedMesh::Impl {
         Sleep(50); bool expired;
         {
           std::lock_guard lock(mutex); const auto time = now();
-          expired = (prerequisite && ready && !prerequisite->eligible()) || (phase != "AwaitingPrerequisite" && ((phase == "Verifying" && time - started > verificationLimit())
-            || (!ready && phase == "Preparing" && time - preparingAt > uint64_t(metadata.preparationMs))
-            || (connected ? time - lastRequest > 2000 : time - consumerSince > 30000)
-            || (executing && time - dispatched > 2000)));
+          if (prerequisite && ready && !prerequisite->eligible()) {
+            expired = true; failLocked("Prerequisite snapshot unavailable");
+          } else {
+            const auto cause = timeoutCause(time); expired = cause != nullptr;
+            if (expired) failLocked("", cause);
+          }
         }
         if (expired) {
-          fail("Mesh verification, preparation, frame or consumer timed out");
+          cv.notify_all(); if (job) TerminateJobObject(job, 4);
           if (verificationThread) CancelSynchronousIo(verificationThread);
           break;
         }
@@ -372,7 +420,7 @@ PackagedMesh::PackagedMesh(TestHooks hooks) : PackagedMesh() { p->hooks = std::m
 #endif
 nlohmann::json PackagedMesh::measurements() const {
   std::lock_guard lock(p->mutex);
-  return {{"verifiedFiles", p->verifiedFiles}, {"verifiedBytes", p->verifiedBytes}, {"verificationMs", p->verificationMs}, {"preparationMs", p->preparationMs}};
+  return p->failureMeasurements.is_null() ? p->elapsed(p->now()) : p->failureMeasurements;
 }
 PackagedMesh::~PackagedMesh() { stop(); }
 std::string PackagedMesh::status() const { std::lock_guard lock(p->mutex); return p->reason.empty() ? p->phase : "Skeleton fallback: " + p->reason; }
@@ -424,8 +472,8 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
     }
     const auto supervisor = contained(root, "mesh-supervisor.exe");
     if (checkedHash(supervisor) != m.at("supervisorSha256").get<std::string>()) throw std::runtime_error("Mesh supervisor changed");
-    // Hold the lifecycle fence through contained spawn/bootstrap. Stop retires the
-    // launch under the same fence, so a late completion cannot revive stopped work.
+    // Reserve under the short fence; OS creation and bootstrap never hold it.
+    // Stop retains the job until prepare joins, including a cancelled late create.
     std::unique_lock phaseLock(p->mutex);
     if (!active() || p->phase != "Verifying") return;
     p->verifying = false; p->verificationMs = p->now() - p->started;
@@ -434,24 +482,42 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
       phaseLock.unlock();
       const auto evidence = p->prerequisite->awaitSnapshot(p->running);
       phaseLock.lock();
-      if (!p->running || evidence.is_null() || !p->prerequisite->eligible()) return;
+      if (!p->running || p->phase != "AwaitingPrerequisite" || evidence.is_null() || !p->prerequisite->eligible()) return;
       p->prerequisiteEvidence = evidence; p->consumerSince = p->now();
     }
     p->phase = "Preparing"; p->preparingAt = p->now();
+    const auto generation = ++p->launchGeneration;
+    phaseLock.unlock();
+    LaunchHandles launch;
+    p->launchStage("reserved");
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE}; HANDLE handles[3]{};
-    bool ok = CreatePipe(&handles[0], &p->input, &security, 65536) && CreatePipe(&p->output, &handles[1], &security, 65536);
-    if (p->input) SetHandleInformation(p->input, HANDLE_FLAG_INHERIT, 0); if (p->output) SetHandleInformation(p->output, HANDLE_FLAG_INHERIT, 0);
+    bool ok = CreatePipe(&handles[0], &launch.input, &security, 65536) && CreatePipe(&launch.output, &handles[1], &security, 65536);
+    if (launch.input) SetHandleInformation(launch.input, HANDLE_FLAG_INHERIT, 0); if (launch.output) SetHandleInformation(launch.output, HANDLE_FLAG_INHERIT, 0);
     handles[2] = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     STARTUPINFOEXW si{}; si.StartupInfo.cb = sizeof(si); si.StartupInfo.dwFlags = STARTF_USESTDHANDLES; si.StartupInfo.hStdInput = handles[0]; si.StartupInfo.hStdOutput = handles[1]; si.StartupInfo.hStdError = handles[2];
     SIZE_T length = 0; InitializeProcThreadAttributeList(nullptr, 2, 0, &length); std::vector<char> storage(length); si.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
     const bool initialized = InitializeProcThreadAttributeList(si.lpAttributeList, 2, 0, &length) != 0;
     ok = ok && initialized && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr) && UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &p->job, sizeof(p->job), nullptr, nullptr);
-    PROCESS_INFORMATION child{}; std::wstring command = L"\"" + supervisor.wstring() + L"\"";
-    if (ok) ok = CreateProcessW(supervisor.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, root.c_str(), &si.StartupInfo, &child) != 0;
+    std::wstring command = L"\"" + supervisor.wstring() + L"\"";
+    const auto spawnBegan = GetTickCount64();
+    if (ok) ok = CreateProcessW(supervisor.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, root.c_str(), &si.StartupInfo, &launch.process) != 0;
+    { std::lock_guard lock(p->mutex); p->supervisorLaunchMs = GetTickCount64() - spawnBegan; }
     if (initialized) DeleteProcThreadAttributeList(si.lpAttributeList); for (auto h : handles) if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h);
-    if (!ok) throw std::runtime_error("Mesh supervisor could not start"); CloseHandle(child.hThread); p->child = child.hProcess;
+    BOOL inJob = FALSE;
+    if (!ok || !IsProcessInJob(launch.process.hProcess, p->job, &inJob) || !inJob) throw std::runtime_error("Mesh supervisor could not start contained");
+    p->launchStage("created");
+    phaseLock.lock();
+    if (!p->running || p->phase != "Preparing" || generation != p->launchGeneration) { phaseLock.unlock(); return; }
+    if (const auto cause = p->timeoutCause(p->now())) { p->failLocked("", cause); phaseLock.unlock(); p->fail(""); return; }
+    // Publication/resume linearizes against retirement. Only nonblocking work here.
+    if (ResumeThread(launch.process.hThread) == DWORD(-1)) { phaseLock.unlock(); throw std::runtime_error("Mesh supervisor resume unavailable"); }
+    p->child = launch.process.hProcess; launch.process.hProcess = nullptr;
+    p->input = launch.input; launch.input = nullptr; p->output = launch.output; launch.output = nullptr;
+    phaseLock.unlock();
+    p->launchStage("resumed");
     std::vector<char> bootstrap; auto number = [&](uint32_t n) { const auto at = bootstrap.size(); bootstrap.resize(at + 4); memcpy(bootstrap.data() + at, &n, 4); }; auto text = [&](const std::string& s) { number(uint32_t(s.size())); bootstrap.insert(bootstrap.end(), s.begin(), s.end()); };
     number(GetCurrentProcessId()); number(uint32_t(m["args"].size())); text("Local\\mesh-" + p->runId); text(utf8(cwd.wstring())); text(utf8(program.wstring())); for (auto& arg : m["args"]) text(arg.get<std::string>());
+    p->launchStage("bootstrap");
     const auto size = uint32_t(bootstrap.size()); if (!writeAll(p->input, &size, 4) || !writeAll(p->input, bootstrap.data(), size)) throw std::runtime_error("Mesh bootstrap unavailable");
     if (!p->running) return;
     p->reader = std::thread([this]() noexcept { p->readLoop(); });
@@ -459,7 +525,6 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
     if (p->prerequisite) start["prerequisite"] = p->prerequisiteEvidence;
     if (p->modern()) { start["runId"] = p->runId; start["settingsGeneration"] = 1; start["savedRevision"] = nullptr; start["capabilities"] = m["capabilities"]; }
     if (!p->sendPacket(start)) throw std::runtime_error("Mesh start unavailable");
-    phaseLock.unlock();
     } catch (...) { p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
     // Keep an independent handle until the watchdog joins; std::thread::join closes
     // its own handle and must not race the watchdog's cancellation request.
@@ -470,9 +535,12 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
   } catch (...) { stop(); std::lock_guard lock(p->mutex); p->phase = "Failed"; p->reason = "Packaged mesh runtime missing, unsafe or changed"; return nullptr; }
 }
 bool PackagedMesh::stop() {
-  { std::lock_guard lock(p->mutex); p->running = false; p->verifying = false; p->ready = false; }
-  p->cv.notify_all();
+  bool starting;
+  { std::lock_guard lock(p->mutex); starting = !p->ready; p->running = false; p->verifying = false; p->ready = false; ++p->launchGeneration; p->phase = "Stopping"; }
+  p->cv.notify_all(); p->launchStage("retired");
   if (p->prerequisite) p->prerequisite->stop();
+  // Interrupt a bootstrap write before joining prepare; keep the job handle alive.
+  if (starting && p->job) TerminateJobObject(p->job, 4);
   if (p->verificationThread) CancelSynchronousIo(p->verificationThread);
   else if (p->prepare.joinable()) CancelSynchronousIo(p->prepare.native_handle());
   if (p->listener != INVALID_SOCKET) { closesocket(p->listener); p->listener = INVALID_SOCKET; }
