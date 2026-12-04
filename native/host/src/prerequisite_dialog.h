@@ -23,6 +23,7 @@ class Dialog {
 #ifdef PREREQUISITE_TESTING
   void testExecute(const std::string&);
   void testNavigate();
+  void testCloseWindow();
   Json testResult() const;
   HWND testPicker() const;
   void testPickerFolders(std::filesystem::path downloads, std::filesystem::path documents);

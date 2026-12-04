@@ -314,7 +314,8 @@ int wmain(int argc, wchar_t** argv) {
         if (action == "hidden") dialog.testExecute("document.querySelector('[data-setup-x]').click()");
         if (action == "escape-running")
           dialog.testExecute("document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}))");
-        if (action == "window-close" || action == "quit") dialog.close();
+        if (action == "window-close") dialog.testCloseWindow();
+        if (action == "quit") dialog.close();
         if (action == "quit") lifecycle->stop();
         if (dismissing) {
           wait([&] { return dialog.closed(); });

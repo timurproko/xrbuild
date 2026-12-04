@@ -271,6 +271,9 @@ class Dialog::State::Client : public CefClient,
     return false;
   }
   void OnBeforeClose(CefRefPtr<CefBrowser>) override {
+    // Native window destruction can reach this hook without DoClose. Retire
+    // authority on both paths; revoke is idempotent and never waits on workers.
+    s_->revoke();
     s_->browserId = -1;
     s_->browser = nullptr;
     s_->context = nullptr;
@@ -503,6 +506,10 @@ void Dialog::testExecute(const std::string& code) {
 }
 void Dialog::testNavigate() {
   if (state_ && state_->browser) state_->browser->GetMainFrame()->LoadURL("https://foreign.invalid/");
+}
+void Dialog::testCloseWindow() {
+  if (state_ && state_->browser)
+    PostMessageW(GetAncestor(state_->browser->GetHost()->GetWindowHandle(), GA_ROOT), WM_CLOSE, 0, 0);
 }
 Json Dialog::testResult() const { return state_ ? state_->testResult : Json(); }
 HWND Dialog::testPicker() const { return state_ ? state_->picker.load() : nullptr; }
