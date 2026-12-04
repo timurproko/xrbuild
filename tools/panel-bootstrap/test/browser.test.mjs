@@ -31,12 +31,15 @@ test('real startup modal paints before repair; logs, retry, themes, reconnect an
     await until(()=>browser.evaluate('document.querySelector("#startup-title").textContent'),s=>s==='Installing app dependencies');
     assert.equal(visibleBeforeInstall,true);assert.equal(attempts,1);
     assert.equal(await browser.evaluate('document.querySelector("#startup-close").disabled'),true);
+    // Running progress carries no footer hint: nothing claims setup continues after the tab closes.
+    assert.deepEqual(await browser.evaluate('(()=>{const hint=document.querySelector("#startup-hint");return [hint.hidden,hint.textContent,document.body.innerText.includes("setup keeps running")]})()'),[true,'',false]);
     await browser.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     assert.equal(await browser.evaluate('document.querySelector("dialog").open'),true);
     // Reload attaches to the same job, without a new install.
     await browser.evaluate('window.beforeReload=true');await browser.send('Page.reload',{ignoreCache:true});
     await until(()=>browser.evaluate('!window.beforeReload && !!document.querySelector("dialog")?.open'),v=>v);assert.equal(attempts,1);
     hold();await until(()=>browser.evaluate('document.querySelector("#startup-retry").hidden'),v=>v===false);
+    assert.deepEqual(await browser.evaluate('(()=>{const hint=document.querySelector("#startup-hint");return [hint.hidden,hint.textContent]})()'),[false,'Fix the reported problem, then choose Retry.']);
     for(const [theme,width]of [['light',1200],['dark',1200],['dark',360]]){
       await browser.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
       await browser.send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});

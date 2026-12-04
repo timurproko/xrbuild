@@ -10,15 +10,20 @@ The status bar also offers Restart, Rebuild and Update side by side although the
 successful Update already rebuilds and restarts as needed, and a successful Rebuild already restarts. Offering the
 lower steps while a higher one is pending invites running them in the wrong order.
 
+The shortcut's startup dialog also carries a footer hint, "You can close this tab; setup keeps running", through every
+running state. It repeats what the dialog already shows and gives no next step.
+
 ## What Changes
 
 - Update's untracked-collision check asks Git only about incoming paths, in bounded command lines, and Git answers that
   nobody streams are no longer accumulated through the line splitter.
 - The status bar shows only the highest-priority needed maintenance action: Update, else Rebuild, else Restart.
   After a failed Update the next lower needed action shows beside Update until an Update succeeds or is retried.
+- The startup dialog no longer shows the setup-continuation hint; its footer text appears only with a failure.
 
 ## Impact
 
 - `packages/control-panel/src/update-checkout.ts`, `packages/control-panel/src/update.ts` and their tests.
 - `packages/control-panel/ui/status-bar.js`, its unit and browser tests and README wording.
-- `control-panel` spec: the Maintenance status bar requirement and a new Update scaling requirement.
+- `tools/panel-bootstrap/ui/` startup page and its browser test.
+- `control-panel` spec: the Maintenance status bar and startup hint requirements and a new Update scaling requirement.

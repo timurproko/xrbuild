@@ -13,3 +13,8 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 2.2 Show the next lower needed action beside Update while the most recent Update job failed; unit tests cover both rules.
 - [x] 2.3 Update the status bar browser test for the priority states, including a failed and a running Update and nothing needed.
 - [x] 2.4 Describe the single visible action in the README.
+
+## 3. Startup dialog shows footer text only when startup failed
+
+- [x] 3.1 Remove the setup-continuation hint from the startup page markup and script, keeping the failure guidance.
+- [x] 3.2 Extend the bootstrap browser test to assert the hint is absent while startup is running.

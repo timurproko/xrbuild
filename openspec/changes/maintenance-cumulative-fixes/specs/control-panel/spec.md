@@ -50,3 +50,19 @@ Every panel page SHALL show a status bar along the bottom with Restart, Rebuild 
 #### Scenario: Hovering a needed item
 - **WHEN** the pointer or keyboard focus rests on a coloured item, such as Restart while the panel code changed
 - **THEN** it shows a stronger tint of its own colour, with no outline ring
+
+### Requirement: Port switching omits the setup continuation hint
+
+Startup progress SHALL never show a setup-continuation hint: while checking, installing, starting or switching ports, including after reload, the dialog footer SHALL carry no text. Only a failed startup SHALL show footer guidance, naming Retry.
+
+#### Scenario: Confirmed switch is in progress
+- **WHEN** startup is stopping the confirmed holder or starting the selected panel
+- **THEN** no hint claims setup keeps running after the tab closes, including after reloading the progress page
+
+#### Scenario: Startup is running
+- **WHEN** startup is checking, installing dependencies or starting the panel
+- **THEN** the dialog shows its title, message and log with no footer hint
+
+#### Scenario: Startup failed
+- **WHEN** startup fails
+- **THEN** the footer says to fix the reported problem and choose Retry

@@ -37,3 +37,10 @@ one returns to the single action. The job list belongs to the running panel proc
 again with the single action; that is acceptable because the restart itself was the held-back step.
 
 Both rules are pure functions (`visibleMaintenance`, `latestUpdateFailed`) so they are tested without a browser.
+
+## Startup dialog hint
+
+The footer hint is hidden unless startup failed, where it still says to fix the problem and choose Retry. The
+continuation sentence is removed from markup and script, so it cannot flash before the first state arrives. Closing
+the tab still does not cancel setup; that stays documented in `docs/shortcut-startup.md`. The existing port-switch
+requirement already forbade the hint during a confirmed switch and is widened to every running state.
