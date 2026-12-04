@@ -1,4 +1,5 @@
 #include "prerequisite_dialog.h"
+#include "prerequisite_picker.h"
 #include <commdlg.h>
 #include <objbase.h>
 #include <deque>
@@ -75,6 +76,7 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
   Json declaration;
 #ifdef PREREQUISITE_TESTING
   Json testResult;
+  std::function<std::filesystem::path(bool)> testFolders;
 #endif
   Files resources;
   std::string nonce = randomId(), theme, token;
@@ -133,8 +135,9 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
     if (chooser.joinable()) chooser.join();
     choosing = true;
     chooserDone = false;
-    token.clear();
-    selected.clear();
+    // A cancelled/refused replacement returns null, which the shared view
+    // intentionally treats as keeping its selection. Revoke only on successful
+    // replacement (below), install consumption, or dialog dismissal.
     auto self = shared_from_this();
     HWND owner = browser->GetHost()->GetWindowHandle();
     chooser = std::thread([self, owner, id] {
@@ -146,32 +149,31 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
           ~Apartment() { CoUninitialize(); }
         } apartment;
         wchar_t file[32768]{};
-        std::wstring pattern;
-        for (const auto& e : self->declaration.at("accept")) {
-          if (!pattern.empty()) pattern += L";";
-          pattern += L"*" + wide(e.get<std::string>());
-        }
-        std::wstring filter = L"Local files";
-        filter.push_back(0);
-        filter += pattern;
-        filter.push_back(0);
-        filter += L"All files";
-        filter.push_back(0);
-        filter += L"*.*";
-        filter.push_back(0);
-        filter.push_back(0);
+        std::function<std::filesystem::path(bool)> folders;
+#ifdef PREREQUISITE_TESTING
+        folders = self->testFolders;
+#endif
+        auto initial = prerequisite::picker::folder(folders).make_preferred().wstring();
+        if (initial.size() >= 32768) throw Error("permission");
+        auto filter = prerequisite::picker::filter(self->declaration.at("accept"));
         std::pair<std::atomic<HWND>*, std::atomic<bool>*> hook{&self->picker, &self->closing};
         OPENFILENAMEW request{};
         request.lStructSize = sizeof(request);
         request.hwndOwner = owner;
         request.lpstrFilter = filter.c_str();
+        request.nFilterIndex = 1;
+        request.lpstrInitialDir = initial.c_str();
         request.lpstrFile = file;
         request.nMaxFile = 32768;
         request.Flags = OFN_EXPLORER | OFN_ENABLEHOOK | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
                         OFN_NOCHANGEDIR | OFN_DONTADDTORECENT;
         request.lpfnHook = pickerHook;
         request.lCustData = reinterpret_cast<LPARAM>(&hook);
-        if (!self->closing && GetOpenFileNameW(&request)) {
+        const bool picked = !self->closing && GetOpenFileNameW(&request);
+#ifdef PREREQUISITE_TESTING
+        if (!picked) fprintf(stderr, "native picker dismissed (%lu)\n", CommDlgExtendedError());
+#endif
+        if (picked) {
 #ifdef PREREQUISITE_TESTING
           fprintf(stderr, "native picker accepted\n");
 #endif
@@ -483,5 +485,11 @@ void Dialog::testNavigate() {
 }
 Json Dialog::testResult() const { return state_ ? state_->testResult : Json(); }
 HWND Dialog::testPicker() const { return state_ ? state_->picker.load() : nullptr; }
+void Dialog::testPickerFolders(std::filesystem::path downloads, std::filesystem::path documents) {
+  if (!state_ || state_->choosing) throw Error("permission");
+  state_->testFolders = [downloads = std::move(downloads), documents = std::move(documents)](bool first) {
+    return first ? downloads : documents;
+  };
+}
 #endif
 }  // namespace prerequisite

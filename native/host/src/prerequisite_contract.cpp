@@ -111,7 +111,7 @@ static uint64_t number(const Json& j, uint64_t max, bool zero = false) {
 }
 bool safePath(const std::string& s, bool dot) {
   if (dot && s == ".") return true;
-  if (s.empty() || s.size() > 240 || s.front() == '/' || s.find_first_of("\\:<>\"|?*") != std::string::npos)
+  if (s.empty() || s.size() > relativePathLimit || s.front() == '/' || s.find_first_of("\\:<>\"|?*") != std::string::npos)
     return false;
   size_t at = 0;
   while (at <= s.size()) {
@@ -294,21 +294,32 @@ Json inventory(const Files& files) {
     out.push_back({{"file", name}, {"bytes", b.size()}, {"sha256", hash(b)}});
   return out;
 }
-Files capture(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& cancel,
-              bool allowEmptyDirectories) {
+static Files captureTree(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& cancel,
+                         bool allowEmptyDirectories, bool operationScratch) {
   auto dirs = pinDirectories(root);
   Files out;
   uint64_t size = 0;
+  size_t payloadFiles = 0;
+  // A 240-byte runtime path has at most 120 one-character components. Include
+  // every possible parent, the tools directory and the separate profile marker.
+  const size_t entryLimit = operationScratch ? runtimeFileLimit * ((relativePathLimit + 1) / 2) + 2 : 32768;
   std::set<std::wstring> seen;
   for (const auto& entry : fs::recursive_directory_iterator(root)) {
     if (cancel) throw Error("interrupted");
     auto relative = utf8(entry.path().lexically_relative(root).generic_wstring());
-    if (seen.size() >= 32768 || !safePath(relative)) throw Error("integrity");
+    const bool marker = operationScratch && relative == "sandbox-profile";
+    const bool tools = operationScratch && relative == "tools";
+    const bool safe = operationScratch
+                          ? marker || tools || relative.rfind("tools/", 0) == 0 && safePath(relative.substr(6))
+                          : safePath(relative);
+    if (seen.size() >= entryLimit || !safe) throw Error("integrity");
     auto lower = wide(relative);
     std::transform(lower.begin(), lower.end(), lower.begin(), towlower);
     if (!seen.insert(lower).second) throw Error("integrity");
     DWORD attr = GetFileAttributesW(entry.path().c_str());
-    if (attr == INVALID_FILE_ATTRIBUTES || attr & FILE_ATTRIBUTE_REPARSE_POINT) throw Error("integrity");
+    if (attr == INVALID_FILE_ATTRIBUTES || attr & FILE_ATTRIBUTE_REPARSE_POINT ||
+        tools && !(attr & FILE_ATTRIBUTE_DIRECTORY) || marker && attr & FILE_ATTRIBUTE_DIRECTORY)
+      throw Error("integrity");
     if (attr & FILE_ATTRIBUTE_DIRECTORY) {
       dirs.push_back(Handle(CreateFileW(entry.path().c_str(), FILE_READ_ATTRIBUTES,
                                         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
@@ -320,7 +331,7 @@ Files capture(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& c
         throw Error("integrity");
       continue;
     }
-    if (out.size() >= 4096) throw Error("limit");
+    if (!marker && ++payloadFiles > (operationScratch ? runtimeFileLimit : 4096)) throw Error("limit");
     auto b = readFile(entry.path(), ceiling - size);
     size += b.size();
     out.emplace(relative, std::move(b));
@@ -338,6 +349,13 @@ Files capture(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& c
       if (!represented) throw Error("integrity");
     }
   return out;
+}
+Files capture(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& cancel,
+              bool allowEmptyDirectories) {
+  return captureTree(root, ceiling, cancel, allowEmptyDirectories, false);
+}
+Files captureOperationScratch(const fs::path& root, uint64_t ceiling, const std::atomic<bool>& cancel) {
+  return captureTree(root, ceiling, cancel, true, true);
 }
 void verifyEvidence(const Json& r, const Json& d, const std::string& snapshot, const Files& files) {
   keys(r, {"version", "id", "type", "state", "store", "snapshot", "files"},

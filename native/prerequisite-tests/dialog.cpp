@@ -2,6 +2,8 @@
 #include "prerequisite_lifecycle.h"
 #include "include/cef_app.h"
 #include "include/cef_command_line.h"
+#include <commdlg.h>
+#include <dlgs.h>
 #include <iostream>
 #include <thread>
 using namespace prerequisite;
@@ -100,6 +102,27 @@ int wmain(int argc, wchar_t** argv) {
                   lifecycle->hide();
                 }),
             "open trusted dialog");
+    // Substitute known-folder resolution only, never the picker or selection.
+    // This observes real OS defaults without creating/changing personal folders.
+    const bool documentsFallback = config.value("action", "") == "documents";
+    auto folderRoot = root / wide("picker-folders-" + config.value("action", "install"));
+    auto downloads = folderRoot / L"Downloads", documents = folderRoot / L"Documents";
+    std::filesystem::create_directories(documents);
+    if (!documentsFallback) std::filesystem::create_directory(downloads);
+    dialog.testPickerFolders(downloads, documents);
+    auto pickerOptions = [&] {
+      auto window = dialog.testPicker();
+      auto types = GetDlgItem(window, cmb1);
+      require(types != nullptr && SendMessageW(types, CB_GETCOUNT, 0, 0) == 1, "only the declared file type is offered");
+      wchar_t text[256]{};
+      GetWindowTextW(types, text, 256);
+      require(std::wstring(text) == L"ZIP archive (*.zip)", "plugin archive type labels the real native filter");
+      wchar_t folder[32768]{};
+      const auto length = SendMessageW(window, CDM_GETFOLDERPATH, 32768, reinterpret_cast<LPARAM>(folder));
+      require(length > 0 && length < 32768, "read actual native picker initial folder");
+      require(std::filesystem::equivalent(folder, documentsFallback ? documents : downloads),
+              "picker starts in Downloads or Documents, never installation/scratch or previous selection");
+    };
     wait([&] {
       dialog.testExecute(
           "if(document.querySelector('dialog[open]'))__localPrerequisiteSend(JSON.stringify({id:1,action:'"
@@ -138,6 +161,7 @@ int wmain(int argc, wchar_t** argv) {
       std::cout << "picker ready" << std::endl;
       auto pickerReadyAt = GetTickCount64();
       wait([&] { return GetTickCount64() - pickerReadyAt > 500; });
+      pickerOptions();
       HWND picker = dialog.testPicker();
       HWND combo = GetDlgItem(picker, 1148);
       HWND edit = combo ? FindWindowExW(combo, nullptr, L"Edit", nullptr) : nullptr;
@@ -176,6 +200,31 @@ int wmain(int argc, wchar_t** argv) {
           return dialog.testResult().value("chosen", false);
         });
         std::cout << "native choice delivered" << std::endl;
+        if (action == "replace-cancelled") {
+          // Selection is a native byte snapshot, not a remembered pathname.
+          std::filesystem::remove(root / L"input.zip");
+          writeFile(root / L"input.zip", Bytes{'c', 'h', 'a', 'n', 'g', 'e', 'd'});
+          dialog.testExecute(
+              "globalThis.__replacementReply=false;globalThis.__oldReply=__prerequisiteReply;"
+              "globalThis.__prerequisiteReply=message=>{if(message.value===null)__replacementReply=true;"
+              "__oldReply(message)};document.querySelector('[data-setup-choose]').click()");
+          wait([&] { return dialog.testPicker() != nullptr; });
+          const auto opened = GetTickCount64();
+          wait([&] { return GetTickCount64() - opened > 500; });
+          pickerOptions();
+          auto cancelButton = GetDlgItem(dialog.testPicker(), IDCANCEL);
+          require(cancelButton != nullptr, "replacement chooser Cancel");
+          PostMessageW(cancelButton, BM_CLICK, 0, 0);
+          wait([&] { return dialog.testPicker() == nullptr; });
+          wait([&] {
+            dialog.testExecute(
+                "if(__replacementReply)__localPrerequisiteSend(JSON.stringify({id:12,action:'test',"
+                "value:{retained:document.querySelector('[data-setup-file-name]').title==='input.zip'"
+                "&&!document.querySelector('[data-setup-install]').disabled}}))");
+            return dialog.testResult().value("retained", false);
+          });
+          require(!installed && !cancel, "replacement cancellation keeps the prior installable selection");
+        }
         dialog.testExecute(
             "[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Install').click()");
         wait([&] { return installed; });

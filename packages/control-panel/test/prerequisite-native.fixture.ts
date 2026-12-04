@@ -26,7 +26,7 @@ test('native trusted shared dialog, local picker, Done, Cancel and hide', { skip
     await fs.mkdir(path.join(root, 'runtime/hand-mesh/engine'), { recursive: true });
     await fs.writeFile(path.join(root, 'runtime/hand-mesh/engine/tool.exe'), worker);
     const files = [{ file: 'engine/tool.exe', sha256: createHash('sha256').update(worker).digest('hex') }];
-    for (const action of ['install', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'oversized', 'invalid', 'progress-flood']) {
+    for (const action of ['install', 'documents', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'replace-cancelled', 'oversized', 'invalid', 'progress-flood']) {
       const config = path.join(root, 'config.json');
       await fs.writeFile(path.join(root, 'input.zip'), action === 'invalid' ? 'invalid' : 'neutral');
       await fs.writeFile(config, JSON.stringify({ root, files, prerequisite: action === 'oversized' ? { ...prerequisite, limits: { ...prerequisite.limits, archiveBytes: 1 } } : action === 'progress-flood' ? { ...prerequisite, install: { ...prerequisite.install, args: ['--convert-flood', ...prerequisite.install.args.slice(1)] } } : prerequisite, action, theme: action === 'cancelled' ? 'dark' : 'light' }));

@@ -134,7 +134,7 @@ Result run(const Operation& op, const std::atomic<bool>& cancel,
   if (!op.install) request["snapshot"] = snapshot;
   // Read every file from checked installed bytes before giving the sandbox a separate
   // immutable read/execute capsule. No ACL mutations of the installation are needed.
-  if (!op.packageInventory.is_array() || op.packageInventory.empty() || op.packageInventory.size() > 32768)
+  if (!op.packageInventory.is_array() || op.packageInventory.empty() || op.packageInventory.size() > runtimeFileLimit)
     throw Error("integrity");
   Files runtime;
   uint64_t runtimeBytes = 0;

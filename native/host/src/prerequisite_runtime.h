@@ -15,6 +15,8 @@ namespace prerequisite {
 using Json = nlohmann::json;
 using Bytes = std::vector<unsigned char>;
 using Files = std::map<std::string, Bytes>;
+inline constexpr size_t runtimeFileLimit = 32768;
+inline constexpr size_t relativePathLimit = 240;
 struct Error : std::runtime_error {
   explicit Error(const char* code) : std::runtime_error(code) {}
 };
@@ -56,6 +58,9 @@ void keys(const Json&, std::initializer_list<const char*> allowed,
 Json declaration(const Json&);  // includes frozen resources, never reads a user store
 Files capture(const std::filesystem::path&, uint64_t ceiling, const std::atomic<bool>& cancel,
               bool allowEmptyDirectories = false);
+// Cleanup-only capsule inventory; never use its larger bounds to admit a store.
+Files captureOperationScratch(const std::filesystem::path&, uint64_t ceiling,
+                              const std::atomic<bool>& cancel);
 void verifyEvidence(const Json& result, const Json& declaration, const std::string& snapshot, const Files&);
 
 struct Operation {

@@ -72,11 +72,13 @@ struct Lock {
     if (held) ReleaseMutex(handle.value);
   }
 };
-void removeOwned(const fs::path& path, uint64_t ceiling, const std::atomic<bool>& cancel) {
+void removeOwned(const fs::path& path, uint64_t ceiling, const std::atomic<bool>& cancel,
+                 bool operationScratch = false) {
   if (!present(path)) return;
   // Delete through pinned handles. A pathname replacement cannot turn cleanup
   // into traversal through a junction or remove an unrelated replacement.
-  auto expected = capture(path, ceiling, cancel, true);
+  auto expected = operationScratch ? captureOperationScratch(path, ceiling, cancel)
+                                   : capture(path, ceiling, cancel, true);
   auto pins = pinDirectories(path.parent_path());
   std::function<void(const fs::path&)> erase = [&](const fs::path& p) {
     if (cancel) throw Error("interrupted");
@@ -247,7 +249,10 @@ Json Store::transact(const Bytes* input, const std::atomic<bool>& cancel,
         }  // partial marker precedes profile creation, never names an arbitrary profile
       }
       if (fs::exists(dir)) {
-        removeOwned(dir, scratchMax + 1048576, cancel);
+        // Runtime files consume scratchBytes; the only additional file is the
+        // bounded profile marker read above. Store verification keeps its own
+        // smaller file/entry limits, including for next/previous cleanup.
+        removeOwned(dir, scratchMax + 128, cancel, true);
       }
       fs::remove(txn / L"operation.json");
     }

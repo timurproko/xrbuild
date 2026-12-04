@@ -1,6 +1,7 @@
 #include <winsock2.h>
 #include "prerequisite_runtime.h"
 #include "prerequisite_lifecycle.h"
+#include "prerequisite_picker.h"
 #include <iostream>
 #include <fstream>
 #include <thread>
@@ -143,6 +144,37 @@ int wmain(int argc, wchar_t** argv) {
       require(refused, what);
       ++count;
     };
+    {
+      std::wstring expected = L"ZIP archive (*.zip)";
+      expected.push_back(0); expected += L"*.zip"; expected.append(2, 0);
+      require(picker::filter(Json::array({".zip"})) == expected, "plugin ZIP filter has a descriptive matching-only entry");
+      ++count;
+      expected = L"ZIP, DAT files (*.zip;*.dat)";
+      expected.push_back(0); expected += L"*.zip;*.dat"; expected.append(2, 0);
+      require(picker::filter(Json::array({".zip", ".dat"})) == expected,
+              "all declared extensions, and no unrestricted files, enter the native filter");
+      ++count;
+      const auto downloads = fs::absolute(root / L"picker-downloads"), documents = fs::absolute(root / L"picker-documents");
+      fs::create_directory(downloads); fs::create_directory(documents);
+      int calls = 0;
+      require(picker::folder([&](bool first) { ++calls; return first ? downloads : documents; }) == downloads && calls == 1,
+              "available Downloads is the initial folder without consulting Documents");
+      ++count;
+      calls = 0;
+      require(picker::folder([&](bool first) { ++calls; return first ? downloads / L"missing" : documents; }) == documents && calls == 2,
+              "unavailable Downloads falls back only to Documents");
+      ++count;
+      writeFile(downloads / L"not-a-folder", Bytes{1});
+      require(picker::folder([&](bool first) { return first ? downloads / L"not-a-folder" : documents; }) == documents,
+              "a non-directory Downloads candidate cannot become the default");
+      ++count;
+      bool refused = false;
+      try { picker::folder([&](bool first) { return (first ? downloads : documents) / L"missing"; }); }
+      catch (const Error& e) { refused = std::string(e.what()) == "permission"; }
+      require(refused, "missing user folders never fall back to the installation, cwd or scratch");
+      ++count;
+      fs::remove_all(downloads); fs::remove_all(documents);
+    }
     auto invalid = op;
     invalid.declaration["unknown"] = true;
     rejects(invalid, "unknown declaration");
@@ -449,6 +481,87 @@ int wmain(int argc, wchar_t** argv) {
     require(store.check(cancel).at("state") == "available" && !fs::exists(transaction / wide(abandoned)),
             "partial profile marker and owned scratch are recoverable");
     ++count;
+    auto interruptedCapsule = [&](size_t files) {
+      auto work = "work-" + randomId().substr(0, 16);
+      auto dir = transaction / wide(work);
+      fs::create_directories(dir / L"tools");
+      writeFile(dir / L"tools/fixture.exe", tool);
+      // Unique parents exceed the store's entry budget as well as its file
+      // budget. Empty data files are legitimate runtime inventory members.
+      for (size_t i = 1; i < files; ++i) {
+        auto child = dir / L"tools" / wide("d" + std::to_string(i));
+        fs::create_directory(child);
+        std::ofstream file(child / L"payload.dat", std::ios::binary);
+        require(file.good(), "large abandoned capsule fixture");
+      }
+      writeFile(dir / L"sandbox-profile", Bytes{'L'});
+      auto text = Json{{"version", 1}, {"work", work}}.dump();
+      writeFile(transaction / L"operation.json", Bytes(text.begin(), text.end()));
+      return dir;
+    };
+    {
+      auto dir = interruptedCapsule(runtimeFileLimit);
+      bool limited = false;
+      try {
+        capture(dir / L"tools", 128 * 1024 * 1024, cancel, true);
+      } catch (const Error& e) {
+        limited = std::string(e.what()) == "limit";
+      }
+      require(limited, "live-store capture still refuses more than 4096 files");
+      ++count;
+      require(store.check(cancel).at("state") == "available" && !fs::exists(dir) &&
+                  !fs::exists(transaction / L"operation.json") && readFile(live / L"surface.dat", 32) == good,
+              "check recovers 32768 runtime files plus marker and directory entries without manual cleanup");
+      ++count;
+    }
+    {
+      auto dir = interruptedCapsule(4097);
+      fs::remove(live / L"surface.dat");
+      writeFile(live / L"surface.dat", Bytes{1});
+      fs::create_directory(transaction / L"next");
+      writeFile(transaction / L"next/surface.dat", good);
+      auto text = Json{{"version", 1}, {"store", declared().at("store")},
+                       {"files", inventory(Files{{"surface.dat", good}})}}.dump();
+      writeFile(transaction / L"complete.json", Bytes(text.begin(), text.end()));
+      require(store.check(cancel).at("state") == "available" && !fs::exists(dir) &&
+                  !fs::exists(transaction / L"operation.json") && !fs::exists(transaction / L"next") &&
+                  readFile(live / L"surface.dat", 32) == good,
+              "oversized abandoned capsule cannot block promotion of a completed next generation");
+      ++count;
+    }
+    {
+      auto dir = interruptedCapsule(4097);
+      fs::remove(live / L"surface.dat");
+      writeFile(live / L"surface.dat", Bytes{1});
+      require(store.install(Bytes{1}, cancel).at("state") == "available" && !fs::exists(dir) &&
+                  !fs::exists(transaction / L"operation.json") && store.check(cancel).at("state") == "available",
+              "Install retry automatically clears large abandoned scratch and freshly repairs an invalid store");
+      ++count;
+    }
+    // Larger cleanup bounds retain all link/ancestor/ownership checks. An
+    // unsafe fixture is refused intact, never followed into unrelated data.
+    fs::create_directory(user / L"scratch-sentinel");
+    writeFile(user / L"scratch-sentinel/kept.dat", Bytes{7});
+    for (bool reparse : {false, true}) {
+      auto work = "work-" + randomId().substr(0, 16);
+      auto dir = transaction / wide(work), link = dir / L"tools/unsafe";
+      fs::create_directories(dir / L"tools");
+      if (reparse) junction(link, user / L"scratch-sentinel");
+      else require(CreateHardLinkW(link.c_str(), (user / L"scratch-sentinel/kept.dat").c_str(), nullptr) != FALSE,
+                   "scratch hardlink fixture");
+      auto text = Json{{"version", 1}, {"work", work}}.dump();
+      writeFile(transaction / L"operation.json", Bytes(text.begin(), text.end()));
+      auto state = store.check(cancel);
+      require(state.at("state") == "failed" && state.at("code") == "integrity" && fs::exists(link) &&
+                  fs::exists(transaction / L"operation.json") &&
+                  std::ifstream(user / L"scratch-sentinel/kept.dat", std::ios::binary).get() == 7,
+              "scratch cleanup refuses links without deleting the journal or outside data");
+      if (reparse) require(RemoveDirectoryW(link.c_str()) != FALSE, "remove test junction only");
+      else fs::remove(link);
+      require(store.check(cancel).at("state") == "available" && !fs::exists(dir),
+              "recognized scratch is recoverable after unsafe test input is withdrawn");
+      ++count;
+    }
     fs::create_directory(transaction / L"previous");
     writeFile(user / L"sentinel.dat", Bytes{5});
     require(CreateHardLinkW((transaction / L"previous/unsafe.dat").c_str(), (user / L"sentinel.dat").c_str(),

@@ -25,6 +25,7 @@ class Dialog {
   void testNavigate();
   Json testResult() const;
   HWND testPicker() const;
+  void testPickerFolders(std::filesystem::path downloads, std::filesystem::path documents);
 #endif
  private:
   struct State;

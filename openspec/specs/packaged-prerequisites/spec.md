@@ -158,6 +158,10 @@ All compatible applications for one runtime user SHALL serialize recovery and pu
 - **WHEN** recovery finds no complete valid new generation
 - **THEN** it restores a checked valid previous generation when possible or permits fresh provisioning without requiring manual deletion of recognized invalid transaction data
 
+#### Scenario: Abandoned complete-size operation capsule
+- **WHEN** recovery finds recognized operation scratch containing the maximum admitted runtime file count, its parent directories and profile metadata
+- **THEN** Check and Install retry recover automatically before validating live/next, without relaxing exact-store counts or link/ownership protections
+
 #### Scenario: Unknown files or conflicting claims
 - **WHEN** a transaction location contains unowned data or another declaration claims the same store incompatibly
 - **THEN** the operation refuses safely without removing unknown files or damaging another application's valid store
@@ -169,6 +173,18 @@ The native consumer SHALL host the existing shared setup renderer and unchanged 
 #### Scenario: Local file selection
 - **WHEN** Choose file is pressed in the current trusted dialog
 - **THEN** the native picker returns only an opaque token, basename and bounded size without uploading bytes or exposing a filesystem path to app content
+
+#### Scenario: Declared file types and user-folder defaults
+- **WHEN** the person opens or reopens the native picker
+- **THEN** its descriptive filter includes only declared accepted types, such as ZIP archive (*.zip), and it starts in Downloads or falls back to Documents, never installation/scratch/cwd or a remembered selection folder
+
+#### Scenario: User folders unavailable
+- **WHEN** both Downloads and Documents are unavailable to the runtime user
+- **THEN** choosing refuses safely rather than opening an installation or scratch directory
+
+#### Scenario: Cancelled or refused replacement
+- **WHEN** a valid archive was selected and a later picker is cancelled or its replacement is refused
+- **THEN** the unchanged displayed selection and native token/byte snapshot remain aligned and Install can still consume the prior selection
 
 #### Scenario: Foreign frame or application content
 - **WHEN** app content, a foreign frame, a navigated dialog or a stale dialog session attempts a setup operation
