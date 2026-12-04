@@ -1,12 +1,12 @@
 # Tasks
 
-These five groups match the draft PR's Implementation outcomes in order. All remain open until the plan is approved and implementation is requested.
+These five groups match the draft PR's Implementation outcomes in order. Plan approval and implementation authorization received; boxes track delivered code and focused checks.
 
 ## 1. Native help opens only the immutable declared HTTPS destination
 
-- [ ] 1.1 Extend the native prerequisite parser for PR 123's exact optional helpLink shape and bounds; share neutral acceptance/rejection cases for unknown fields, excessive text/URL, unsafe schemes, credentials, controls, whitespace, backslashes and malformed escapes with the JS contract.
-- [ ] 1.2 Add the null-operand open-help bridge operation behind existing browser/main-frame/document/nonce checks and a narrow default-system-browser opener; injected native tests must record only the immutable declared URL and reject absent help, renderer targets and foreign/stale contexts without navigation/popups.
-- [ ] 1.3 Document the generic native help boundary and run the focused native parser/dialog tests from a fresh build; examples and diagnostics must contain no private literals or renderer-controlled target API.
+- [x] 1.1 Extend the native prerequisite parser for PR 123's exact optional helpLink shape and bounds; share neutral acceptance/rejection cases for unknown fields, excessive text/URL, unsafe schemes, credentials, controls, whitespace, backslashes and malformed escapes with the JS contract.
+- [x] 1.2 Add the null-operand open-help bridge operation behind existing browser/main-frame/document/nonce checks and a narrow default-system-browser opener; injected native tests must record only the immutable declared URL and reject absent help, renderer targets and foreign/stale contexts without navigation/popups.
+- [x] 1.3 Document the generic native help boundary and run the focused native parser/dialog tests from a fresh build; examples and diagnostics must contain no private literals or renderer-controlled target API.
 
 ## 2. Packaged setup retains disabled Install and safely cancels on close
 

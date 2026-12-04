@@ -74,6 +74,23 @@ static Json declared() {
 }
 int wmain(int argc, wchar_t** argv) {
   try {
+    if (argc == 3 && std::wstring(argv[1]) == L"--help-contract") {
+      auto cases = Json::parse(readFile(argv[2], 1048576));
+      require(cases.is_array() && cases.size() <= 4096, "bounded help corpus");
+      Json results = Json::array();
+      for (const auto& test : cases) {
+        auto value = declared();
+        if (!test.value("absent", false)) value["helpLink"] = test.at("value");
+        try {
+          auto parsed = declaration(value);
+          results.push_back({{"accepted", true}, {"helpLink", parsed.value("helpLink", Json())}});
+        } catch (const std::exception&) {
+          results.push_back({{"accepted", false}});
+        }
+      }
+      std::cout << results.dump() << std::endl;
+      return 0;
+    }
     if (argc == 4 && std::wstring(argv[1]) == L"--store") {
       auto package = fs::path(argv[2]) / L"package";
       auto b = readFile(package / L"fixture.exe", 128 * 1024 * 1024);

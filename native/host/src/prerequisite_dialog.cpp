@@ -2,6 +2,8 @@
 #include "prerequisite_picker.h"
 #include <commdlg.h>
 #include <objbase.h>
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
 #include <deque>
 #include <mutex>
 #include <thread>
@@ -76,12 +78,17 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
   Json declaration;
 #ifdef PREREQUISITE_TESTING
   Json testResult;
+  int testBlockedPopups = 0;
   std::function<std::filesystem::path(bool)> testFolders;
 #endif
   Files resources;
   std::string nonce = randomId(), theme, token;
   Bytes selected;
   Install install;
+  std::wstring helpUrl;  // Copied once from the native-validated declaration, never from renderer messages.
+  std::function<bool(const std::wstring&)> openHelp = [](const std::wstring& url) {
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+  };
   std::function<void()> cancel, hide;
   CefRefPtr<CefBrowser> browser;
   CefRefPtr<CefRequestContext> context;
@@ -272,6 +279,9 @@ class Dialog::State::Client : public CefClient,
                      cef_window_open_disposition_t, bool, const CefPopupFeatures&, CefWindowInfo&,
                      CefRefPtr<CefClient>&, CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&,
                      bool*) override {
+#ifdef PREREQUISITE_TESTING
+    ++s_->testBlockedPopups;
+#endif
     return true;
   }
   bool OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool,
@@ -306,7 +316,11 @@ class Dialog::State::Client : public CefClient,
     // Transport glue only: the template and all style declarations remain in the
     // audited shared bundle. No plugin markup, CSS or raw diagnostic is injected.
     std::string script =
-        R"JS((()=>{const waiting=new Map();let sequence=0;globalThis.__prerequisiteReply=message=>{const job=waiting.get(message.id);if(!job)return;if(message.progress){job.progress?.(message.progress);return;}waiting.delete(message.id);job.resolve(message.value);};const call=(action,value,progress)=>new Promise(resolve=>{const id=++sequence;waiting.set(id,{resolve,progress});__localPrerequisiteSend(JSON.stringify({id,action,value}));});const bridge={choose:()=>call('choose',null),install:(token,progress)=>call('install',token,progress),cancel:()=>call('cancel',null),hide:value=>call('hide',value)};document.documentElement.dataset.theme=)JS" +
+        std::string(R"JS((()=>{const waiting=new Map();let sequence=0;globalThis.__prerequisiteReply=message=>{const job=waiting.get(message.id);if(!job)return;if(message.progress){job.progress?.(message.progress);return;}waiting.delete(message.id);job.resolve(message.value);};const call=(action,value,progress)=>new Promise(resolve=>{const id=++sequence;waiting.set(id,{resolve,progress});__localPrerequisiteSend(JSON.stringify({id,action,value}));});const bridge={choose:()=>call('choose',null),install:(token,progress)=>call('install',token,progress),cancel:()=>call('cancel',null),hide:value=>call('hide',value),openHelp:()=>call('open-help',null)};)JS") +
+#ifdef PREREQUISITE_TESTING
+        "globalThis.__testOpenHelp=bridge.openHelp;" +
+#endif
+        "document.documentElement.dataset.theme=" +
         Json(s_->theme).dump() +
         R"JS(;import('https://prerequisite.local/setup.mjs').then(module=>module.openPackagedSetup({prerequisite:)JS" +
         s_->declaration.dump() + R"JS(,bridge,document}));})())JS";
@@ -340,7 +354,12 @@ class Dialog::State::Client : public CefClient,
         return true;
       }
 #endif
-      if (action == "choose" && j.at("value").is_null())
+      if (action == "open-help") {
+        // No target operand exists. A page cannot alter the immutable native URL,
+        // and absent/forged help never falls back to navigation or a popup.
+        const bool opened = j.at("value").is_null() && !s_->helpUrl.empty() && s_->openHelp(s_->helpUrl);
+        s_->reply(id, {{"opened", opened}});
+      } else if (action == "choose" && j.at("value").is_null())
         s_->choose(id);
       else if (action == "cancel" && j.at("value").is_null()) {
         if (s_->cancel) s_->cancel();
@@ -395,6 +414,8 @@ bool Dialog::open(HWND owner, const std::filesystem::path& runtimeRoot, const Js
   try {
     auto s = std::make_shared<State>();
     s->declaration = declaration(raw);
+    if (s->declaration.contains("helpLink"))
+      s->helpUrl = wide(s->declaration.at("helpLink").at("url").get<std::string>());
     s->install = std::move(install);
     s->cancel = std::move(cancel);
     s->hide = std::move(hide);
@@ -485,6 +506,22 @@ void Dialog::testNavigate() {
 }
 Json Dialog::testResult() const { return state_ ? state_->testResult : Json(); }
 HWND Dialog::testPicker() const { return state_ ? state_->picker.load() : nullptr; }
+int Dialog::testBlockedPopups() const { return state_ ? state_->testBlockedPopups : 0; }
+void Dialog::testHelpOpener(std::function<bool(const std::wstring&)> opener) {
+  if (!state_) throw Error("permission");
+  state_->openHelp = std::move(opener);
+}
+void Dialog::testSendHelp(const Json& value, const std::string& context, const Dialog* foreign) {
+  if (!state_ || !state_->browser) return;
+  auto sender = foreign && foreign->state_ ? foreign->state_->browser : state_->browser;
+  if (!sender) return;
+  auto message = CefProcessMessage::Create("local-prerequisite");
+  message->GetArgumentList()->SetString(0, context == "stale" ? "retired-dialog" : state_->nonce);
+  message->GetArgumentList()->SetString(1, Json({{"id", 77}, {"action", "open-help"}, {"value", value}}).dump());
+  state_->browser->GetHost()->GetClient()->OnProcessMessageReceived(
+      sender, context == "no-frame" ? nullptr : sender->GetMainFrame(),
+      context == "browser-process" ? PID_BROWSER : PID_RENDERER, message);
+}
 void Dialog::testPickerFolders(std::filesystem::path downloads, std::filesystem::path documents) {
   if (!state_ || state_->choosing) throw Error("permission");
   state_->testFolders = [downloads = std::move(downloads), documents = std::move(documents)](bool first) {
