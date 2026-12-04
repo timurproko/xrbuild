@@ -62,3 +62,11 @@ test('a browser preview starts and shows its panel notices once, first in its lo
   assert.deepEqual(runner.logLines().filter(line => line.includes('Hands:')), ['[panel] Hands: Example does not run in the browser; running without hand input.']);
   browser.emit('close', 0);
 });
+
+test('the app Hands preset carries no long unavailability sentence under it; its status pill explains', async () => {
+  const fs = await import('node:fs/promises'), path = await import('node:path');
+  const app = await fs.readFile(path.resolve(import.meta.dirname, '../ui/app.js'), 'utf8');
+  assert.doesNotMatch(app, /runs here without hand input/);
+  assert.doesNotMatch(app, /field\('Preset', 'handPreset'[^\n]*hint:/);
+  assert.match(app, /field\('Preset', 'handPreset'[^\n]*after: presetId \? presetStatusHtml\(presetId\)/);
+});
