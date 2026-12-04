@@ -1,3 +1,4 @@
+import './browser-recovery.fixture.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserArguments, waitForBrowserPort, BROWSER_STARTUP_MS, BROWSER_STDERR_BYTES } from './browser-launch.ts';
@@ -68,7 +69,7 @@ test('an endpoint arriving after the absolute startup deadline is not admitted',
   }), /not ready within 30000 ms/);
 });
 
-test('spawn errors and signals fail promptly without restarting or accepting stale port files', async () => {
+test('spawn errors and signals fail promptly without accepting stale port files', async () => {
   for (const state of [
     { error: new Error('fixture executable missing'), exitCode: null, signalCode: null },
     { exitCode: null, signalCode: 'SIGTERM' },

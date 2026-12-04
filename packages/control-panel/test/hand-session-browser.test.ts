@@ -8,7 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
-import { withBrowser, sleep } from './browser-fixture.ts';
+import { withBrowser, sleep, until } from './browser-fixture.ts';
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER;
 test('real supervised Synthetic session feeds SDK scene, observed fps, profile ACK and teardown in an isolated browser', { skip: !worker || !helper || !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const root = process.env.XRB_TEST_ROOT!; await fs.mkdir(root, { recursive: true });
@@ -36,7 +36,8 @@ test('real supervised Synthetic session feeds SDK scene, observed fps, profile A
       for (let i = 0; i < 60 && !await evaluate('livePage.view.currentHands.length === 2'); i++) await sleep(50);
       assert.equal(await evaluate('livePage.view.currentHands.length'), 2);
       assert.equal((await (await fetch(app.url + 'api/hands')).json()).deliveryState, 'applied');
-      await sleep(1100); assert.ok(Number(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`)) > 0);
+      await until(evaluate,`Number(document.querySelector('#hands-tracking-fps').textContent)>0`,`({fps:document.querySelector('#hands-tracking-fps').textContent,hands:livePage.view.currentHands.length,active:livePage.view.active,session:livePage.session.snapshot})`);
+      assert.ok(Number(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`)) > 0);
       const profile = await evaluate('livePage.view.profile'); profile.offsetMm.x = 15; profile.appearance.opacity = .7;
       await evaluate(`(async()=>{const d=await livePage.request('GET');return livePage.request('POST',{profile:${JSON.stringify(profile)},revision:d.revision},'/api/hands/apply')})()`);
       for (let i = 0; i < 60 && await evaluate('livePage.view.profile.offsetMm.x') !== 15; i++) await sleep(50);

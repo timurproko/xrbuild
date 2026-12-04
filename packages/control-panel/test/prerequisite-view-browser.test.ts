@@ -46,16 +46,16 @@ test('real shared view matches panel geometry and supports local picker, Done, C
         Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}},configurable:true});
         window.openHost=async()=>{const {openPackagedSetup}=await import('/assets/setup.mjs');
           window.hostResult=openPackagedSetup({prerequisite,bridge:{choose:async()=>({token:'file-one',name:'surface.zip',size:3}),
-            install:(token,progress)=>{calls.push(['install',token]);progress({step:'converting',percent:42});return new Promise(r=>window.finishInstall=r)},
+            install:(token,progress)=>{calls.push(['install',token]);progress({step:'converting',percent:42});return new Promise(r=>window.finishInstall=value=>{r(value);queueMicrotask(()=>window.installAcknowledged=true)})},
             cancel:async()=>{calls.push(['cancel']);finishInstall({state:'cancelled'})},hide:state=>calls.push(['hide',state])}});
-          await new Promise(r=>setTimeout(r,30));};
+          await waitFor(()=>document.querySelector('dialog')?.open&&!document.querySelector('[data-setup-file]').hidden&&document.querySelector('[data-setup-file-input]').accept==='.zip'&&document.querySelector('[data-setup-install]').disabled);await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));};
         window.waitFor=async expression=>{for(let i=0;i<100;i++){if(expression())return;await new Promise(r=>setTimeout(r,20))}throw Error('state timed out')};`);
       // Same state/text and same actual styles, at multiple themes and viewports. No screenshot tolerance hides drift.
       const geometry = `(()=>{document.querySelector('[data-setup-output]').textContent='Details';return [...document.querySelector('dialog').querySelectorAll('*')].map(e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect();return [e.tagName,e.className?.baseVal??e.className,s.display,s.padding,s.margin,s.gap,s.font,s.color,s.backgroundColor,r.width,r.height,r.x,r.y]})})()`;
       for (const theme of ['light', 'dark']) for (const width of [400, 1000]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
         await evaluate(`document.documentElement.dataset.theme='${theme}';prerequisite.texts.status='Surface: choose Surface archive. It is copied to your user folder only for this install.';`);
-        await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.panelResult=openMeshSetup({owner:'workspace:surface',label:'Surface'});await waitFor(()=>!document.querySelector('[data-setup-file]').hidden)})()`);
+        await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.panelResult=openMeshSetup({owner:'workspace:surface',label:'Surface'});await waitFor(()=>document.querySelector('dialog')?.open&&!document.querySelector('[data-setup-file]').hidden&&document.querySelector('[data-setup-file-input]').accept==='.zip');await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`);
         const panel = await evaluate(geometry);
         await evaluate(`document.querySelector('[data-setup-x]').click();await panelResult;await openHost()`);
         const host = await evaluate(geometry); assert.deepEqual(host, panel, `${theme}/${width}`);
@@ -77,7 +77,7 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       assert.equal(await evaluate(`document.querySelector('.xrb-copy-pill').textContent`), 'Copied');
       await evaluate(`document.querySelector('[data-setup-x]').click();await hostResult;await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();finishInstall({state:'cancelled'});await waitFor(()=>document.querySelector('[data-setup-message]').textContent==='Install cancelled.')`);
       assert.equal((await evaluate('calls')).some((c: any[]) => c[0] === 'cancel'), false, 'first-run has no cancellation control');
-      await evaluate(`document.querySelector('[data-setup-x]').click();await hostResult;await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();document.querySelector('[data-setup-x]').click();await hostResult;finishInstall({state:'available'});await new Promise(r=>setTimeout(r,30))`);
+      await evaluate(`document.querySelector('[data-setup-x]').click();await hostResult;await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();document.querySelector('[data-setup-x]').click();await hostResult;window.installAcknowledged=false;finishInstall({state:'available'});await waitFor(()=>window.installAcknowledged&&!document.querySelector('dialog'))`);
       assert.equal(await evaluate(`!!document.querySelector('dialog')`), false);
       const calls = await evaluate('calls'); assert.equal(calls.filter((c: any[]) => c[0] === 'cancel').length, 0, 'X did not cancel hidden work');
       assert.ok(calls.some((c: any[]) => c[0] === 'hide' && c[1].running), 'host sees running dismissal to suppress attachment');
@@ -93,7 +93,7 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       await evaluate(`document.querySelector('[data-setup-install]').click();await waitFor(()=>document.querySelector('.xrb-progress-status-icon').dataset.state==='running')`);
       assert.equal(await evaluate(`document.querySelector('[data-setup-install]').disabled`), true, 'retry starts with disabled Install');
       await evaluate(`finishInstall({state:'failed'});await waitFor(()=>document.querySelector('.xrb-progress-status-icon').dataset.state==='failed')`);
-      await evaluate(`document.querySelector('[data-setup-choose]').click();await new Promise(r=>setTimeout(r,20))`);
+      await evaluate(`document.querySelector('[data-setup-choose]').click();await waitFor(()=>document.querySelector('.xrb-progress-status-icon').dataset.state==='idle'&&document.querySelector('[data-setup-file-name]').textContent.startsWith('surface.zip')&&!document.querySelector('[data-setup-install]').disabled)`);
       assert.equal(await evaluate(`document.querySelector('.xrb-progress-status-icon').dataset.state`), 'idle', 'a new file starts a new attempt');
       assert.equal(await evaluate(`document.querySelectorAll('dialog').length`), 1, 'no second error or notice dialog');
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

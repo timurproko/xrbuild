@@ -1,5 +1,27 @@
-// Test-process browser ownership and bounded startup; never retry a failed browser.
+// One aggregate startup budget, including recovery; test callbacks are never retried.
 export const BROWSER_STARTUP_MS = 30000;
+export class BrowserStartupTimeout extends Error {}
+
+export async function startBrowserWithRetry<T>(options: {
+  start(attempt: number, deadline: number): Promise<T>;
+  reap(): Promise<void>;
+  log(event: string, detail?: object): void;
+  now?: () => number;
+}): Promise<T> {
+  const now = options.now ?? (() => performance.now()), deadline = now() + BROWSER_STARTUP_MS;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    // Reserve half the original allowance for a fresh-profile recovery, not another 30 seconds.
+    const attemptDeadline = attempt === 1 ? now() + BROWSER_STARTUP_MS / 2 : deadline;
+    try { return await options.start(attempt, attemptDeadline); }
+    catch (error) {
+      options.log('startup-failed', { attempt, error: String(error) });
+      await options.reap(); // A cleanup failure MUST prevent a retry.
+      if (!(error instanceof BrowserStartupTimeout) || attempt === 2 || now() >= deadline) throw error;
+      options.log('startup-retry', { retry: 1, maxRetries: 1, remainingMs: Math.floor(deadline - now()) });
+    }
+  }
+  throw new Error('Unreachable browser startup state');
+}
 export const BROWSER_STDERR_BYTES = 8192;
 
 export function browserArguments(profile: string): string[] {
@@ -21,9 +43,10 @@ export async function waitForBrowserPort(options: {
   const wait = options.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const timeoutMs = options.timeoutMs ?? BROWSER_STARTUP_MS, deadline = now() + timeoutMs;
   let lastRead = 'DevToolsActivePort not written';
-  const fail = (reason: string): never => {
+  const fail = (reason: string, timeout = false): never => {
     const stderr = Buffer.from(options.stderr()).subarray(-BROWSER_STDERR_BYTES).toString('utf8');
-    throw new Error(`Browser startup failed: ${reason}; ${lastRead}${stderr ? `\nstderr (tail): ${stderr}` : ''}`);
+    const Failure = timeout ? BrowserStartupTimeout : Error;
+    throw new Failure(`Browser startup failed: ${reason}; ${lastRead}${stderr ? `\nstderr (tail): ${stderr}` : ''}`);
   };
   const inspect = () => {
     const state = options.state();
@@ -36,7 +59,7 @@ export async function waitForBrowserPort(options: {
     try { text = await options.readPort(); }
     catch (error) { lastRead = `DevToolsActivePort read failed (${(error as NodeJS.ErrnoException).code ?? 'unknown'})`; }
     inspect();
-    if (now() > deadline) fail(`not ready within ${timeoutMs} ms`);
+    if (now() > deadline) fail(`not ready within ${timeoutMs} ms`, true);
     if (text !== undefined) {
       const [port, endpoint] = text.trim().split(/\r?\n/);
       // Chrome can expose an empty/partial file while publishing the endpoint.
@@ -46,7 +69,7 @@ export async function waitForBrowserPort(options: {
       lastRead = 'DevToolsActivePort is incomplete or invalid';
     }
     const remaining = deadline - now();
-    if (remaining <= 0) fail(`not ready within ${timeoutMs} ms`);
+    if (remaining <= 0) fail(`not ready within ${timeoutMs} ms`, true);
     await wait(Math.min(100, remaining));
   }
 }

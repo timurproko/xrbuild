@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { withBrowser } from './browser-fixture.ts';
+import { withBrowser, until } from './browser-fixture.ts';
 
 test('the setup dialog asks for a required file, waits for it, then copies it before starting the install', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui'), received: { headers: http.IncomingHttpHeaders; body: string }[] = [], installs: unknown[] = [];
@@ -25,7 +25,8 @@ test('the setup dialog asks for a required file, waits for it, then copies it be
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
-      await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh'});await new Promise(r=>setTimeout(r,300))})()`);
+      await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh'});})()`);
+      await until(evaluate,`document.querySelector('dialog.hands-mesh-setup')?.open&&document.querySelector('[data-setup-file-label]')?.textContent==='Licensed model archive (models.zip)'&&document.querySelector('[data-setup-file-input]').accept==='.zip'&&document.querySelector('[data-setup-install]').disabled`);
       const before = await evaluate(`(()=>{const d=document.querySelector('dialog.hands-mesh-setup'),i=d.querySelector('[data-setup-file-input]');
         return {row:!d.querySelector('[data-setup-file]').hidden,label:d.querySelector('[data-setup-file-label]').textContent,accept:i.accept,install:d.querySelector('[data-setup-install]').disabled,scroll:d.scrollWidth>d.clientWidth}})()`);
       assert.deepEqual(before, { row: true, label: 'Licensed model archive (models.zip)', accept: '.zip', install: true, scroll: false }, 'Install waits for the file');
@@ -34,7 +35,7 @@ test('the setup dialog asks for a required file, waits for it, then copies it be
       assert.match(String(await evaluate(`document.querySelector('[data-setup-file-name]').textContent`)), /^models\.zip · /, 'the chosen file shows beside the button');
       assert.equal(await evaluate(`document.querySelector('[data-setup-file-input]').hidden`), true, 'the native picker is never shown');
       await evaluate(`document.querySelector('[data-setup-install]').click()`);
-      await evaluate(`new Promise(r=>{const t=setInterval(()=>{if(document.querySelector('.xrb-progress-status-icon').dataset.state==='done'){clearInterval(t);r()}},50)})`);
+      await until(evaluate,`document.querySelector('.xrb-progress-status-icon')?.dataset.state==='done'`);
       assert.equal(received.length, 1);
       assert.deepEqual([received[0].headers['x-xrb-setup-owner'], received[0].headers['x-xrb-setup-name'], received[0].body], ['workspace:surface', 'models.zip', 'licensed']);
       assert.deepEqual(installs, [{ owner: 'workspace:surface', consent: 'c0ffee', input: 'input-1' }]);

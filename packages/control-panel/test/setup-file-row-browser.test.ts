@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
-import { withBrowser } from './browser-fixture.ts';
+import { withBrowser, waitForCondition } from './browser-fixture.ts';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
@@ -41,7 +41,7 @@ test('both real adapters align file actions and open only declared help without 
         window.waitFor=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,20))}throw Error('state timed out')};
         window.open=async kind=>{window.kind=kind;if(kind==='panel'){const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface'});}
           else{const {openPackagedSetup}=await import('/bundle/setup.mjs');window.result=openPackagedSetup({prerequisite:declaration,bridge:{choose:async()=>({token:'file-one',name:window.name,size:3}),openHelp:async(...args)=>{helpCalls.push(args)},install:()=>new Promise(r=>window.finish=r),cancel:async()=>finish({state:'cancelled'}),hide:()=>{}}});}
-          await waitFor(()=>!!document.querySelector('[data-setup-install]'));await new Promise(r=>setTimeout(r,50));};
+          await waitFor(()=>document.querySelector('dialog')?.open&&document.querySelector('[data-setup-message]')?.textContent!=='Reading the setup plan…');await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));};
         window.choose=async()=>{if(kind==='panel'){const d=new DataTransfer();d.items.add(new File(['file'],window.name));const i=document.querySelector('[data-setup-file-input]');i.files=d.files;i.dispatchEvent(new Event('change'));}else document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled)};
         window.geometry=selector=>{const d=document.querySelector('dialog'),c=d.querySelector('[data-setup-choose]'),a=d.querySelector(selector),n=d.querySelector('[data-setup-file-name]'),row=c.parentElement;
           const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,cy:r.y+r.height/2}};
@@ -72,14 +72,13 @@ test('both real adapters align file actions and open only declared help without 
         // Chrome may start background workers independently; only browsable targets can be popups.
         const targets = (await send('Target.getTargets')).targetInfos.filter((target: any) => ['page', 'webview'].includes(target.type)).map((target: any) => target.targetId).sort();
         await evaluate(`document.querySelector('[data-setup-help]').click()`);
-        await evaluate(`(async()=>{await waitFor(()=>${adapter === 'packaged' ? 'helpCalls.length>0' : 'true'});})()`);
-        await new Promise(resolve => setTimeout(resolve, 30));
+        await waitForCondition(async()=>adapter==='panel'?helpOpens>=beforeHelp+1:(await evaluate('helpCalls.length'))>=beforeHostHelp+1,`${adapter}: click help acknowledged`);
         if (adapter === 'panel') assert.equal(helpOpens, beforeHelp + 1);
         else assert.deepEqual((await evaluate('helpCalls')).at(-1), [], 'packaged hook has no URL argument');
         await evaluate(`document.querySelector('[data-setup-help]').focus()`);
         await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-        await new Promise(resolve => setTimeout(resolve, 30));
+        await waitForCondition(async()=>adapter==='panel'?helpOpens>=beforeHelp+2:(await evaluate('helpCalls.length'))>=beforeHostHelp+2,`${adapter}: Enter help acknowledged`);
         if (adapter === 'panel') assert.equal(helpOpens, beforeHelp + 2, 'Enter also opens external help');
         else assert.equal((await evaluate('helpCalls')).length, beforeHostHelp + 2);
         assert.equal(await evaluate('location.href'), beforeUrl);
