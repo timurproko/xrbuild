@@ -704,13 +704,17 @@ int wmain(int argc, wchar_t** argv) {
       hiddenJob.takePrompt();
       std::atomic<bool> done = false;
       hiddenJob.install(Bytes{1}, {}, [&](Json result) {
-        require(result.at("state") == "available", "hidden bounded work completes");
+        require(result.at("state") == "cancelled", "hide cancels owned conversion");
         done = true;
       });
       Sleep(30);
       hiddenJob.hide();
       until([&] { return done.load(); });
-      require(supplied && !hiddenJob.eligible(), "hide suppresses attachment without cancelling");
+      require(!supplied && !hiddenJob.eligible(), "hide cancels and suppresses attachment");
+      bool refused = false;
+      hiddenJob.install(Bytes{1}, {}, [&](Json result) { refused = result.at("state") == "failed"; });
+      require(refused, "retired dialog cannot queue another install or clear cancellation");
+      hiddenJob.hide();  // repeated native/renderer close notifications are harmless
       hiddenJob.stop();
       ++count;
     }
@@ -718,8 +722,60 @@ int wmain(int argc, wchar_t** argv) {
       Lifecycle next(declared(), check, convert);
       next.start();
       until([&] { return !next.state().at("busy").get<bool>(); });
-      require(next.eligible() && !next.takePrompt(), "hidden completed store reused next start");
+      require(!next.eligible() && next.takePrompt(), "cancelled unprovisioned launch retries next start");
       next.stop();
+      ++count;
+    }
+    // A close after publication must retain valid bytes but suppress this launch.
+    supplied = true;
+    {
+      Lifecycle completed(declared(), check, convert);
+      completed.start();
+      until([&] { return !completed.state().at("busy").get<bool>(); });
+      completed.hide();
+      require(!completed.eligible() && supplied, "close preserves completed publication");
+      completed.stop();
+      Lifecycle next(declared(), check, convert);
+      next.start();
+      until([&] { return !next.state().at("busy").get<bool>(); });
+      require(next.eligible() && !next.takePrompt(), "completed generation reused silently after close");
+      next.stop();
+      ++count;
+    }
+    // Exercise lifecycle cancellation against the real contained converter/store,
+    // not just callbacks. The worker deliberately blocks in IPC after progress.
+    for (bool quit : {false, true}) {
+      auto parent = root / (quit ? L"quit-user" : L"hide-user");
+      fs::create_directory(parent);
+      auto waitingManifest = manifest;
+      waitingManifest["prerequisite"]["install"]["args"][0] = "--convert-wait";
+      Store waiting(op.packageRoot, waitingManifest);
+      waiting.testParent = parent;
+      Lifecycle owned(waitingManifest.at("prerequisite"),
+                      [&](const std::atomic<bool>& abort) { return waiting.check(abort); },
+                      [&](const Bytes& bytes, const std::atomic<bool>& abort, const auto& progress) {
+                        return waiting.install(bytes, abort, progress);
+                      });
+      owned.start();
+      until([&] { return !owned.state().at("busy").get<bool>(); });
+      require(owned.takePrompt(), "isolated missing store asks once");
+      std::atomic<bool> converting = false, done = false;
+      owned.install(Bytes{'n', 'e', 'u', 't', 'r', 'a', 'l'},
+                    [&](Json) { converting = true; },
+                    [&](Json result) { require(result.at("state") == "cancelled", "owned converter cancelled"); done = true; });
+      until([&] { return converting.load(); });
+      auto begin = GetTickCount64();
+      if (quit) owned.stop();
+      else owned.hide();
+      require(GetTickCount64() - begin < (quit ? 5000 : 100), "close is prompt and quit is bounded");
+      until([&] { return done.load(); });
+      require(!owned.eligible() && !fs::exists(parent / L"SurfaceData"), "interrupted conversion never publishes");
+      owned.stop();
+      require(waiting.check(cancel).at("state") == "missing", "next check recovers cancelled transaction");
+      // Retry with the ordinary converter to prove recovery permits provisioning.
+      Store retry(op.packageRoot, manifest);
+      retry.testParent = parent;
+      require(retry.install(Bytes{1}, cancel).at("state") == "available", "reinstall repairs after owned close");
       ++count;
     }
     supplied = true;

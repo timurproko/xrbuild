@@ -4,10 +4,10 @@ These four groups match the draft PR's Implementation outcomes in order. All box
 
 ## 1. Packaged close cancels owned conversion without changing the approved dialog
 
-- [ ] 1.1 Route packaged X/Escape/hide and native window close through idempotent native cancellation and attachment suppression; fresh native lifecycle/dialog tests must prove prompt close, bounded child cleanup and no late activation without changing shared markup, styles or panel behavior.
-- [ ] 1.2 Cover queued install, lock wait, active converter, app quit and publication races using existing runner/store ownership; native tests must preserve valid published generations, recover interrupted journals and leave no surviving owned children or unknown-state deletion.
-- [ ] 1.3 Retain disabled in-row Install, no packaged Cancel, X focus and Done hiding the full row; focused real-view/browser checks must retain exact approved geometry/pins in both themes and verify panel Cancel still stops a long author install.
-- [ ] 1.4 Update docs/user-prerequisites.md to distinguish renderer hide from packaged native cancellation and successful once-per-user provisioning from retry after dismissal; examples and lifecycle tests must agree with the updated spec rather than hidden-work continuation.
+- [x] 1.1 Route packaged X/Escape/hide and native window close through idempotent native cancellation and attachment suppression; fresh native lifecycle/dialog tests must prove prompt close, bounded child cleanup and no late activation without changing shared markup, styles or panel behavior.
+- [x] 1.2 Cover queued install, lock wait, active converter, app quit and publication races using existing runner/store ownership; native tests must preserve valid published generations, recover interrupted journals and leave no surviving owned children or unknown-state deletion.
+- [x] 1.3 Retain disabled in-row Install, no packaged Cancel, X focus and Done hiding the full row; focused real-view/browser checks must retain exact approved geometry/pins in both themes and verify panel Cancel still stops a long author install.
+- [x] 1.4 Update docs/user-prerequisites.md to distinguish renderer hide from packaged native cancellation and successful once-per-user provisioning from retry after dismissal; examples and lifecycle tests must agree with the updated spec rather than hidden-work continuation.
 
 ## 2. Reviewed Desktop and station-style packages retain the complete local prerequisite closure
 

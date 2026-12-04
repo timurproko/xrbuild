@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (r["operation"] == "install") {
-      if (mode == "--convert" || mode == "--convert-flood") {
+      if (mode == "--convert" || mode == "--convert-flood" || mode == "--convert-wait") {
         auto size = broker({{"action", "stat"}, {"token", tokens["input-file"]}}).at("bytes");
         if (size != 7 ||
             broker({{"action", "read"}, {"token", tokens["input-file"]}, {"offset", 0}, {"bytes", 7}})
@@ -255,7 +255,7 @@ int main(int argc, char** argv) {
         }
       }
       send({{"version", 1}, {"id", r["id"]}, {"type", "progress"}, {"step", "converting"}, {"percent", 50}});
-      Sleep(250);
+      Sleep(mode == "--convert-wait" ? 60000 : 250);
       if (mode == "--convert-flood")
         for (int i = 0; i < 5000; ++i)
           send({{"version", 1},
