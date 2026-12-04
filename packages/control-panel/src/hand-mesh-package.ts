@@ -63,7 +63,7 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   // Validate explicit paths against the final destination inventory, including legacy launch arguments.
   const args = resolveMeshPackageArguments(packageLaunch?.args ?? declaration.args, cwd, content.files.map(item => item.relative));
   const prerequisite = declaration.packagePolicy?.prerequisite === undefined ? undefined : userPrerequisite(declaration.packagePolicy.prerequisite);
-  if (prerequisite && delivery?.use.context === 'desktop-export') throw new Error('User-supplied prerequisites require an updated native export consumer');
+  if (prerequisite && delivery?.use.context === 'desktop-export') throw new Error('User-supplied prerequisites require an updated native export consumer: genuinely neutral host artifacts and complete destination provenance are not yet supported');
   if (prerequisite) {
     prerequisite.check = resolvePrerequisiteLaunch(prerequisite.check, content.files.map(f => f.relative));
     prerequisite.install = resolvePrerequisiteLaunch(prerequisite.install, content.files.map(f => f.relative));

@@ -11,11 +11,13 @@ Scope revision explicitly approved by the coordinator: retain original outcomes 
 
 ## 2. Reviewed Desktop and station-style packages retain the complete local prerequisite closure
 
-- [ ] 2.1 Add reviewed producer/exact-artifact enrollment tied to the existing native build, protocol, host/supervisor outputs and shared resources; admission tests reject sidecar-only support, unknown producers, stale source/recipe/output/resource hashes and forged authority.
-- [ ] 2.2 Provide neutral package-visible native resources/diagnostics where needed; actual production artifact startup checks find no end-user build-tool name or extra licence/notice message, without renaming binaries or weakening gates.
-- [ ] 2.3 Enroll Desktop and a neutral station-style built-tree target through complete final-container reconstruction; real pipeline builds/readback preserve tool/cwd/operand, config, supervisor and resource paths, and mutation/drop/extra-member cases preserve earlier output.
-- [ ] 2.4 Exercise identical local hand/prerequisite hashes with both Embed values using merged published-page admission; both-mode launch tests retain that boundary and unsupported versions/targets/source-needing paths refuse clearly.
-- [ ] 2.5 Document the producer/target contract, station owner adoption boundary and unsupported guidance; no-declaration, no-Hand, disabled/None mesh, CPU refusal and authoring regressions remain unchanged, and store/archive canaries stay absent from closure and reports.
+- [x] 2.1 Add reviewed producer/exact-artifact enrollment tied to the existing native build, protocol, host/supervisor outputs and shared resources; admission tests reject sidecar-only support, unknown producers, stale source/recipe/output/resource hashes and forged authority.
+- [x] 2.2 Provide neutral package-visible native resources/diagnostics where needed; actual production artifact startup checks find no end-user build-tool name or extra licence/notice message, without renaming binaries or weakening gates.
+- [x] 2.3 Enroll Desktop and a neutral station-style built-tree target through complete final-container reconstruction; real pipeline builds/readback preserve tool/cwd/operand, config, supervisor and resource paths, and mutation/drop/extra-member cases preserve earlier output.
+- [x] 2.4 Exercise identical local hand/prerequisite hashes with both Embed values using merged published-page admission; both-mode launch tests retain that boundary and unsupported versions/targets/source-needing paths refuse clearly.
+- [x] 2.5 Document the producer/target contract, station owner adoption boundary and unsupported guidance; no-declaration, no-Hand, disabled/None mesh, CPU refusal and authoring regressions remain unchanged, and store/archive canaries stay absent from closure and reports.
+
+- [x] 2.6 Cover the entire client area with an opaque standard-token native host backdrop, tracking resize/maximise without changing the card or stopping the app/provider; native bounds and actual outside-card screenshot pixels in both themes must match the plain full-client surface while skeleton frames continue.
 
 ## 3. Real emitted-package regressions cover first-run activation reuse and recovery
 

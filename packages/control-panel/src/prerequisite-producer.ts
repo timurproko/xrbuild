@@ -1,0 +1,51 @@
+// Enrollment is a reviewed core producer, never an assertion made by a plugin or copied sidecar.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { digest, plainPath } from './package-content.ts';
+import { hostPaths, resolvedHostPaths } from './host-artifacts.ts';
+import { buildPrerequisiteResources } from './prerequisite-resources.ts';
+
+// Deliberate source/recipe review pin. Do not refresh it at build time.
+export const REVIEWED_PREREQUISITE_PRODUCER = '05f6fc4e16c7611a412648e5b014c3c29c4e7f8895f4731cb6fe79b2b04f3859';
+const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
+export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
+  const files: string[] = [];
+  const walk = async (file: string) => {
+    await plainPath(file);
+    const stat = await fs.lstat(file);
+    if (stat.isDirectory()) for (const name of (await fs.readdir(file)).sort()) await walk(path.join(file, name));
+    else if (stat.isFile() && stat.nlink === 1) files.push(file);
+    else throw new Error('Unsafe prerequisite producer input');
+  };
+  for (const file of [...hostPaths(repo).sources, ...recipe.map(name => path.join(repo, name))]) await walk(file);
+  const hash = createHash('sha256').update('user-prerequisite-v1\0portable-policy-1\0');
+  for (const file of [...new Set(files)].sort()) {
+    const relative = path.relative(repo, file).split(path.sep).join('/');
+    const bytes = await fs.readFile(file);
+    hash.update(relative).update('\0').update(/\.(?:cpp|cc|c|h|hpp|cmake|txt|json|ts|html|js|md|rc|manifest)$|CMakeLists\.txt$/i.test(file) ? bytes.toString('utf8').replace(/\r\n/g, '\n') : bytes).update('\0');
+  }
+  return hash.digest('hex');
+}
+
+/** Called by the checked managed builder before it seals/copies the immutable runtime. */
+export async function writePrerequisiteHostMetadata(repo: string, runtime: string) {
+  // Unenrolled/older source trees still build ordinary runtimes without this
+  // optional capability. They must not inherit stale metadata from an old build.
+  const producer = await prerequisiteProducerFingerprint(repo).catch(() => undefined);
+  const file = path.join(runtime, 'host-prerequisites.json');
+  if (producer !== REVIEWED_PREREQUISITE_PRODUCER) { await fs.rm(file, { force: true }); return; }
+  const resources = (await buildPrerequisiteResources()).hashes;
+  const files = { 'xrb-host.exe': await digest(path.join(runtime, 'xrb-host.exe')), 'mesh-supervisor.exe': await digest(path.join(runtime, 'mesh-supervisor.exe')) };
+  await fs.writeFile(file, JSON.stringify({ version: 1, capabilities: ['user-prerequisite-v1'], producer, files, resources }) + '\n');
+}
+
+/** Sidecar consistency is insufficient: require the current core's sealed managed generation. */
+export async function assertManagedPrerequisiteProducer(repo: string, runtime: string, producer: unknown) {
+  if (producer !== REVIEWED_PREREQUISITE_PRODUCER || producer !== await prerequisiteProducerFingerprint(repo)) throw new Error('Unreviewed prerequisite producer');
+  // Only an immutable r-generation in the owning core-bound managed cache qualifies.
+  if (!/^r-[a-zA-Z0-9]{6}$/.test(path.basename(runtime))) throw new Error('Unmanaged prerequisite runtime');
+  const workspace = path.resolve(runtime, '../../../..');
+  const resolved = await resolvedHostPaths(repo, workspace);
+  if (!resolved.rebuilt || resolved.problem || path.resolve(resolved.releaseDir) !== path.resolve(runtime)) throw new Error('Stale or foreign prerequisite runtime');
+}

@@ -86,6 +86,19 @@ The shared view SHALL use adapter cancellation capability. Cancellable panel job
 
 ## ADDED Requirements
 
+### Requirement: Packaged first-run covers the full app client with a plain opaque backdrop
+
+While first-run setup is open, its native surface SHALL cover the owning app's entire client area with the existing standard page background token, opaquely. It SHALL track resize and maximise and keep the unchanged approved card centred. No app content SHALL be visible around or through it. The app and selected provider SHALL continue underneath and reappear on close. First-run SHALL NOT start a synthetic source or scene.
+
+#### Scenario: Several sizes and later resize
+- **WHEN** the person opens setup, resizes the app or maximises/restores its window
+- **THEN** the native setup surface matches the complete client rectangle edge to edge, outside-card pixels match the standard plain background in either theme, and the card remains centred
+
+#### Scenario: App animation beneath setup
+- **WHEN** the selected app renders real or explicitly selected fixture hands while setup is open
+- **THEN** none is visible behind or around the card, app/skeleton counters continue advancing and closing setup reveals the app without a pause, provider switch or restart
+
+
 ### Requirement: Production prerequisite admission binds reviewed producer and installed closure
 
 A capable package SHALL bind a reviewed native producer or exact enrolled artifact set, actual host/supervisor hashes, protocol revision and exact shared resource hashes. Metadata alone SHALL NOT grant support. Supported Desktop and station-style targets SHALL preserve and reconstruct every tool, resource and configuration member at checked host-relative destinations before publication. Unsupported paths SHALL refuse with actionable guidance.

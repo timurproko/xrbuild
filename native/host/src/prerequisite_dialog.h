@@ -18,6 +18,7 @@ class Dialog {
   bool open(HWND owner, const std::filesystem::path& runtimeRoot, const Json& declaration,
             const std::string& theme, Install, std::function<void()> cancel, std::function<void()> hide);
   void pump();
+  void resize();  // native owner WM_SIZE; no app/provider pause or renderer authority
   void close();
   bool closed() const;
 #ifdef PREREQUISITE_TESTING

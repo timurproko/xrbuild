@@ -32,6 +32,14 @@ Visible success remains eligible for same-launch activation after a fresh publis
 
 Rejected: changing shared hide into Cancel, adding Skip or another dialog, continuing hidden conversion, synchronous teardown on the app thread, or recording a success/dismissal flag instead of checking store bytes.
 
+### Owner-approved full-client plain host surface
+
+The owner's screenshot was the test app titled Surface fixture. Its blue synthetic fingers came from that app's explicit simulated provider and runtime rendering, not the prerequisite document. The actual defect was the native host's fixed 960 by 640 popup, which left the larger application's content exposed around its edges. The bootstrap contains no canvas, scene or input acquisition.
+
+The owner explicitly approved an opaque full-client backdrop while retaining the card's approved look. Host the same shared view as an Alloy child browser covering the owner's complete client rectangle. Resize it synchronously from the owner's native resize notification, including restore/maximise; child coordinates also track owner movement. Only the package bootstrap overrides the standard backdrop to the existing page background token. Do not edit the shared renderer/card styles, invent a colour, pause the app, change the selected provider or restart acquisition. Closing the child reveals the continuously running app.
+
+Real-package tests compare native child/client bounds at several sizes and after maximise, sample actual screenshot pixels outside the card in both themes against the page token, assert centring and prove skeleton counters keep advancing beneath the cover. The fixture's selected simulated provider remains explicit test data; first-run never starts any source on its own.
+
 ### 2. Reviewed producer authority, not a capable-looking sidecar
 
 Use the existing host build producer and portable validation. Add a narrowly reviewed prerequisite producer identity binding the audited runtime implementation/build recipe and protocol revision to the exact emitted host/supervisor hashes and exact unchanged resource bundle. Keep authority resolver-owned and non-serializable. A sidecar is its consistency projection, never independent authority. Validate the managed build's current source/recipe/dependency identity and immutable output against that reviewed producer before minting the capability; prebuilt releases require an explicitly enrolled exact artifact set. Do not authorize an arbitrary local directory merely because it has a build receipt or matching JSON.

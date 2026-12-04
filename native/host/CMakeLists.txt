@@ -127,7 +127,7 @@ add_executable(mesh-prerequisite-tests ../mesh-admission-tests/gate_main.cpp
 target_compile_features(mesh-prerequisite-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-prerequisite-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 JSON_DIAGNOSTICS=1)
 target_include_directories(mesh-prerequisite-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
-target_link_libraries(mesh-prerequisite-tests PRIVATE bcrypt userenv ole32 advapi32)
+target_link_libraries(mesh-prerequisite-tests PRIVATE bcrypt userenv ole32 advapi32 ws2_32)
 
 # Real CEF/native-picker harness; test authority is compiled out of the host.
 add_executable(prerequisite-dialog-tests ../prerequisite-tests/dialog.cpp src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)

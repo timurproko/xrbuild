@@ -13,6 +13,7 @@ import type { JobContext } from './jobs.ts';
 import { containedPath, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint, NATIVE_RECEIPT, writeNativeReceipt } from './plugin-artifacts.ts';
 import { hostPaths, hostCachePaths, resolvedHostPaths, hostSourceFingerprint, validateHostCache, writeHostReceipt, HOST_LOCK } from './host-artifacts.ts';
+import { writePrerequisiteHostMetadata } from './prerequisite-producer.ts';
 export { hostPaths, hostCachePaths, resolvedHostPaths } from './host-artifacts.ts';
 export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { mergeProviderProbes, providerQuery } from './native-provider-validation.ts';
@@ -548,6 +549,7 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
       await fs.rename(legacy, aside);
     }
     if (!(await fs.lstat(hp.exe)).isFile()) throw new Error('Host build produced no executable');
+    await writePrerequisiteHostMetadata(repo, hp.releaseDir);
     const output = nativeBinaryFingerprint(hp.releaseDir);
     const portableOutput = await portableNativeFingerprint(hp.releaseDir, ctx.signal);
     const runtime = await fs.mkdtemp(path.join(hp.stateRoot, 'r-'));

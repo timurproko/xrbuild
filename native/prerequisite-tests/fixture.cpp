@@ -243,11 +243,12 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (r["operation"] == "install") {
-      if (mode == "--convert" || mode == "--convert-flood" || mode == "--convert-wait") {
+      bool delayedPackage = false;
+      if (mode == "--convert" || mode == "--convert-flood" || mode == "--convert-wait" || mode == "--convert-package") {
         auto size = broker({{"action", "stat"}, {"token", tokens["input-file"]}}).at("bytes");
-        if (size != 7 ||
-            broker({{"action", "read"}, {"token", tokens["input-file"]}, {"offset", 0}, {"bytes", 7}})
-                    .at("data") != encoded("neutral")) {
+        const auto data = size == 7 ? broker({{"action", "read"}, {"token", tokens["input-file"]}, {"offset", 0}, {"bytes", 7}}).at("data") : Json();
+        delayedPackage = mode == "--convert-package" && data == encoded("delayed");
+        if (size != 7 || (data != encoded("neutral") && !delayedPackage)) {
           auto failed = result("failed");
           failed["code"] = "format";
           send(failed);
@@ -255,7 +256,7 @@ int main(int argc, char** argv) {
         }
       }
       send({{"version", 1}, {"id", r["id"]}, {"type", "progress"}, {"step", "converting"}, {"percent", 50}});
-      Sleep(mode == "--convert-wait" ? 60000 : 250);
+      Sleep(mode == "--convert-wait" || delayedPackage ? 60000 : 250);
       if (mode == "--convert-flood")
         for (int i = 0; i < 5000; ++i)
           send({{"version", 1},

@@ -5,14 +5,17 @@ import { digest, plainPath } from './package-content.ts';
 import { PREREQUISITE_CAPABILITY, prerequisiteKeys } from './user-prerequisite.ts';
 import type { DeliveryTarget } from './packagers.ts';
 import { resourceHash } from './prerequisite-resources.ts';
+import { REPO } from './env.ts';
+import { assertManagedPrerequisiteProducer } from './prerequisite-producer.ts';
 
 export const PREREQUISITE_UPDATE = 'Update the host and target for user-supplied prerequisite support; reviewed native artifacts and target enrollment are required';
-// No native consumer ships in this part. Only reviewed native artifact sets can be enrolled by a later implementation.
+// Prebuilt releases need exact enrollment. Source builds additionally use the reviewed, sealed managed producer.
 const AUDITED_HOSTS: ReadonlySet<string> = new Set();
 export function prerequisiteHostMetadata(value: unknown, artifacts: Readonly<Record<string, string>>, resources: Readonly<Record<string, string>>) {
-  prerequisiteKeys(value, ['version', 'capabilities', 'files', 'resources']);
+  prerequisiteKeys(value, ['version', 'capabilities', 'files', 'resources', 'producer']);
   if (value.version !== 1 || JSON.stringify(value.capabilities) !== JSON.stringify([PREREQUISITE_CAPABILITY])
     || JSON.stringify(Object.keys(artifacts).sort()) !== JSON.stringify(['mesh-supervisor.exe', 'xrb-host.exe'])) throw new Error(PREREQUISITE_UPDATE);
+  if (value.producer !== undefined && (typeof value.producer !== 'string' || !/^[a-f0-9]{64}$/.test(value.producer))) throw new Error(PREREQUISITE_UPDATE);
   for (const [field, expected] of [['files', artifacts], ['resources', resources]] as const) {
     prerequisiteKeys(value[field], Object.keys(expected));
     const actual = value[field] as Record<string, unknown>;
@@ -34,7 +37,9 @@ export async function assertPrerequisiteHost(runtimeDir: string, resources: Read
     } finally { await handle.close(); }
     const artifacts = { 'xrb-host.exe': await digest(path.join(runtimeDir, 'xrb-host.exe')), 'mesh-supervisor.exe': await digest(path.join(runtimeDir, 'mesh-supervisor.exe')) };
     prerequisiteHostMetadata(value, artifacts, resources);
-    if (await digest(file) !== before || !AUDITED_HOSTS.has(resourceHash(JSON.stringify({ artifacts, resources })))) throw new Error(PREREQUISITE_UPDATE);
+    if (!AUDITED_HOSTS.has(resourceHash(JSON.stringify({ artifacts, resources }))))
+      await assertManagedPrerequisiteProducer(REPO, runtimeDir, (value as Record<string, unknown>).producer);
+    if (await digest(file) !== before) throw new Error(PREREQUISITE_UPDATE);
   } catch { throw new Error(PREREQUISITE_UPDATE); }
 }
 export function assertPrerequisiteTarget(target: DeliveryTarget) {

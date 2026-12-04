@@ -49,7 +49,10 @@ LRESULT CALLBACK Presenter::wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   auto* self = reinterpret_cast<Presenter*>(GetWindowLongPtrW(h, GWLP_USERDATA));
   switch (m) {
     case WM_SIZE:
-      if (self) self->clientW_ = LOWORD(l), self->clientH_ = HIWORD(l);
+      if (self) {
+        self->clientW_ = LOWORD(l), self->clientH_ = HIWORD(l);
+        if (self->onResize) self->onResize();
+      }
       return 0;
     case WM_SETCURSOR:
       if (self && self->hideCursor && LOWORD(l) == HTCLIENT) {
@@ -91,7 +94,12 @@ Presenter::~Presenter() {
     SetForegroundWindow(previousForeground_);
     if (attached) AttachThreadInput(currentThread, previousThread, FALSE);
   }
-  if (hwnd_) DestroyWindow(hwnd_);
+  closeWindow();
+}
+void Presenter::closeWindow() {
+  const auto window = hwnd_;
+  hwnd_ = nullptr;
+  if (window) DestroyWindow(window);
 }
 
 static RECT windowedRectOn(const RECT& monitor, int desiredW = 1520, int desiredH = 856) {
