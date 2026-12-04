@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { browserArguments, waitForBrowserPort, startBrowserWithRetry, BrowserStartupTimeout, BROWSER_STDERR_BYTES } from './browser-launch.ts';
-import { browserFileVersion, reapBrowser } from './browser-process.ts';
+import { browserFileVersion, reapBrowser, type BrowserLifetime } from './browser-process.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export async function waitForCondition(check: () => Promise<unknown>, label: string, diagnostics?: () => Promise<unknown>) {
   const deadline = performance.now() + 8000;
@@ -36,10 +36,10 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
   const enter = (next: string, detail?: object) => { phase = next; phaseStarted = performance.now(); log('phase', detail); };
   log('selected', { binary, image: process.env.ImageVersion, runner: process.env.RUNNER_NAME, region: process.env.RUNNER_REGION });
   log('binary-version', { binary, fileVersion: await browserFileVersion(binary) });
-  let profile: string | undefined, processHandle: ReturnType<typeof spawn> | undefined, socket: WebSocket | undefined;
+  let profile: string | undefined, processHandle: ReturnType<typeof spawn> | undefined, socket: WebSocket | undefined, lifetime: BrowserLifetime;
   const reap = async () => {
     enter('cleanup'); socket?.close(); socket = undefined;
-    if (processHandle && profile) await reapBrowser(processHandle, profile, log);
+    if (processHandle && profile) await reapBrowser(processHandle, profile, log, lifetime);
     processHandle = undefined;
     if (profile) { await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); log('profile-removed', { profile }); profile = undefined; }
   };
@@ -48,9 +48,11 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
     attempt = number;
     profile = await mkdtemp(path.join(artifacts, 'shell-browser-'));
     enter('spawn', { binary, profile, flags: browserArguments(profile) });
+    const ownership = lifetime = { startedAt: Date.now() } as BrowserLifetime;
     const child = processHandle = spawn(binary, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
     let launchError: Error | undefined, stderr = Buffer.alloc(0);
     child.on('error', error => launchError = error);
+    child.once('exit', () => { ownership.exitedAt = Date.now(); });
     child.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
     log('spawned', { pid: child.pid });
     try {

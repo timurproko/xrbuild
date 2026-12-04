@@ -4,8 +4,22 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { startBrowserWithRetry, BrowserStartupTimeout, BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { reapBrowser, browserProcessAlive } from './browser-process.ts';
+import { reapBrowser, browserProcessAlive, browserTreePids, type BrowserLifetime } from './browser-process.ts';
 import { withBrowser } from './browser-fixture.ts';
+
+test('tree discovery excludes old orphans and a reused launcher PID generation', () => {
+  const rows = [
+    {pid:10,parent:1,born:100,profile:true},
+    {pid:11,parent:10,born:110,profile:false},
+    {pid:12,parent:11,born:120,profile:false},
+    {pid:13,parent:10,born:50,profile:false}, // old orphan whose parent PID was reused
+    {pid:14,parent:99,born:115,profile:true}, // detached but exact fresh profile
+    {pid:15,parent:14,born:120,profile:false},
+    {pid:16,parent:10,born:210,profile:false}, // different generation after launcher exit
+  ];
+  assert.deepEqual(browserTreePids(rows,10,{startedAt:100,exitedAt:200}),[11,12,14,15]);
+  assert.deepEqual(browserTreePids(rows.slice(0,-1),10,{startedAt:100}),[10,11,12,14,15]);
+});
 
 test('access-denied liveness is never mistaken for a reaped Windows process', () => {
   const denied = () => { throw Object.assign(new Error('exiting or inaccessible'), { code: 'EPERM' }); };
@@ -80,9 +94,11 @@ test('owned process tree is fully reaped, even if its launcher has exited', { ti
   const root = process.env.XRB_TEST_ROOT ?? path.resolve('.artifacts'); await mkdir(root, { recursive: true });
   for (const exitLauncher of [false, true]) {
     const profile = await mkdtemp(path.join(root, 'reap-check-'));
+    const lifetime: BrowserLifetime = { startedAt: Date.now() };
     const child = spawn(process.execPath, ['-e', `const {spawn}=require('node:child_process');
       const leaf=spawn(process.execPath,['-e','setInterval(()=>{},1000)','--',process.argv[1]],{stdio:'ignore',windowsHide:true});
       console.log(leaf.pid); ${exitLauncher ? 'leaf.unref();' : 'setInterval(()=>{},1000);'}`, '--', profile], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
+    child.once('exit', () => { lifetime.exitedAt = Date.now(); });
     let leaf = 0;
     try {
       leaf = await new Promise<number>((resolve, reject) => {
@@ -92,7 +108,7 @@ test('owned process tree is fully reaped, even if its launcher has exited', { ti
       });
       assert.ok(leaf > 0);
       if (exitLauncher) await new Promise<void>(resolve => child.once('close', () => resolve()));
-      await reapBrowser(child, profile, () => {});
+      await reapBrowser(child, profile, () => {}, lifetime);
       assert.throws(() => process.kill(leaf, 0), { code: 'ESRCH' });
     } finally {
       if (leaf) { try { process.kill(leaf, 'SIGKILL'); } catch {} }
