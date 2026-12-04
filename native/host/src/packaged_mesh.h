@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <vector>
 #include <functional>
 namespace prerequisite { class Gate; }
 #include "json_util.h"
@@ -28,10 +29,16 @@ class PackagedMesh {
   // Empty descriptor means skeleton fallback. All runtime paths are resolved beneath root.
   using PrerequisiteFactory = std::function<std::shared_ptr<prerequisite::Gate>(const std::wstring&, const nlohmann::json&)>;
   nlohmann::json start(const std::wstring& root, const nlohmann::json& selection, PrerequisiteFactory prerequisite = {});
+  // Native page transport has no browser-reachable socket. Its owner supplies
+  // an immediately revocable document-eligibility fence, checked before spawn.
+  struct Response { int status = 503; std::string state, statusText; std::vector<char> body; };
+  bool startBridge(const std::wstring& root, const nlohmann::json& selection, std::function<bool()> admitted, PrerequisiteFactory prerequisite = {});
+  Response exchange(const std::string& route, const nlohmann::json& request);
   bool stop();
   std::string status() const;
   nlohmann::json measurements() const;
  private:
+  nlohmann::json startImpl(const std::wstring&, const nlohmann::json&, bool, std::function<bool()>, PrerequisiteFactory);
   struct Impl;
   std::unique_ptr<Impl> p;
 };

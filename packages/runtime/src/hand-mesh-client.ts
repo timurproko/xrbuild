@@ -3,7 +3,12 @@ import { meshDiagnostics, meshDiagnostic, meshDiagnosticClient, tagMeshDiagnosti
 export { meshDiagnostics } from './hand-mesh-diagnostics.ts';
 import { meshMotion, retainedMeshMotion, rebaseRetainedMeshTransform } from './hand-mesh-motion.ts';
 import { MESH_RETENTION_POLICY } from './hand-mesh-retention.ts';
-import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, MESH_STATE_CAPABILITIES, validMeshStateCapabilities, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
+import { decodeMeshResult, MESH_HOLD_LIMIT_MS, MESH_CAPABILITIES, MESH_STATE_CAPABILITIES, validMeshStateCapabilities, validMeshCapabilities, validMeshState, unknownMeshObservations, MESH_MAX_BYTES, type MeshFrame, type MeshRuntime, type MeshTransport, type MeshState, type MeshSurface, type MeshDrawSurface } from './hand-mesh-protocol.ts';
+
+export function pageMeshRuntime(host: import('./host.ts').HostInfo | null): MeshTransport | null {
+  if (typeof host?.meshRequest !== 'function' || typeof host.meshActive !== 'function') return null;
+  return { version: 2, transport: 'page', request: host.meshRequest.bind(host), active: host.meshActive.bind(host) };
+}
 
 export function meshRuntime(value: string | undefined): MeshRuntime | null {
   if (!value) return null;
@@ -37,7 +42,7 @@ export class HandMeshClient {
   }
   /** Why the first connection failed, for diagnostics (null while connecting or once connected). */
   connectError: string | null = null;
-  private runtime: MeshRuntime;
+  private runtime: MeshTransport;
   private fetcher: typeof fetch;
   private now: () => number;
   private closed = false;
@@ -49,7 +54,7 @@ export class HandMeshClient {
   private configuration: MeshState | null = null;
   private drawing: { generation: number; frame: MeshFrame; id: number; expiresAt: number } | null = null;
   get state(): MeshState | null {
-    if (!this.configuration) return null;
+    if (!this.configuration || this.runtime.version === 2 && !this.runtime.active()) return null;
     const c = this.configuration, d = this.drawing, age = d ? this.sourceAge(d.frame) : Infinity;
     const current = !this.closed && d && this.now() < d.expiresAt && age >= 0 && age <= this.maxAgeMs && this.currentHand(d.frame, d.id) && c.phase === 'Ready'
       && c.drawingGeneration === d.generation && c.appliedGeneration === d.generation && c.requestedGeneration === d.generation;
@@ -74,7 +79,7 @@ export class HandMeshClient {
   private controller: AbortController | null = null;
   private topologies = new Map<number, MeshSurface>();
   // The browser's fetch must be called on the window: stored as a method it throws "Illegal invocation".
-  constructor(runtime: MeshRuntime, fetcher: typeof fetch = (input, init) => fetch(input, init), now = () => performance.now()) {
+  constructor(runtime: MeshTransport, fetcher: typeof fetch = (input, init) => fetch(input, init), now = () => performance.now()) {
     this.runtime = runtime; this.fetcher = fetcher; this.now = now;
     const controller = new AbortController(); this.controller = controller;
     const timer = setTimeout(() => controller.abort(), 2000);
@@ -139,6 +144,7 @@ export class HandMeshClient {
     this.drawing = null; this.topologies.clear(); this.associations.clear(); this.handTokens.clear();
   }
   update(hands: Hand[], sampleMs: number, generation = 0, drawingEnabled = true): MeshDrawSurface[] {
+    if (this.runtime.version === 2 && !this.runtime.active()) this.close();
     if (this.closed) return [];
     this.renderSequence++;
     if (generation !== this.generation) { this.generation = generation; this.invalidate('pose-generation'); }
@@ -190,7 +196,35 @@ export class HandMeshClient {
     if (this.pending) this.pending.revision = this.revision;
     this.trace('response', `topology-resync-${reason}`, undefined, sequence);
   }
-  private send(route: string, frame: MeshFrame, signal: AbortSignal) {
+  private send(route: '/connect' | '/frame', frame: MeshFrame, signal: AbortSignal): Promise<Response> {
+    if (this.runtime.version === 2) {
+      const runtime = this.runtime;
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (error?: unknown, response?: Response) => {
+          if (settled) return; settled = true; signal.removeEventListener('abort', abort);
+          if (error) reject(error); else resolve(response!);
+        };
+        const abort = () => finish(new DOMException('Mesh request cancelled', 'AbortError'));
+        if (signal.aborted) { abort(); return; }
+        signal.addEventListener('abort', abort, { once: true });
+        try {
+          if (!runtime.active()) throw new Error('Mesh page retired');
+          const body = JSON.stringify({ ...frame, drawingStatus: this.status });
+          if (new TextEncoder().encode(body).length > 16384) throw new Error('Mesh control too large');
+          runtime.request(route, body, value => {
+            if (settled) return;
+            try {
+              if (!runtime.active() || !Number.isInteger(value.status) || value.status < 200 || value.status > 599
+                || typeof value.state !== 'string' || value.state.length > 4096 || typeof value.statusText !== 'string' || value.statusText.length > 256
+                || value.body !== undefined && (!(value.body instanceof ArrayBuffer) || value.body.byteLength > MESH_MAX_BYTES)) throw new Error('Invalid mesh page response');
+              finish(undefined, new Response(value.status === 204 ? null : value.body ?? null, { status: value.status,
+                headers: { 'x-app-mesh-state': value.state, 'x-app-mesh-status': value.statusText } }));
+            } catch (error) { finish(error); }
+          });
+        } catch (error) { finish(error); }
+      });
+    }
     return this.fetcher(this.runtime.url + route, { method: 'POST', headers: { authorization: `Bearer ${this.runtime.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ ...frame, drawingStatus: this.status }), cache: 'no-store', signal });
   }

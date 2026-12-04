@@ -25,7 +25,7 @@ import { installAppShell } from './app-shell.ts';
 export { CURSOR_STYLES, DEFAULT_CURSOR_STYLE, resolveCursorStyle, isCursorStyle, type CursorStyle } from './cursor-style.ts';
 import { HandVisual } from './hand-visual.ts';
 import { HandInput, isValidHand, type Hand, type HandEvent, type HandInputOptions } from './hands.ts';
-import { HandMeshClient, meshRuntime } from './hand-mesh-client.ts';
+import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client.ts';
 import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
 import { MouseCursor } from './interaction/core/cursor.ts';
 import { OneEuro } from './one-euro.ts';
@@ -266,7 +266,7 @@ export class Runtime {
       this.interaction.update([], this.metre); this.meshClient?.invalidate();
       if (this.view) { this.handsObject.update([], this.view.panel); this.handsObject.updateMeshes([], this.view.panel); }
     };
-    const mesh = !this.icon && this.handIngress.policy === 'native' ? meshRuntime(this.host?.handMeshRuntimeJson) : null;
+    const mesh = !this.icon && this.handIngress.policy === 'native' ? pageMeshRuntime(this.host) ?? meshRuntime(this.host?.handMeshRuntimeJson) : null;
     if (mesh) this.meshClient = new HandMeshClient(mesh);
     this.channel?.onHands((m) => {
       if (this.disposed || !this.handIngress.push('native', m, this.channel!.hostToPage(m.captureTimeMs), this.handIngress.generation, { provider: 'native', epoch: this.host?.handProfileRunId ?? this.host?.channel.url ?? 'native', sequence: m.seq })) return;

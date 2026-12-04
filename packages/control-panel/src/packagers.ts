@@ -43,6 +43,7 @@ export const BUILD_TARGETS: readonly BuildTarget[] = ['host', 'webxr'];
 
 /** Which provider runs each role (the project's selection). */
 export interface RoleSelection {
+  handMeshAdmission?: import('./published-mesh-admission.ts').PublishedMeshAdmission;
   handMesh?: { version: 1; manifest: 'hand-mesh/mesh.json'; prerequisite?: { version: 1; id: string; view: 'prerequisites/index.html' } };
   debug?: import('../../runtime/src/debug-overlay.ts').DebugOverlayConfig;
   handProfile?: import('../../runtime/src/hand-profile.ts').HandProfile;
@@ -135,6 +136,8 @@ export interface PackagerBuildOptions {
   embed?: boolean;
   /** Canonical published app route, required when embed is false. */
   launchUrl?: string;
+  /** Resolve-time only: selected publication identity, never inferred from package title. */
+  publication?: import('./published-mesh-admission.ts').PublicationSnapshot;
   /** PNG icon; a default one when absent */
   icon?: string;
   iconColor?: string;

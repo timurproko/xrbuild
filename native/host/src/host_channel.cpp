@@ -140,6 +140,63 @@ static std::string randomToken() {
 
 Server::~Server() { stop(); }
 
+std::shared_ptr<Server::Client> Server::openPage() {
+  if (!running_ || !sessionToken.empty()) return {};
+  auto c = std::make_shared<Client>();
+  std::lock_guard lock(clientsMutex_); c->id = ++nextClientId_; c->authenticated = true;
+  c->pending = lastFrames_;
+  for (const auto& [topic, text] : debug_.declarations()) c->debugPending["0d " + topic] = frame(kDebug, text.data(), text.size());
+  if (!debugWatchedFrame_.empty()) c->debugPending["2w"] = debugWatchedFrame_;
+  clients_.push_back(c); ++clientCount_; return c;
+}
+void Server::closePage(const std::shared_ptr<Client>& c) {
+  if (!c) return;
+  bool changed = false;
+  { std::lock_guard lock(clientsMutex_);
+    const auto at = std::find(clients_.begin(), clients_.end(), c); if (at == clients_.end()) return;
+    { std::lock_guard clientLock(c->m); if (!c->closed) { c->closed = true; --clientCount_; } }
+    changed = debug_.removeClient(c->id); clients_.erase(at);
+    if (changed) broadcastWatchedLocked();
+  }
+  c->cv.notify_all();
+  if (changed) notifyDebugWatch();
+}
+void Server::waitPage(const std::shared_ptr<Client>& c, const std::atomic<bool>& active) {
+  if (!c) return;
+  std::unique_lock lock(c->m);
+  c->cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return !active || c->closed || !c->pending.empty() || !c->debugPending.empty(); });
+}
+std::vector<std::vector<uint8_t>> Server::pageExchange(const std::shared_ptr<Client>& c, const std::vector<std::vector<uint8_t>>& incoming, bool drain, bool seed) {
+  if (!c || !running_ || incoming.size() > 8) return {};
+  { std::lock_guard lock(clientsMutex_); if (std::find(clients_.begin(), clients_.end(), c) == clients_.end()) return {};
+    if (seed) { std::lock_guard clientLock(c->m); for (const auto& [type, bytes] : lastFrames_) c->pending[type] = bytes; c->cv.notify_all(); }
+  }
+  for (const auto& bytes : incoming) {
+    if (bytes.size() < sizeof(Header) || bytes.size() > kDebugMaxPayload + sizeof(Header) || bytes[1] != kVersion || bytes[2] || bytes[3]) continue;
+    const auto type = bytes[0];
+    if (type == kDebugControl) {
+      const std::string text(bytes.begin() + sizeof(Header), bytes.end()); bool changed = false;
+      acceptDebug(c, text, &changed);
+      if (changed) notifyDebugWatch();
+    } else if (type == kPageFrame || type == kSetView || type == kSetProjection || type == kSetPause || type == 105) {
+      if (onMessage) onMessage(bytes.data(), bytes.size());
+    }
+  }
+  if (!drain) return {};
+  // Reuse the normal client's newest-per-type queues, including debug watches.
+  // One bounded batch; excess newest entries remain queued for the next poll.
+  std::vector<std::vector<uint8_t>> output; size_t total = 0;
+  std::lock_guard lock(c->m); if (c->closed) return {};
+  const auto collect = [&](auto& pending) {
+    for (auto it = pending.begin(); it != pending.end();) {
+      if (output.size() >= 128 || total + it->second.size() + 4 > kPageBatchBytes - 4) { ++it; continue; }
+      const auto& wire = it->second; const size_t header = (wire[1] & 127) < 126 ? 2 : (wire[1] & 127) == 126 ? 4 : 10;
+      total += wire.size() + 4; output.emplace_back(wire.begin() + header, wire.end()); it = pending.erase(it);
+    }
+  };
+  collect(c->pending); collect(c->debugPending); return output;
+}
+
 bool Server::start() {
   WSADATA wsa;
   if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
