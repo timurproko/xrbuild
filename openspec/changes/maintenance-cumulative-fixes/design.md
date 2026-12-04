@@ -83,3 +83,10 @@ colour, so it stays readable without looking like a dark hole.
 Segmented choices (the app Platform selector and others) inherited the generic button hover: an accent tint and accent
 border, which made a hovered unselected choice look nearly selected. Unselected choices now hover like a dropdown:
 `--surface-2` fill and the field hover line. The pressed choice keeps its accent look on hover.
+
+## Rebuild link failure
+
+Rebuild failed with `LNK2019: unresolved external symbol InetPtonW` for `mesh-prerequisite-tests`. The trusted help
+link check in `prerequisite_contract.cpp` calls `InetPtonW` from `ws2_32`; every other target compiling that file
+links it directly or through the CEF standard libraries, and this one listed only `bcrypt userenv ole32 advapi32`.
+`ws2_32` is added to that target. No source or behaviour change, so there is no spec delta for it.

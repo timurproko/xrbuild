@@ -41,3 +41,7 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 8.1 Give unselected segmented buttons the dropdown hover fill and border instead of the accent tint.
 - [x] 8.2 Extend the hover browser test to compare a segmented choice with a dropdown and keep the pressed look.
+
+## 9. The host Rebuild links its prerequisite test program
+
+- [x] 9.1 Link `ws2_32` into `mesh-prerequisite-tests`, which compiles the address check in `prerequisite_contract.cpp`.

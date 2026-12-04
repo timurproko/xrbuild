@@ -28,6 +28,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - An app's Hands preset no longer shows a long unavailability sentence under it; its status pill already explains.
 - Unselected text tabs show the same hover fill as other controls instead of only a brighter label.
 - Unselected segmented choices hover like a dropdown instead of looking nearly selected.
+- Rebuild links again: the prerequisite test program now links the Windows sockets library it uses.
 
 ## Impact
 
@@ -36,4 +37,5 @@ still being saved redrew the selector from the server's old value, so people cli
 - `tools/panel-bootstrap/ui/` startup page and its browser test.
 - `packages/control-panel/ui/app.js` and a new platform switch browser test.
 - `packages/control-panel/ui/design-system.css` and a new tab hover browser test.
+- `native/host/CMakeLists.txt`.
 - `control-panel` spec: the Maintenance status bar and startup hint requirements and new Update scaling and pending platform choice requirements.
