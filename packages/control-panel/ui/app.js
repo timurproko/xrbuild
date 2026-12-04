@@ -10,7 +10,6 @@ import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './p
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
 import { handBuildReason } from './hand-package-support.js';
-import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
@@ -1558,9 +1557,6 @@ function appHandAvailability(p, m) {
   const answer = state.plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
   return { platform, available: !!answer?.available, reason: answer?.reason ?? '' };
 }
-/** Why a saved Hand input is skipped on this platform; the saved choice stays for the platform that supports it. */
-const handUnavailableHint = hands => hands.available || !hands.reason ? undefined
-  : `${HAND_PLATFORM_LABELS[hands.platform]}: ${hands.reason}. The app runs here without hand input.`;
 
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
 function inputField(p, m) {
@@ -2358,7 +2354,7 @@ function renderDetail(force = false) {
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '', hint: state.pluginsLoaded && !displaySurface ? handUnavailableHint(appHandAvailability(p, m)) : undefined })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;

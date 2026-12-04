@@ -61,3 +61,10 @@ so the selector returned to the old platform until the save landed.
 The bar already declares a one-pixel top border in the card outline colour, but it never showed: the page's bottom
 fade is a pseudo-element anchored at `bottom: 100%` of the bar's padding box, which is the border's inner edge, so
 the fade's opaque end covered the border. The fade now ends one pixel higher. No colour or height changes.
+
+## Hands preset note
+
+On Publish and Build, an app's Hands preset showed a sentence under the field when Hand input does not run on the
+selected platform ("Desktop: ...: ... The app runs here without hand input."). It repeated the internal reason at
+length beside a status pill that already names the state and carries the reason on hover. The sentence and its helper
+are removed; the pill, the field and availability logic are unchanged.

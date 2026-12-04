@@ -31,6 +31,13 @@ The status bar SHALL show a one-pixel top line in the card outline colour across
 - **WHEN** a page with the bottom fade shows the status bar
 - **THEN** the bar's top line is visible between the fade and the bar
 
+### Requirement: App Hands preset has no unavailability sentence
+An app's Hands preset field SHALL show only its label, the preset choice and the status pill. It SHALL NOT show a sentence under the field explaining why Hand input does not run on the selected platform; the pill's hover text carries the reason.
+
+#### Scenario: Hand input unavailable on the selected platform
+- **WHEN** an app's preset cannot provide Hand input on the selected Build or Publish platform
+- **THEN** the field shows the preset and its status pill with no explanatory sentence below
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

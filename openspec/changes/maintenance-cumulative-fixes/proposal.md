@@ -25,6 +25,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - The startup dialog no longer shows the setup-continuation hint; its footer text appears only with a failure.
 - A platform choice that is still saving stays selected across background project reloads.
 - The status bar's top line is visible again: the page's bottom fade no longer paints over it.
+- An app's Hands preset no longer shows a long unavailability sentence under it; its status pill already explains.
 
 ## Impact
 

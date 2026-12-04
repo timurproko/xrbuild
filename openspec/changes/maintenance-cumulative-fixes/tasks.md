@@ -27,3 +27,7 @@ These groups match the draft PR's Implementation outcomes in order.
 ## 5. The status bar shows its top line
 
 - [x] 5.1 End the page's bottom fade above the status bar's border and assert it in the status bar browser test.
+
+## 6. The app Hands preset shows no unavailability sentence under it
+
+- [x] 6.1 Remove the hint and its helper from the app Hands preset field, keeping the status pill, with a guard test.
