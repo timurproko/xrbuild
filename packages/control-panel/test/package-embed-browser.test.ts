@@ -52,14 +52,17 @@ test('Build preserves Embed across deliberately overlapping platform/settings wr
         await evaluate(`window.__holdNextManifest = ${switching}; document.querySelector('[data-choice="${choice}"]').click()`);
         if (switching) {
           await until(`!!window.__releaseManifest`);
-          assert.equal(await evaluate(`document.querySelector('#act-embed').disabled`), true, 'Embed locks before the platform PUT completes');
+          assert.equal(await evaluate(`document.querySelector('#act-embed').disabled`), false, 'Embed stays usable while the platform PUT is pending');
           await evaluate(`document.querySelector('#act-embed').click()`);
-          assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), true, 'a click during platform save cannot enqueue a stale Embed write');
-          assert.equal(await evaluate(`window.__manifestWrites.length`), beforeWrites + 1, 'only the held platform request has started');
+          assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the choice made during the platform save stays shown');
+          await sleep(100);
+          assert.equal(await evaluate(`window.__manifestWrites.length`), beforeWrites + 1, 'the Embed write waits for the held platform request');
           await evaluate(`{ const release = window.__releaseManifest; window.__releaseManifest = null; release(); }`);
+          await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]') && !!document.querySelector('#act-embed:not(:checked)')`);
+        } else {
+          await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]') && !!document.querySelector('#act-embed:checked')`);
+          await evaluate(`document.querySelector('#act-embed').click()`);
         }
-        await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]') && !!document.querySelector('#act-embed:checked:not(:disabled)')`);
-        await evaluate(`document.querySelector('#act-embed').click()`);
         await until(`!!document.querySelector('[data-package-publication]') && document.querySelector('#act-package').disabled`);
         await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof')?.manifest.plugins?.['${platform}']?.embed === 'false')`);
       }
@@ -73,7 +76,7 @@ test('Build preserves Embed across deliberately overlapping platform/settings wr
       await evaluate(`window.__holdNextManifest = true; document.querySelector('#act-embed').click()`);
       await until(`!!window.__releaseManifest`);
       await evaluate(`document.querySelector('[data-choice="host:station"]').click()`);
-      assert.equal(await evaluate(`document.querySelector('#act-embed').disabled`), true);
+      assert.equal(await evaluate(`document.querySelector('#act-embed').disabled`), false);
       await sleep(100);
       assert.equal(await evaluate(`window.__manifestWrites.length`), beforeWrites + 1, 'the platform writer must wait for the pending Embed request');
       await evaluate(`{ const release = window.__releaseManifest; window.__releaseManifest = null; release(); }`);

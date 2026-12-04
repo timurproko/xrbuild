@@ -27,6 +27,8 @@ async function fixture(t: TestContext) {
   await write('plugins/tracker/bin/provider.dll', 'fixture, never executed');
   await write('plugins/tracker/build/CMakeCache.txt', 'must not copy absolute build paths');
   await write('.git/config', 'must not copy Git state');
+  await write('node_modules/.pnpm/three@1.0.0/node_modules/three/build/three.module.js', 'published entry');
+  await write('node_modules/.pnpm/three@1.0.0/node_modules/three/package.json', { name: 'three', module: './build/three.module.js' });
   await write('xrb-plugins.json', { disabled: [], settings: { tracker: { quality: 4 } } });
   await write('projects/unsorted/sample/app.json', { name: 'Sample', kind: 'app', entry: 'dist' });
   await write('projects/unsorted/sample/dist/index.html', 'built app');
@@ -44,6 +46,7 @@ test('snapshot copies plugins, native output, settings and projects without Git/
   assert.equal(await fs.readFile(path.join(snapshot.workspace, 'projects/unsorted/sample/dist/index.html'), 'utf8'), 'built app');
   await assert.rejects(fs.access(path.join(snapshot.workspace, '.git')));
   await assert.rejects(fs.access(path.join(snapshot.workspace, 'plugins/tracker/build')));
+  assert.equal(await fs.readFile(path.join(snapshot.workspace, 'node_modules/.pnpm/three@1.0.0/node_modules/three/build/three.module.js'), 'utf8'), 'published entry', 'an installed package keeps its published build folder');
   await fs.writeFile(path.join(snapshot.workspace, 'xrb-plugins.json'), 'development settings');
   assert.match(await fs.readFile(path.join(f.source, 'xrb-plugins.json'), 'utf8'), /quality/);
   assert.equal((await fs.stat(path.join(snapshot.workspace, 'plugins/tracker/bin/provider.dll'))).nlink, 1);

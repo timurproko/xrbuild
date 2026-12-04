@@ -464,7 +464,11 @@ document.xrbConsole?.configure({ sourcePreset: ['hands'] });
 events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); });
 events.addEventListener('plugins-changed', () => { void load(); });
 events.addEventListener('run', () => { void load(); });
-const deliveryTimer = setInterval(() => { if (!writes) void load(); }, 1000);
+// A newer read retires an older one, so a poll must never start while a read is still in flight: when the read takes
+// longer than the interval, every answer would be discarded and the page would never receive its data.
+let reading = 0;
+const pollLoad = () => { reading++; return load().finally(() => { reading--; }); };
+const deliveryTimer = setInterval(() => { if (!writes && !reading) void pollLoad(); }, 1000);
 addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { event.preventDefault(); event.returnValue = ''; } });
 // Opened from an app's Settings (gear beside Hands): edit that app's preset. The choice becomes the Hands selection
 // once, then the address loses the parameter so a reload does not switch again.
@@ -480,5 +484,5 @@ addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { even
   }
 }
 addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
-await load();
+await pollLoad();
 void pageLoading.finish();

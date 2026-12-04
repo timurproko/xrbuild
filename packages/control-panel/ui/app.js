@@ -10,7 +10,6 @@ import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './p
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
 import { handBuildReason } from './hand-package-support.js';
-import { HAND_PLATFORM_LABELS } from './hand-availability.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
@@ -69,7 +68,10 @@ const state = {
   dashboardScroll: 0,
   fieldErrors: {},
   savingPlatform: null,
+  savingPlatformChoice: null,
   queuedPlatform: null,
+  queuedEmbed: null,
+  platformSaveDone: null,
 };
 
 // ---- API ----------------------------------------------------------------------------------
@@ -387,6 +389,7 @@ async function loadProjects() {
   const retainPublicationEdit = (project) => {
     const pending = state.savingPublication.get(project.id) ?? state.publicationJobViews.get(project.id);
     if (project.manifest) project = { ...project, manifest: settingsWriter.overlay(project.id, project.manifest) };
+    project = retainPlatformPreview(project);
     if (!pending || !project.manifest) return project;
     const publisher = pending.publication.publisher;
     const status = pending.status ?? project.publicationDestinations?.[publisher]?.status ?? project.publication?.status ?? null;
@@ -1586,9 +1589,6 @@ function appHandAvailability(p, m) {
   const answer = state.plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
   return { platform, available: !!answer?.available, reason: answer?.reason ?? '' };
 }
-/** Why a saved Hand input is skipped on this platform; the saved choice stays for the platform that supports it. */
-const handUnavailableHint = hands => hands.available || !hands.reason ? undefined
-  : `${HAND_PLATFORM_LABELS[hands.platform]}: ${hands.reason}. The app runs here without hand input.`;
 
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
 function inputField(p, m) {
@@ -2377,7 +2377,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${packageEmbedded(m, p.packaging.platform) ? 'checked' : ''} ${state.savingPlatform === p.id ? 'disabled' : ''}> Embed</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embed</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
@@ -2386,7 +2386,7 @@ function renderDetail(force = false) {
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '', hint: state.pluginsLoaded && !displaySurface ? handUnavailableHint(appHandAvailability(p, m)) : undefined })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;
@@ -2561,11 +2561,25 @@ function renderDetail(force = false) {
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
   $('#act-embed')?.addEventListener('change', action(async (event) => {
-    if (state.savingPlatform === p.id) return;
-    const previous = p.manifest;
-    const next = withPackageEmbed(previous, p.packaging.platform, event.target.checked);
-    const saving = settingsWriter.enqueue(p.id, previous, next);
-    p.manifest = settingsWriter.overlay(p.id, previous);
+    const platform = p.packaging.platform, checked = event.target.checked;
+    let project = p;
+    if (state.savingPlatform === p.id) {
+      // A platform save writes the whole manifest. Keep the choice shown, and write it onto the saved result.
+      const queued = state.queuedEmbed = { projectId: p.id, platform, checked };
+      await state.platformSaveDone;
+      if (state.queuedEmbed !== queued) return;
+      project = allProjects().find((candidate) => candidate.id === p.id);
+      if (!project?.manifest || packageEmbedded(project.manifest, platform) === checked) {
+        state.queuedEmbed = null;
+        if (selected()?.id === p.id) renderDetail(true);
+        return;
+      }
+    }
+    const previous = project.manifest;
+    const next = withPackageEmbed(previous, platform, checked);
+    const saving = settingsWriter.enqueue(project.id, previous, next);
+    project.manifest = settingsWriter.overlay(project.id, previous);
+    state.queuedEmbed = null;
     state.dirty = false;
     renderDetail(true);
     await saving;
@@ -2642,6 +2656,22 @@ function platformChoiceManifest(p, previous, choice) {
   return { next, target, packaging };
 }
 
+/** The platform a project is still saving (the newest click wins), or null. */
+const pendingPlatformChoice = (id) => state.savingPlatform !== id ? null
+  : state.queuedPlatform?.projectId === id ? state.queuedPlatform.choice : state.savingPlatformChoice;
+
+/**
+ * A project list read while a platform save is in flight still holds the old platform. Keep showing the chosen one,
+ * as the click's own preview does, so a background reload cannot flip the selector back until the save lands.
+ */
+function retainPlatformPreview(project) {
+  const choice = pendingPlatformChoice(project.id);
+  if (!choice || !project.manifest || platformChoiceOf(project.manifest) === choice) return project;
+  const { next, target, packaging } = platformChoiceManifest(project, project.manifest, choice);
+  return { ...project, manifest: next, packaging,
+    publication: target === 'webxr' && !next.platform ? project.publicationStandalone ?? project.publication : project.publication };
+}
+
 function previewPlatformChoice(p, choice) {
   const { next, target, packaging } = platformChoiceManifest(p, p.manifest, choice);
   state.dirty = false;
@@ -2677,16 +2707,27 @@ async function rebasePlatformChoice(p, choice) {
   throw conflict;
 }
 
+/** Embed as shown: a choice made during a platform save wins until it is written after that save. */
+const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
+  ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
+
 async function savePlatformChoice(p, choice) {
   if (state.savingPlatform === p.id) {
     state.queuedPlatform = { projectId: p.id, choice };
     previewPlatformChoice(p, choice);
     return;
   }
+  const run = runPlatformSave(p, choice);
+  state.platformSaveDone = run.catch(() => {});
+  return run;
+}
+
+async function runPlatformSave(p, choice) {
   const previous = p.manifest;
   const previousPackaging = p.packaging;
   const previousPublication = p.publication;
   state.savingPlatform = p.id;
+  state.savingPlatformChoice = choice;
   state.queuedPlatform = null;
   previewPlatformChoice(p, choice);
   try {

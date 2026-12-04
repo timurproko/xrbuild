@@ -1,7 +1,8 @@
 // The panel's status bar along the bottom of every page. On the left, maintenance: Restart, Rebuild and Update, each in
-// shown only while needed, in its own colour with the reason on hover; while needed but blocked by other work it shows
-// disabled with that reason. While Rebuild is needed Restart is hidden: a successful Rebuild restarts the panel itself
-// when that is needed. The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
+// its own colour with the reason on hover; while needed but blocked by other work it shows disabled with that reason.
+// Only the next step shows: Update, else Rebuild, else Restart, because a successful Update rebuilds and restarts as
+// needed and a successful Rebuild restarts. After a failed Update the next lower step shows beside it, so what did
+// arrive can still be loaded. The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
 import { mountConsole, whenPageReady } from './console.js';
 
 /** In bar order, with the colour each takes when needed. */
@@ -44,6 +45,23 @@ export function updateReason(status) {
 }
 
 /**
+ * Which needed actions show. One step at a time: Update first (it rebuilds and restarts as needed by itself), else
+ * Rebuild (it restarts by itself), else Restart. When the latest Update failed, the next lower needed step shows beside
+ * Update, so a local rebuild or a restart into already-pulled code is not held back by an Update that cannot finish.
+ */
+export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { updateFailed = false } = {}) {
+  const lower = rebuild ? ['rebuild'] : restart ? ['restart'] : [];
+  return update ? [...(updateFailed ? lower : []), 'update'] : lower;
+}
+
+/** Whether the most recent Update job in the console's jobs ended as failed (a running or queued retry is not). */
+export function latestUpdateFailed(jobs = []) {
+  let latest = null;
+  for (const job of jobs) if (job?.kind === 'update' && (!latest || Number(job.id) > Number(latest.id))) latest = job;
+  return latest?.state === 'failed';
+}
+
+/**
  * Mounts the bar once per document. `actions` run on click; with `origin` the bar keeps itself current from the panel's
  * status routes and carries the console. `set(id, { needed, reason })` lets a page push a state it learns first (the
  * Apps page's live events). `console` passes options to the console's first mount (mountConsole).
@@ -76,16 +94,17 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const { button, item, needed, reason } = entry;
     // A page may force a blocker (disabled / disabledReason); otherwise it follows the console's jobs and run.
     const blocked = entry.forced ? (entry.forced.disabled ? entry.forced.reason || 'Not available now' : '') : entry.blocked;
-    button.hidden = !needed;
     button.dataset.needed = String(!!needed && !blocked);
     button.setAttribute('aria-disabled', String(!!blocked));
     button.dataset.tooltip = blocked || reason || item.idle;
     button.setAttribute('aria-label', `${item.label}${blocked ? ' (unavailable)' : ''}`);
   };
-  /** Restart hides while Rebuild is needed (the rebuild restarts the panel when that is needed). */
-  const syncRestart = () => {
-    const restart = items.get('restart');
-    restart.button.hidden = !restart.needed || items.get('rebuild').needed;
+  let updateFailed = false;
+  /** Shows only the next step (visibleMaintenance). */
+  const syncVisible = () => {
+    const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
+    const visible = visibleMaintenance(needed, { updateFailed });
+    for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
   };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
@@ -93,18 +112,19 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (!entry) return;
     entry.needed = !!needed; entry.reason = reason;
     if (disabled !== undefined) entry.forced = disabled === null ? null : { disabled: !!disabled, reason: disabledReason };
-    paint(entry); syncRestart();
+    paint(entry); syncVisible();
   };
   /** Re-reads the blockers from the console's jobs and run state (called as they change). */
   const syncBlocked = () => {
     const shared = doc.xrbConsole;
     const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning });
+    updateFailed = latestUpdateFailed(shared ? shared.jobs.values() : []);
     for (const [id, entry] of items) { entry.blocked = blockers[id] ?? ''; paint(entry); }
-    syncRestart();
+    syncVisible();
   };
   for (const entry of items.values()) paint(entry);
-  syncRestart();
+  syncVisible();
   let timer = 0, source = null;
   const read = route => fetch(new URL(route, source), { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
   const refresh = async () => {
