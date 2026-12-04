@@ -25,6 +25,9 @@ std::wstring name(HANDLE object) {
   return text.data();
 }
 std::wstring quote(const std::wstring& value) {
+  // cmd.exe parses its own switches and does not accept a quoted "/c".
+  // Quote only arguments that require it, then use normal Windows escaping.
+  if (!value.empty() && value.find_first_of(L" \t\r\n\v\"") == std::wstring::npos) return value;
   std::wstring result = L"\""; size_t slashes = 0;
   for (wchar_t c : value) {
     if (c == L'\\') { ++slashes; continue; }

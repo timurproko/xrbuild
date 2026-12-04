@@ -219,7 +219,7 @@ jobs:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_ACQUISITION_CHILD: ${{ github.workspace }}/.artifacts/provider-session/Release/acquisition-tests.exe
       # Same user-cache path as installed-product consumers; no source-local host build or private workspace.
-      - run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node packages/control-panel/src/rebuild-host.ts --workspace=.artifacts/native-ci --core-only --tests
+      - run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- cmd.exe /d /s /c "pnpm host --workspace=.artifacts/native-ci --core-only --tests"
       - name: Real Desktop and station first-run packages in both Embed modes
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
         env:
