@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot } from '../../packages/control-panel/src/dev-workspace.ts';
 import { probe } from '../../packages/control-panel/src/server.ts';
+import { startPreparingPage } from './preparing.mjs';
 
 const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 async function main() {
@@ -32,9 +33,18 @@ async function main() {
   const { root } = await devSnapshotPaths(options);
   const checkout = await containingGitCheckout(root);
   if (checkout) console.warn(`[dev-panel] Warning: ${root} is inside the Git checkout ${checkout}. Plugins that keep runtime files out of Git (MANO) will not run there; omit --workspace to use ${defaultDevSnapshotRoot(core)}.`);
-  const unlock = await lockDevSnapshot(root);
+  // Until the panel itself can answer, its address shows what the preparation is doing.
+  const preparing = await startPreparingPage({ port, ui: path.join(core, 'packages/control-panel/ui') });
+  console.log(`[dev-panel] Preparing; progress shows on http://127.0.0.1:${port}/`);
+  options.log = line => { console.log(line); preparing.step(line); };
+  options.progress = files => preparing.files(files);
+  let unlock = async () => {};
   try {
-    const snapshot = await prepareDevSnapshot(options);
+    let snapshot;
+    try { unlock = await lockDevSnapshot(root); snapshot = await prepareDevSnapshot(options); }
+    catch (error) { await preparing.fail(error.message); throw error; }
+    // The panel binds the same port next, so the page and its open connections go first.
+    await preparing.close();
     const env = { ...devSnapshotEnv(snapshot), XRB_PANEL_PORT: String(port) };
     const server = path.join(core, 'packages/control-panel/src/server.ts');
     const childArgs = [server, `--workspace=${snapshot.workspace}`, `--projects=${snapshot.workspace}`, ...(flags.has('--open') ? ['--open'] : [])];

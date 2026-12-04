@@ -1,20 +1,20 @@
 ## 1. Preparing page on the panel port
 
-- [ ] 1.1 Add the temporary loopback server and its page to `tools/dev-panel/`, serving the design system files and the Loading card markup
-- [ ] 1.2 Start it in the launcher after the port check and close it, with its connections, before the panel server is spawned
-- [ ] 1.3 Cover serving, the content security policy and the close-before-spawn handoff with a test
+- [x] 1.1 Add the temporary loopback server and its page to `tools/dev-panel/`, serving the design system files and the Loading card markup
+- [x] 1.2 Start it in the launcher after the port check and close it, with its connections, before the panel server is spawned
+- [x] 1.3 Cover serving, the content security policy and the close-before-spawn handoff with a test
 
 ## 2. Step and file count
 
-- [ ] 2.1 Add the optional `progress` callback to `prepareDevSnapshot` and call it per copied file
-- [ ] 2.2 Publish the latest step and the file count through the state endpoint and render them on the page
-- [ ] 2.3 Cover the callback and the published state with tests
+- [x] 2.1 Add the optional `progress` callback to `prepareDevSnapshot` and call it per copied file
+- [x] 2.2 Publish the latest step and the file count through the state endpoint and render them on the page
+- [x] 2.3 Cover the callback and the published state with tests
 
 ## 3. Handoff and failure
 
-- [ ] 3.1 Reload the page into the panel when the address stops answering as preparing, keeping the requested path
-- [ ] 3.2 Publish a preparation failure, keep it readable for a waiting page, and show it on the page
-- [ ] 3.3 Cover reload and failure with a browser test, and describe the page in `docs/development.md`
+- [x] 3.1 Reload the page into the panel when the address stops answering as preparing, keeping the requested path
+- [x] 3.2 Publish a preparation failure, keep it readable for a waiting page, and show it on the page
+- [x] 3.3 Cover reload and failure with a browser test, and describe the page in `docs/development.md`
 
 ## 4. Shared layers module
 
