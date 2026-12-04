@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { HandMeshClient, meshRuntime } from '../../runtime/src/hand-mesh-client.ts';
+import { HandMeshClient, meshRuntime, pageMeshRuntime } from '../../runtime/src/hand-mesh-client.ts';
 import { MESH_RETENTION_POLICY as policy } from '../../runtime/src/hand-mesh-retention.ts';
 import { encodeMeshResult } from '../../runtime/src/hand-mesh-protocol.ts';
 import { poseAt } from '../../sdk/test/mesh-motion-bench.ts';
@@ -27,13 +27,29 @@ test('actual app and Hands construction snippets share tracked lifetime and reti
     }
   }
   const appContext = { icon: false, handIngress: { policy: 'native' }, host: { handMeshRuntimeJson: JSON.stringify(descriptor) }, meshClient: null as HandMeshClient | null };
-  new Function('HandMeshClient', 'meshRuntime', appBlock).call(appContext, Client, meshRuntime);
+  const constructApp = new Function('HandMeshClient', 'meshRuntime', 'pageMeshRuntime', appBlock);
+  constructApp.call(appContext, Client, meshRuntime, pageMeshRuntime);
+  let pageFrames = 0;
+  const pageContext = { ...appContext, meshClient: null as HandMeshClient | null, host: {
+    // Include a legacy descriptor too: native admission must take precedence.
+    ...appContext.host, meshActive: () => true,
+    meshRequest(route: string, body: string, reply: (value: any) => void) {
+      if (route === '/connect') { reply({ status: 204, state: '', statusText: '' }); return; }
+      ++pageFrames;
+      requests.set(pageContext.meshClient!, { frame: JSON.parse(body), resolve: response => {
+        void response.arrayBuffer().then(buffer => reply({ status: response.status, state: '', statusText: '', body: buffer }));
+      } });
+    },
+  } };
+  constructApp.call(pageContext, Client, meshRuntime, pageMeshRuntime);
   const handsClient = new Function('HandMeshClient', 'meshRuntime', 'value', `let closed=false,recordedSession=false,stream={active:true},meshDescriptor=null,meshClient=null;function closeMesh(){};const view={${handsBlock}};view.setMeshRuntime(value);return meshClient;`)(Client, meshRuntime, descriptor) as HandMeshClient;
-  const clients = [appContext.meshClient!, handsClient];
+  const clients = [appContext.meshClient!, pageContext.meshClient!, handsClient];
   t.after(() => { for (const c of clients) { c.close(); requests.get(c)?.resolve(new Response(null, { status: 204 })); } });
   await tick();
   const hand = (residual: number) => { const p = poseAt(0, 'still'); p.keypoints[8][2] += residual; return { ...p, coasting: false } as any; };
   clients.forEach(c => c.update([hand(0)], now));
+  assert.equal(pageFrames, 1, 'The published app construction must use its native page transport');
+  assert.equal(requests.size, 3, 'Both app transports and Hands must dispatch the same initial pose');
   for (const c of clients) {
     const r = requests.get(c)!; assert.equal(r.frame.maxAgeMs, policy.maxAgeMs);
     r.resolve(new Response(encodeMeshResult({ type: 'result', epoch: r.frame.epoch, sequence: r.frame.sequence, revision: r.frame.revision,
@@ -43,7 +59,8 @@ test('actual app and Hands construction snippets share tracked lifetime and reti
   const observations = [];
   for (const [at, residual] of [[10, 0], [20, .017], [30, 0], [40, .017], [40 + policy.graceMs, .017], [130, 0], [140, .06], [150, 0]]) {
     now = at; const surfaces = clients.map(c => c.update([hand(residual)], at));
-    assert.deepEqual(surfaces[0], surfaces[1]); observations.push(surfaces[0].length);
+    for (const surface of surfaces.slice(1)) assert.deepEqual(surfaces[0], surface);
+    observations.push(surfaces[0].length);
   }
   assert.deepEqual(observations, [1, 1, 1, 1, 1, 1, 1, 1]);
   now = 5000;

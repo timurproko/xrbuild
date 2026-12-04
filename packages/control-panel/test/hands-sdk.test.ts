@@ -24,6 +24,7 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
       for (const match of source.matchAll(/(?:from\s*|import\(\s*)['"](\.[^'"]+)['"]/g)) queue.push(new URL(match[1], base + name).pathname);
     }
     assert.ok(seen.has('/sdk/launch-parameters.js'), 'source policy includes its bounded launch-compatibility helper');
+    assert.ok(seen.has('/sdk/native-channel.js'), 'the shared channel includes its document-bound native transport');
     assert.ok(seen.has('/sdk/hand-mesh-visual.js'), 'standard drawing dependency is included in the exact browser closure');
     assert.ok(seen.has('/sdk/hand-mesh-retention.js'), 'the runtime-owned retention policy is in the checked browser closure');
     for (const name of ['hand-correction', 'hand-correction-stage', 'hand-correction-loader', 'hand-correction-modules', 'hand-correction-refiner', 'hand-refiner', 'hand-calibration'])
