@@ -1,0 +1,34 @@
+# Design
+
+## Update collision check
+
+`checkoutFetchedCommit` needs every untracked or ignored path that overlaps an incoming source path, in either
+direction: the same path, a local path inside a folder that incoming turns into a file, or a local file where incoming
+needs a folder. Listing all untracked files and filtering in the panel answers that, but its cost follows the size of
+ignored build output rather than the size of the update.
+
+The check now passes the incoming paths to `git ls-files --others` as literal pathspecs (case-insensitive on Windows),
+so Git skips unrelated folders. A pathspec matches the path itself and anything inside it. The remaining direction, a
+local non-folder at a parent of an incoming path, is found by inspecting each distinct parent on disk and adding the
+ones that are not folders to the pathspecs. `ls-files` has no pathspec-from-file option, so paths go on the command
+line in batches well under the Windows limit. The existing overlap filter still decides what is reported, so refusals
+are unchanged.
+
+Separately, `runGit` no longer feeds raw output through `LineSplitter` unless the caller passed `onLine`: NUL-separated
+output has no line ends, so the splitter grew one string without bound and re-scanned it per chunk. A failed raw
+command still reports its output lines. A caller that streams raw output keeps receiving lines.
+
+## Status bar priority
+
+Each item keeps its own needed, reason and blocked state. Visibility becomes one rule replacing the Restart-only rule:
+an item shows when it is needed and no higher-priority item is needed, with priority Update, Rebuild, Restart. A
+running Update keeps Update visible (it opens the progress dialog), so the lower items stay hidden for its duration.
+
+Update's follow-through is unchanged and already present: it rebuilds outdated plugins and host, and a successful
+Update that changed loaded code restarts the panel by itself. No server route or job changes.
+
+### Known limit
+
+While an Update stays available but keeps failing (for example a real source collision in the workspace), Rebuild and
+Restart stay hidden until that is resolved. The failed Update dialog names the recovery; the Apps page's own Rebuild
+prompt and the menu's Restart remain available.

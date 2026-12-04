@@ -1,0 +1,48 @@
+# Control panel delta
+
+## ADDED Requirements
+
+### Requirement: Update collision checks follow the incoming change
+Update SHALL find untracked or ignored local paths that collide with incoming source by asking only about incoming paths and their parents, never by listing the whole worktree. Its cost SHALL follow the size of the update, not the amount of ignored build output, and every colliding path SHALL still be refused before anything is written.
+
+#### Scenario: Large ignored build output
+- **WHEN** Update runs in a workspace holding millions of ignored build files unrelated to the incoming change
+- **THEN** the collision check completes without listing those files and the panel keeps running
+
+#### Scenario: Local file where incoming needs a folder
+- **WHEN** an untracked local file sits at a parent path of an incoming source file
+- **THEN** Update refuses that repository naming the local file and leaves the index and worktree unchanged
+
+## MODIFIED Requirements
+
+### Requirement: Maintenance status bar
+
+Every panel page SHALL show a status bar along the bottom with Restart, Rebuild and Update at its left, in that order, and not in the menu or header. Only the highest-priority needed action SHALL show: Update, else Rebuild, else Restart, in its own colour with the reason on hover, or disabled with the reason while blocked. A successful Update SHALL rebuild and restart as needed by itself, and a successful Rebuild SHALL restart the panel by itself when needed.
+
+#### Scenario: Nothing needed
+- **WHEN** no restart, rebuild or update is needed
+- **THEN** the left side of the bar is empty, keeping its height and the console items on the right
+
+#### Scenario: Update available
+- **WHEN** new commits are available while a rebuild or restart is also needed
+- **THEN** only Update shows, and a successful Update rebuilds and restarts as needed without another click
+
+#### Scenario: Rebuild needed
+- **WHEN** host sources changed and no update is available
+- **THEN** Rebuild shows in its colour with Host sources changed on hover, Restart is hidden, and clicking Rebuild runs it
+
+#### Scenario: Rebuild finishes
+- **WHEN** a Rebuild succeeds and its result or the panel's changed code needs a restart
+- **THEN** the panel restarts by itself without forcing, and afterwards Rebuild is no longer shown
+
+#### Scenario: Restart alone
+- **WHEN** the panel code changed and neither an update nor a rebuild is needed
+- **THEN** only Restart shows in its colour, and clicking it restarts the panel
+
+#### Scenario: Blocked by other work
+- **WHEN** a desktop setup runs while only Restart is needed
+- **THEN** Restart shows disabled with "Desktop setup in progress" on hover, and comes back when the setup ends
+
+#### Scenario: Hovering a needed item
+- **WHEN** the pointer or keyboard focus rests on a coloured item, such as Restart while the panel code changed
+- **THEN** it shows a stronger tint of its own colour, with no outline ring
