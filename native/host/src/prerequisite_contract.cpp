@@ -5,6 +5,18 @@
 #include <set>
 #include <cwctype>
 #include <regex>
+#include <urlmon.h>
+#include <ws2tcpip.h>
+#include <optional>
+// The application requires Windows 11. Expose the SDK types while loading the
+// system IDNA entry points lazily, only for declarations which contain help.
+#pragma push_macro("NTDDI_VERSION")
+#undef NTDDI_VERSION
+#define NTDDI_VERSION NTDDI_WIN10_RS3
+#include <icu.h>
+#pragma pop_macro("NTDDI_VERSION")
+#pragma comment(lib, "urlmon.lib")
+#pragma comment(lib, "oleaut32.lib")
 namespace prerequisite {
 namespace fs = std::filesystem;
 std::wstring wide(const std::string& s) {
@@ -104,6 +116,187 @@ static bool text(const Json& j, size_t max) {
          s.find("${") == std::string::npos &&
          std::none_of(s.begin(), s.end(), [](unsigned char c) { return c < 32 || c == 127; });
 }
+// ECMAScript whitespace, shared with the data-only help validator. Do not use
+// locale-dependent iswspace: URL rejection and caption trim must agree in both hosts.
+static bool helpSpace(wchar_t c) {
+  return c == 0x20 || (c >= 0x09 && c <= 0x0d) || c == 0x00a0 || c == 0x1680 ||
+         (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f ||
+         c == 0x205f || c == 0x3000 || c == 0xfeff;
+}
+static void helpIPv4(std::string host) {
+  // WHATWG's special-host rule: a host ending in a number is an IPv4
+  // address (including its legacy hex/octal forms), never a DNS fallback.
+  if (!host.empty() && host.back() == '.') host.pop_back();
+  std::vector<std::string> parts;
+  for (size_t at = 0;;) {
+    auto end = host.find('.', at);
+    parts.push_back(host.substr(at, end == std::string::npos ? end : end - at));
+    if (end == std::string::npos) break;
+    at = end + 1;
+  }
+  auto number = [](std::string value) -> std::optional<uint64_t> {
+    if (value.empty()) return std::nullopt;
+    unsigned base = 10;
+    if (value.size() >= 2 && value[0] == '0') {
+      if (value[1] == 'x' || value[1] == 'X') { base = 16; value.erase(0, 2); }
+      else { base = 8; value.erase(0, 1); }
+    }
+    uint64_t n = 0;
+    for (auto c : value) {
+      unsigned digit = c >= '0' && c <= '9' ? unsigned(c - '0') :
+                       c >= 'a' && c <= 'f' ? unsigned(c - 'a' + 10) :
+                       c >= 'A' && c <= 'F' ? unsigned(c - 'A' + 10) : 255;
+      if (digit >= base) return std::nullopt;
+      n = std::min<uint64_t>(0x100000000ULL, n * base + digit);
+    }
+    return n;
+  };
+  const auto& last = parts.back();
+  const bool decimal = !last.empty() && last.find_first_not_of("0123456789") == std::string::npos;
+  if (!decimal && !number(last)) return;
+  if (parts.size() > 4) throw Error("format");
+  for (size_t i = 0; i < parts.size(); ++i) {
+    auto n = number(parts[i]);
+    const uint64_t ceiling = i + 1 == parts.size() ? 1ULL << (8 * (5 - parts.size())) : 256;
+    if (!n || *n >= ceiling) throw Error("format");
+  }
+}
+static std::string helpDomain(const std::string& host) {
+  // UTS #46 with the shared URL parser's bidi/context-J and nontransitional
+  // checks. Windows URI parsing alone accepts invalid embedded joiners.
+  struct SystemIcu {
+    HMODULE module = LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    ~SystemIcu() { if (module) FreeLibrary(module); }
+  } library;
+  if (!library.module) throw Error("format");
+  auto open = reinterpret_cast<decltype(&uidna_openUTS46)>(GetProcAddress(library.module, "uidna_openUTS46"));
+  auto convert = reinterpret_cast<decltype(&uidna_nameToASCII_UTF8)>(GetProcAddress(library.module, "uidna_nameToASCII_UTF8"));
+  auto close = reinterpret_cast<decltype(&uidna_close)>(GetProcAddress(library.module, "uidna_close"));
+  if (!open || !convert || !close) throw Error("format");
+  UErrorCode status = U_ZERO_ERROR;
+  auto idna = open(UIDNA_CHECK_BIDI | UIDNA_CHECK_CONTEXTJ | UIDNA_NONTRANSITIONAL_TO_ASCII, &status);
+  if (U_FAILURE(status) || !idna) throw Error("format");
+  UIDNAInfo info = UIDNA_INFO_INITIALIZER;
+  char ascii[8192]{};
+  const auto size = convert(idna, host.data(), int32_t(host.size()), ascii, sizeof(ascii), &info, &status);
+  close(idna);
+  // WHATWG does not require STD3, DNS length or hyphen-position checks. All
+  // other errors (especially contextual joiners/bidi and invalid ACE) refuse.
+  constexpr uint32_t tolerated = UIDNA_ERROR_EMPTY_LABEL | UIDNA_ERROR_LABEL_TOO_LONG |
+      UIDNA_ERROR_DOMAIN_NAME_TOO_LONG | UIDNA_ERROR_LEADING_HYPHEN |
+      UIDNA_ERROR_TRAILING_HYPHEN | UIDNA_ERROR_HYPHEN_3_4;
+  if (U_FAILURE(status) || size <= 0 || size >= sizeof(ascii) || (info.errors & ~tolerated))
+    throw Error("format");
+  std::string result(ascii, size);
+  if (result.find_first_of(" #%/:<>?@[\\]^|") != std::string::npos ||
+      std::any_of(result.begin(), result.end(), [](unsigned char c) { return c <= 32 || c == 127; }))
+    throw Error("format");
+  return result;
+}
+static Json helpLink(const Json& j) {
+  keys(j, {"text", "url"}, {"text", "url"});
+  if (!j.at("text").is_string() || !j.at("url").is_string()) throw Error("format");
+  auto caption = wide(j.at("text").get<std::string>());
+  auto url = j.at("url").get<std::string>();
+  auto decoded = wide(url);
+  if (caption.size() > 40 || decoded.size() > 2048 ||
+      std::any_of(caption.begin(), caption.end(), [](wchar_t c) {
+        return c < 32 || c == 127 || c == '<' || c == '>';
+      }) || std::any_of(decoded.begin(), decoded.end(), [](wchar_t c) {
+        return helpSpace(c) || c < 32 || c == 127 || c == '\\' || c == '<' || c == '>' ||
+               c == '"' || c == '\'';
+      }))
+    throw Error("format");
+  auto first = std::find_if_not(caption.begin(), caption.end(), helpSpace);
+  auto last = std::find_if_not(caption.rbegin(), caption.rend(), helpSpace).base();
+  if (first >= last) throw Error("format");
+  caption = std::wstring(first, last);
+  auto scheme = url.substr(0, 8);
+  std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+  if (scheme != "https://" || url.size() == 8 || url[8] == '/' || url[8] == '?' || url[8] == '#')
+    throw Error("format");
+  auto authority = url.substr(8, url.find_first_of("/?#", 8) - 8);
+  if (authority.find('@') != std::string::npos) throw Error("format");
+  auto digit = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+  };
+  for (size_t i = 0; i < url.size(); ++i) if (url[i] == '%') {
+    if (i + 2 >= url.size() || digit(url[i + 1]) < 0 || digit(url[i + 2]) < 0) throw Error("format");
+    auto byte = digit(url[i + 1]) * 16 + digit(url[i + 2]);
+    if (byte < 32 || byte == 127) throw Error("format");
+    i += 2;
+  }
+  // URI parsers on Windows accept malformed bracket hosts and service-name ports;
+  // the shared WHATWG validator does not. Validate the authority explicitly too.
+  std::string host = authority, port;
+  if (authority.front() == '[') {
+    auto end = authority.find(']');
+    if (end == std::string::npos) throw Error("format");
+    auto addressText = authority.substr(1, end - 1);
+    // InetPton accepts leading zeros in dotted IPv4 tails; WHATWG forbids them.
+    if (addressText.find('.') != std::string::npos) {
+      auto tail = addressText.substr(addressText.rfind(':') + 1);
+      unsigned parts = 0;
+      for (size_t at = 0;;) {
+        auto dot = tail.find('.', at);
+        auto part = tail.substr(at, dot == std::string::npos ? dot : dot - at);
+        if (++parts > 4 || part.empty() || part.size() > 3 ||
+            (part.size() > 1 && part.front() == '0') ||
+            part.find_first_not_of("0123456789") != std::string::npos || std::stoul(part) > 255)
+          throw Error("format");
+        if (dot == std::string::npos) break;
+        at = dot + 1;
+      }
+      if (parts != 4) throw Error("format");
+    }
+    IN6_ADDR address{};
+    if (InetPtonW(AF_INET6, wide(addressText).c_str(), &address) != 1)
+      throw Error("format");
+    if (end + 1 < authority.size()) {
+      if (authority[end + 1] != ':') throw Error("format");
+      port = authority.substr(end + 2);
+    }
+  } else {
+    auto colon = host.find(':');
+    if (colon != std::string::npos) {
+      port = host.substr(colon + 1);
+      host.resize(colon);
+    }
+    std::string unescaped;
+    for (size_t i = 0; i < host.size(); ++i) {
+      if (host[i] == '%') {
+        unescaped += char(digit(host[i + 1]) * 16 + digit(host[i + 2]));
+        i += 2;
+      } else unescaped += host[i];
+    }
+    if (unescaped.empty() || unescaped.find_first_of(" #%/:<>?@[\\]^|") != std::string::npos)
+      throw Error("format");
+    wide(unescaped);  // Reject invalid percent-encoded UTF-8 in the hostname.
+    helpIPv4(helpDomain(unescaped));
+  }
+  unsigned portNumber = 0;
+  for (auto c : port) {
+    if (c < '0' || c > '9') throw Error("format");
+    portNumber = portNumber * 10 + unsigned(c - '0');
+    if (portNumber > 65535) throw Error("format");
+  }
+  // Parsing only: no URL is fetched or opened while reading a declaration.
+  IUri* uri = nullptr;
+  if (FAILED(CreateUri(decoded.c_str(), Uri_CREATE_NO_DECODE_EXTRA_INFO, 0, &uri)) || !uri)
+    throw Error("format");
+  BOOL hasHost = FALSE;
+  const auto status = uri->HasProperty(Uri_PROPERTY_HOST, &hasHost);
+  BSTR hostname = nullptr;
+  const auto hostStatus = uri->GetHost(&hostname);
+  const bool valid = SUCCEEDED(status) && hasHost && SUCCEEDED(hostStatus) && hostname && *hostname;
+  SysFreeString(hostname);
+  uri->Release();
+  if (!valid) throw Error("format");
+  return {{"text", utf8(caption)}, {"url", url}};
+}
 static uint64_t number(const Json& j, uint64_t max, bool zero = false) {
   if (!j.is_number_unsigned() && !j.is_number_integer()) throw Error("format");
   if (j.get<double>() < (zero ? 0 : 1) || j.get<double>() > double(max)) throw Error("limit");
@@ -138,7 +331,7 @@ bool safePath(const std::string& s, bool dot) {
   return false;
 }
 Json declaration(const Json& j) {
-  keys(j, {"version", "id", "store", "texts", "accept", "check", "install", "limits", "resources"},
+  keys(j, {"version", "id", "store", "texts", "accept", "check", "install", "limits", "resources", "helpLink"},
        {"version", "id", "store", "texts", "accept", "check", "install", "limits"});
   if (j.dump().size() > 65536 || j.at("version") != 1 || !id(j.at("id"))) throw Error("format");
   auto& s = j.at("store");
@@ -233,7 +426,9 @@ Json declaration(const Json& j) {
           digest.get<std::string>().find_first_not_of("0123456789abcdef") != std::string::npos)
         throw Error("format");
   }
-  return j;
+  auto result = j;
+  if (j.contains("helpLink")) result["helpLink"] = helpLink(j.at("helpLink"));
+  return result;
 }
 // Directory handles deny deletion/replacement while descendant paths are opened. All
 // ancestors are held, including the volume-root chain; never follow a checked-then-swapped path.
