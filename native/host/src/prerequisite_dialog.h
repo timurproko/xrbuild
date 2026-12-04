@@ -26,6 +26,9 @@ class Dialog {
   Json testResult() const;
   HWND testPicker() const;
   void testPickerFolders(std::filesystem::path downloads, std::filesystem::path documents);
+  int testBlockedPopups() const;
+  void testHelpOpener(std::function<bool(const std::wstring&)>);
+  void testSendHelp(const Json& value, const std::string& context = "current", const Dialog* foreign = nullptr);
 #endif
  private:
   struct State;

@@ -21,6 +21,8 @@ class App : public CefApp, public CefRenderProcessHandler, public CefBrowserProc
   void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> line) override {
     line->AppendSwitch("disable-gpu");
     line->AppendSwitch("no-proxy-server");
+    // Exercise the host's denial rather than Chromium's earlier gesture policy.
+    line->AppendSwitch("disable-popup-blocking");
   }
   IMPLEMENT_REFCOUNTING(App);
 };
@@ -53,6 +55,7 @@ int wmain(int argc, wchar_t** argv) {
   int exit = 0;
   Dialog dialog;
   bool cancel = false, hidden = false, installed = false;
+  std::vector<std::wstring> openedHelp;
   std::shared_ptr<Store> store;
   std::shared_ptr<Lifecycle> lifecycle;
   try {
@@ -102,6 +105,9 @@ int wmain(int argc, wchar_t** argv) {
                   lifecycle->hide();
                 }),
             "open trusted dialog");
+    // Test opener is compiled out of the production host; no automated native
+    // test ever launches an external browser or supplies production URL authority.
+    dialog.testHelpOpener([&](const std::wstring& url) { openedHelp.push_back(url); return true; });
     // Substitute known-folder resolution only, never the picker or selection.
     // This observes real OS defaults without creating/changing personal folders.
     const bool documentsFallback = config.value("action", "") == "documents";
@@ -136,7 +142,47 @@ int wmain(int argc, wchar_t** argv) {
     std::string action = config.value("action", "install");
     require(dialog.testResult().at("text").get<std::string>().find("XR Build") == std::string::npos,
             "neutral visible text");
-    if (action == "navigated") {
+    if (action.rfind("help", 0) == 0) {
+      const auto original = config.at("prerequisite").contains("helpLink")
+                                ? config.at("prerequisite").at("helpLink").at("url").get<std::string>() : "";
+      config["prerequisite"]["helpLink"] = {{"text", "Changed"}, {"url", "https://other.invalid/"}};
+      dialog.testSendHelp("https://other.invalid/");
+      dialog.testSendHelp({{"url", "https://other.invalid/"}});
+      dialog.testSendHelp(nullptr, "stale");
+      dialog.testSendHelp(nullptr, "browser-process");
+      dialog.testSendHelp(nullptr, "no-frame");
+      require(openedHelp.empty(), "forged target, nonce, process or frame cannot open help");
+      Dialog foreign;
+      require(foreign.open(nullptr, root / L"runtime", config.at("prerequisite"), "light",
+                           [](Bytes, auto, auto) {}, [] {}, [] {}), "foreign native dialog");
+      foreign.testHelpOpener([&](const std::wstring&) { throw std::runtime_error("foreign opener"); return false; });
+      wait([&] {
+        foreign.testExecute("if(document.querySelector('dialog[open]'))__localPrerequisiteSend(JSON.stringify({id:1,action:'test',value:{ready:true}}))");
+        return foreign.testResult().is_object() && foreign.testResult().value("ready", false);
+      });
+      dialog.testSendHelp(nullptr, "current", &foreign);
+      require(openedHelp.empty(), "different real browser/frame cannot borrow dialog authority");
+      foreign.close();
+      dialog.testExecute(
+          "__testOpenHelp().then(value=>__localPrerequisiteSend(JSON.stringify({id:90,action:'test',value:{helpReply:true,opened:value.opened,url:location.href}})))");
+      wait([&] { return dialog.testResult().value("helpReply", false); });
+      require(dialog.testResult().at("url") == "https://prerequisite.local/index.html", "help never navigates the host window");
+      if (original.empty()) {
+        require(openedHelp.empty() && dialog.testResult().at("opened") == false, "absent help opens nothing");
+      } else {
+        require(openedHelp == std::vector<std::wstring>{wide(original)} && dialog.testResult().at("opened") == true,
+                "bridge opens only immutable native declaration through injected opener");
+      }
+      dialog.testExecute("window.open('https://other.invalid/', '_blank')");
+      wait([&] { return dialog.testBlockedPopups() == 1; });
+      require(!dialog.closed(), "popup remains blocked without replacing the dialog");
+      if (action == "help-stale") {
+        dialog.testNavigate();
+        wait([&] { return dialog.closed(); });
+        dialog.testSendHelp(nullptr);
+        require(openedHelp.size() == 1, "retired dialog cannot open help");
+      }
+    } else if (action == "navigated") {
       dialog.testNavigate();
       wait([&] { return dialog.closed(); });
       require(hidden && !installed, "navigation revokes transport");

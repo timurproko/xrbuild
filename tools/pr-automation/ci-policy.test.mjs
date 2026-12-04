@@ -80,6 +80,8 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
     'node tools/fetch-deps/fetch-deps.mjs',
     'pnpm host --workspace=.artifacts/native-ci --core-only --tests',
     'pnpm host --workspace=.artifacts/native-ci --plugins-only',
+    'node native/prerequisite-tests/help-link-parity.mjs',
+    'node native/prerequisite-tests/dialog-help.fixture.mjs',
   ]) assert.ok(native.includes(step), `nightly job keeps ${step}`);
 });
 
