@@ -30,9 +30,9 @@ The maintainer integration decision accepts these scenarios:
     "Native help opens only the immutable declared HTTPS URL with injected-opener coverage and no renderer-controlled URL authority.",
     "Native source export remains fail-closed; neutral-host production and complete destination-bound export provenance are explicitly deferred."
   ],
-  "archiveDigest": "ffa6709353915ae21c37fc9f05eb5f3541def92546d206435b891ddf60657eb9",
-  "specDigest": "a3fe64d36c8fcf48ced106c4b712ed17d1d11f8025ea5c75517f4af56651cc7f",
-  "tasksDigest": "7570e29170e7f5e9c5df236c34c3bee188572d21cfd229ee4ca1425c013ed0ec",
+  "archiveDigest": "0e75d13fa7952586c65a2c6d3f5a13a2a7f9878e0f9f1bb4f586648543ec6b22",
+  "specDigest": "7f229a9692d23aaf73f2405f89d6b4cb990f726f24445f8678de94047f66fade",
+  "tasksDigest": "db1b8e8b0e648ea1d4d7a5216f45d3d3f8b51f168a176bcbeca5904f024f3e3d",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
