@@ -1,4 +1,5 @@
 import {rebuildHostInPlace, rebuildProgressDialog} from '/rebuild-dialog.js';
+import {desktopSetupBeforeRebuild} from '/desktop-setup.js';
 import {enhanceHelpText} from '/design-system.js';
 const selected = new URLSearchParams(location.search).get('state') ?? 'ready';
 const view = selected.startsWith('progress-') ? 'progress' : 'checklist';
@@ -75,13 +76,14 @@ function showProgress(){
 }
 async function open(){
   if(view==='progress'){showProgress();document.documentElement.dataset.fixtureReady='true';return;}
-  const opening=rebuildHostInPlace(location.origin);
+  // Preview the checklist itself, not maintenance's additional pending-progress modal behind it.
+  const opening=desktopSetupBeforeRebuild(location.origin,{progress});
   for(let i=0;i<100&&!document.querySelector('[data-desktop-setup]')?.open;i++)await new Promise(resolve=>setTimeout(resolve,20));
   if(status().canBuild&&document.querySelector('[data-desktop-refresh]')){
     document.querySelector('[data-desktop-refresh]').click();
     for(let i=0;i<100&&document.querySelector('[data-desktop-refresh]')?.disabled;i++)await new Promise(resolve=>setTimeout(resolve,20));
   }
   document.documentElement.dataset.fixtureReady='true';
-  void opening.catch(error=>{const note=document.querySelector('#case-error');note.textContent=error.message;note.hidden=false;});
+  void opening.then(ready=>{if(ready)return rebuildHostInPlace(location.origin);}).catch(error=>{const note=document.querySelector('#case-error');note.textContent=error.message;note.hidden=false;});
 }
 void open();

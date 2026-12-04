@@ -21,7 +21,7 @@ test('shared prerequisite fixtures include real browser checks even for draft he
   assert.match(build, /Shared prerequisite foundation fixtures/);
   assert.match(build, /XRB_TEST_BROWSER/);
   assert.match(build, /runner\.temp.*prerequisite-foundation/);
-  for (const file of ['user-prerequisite.test.ts', 'setup-adapters.test.ts', 'prerequisite-view-browser.test.ts', 'prerequisite-delivery.test.ts', 'prerequisite-foundation.test.ts', 'hand-mesh-setup-browser.test.ts']) assert.ok(build.includes(file), file);
+  for (const file of ['browser-launch.test.ts', 'user-prerequisite.test.ts', 'setup-adapters.test.ts', 'setup-help.test.ts', 'setup-file-row-browser.test.ts', 'design-gallery-browser.test.ts', 'prerequisite-view-browser.test.ts', 'prerequisite-delivery.test.ts', 'prerequisite-foundation.test.ts', 'hand-mesh-setup-browser.test.ts']) assert.ok(build.includes(file), file);
 });
 
 test('only code and readiness events start PR CI; Delivery retains description edits', () => {

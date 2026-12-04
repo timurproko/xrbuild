@@ -34,6 +34,8 @@ import { log } from './env.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, rebuildHost, clearProviderCache } from './host-build.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
+import { openSetupHelp } from './setup-help.ts';
+import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, MeshSetupUnavailable, receiveMeshSetupInput } from './hand-mesh-setup.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
@@ -293,6 +295,8 @@ export class Panel {
   private meshSetupAbort: AbortController | null = null;
   /** Chosen setup files by id: a private copy each, removed once its install ends. */
   private meshSetupInputs = new Map<string, { owner: string; file: string }>();
+  openSetupHelp: (url: string) => Promise<void> = openSetupHelp;
+  designSetupHelp?: () => Promise<SetupHelpLink>;
   private preparingNativeRun = false;
   private preparingPreview = false;
   private changingPlugins = false;
@@ -2588,6 +2592,17 @@ export class Panel {
         try { sendJson(res, 200, await meshSetupPlan(this.repo, this.workspace, body.owner)); }
         catch (e) { if (e instanceof MeshSetupUnavailable) throw new HttpError(404, e.message); throw e; }
         return true;
+      }
+      case 'POST hands/postprocessing/setup-help': {
+        const body = await readJson<{ owner?: unknown }>(req);
+        if (!body || Array.isArray(body) || Object.keys(body).some(key => key !== 'owner')
+          || typeof body.owner !== 'string' || !body.owner || body.owner.length > 256) throw new HttpError(400, 'Choose a post-processing plugin');
+        const declared = body.owner === 'design:prerequisite-setup' && this.designSetupHelp ? await this.designSetupHelp()
+          : (await meshSetupPlan(this.repo, this.workspace, body.owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; })).input?.helpLink;
+        const link = setupHelpLink(declared);
+        if (!link) throw new HttpError(404, 'This setup has no help link');
+        await this.openSetupHelp(link.url);
+        sendJson(res, 200, { opened: true }); return true;
       }
       case 'POST hands/postprocessing/setup-input': {
         const owner = String(req.headers['x-xrb-setup-owner'] ?? ''), name = String(req.headers['x-xrb-setup-name'] ?? '');

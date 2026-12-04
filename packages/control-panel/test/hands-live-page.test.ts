@@ -45,6 +45,11 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await wait(`!document.querySelector('#hands-start-stop').disabled`).catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await evaluate(`({errors:window.scriptErrors, button:document.querySelector('#hands-start-stop').outerHTML, state:document.querySelector('#hands-live-state').outerHTML, title:document.querySelector('#hands-start-stop').title, message:document.querySelector('#hands-message').textContent, error:document.querySelector('#hands-view-error').textContent, provider:document.querySelector('#hands-provider').value})`))); });
       await evaluate(`(async()=>{window.livePage=(await import('/hands.js')).handsPage;window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden camera')};})()`);
       assert.equal(app.panel.handSessions.busy, false);
+      // Object is deliberately off in a fresh viewer. Enable it through the normal View control
+      // before asserting SDK target holds; hidden targets must not accept interaction.
+      assert.equal(await evaluate('livePage.view.testState.visible'), false, 'Object starts hidden');
+      await evaluate(`(()=>{const options=document.querySelector('#hands-view-options');options.value=JSON.stringify(['object']);options.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      assert.equal(await evaluate('livePage.view.testState.visible'), true, 'explicit View Object selection enables targets');
       assert.equal(await evaluate(`document.querySelector('#hands-save, #hands-reload, #hands-recordings-panel, #hands-session-status') === null`), true);
       assert.equal(await evaluate(`document.querySelector('[data-action="apply"]') === null`), true);
       assert.equal(await evaluate(`document.querySelector('#hands-start-stop').getBoundingClientRect().top < document.querySelector('#hands-provider').getBoundingClientRect().top`), true);
@@ -97,7 +102,8 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       state = await readHandsState(REPO, workspace); await saveHandsState(REPO, workspace, { owner: 'core', id: 'webxr' }, state.revision);
       await wait(`livePage.snapshot.selected?.id==='webxr'`);
       assert.equal(await evaluate('livePage.session.recordingSource().source.id'), 'fixture', 'an externally saved app-only source also leaves active acquisition unchanged');
-      assert.match(await evaluate(`document.querySelector('#hands-live-state').textContent`), /Fixture input/);
+      assert.equal(app.panel.handSessions.status().source?.label, 'Fixture input', 'active acquisition retains its original source label');
+      assert.equal(await evaluate(`document.querySelector('#hands-live-state').textContent`), 'Running', 'the status pill reports the phase, not the saved provider');
       await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-start-stop').textContent==='Start'`);
       assert.equal(await evaluate('livePage.view.currentHands.length'), 0); assert.equal(await evaluate('livePage.view.testState.drag.held'), false); assert.equal(await evaluate('livePage.view.testState.pinch.held'), false);

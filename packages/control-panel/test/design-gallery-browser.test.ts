@@ -6,6 +6,7 @@ import http from 'node:http';
 import {createServer} from '../src/server.ts';
 import {withBrowser, sleep} from './browser-fixture.ts';
 import {navigationItems} from '../ui/navigation.js';
+import {prerequisiteSetupFixture} from '../ui/design-system/prerequisite-setup-fixture.js';
 
 async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerMode=false) {
   const repo=path.resolve(import.meta.dirname,'../../..'),artifacts=process.env.XRB_TEST_ROOT??path.join(repo,'.artifacts');
@@ -206,7 +207,7 @@ test('field titles stay aligned with controls during validation and checkbox/col
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
 });
 
-test('Design system offers dependency cases with a clean dimmed background and simulated-only actions', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('Design system offers dependency cases on the normal page background with simulated-only actions', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   const navigation=await fetch(`${f.url}api/navigation`).then(response=>response.json());
   const expectedMenu=navigationItems(f.url,navigation.tools,'design-system').map(item=>item.label??'separator');
@@ -240,7 +241,7 @@ test('Design system offers dependency cases with a clean dimmed background and s
     assert.equal(await evaluate(`!!document.querySelector('#case[data-xrb-select]')`),true);
     assert.equal(await evaluate(`!!document.querySelector('#view,#theme,#width,#reload')`),false);
     await evaluate(`document.querySelector('#case').closest('.dropdown').querySelector('button').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Install dependencies']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Prerequisite setup','Install dependencies']);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     const select=async(state:string)=>{
       await evaluate(`document.querySelector('[data-state="${state}"]').click()`);
@@ -272,7 +273,7 @@ test('Design system offers dependency cases with a clean dimmed background and s
       await until(evaluate,`document.querySelector('#preview').contentDocument.documentElement.dataset.theme==='${theme}'`);
       for(const width of [1280,900]){
         await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
-        assert.equal(await evaluate(`(()=>{const frame=document.querySelector('#preview'),doc=frame.contentDocument,dialog=doc.querySelector('[data-desktop-setup]');return document.documentElement.scrollWidth<=innerWidth+1&&dialog.scrollWidth<=dialog.clientWidth+1&&getComputedStyle(dialog,'::backdrop').backgroundColor!=='rgba(0, 0, 0, 0)';})()`),true,`${theme}/${width}`);
+        assert.equal(await evaluate(`(()=>{const frame=document.querySelector('#preview'),doc=frame.contentDocument,dialog=doc.querySelector('[data-desktop-setup]');return document.documentElement.scrollWidth<=innerWidth+1&&dialog.scrollWidth<=dialog.clientWidth+1&&getComputedStyle(dialog,'::backdrop').backgroundColor==='rgba(0, 0, 0, 0)';})()`),true,`${theme}/${width}`);
         if(width===1280){await sleep(200);const image=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(f.artifacts,`design-system-${theme}.png`),Buffer.from(image.data,'base64'));}
       }
     }
@@ -299,4 +300,125 @@ test('Design system offers dependency cases with a clean dimmed background and s
   });
   assert.equal(f.panel.panel.jobs.list().length,0);
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
+});
+
+test('Prerequisite setup registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  const data={label:'Local model file (archive.zip)',status:'Choose your local archive.',details:'Local details.\n\nNo data is uploaded.',fileName:'archive.zip',helpLink:{text:'Download here',url:'https://example.org/models'}};
+  const fragment='#'+new URLSearchParams({fixture:JSON.stringify(data)});
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1200,height:900,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?case=prerequisite-setup&state=first-start${fragment}`,frameReady);
+    assert.equal(await evaluate(`document.querySelector('#case').value`),'prerequisite-setup');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(e=>e.dataset.state)`),['first-start','file-chosen','installing','done','failed']);
+    for(const theme of ['light','dark']){
+      await evaluate(`window.xrbTheme.set('${theme}')`);
+      await until(evaluate,`document.querySelector('#preview').contentDocument.documentElement.dataset.theme==='${theme}'`);
+      for(const state of ['first-start','file-chosen','installing','done','failed']){
+        await evaluate(`document.querySelector('#states [data-state="${state}"]').click()`);
+        await until(evaluate,`document.querySelector('#preview').contentWindow.location.search.includes('state=${state}')&&${frameReady}`);
+        const result=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument;return {label:d.querySelector('[data-setup-file-label]').textContent,fileHidden:d.querySelector('[data-setup-file]').hidden,installHidden:d.querySelector('[data-setup-install]').hidden,installDisabled:d.querySelector('[data-setup-install]').disabled,statusState:d.querySelector('.xrb-progress-status-icon').dataset.state,cancelHidden:d.querySelector('[data-setup-cancel]').hidden,name:d.querySelector('[data-setup-file-name]').textContent,theme:d.documentElement.dataset.theme,status:d.querySelector('[data-setup-message]').textContent}})()`);
+        assert.equal(result.label,data.label);assert.equal(result.theme,theme);
+        assert.equal(await evaluate(`location.hash`),fragment);
+        assert.equal(result.fileHidden,state==='done');
+        if(state==='installing'){assert.equal(result.cancelHidden,true);assert.equal(result.installHidden,false);assert.equal(result.installDisabled,true);}
+        if(state==='failed'){assert.equal(result.statusState,'failed');assert.equal(result.installDisabled,false);}
+        if(state==='file-chosen')assert.match(result.name,/^archive\.zip · 175\.4 MB$/);
+        if(state==='first-start')assert.equal(result.status,data.status);
+      }
+    }
+    await evaluate(`document.querySelector('#states [data-state="first-start"]').click()`);await until(evaluate,frameReady);
+    await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.documentElement.dataset.simulatedHelp`),'true');
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]').hasAttribute('href')`),false);
+    await evaluate(`(async()=>{try{await document.querySelector('#preview').contentWindow.fetch('/api/host/rebuild',{method:'POST'})}catch{}})()`);
+    assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'case actions and attempted fetch never reach the server');
+    await navigate(`${f.url}design?case=prerequisite-setup&state=done`,frameReady);
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-file]').hidden`),true,'built-in defaults render Done too');
+  });
+  assert.equal(f.panel.panel.jobs.list().length,0);
+  await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
+});
+
+test('dialog preview hosts fill available height without clipping, dimming or duplicate modals; product backdrops remain intact', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate,send})=>{
+    for(const [width,height]of [[1280,800],[1850,2000]])for(const theme of ['light','dark']){
+      await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+      let reference: unknown;
+      for(const [group,states]of [['install-dependencies',['ready','restart','progress-installing']],['prerequisite-setup',['first-start','file-chosen','installing','done','failed']]] as const)for(const state of states){
+        await navigate(`${f.url}design?case=${group}&state=${state}&geometryTheme=${theme}&geometryWidth=${width}`,frameReady);
+        await evaluate(`window.xrbTheme.set('${theme}')`);
+        await until(evaluate,`document.querySelector('#preview').contentDocument.documentElement.dataset.theme==='${theme}'`);
+        const geometry=await evaluate(`(()=>{
+          const frame=document.querySelector('#preview'),doc=frame.contentDocument,win=frame.contentWindow,fr=frame.getBoundingClientRect();
+          const dialogs=[...doc.querySelectorAll('dialog')].filter(e=>e.checkVisibility()),dialog=dialogs[0],r=dialog.getBoundingClientRect();
+          const footer=document.querySelector('.xrb-status-bar').getBoundingClientRect(),padding=parseFloat(getComputedStyle(document.querySelector('.design-layout')).paddingBottom);
+          const rows=[...dialog.querySelectorAll('[data-setup-choose],[data-setup-install],[data-setup-cancel],.xrb-copy-block,[data-setup-file-label]')].filter(e=>e.checkVisibility());
+          return {frame:{x:fr.x,y:fr.y,w:fr.width,h:fr.height},oneDialog:dialogs.length===1,full:r.top>=0&&r.left>=0&&r.bottom<=win.innerHeight&&r.right<=win.innerWidth,
+            centred:Math.abs(r.x+r.width/2-win.innerWidth/2)<1&&Math.abs(r.y+r.height/2-win.innerHeight/2)<1,
+            noClip:rows.every(e=>{const b=e.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom&&b.left>=r.left&&b.right<=r.right}),
+            noScroll:dialog.scrollHeight<=dialog.clientHeight&&dialog.scrollWidth<=dialog.clientWidth&&doc.documentElement.scrollHeight<=win.innerHeight,
+            fillsToFooter:Math.abs(footer.top-fr.bottom-padding)<1,background:getComputedStyle(doc.body).backgroundColor===getComputedStyle(document.body).backgroundColor,
+            backdrop:win.getComputedStyle(dialog,'::backdrop').backgroundColor};})()`);
+        for(const key of ['oneDialog','full','centred','noClip','noScroll','fillsToFooter','background'])assert.equal(geometry[key],true,`${group}/${state}/${theme}/${width} ${key}: ${JSON.stringify(geometry)}`);
+        assert.equal(geometry.backdrop,'rgba(0, 0, 0, 0)');
+        if(reference)assert.deepEqual(geometry.frame,reference,'both groups use the same full-height host');else reference=geometry.frame;
+      }
+    }
+    // The host override is not a product-dialog restyle, even on the gallery's serving document.
+    await evaluate(`(async()=>{const {openSetupView}=await import('/mesh-setup-view.js');void openSetupView({adapter:{plan:async()=>({message:'Product view',output:'Details'}),error:()=>({})}})})()`);
+    assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('body > dialog'),'::backdrop').backgroundColor`),'rgba(0, 0, 0, 0)','ordinary product modal retains its scrim');
+    await evaluate(`document.querySelector('body > dialog [data-setup-x]').click()`);
+  });
+  assert.equal(f.panel.panel.jobs.list().length,0);
+});
+
+test('approved Design caption, gaps, log font and external help match their existing references', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true),opened:string[]=[];
+  f.panel.panel.openSetupHelp=async url=>{opened.push(url);};
+  await withBrowser(async({navigate,evaluate,send})=>{
+    const logStyle=`(()=>{const d=document.querySelector('#preview').contentDocument,s=d.defaultView.getComputedStyle(d.querySelector('pre.log'));return Object.fromEntries(['font-family','font-size','font-weight','line-height','letter-spacing','color','white-space'].map(k=>[k,s.getPropertyValue(k)]));})()`;
+    for(const [width,height]of [[1280,800],[1850,2000]])for(const theme of ['light','dark']){
+      await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+      await navigate(`${f.url}design?case=install-dependencies&state=blocked&proof=${width}-${theme}`,frameReady);
+      await evaluate(`window.xrbTheme.set('${theme}');document.querySelector('#preview').contentDocument.fonts.ready`);
+      const reference=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,e=d.querySelector('[data-desktop-error]'),card=d.querySelector('[data-desktop-group="toolchain"]'),buttons=d.querySelector('.xrb-dialog-actions'),s=w.getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`);
+      await navigate(`${f.url}design?case=install-dependencies&state=progress-installing&proof=${width}-${theme}`,frameReady);
+      await evaluate(`document.querySelector('#preview').contentDocument.fonts.ready`);
+      const log=await evaluate(logStyle);
+      const standardFaces=await evaluate(`[...document.querySelector('#preview').contentDocument.fonts].map(f=>[f.family,f.weight]).sort()`);
+      for(const state of ['first-start','file-chosen','installing','done','failed']){
+        await navigate(`${f.url}design?case=prerequisite-setup&state=${state}&proof=${width}-${theme}`,frameReady);
+        await evaluate(`document.querySelector('#preview').contentDocument.fonts.ready`);
+        const actual=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,line=d.querySelector('.hands-mesh-setup-label-line'),row=d.querySelector('.hands-mesh-setup-file-row'),block=d.querySelector('.xrb-copy-block');return{above:line.getBoundingClientRect().top-block.getBoundingClientRect().bottom,below:row.getBoundingClientRect().top-line.getBoundingClientRect().bottom,fonts:[...line.children].map(e=>{const s=w.getComputedStyle(e);return[s.fontSize,s.fontWeight,s.lineHeight]}),tops:[...line.children].map(e=>e.getBoundingClientRect().top),label:d.querySelector('[data-setup-file-label]').textContent,file:d.querySelector('[data-setup-file-name]').textContent,details:d.querySelector('pre.log').textContent,state:d.querySelector('.xrb-progress-status-icon').dataset.state,cancel:d.querySelector('[data-setup-cancel]').hidden,installDisabled:d.querySelector('[data-setup-install]').disabled}})()`);
+        if(state!=='done'){
+          assert.equal(actual.above,reference.above);assert.equal(actual.below,reference.below);
+          actual.fonts.forEach((font:unknown)=>assert.deepEqual(font,reference.font));
+          actual.tops.forEach((top:number)=>assert.equal(top,actual.tops[0],'label, separator and link share a baseline/line box'));
+        }
+        assert.deepEqual(await evaluate(logStyle),log,'the shared log properties are identical');
+        assert.deepEqual(await evaluate(`[...document.querySelector('#preview').contentDocument.fonts].map(f=>[f.family,f.weight]).sort()`),standardFaces,'the same real font faces are enrolled, not a different fallback');
+        assert.equal(actual.label,prerequisiteSetupFixture.label);
+        if(['first-start','file-chosen','installing','done'].includes(state))assert.equal(actual.details,prerequisiteSetupFixture.details);
+        if(state==='file-chosen')assert.equal(actual.file,`${prerequisiteSetupFixture.fileName} · 175.4 MB`);
+        if(state==='installing'){assert.equal(actual.state,'running');assert.equal(actual.cancel,true);assert.equal(actual.installDisabled,true);}
+        if(state==='failed'){assert.equal(actual.state,'failed');assert.equal(actual.installDisabled,false);}
+      }
+    }
+    await navigate(`${f.url}design?case=prerequisite-setup&state=first-start`,frameReady);
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]').title`),prerequisiteSetupFixture.helpLink.url);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]')).cursor`),'pointer');
+    const before=await evaluate('location.href');
+    await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]').click()`);
+    await until(evaluate,`document.querySelector('#preview').contentDocument.documentElement.dataset.externalHelpOpened==='true'`);
+    assert.deepEqual(opened,[prerequisiteSetupFixture.helpLink.url],'real panel help route uses the injected opener with only the declared default target');
+    assert.equal(await evaluate('location.href'),before);
+    const headers={'content-type':'application/json',origin:f.url.slice(0,-1)};
+    assert.equal((await fetch(`${f.url}api/hands/postprocessing/setup-help`,{method:'POST',headers,body:JSON.stringify({owner:'design:prerequisite-setup',url:'https://example.org/forged'})})).status,400);
+    assert.deepEqual(opened,[prerequisiteSetupFixture.helpLink.url]);
+  });
+  const ordinary=await fixture(t,false);
+  ordinary.panel.panel.openSetupHelp=async()=>{throw new Error('ordinary launch must not open development help');};
+  assert.equal((await fetch(`${ordinary.url}api/hands/postprocessing/setup-help`,{method:'POST',headers:{'content-type':'application/json',origin:ordinary.url.slice(0,-1)},body:JSON.stringify({owner:'design:prerequisite-setup'})})).status,404);
 });

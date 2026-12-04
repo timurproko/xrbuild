@@ -23,10 +23,12 @@ async function post(route, body) {
   if (!response.ok) throw new Error(data.error ?? `Request failed (${response.status})`);
   return data;
 }
+/** Owner-bound help operation, also used by the explicitly enabled development gallery. */
+export const openPanelSetupHelp = owner => post('/api/hands/postprocessing/setup-help', { owner });
 export function panelSetupAdapter({ owner, label }) {
   let plan, cancelling = false;
   return {
-    cancelling: `Cancelling ${label}…`, installing: `Installing ${label}…`,
+    cancelling: `Cancelling ${label}…`, installing: `Installing ${label}…`, canCancel: true,
     async plan() {
       plan = await post('/api/hands/postprocessing/setup-plan', { owner });
       const what = plan.label ? `${label} ${plan.label}` : label;
@@ -37,6 +39,10 @@ export function panelSetupAdapter({ owner, label }) {
       if (plan.refresh) { message = `${label} is installed. Install checks it again for this plugin version; nothing is downloaded.`; output = `Destination: ${plan.destination}`; }
       else if (plan.installed) message = `${label} is already installed.`;
       return { message, output, input: plan.input, installText: !plan.refresh && plan.installed ? 'Reinstall' : 'Install' };
+    },
+    async openHelp() {
+      if (!plan?.input?.helpLink) throw new Error('This setup has no help link');
+      await openPanelSetupHelp(owner);
     },
     async cancel() {
       cancelling = true;
@@ -60,8 +66,8 @@ export function panelSetupAdapter({ owner, label }) {
         if (!cancelling) update({ message: step ? `Installing ${label}: ${step}…` : `Installing ${label}…`, progress: percent ? { percent: Number(percent) } : step ? { text: elapsed } : null });
       }
       const done = job.state === 'done';
-      return cancelling && !done ? { done: false, retry: true, message: 'Install cancelled. Install again to continue where it stopped.' }
-        : { done, message: done ? `${label} is ready.` : job.error || 'Install failed; review the output and try again.' };
+      return cancelling && !done ? { done: false, retry: true, cancelled: true, message: 'Install cancelled. Install again to continue where it stopped.' }
+        : { done, retry: !done, cancelled: job.cancelled === true || job.state === 'cancelled', message: done ? `${label} is ready.` : job.error || 'Install failed; review the output and try again.' };
     },
     error(error, phase) {
       if (phase === 'plan') return { message: 'Could not read the setup plan.', output: error.message };

@@ -2,6 +2,8 @@ import {pageLoading} from '/page-loading.js';
 import {setPageIdentity} from '/design-system.js';
 import {initializeComponentDocument, mountComponentCatalog} from './components.js';
 import {mountToolNavigation, panelOrigin} from '/navigation.js';
+import {openPanelSetupHelp} from '/hands-mesh-setup.js';
+import {DESIGN_SETUP_HELP} from './preview-help.js';
 const cases = {
   main: {
     title: 'Main', preview: '/design-system/components.html', defaultState: 'all',
@@ -9,6 +11,12 @@ const cases = {
       ['all', 'All components'], ['typography', 'Typography'], ['actions', 'Buttons and actions'],
       ['fields', 'Fields and controls'], ['navigation', 'Navigation'], ['status', 'Statuses and feedback'],
       ['dialogs', 'Dialogs and progress'], ['layout', 'Layout and content'], ['media', 'Media and output'],
+    ]]],
+  },
+  'prerequisite-setup': {
+    title: 'Prerequisite setup', preview: '/design-system/prerequisite-setup.html', defaultState: 'first-start',
+    groups: [['Setup', [
+      ['first-start', 'First start'], ['file-chosen', 'File chosen'], ['installing', 'Installing'], ['done', 'Done'], ['failed', 'Failed'],
     ]]],
   },
   'install-dependencies': {
@@ -27,6 +35,15 @@ const cases = {
 };
 const query = new URLSearchParams(location.search), picker = document.querySelector('#case');
 const origin = panelOrigin(query.get('xrbuildPanel')) ?? location.origin;
+window.addEventListener('message', async event => {
+  const frame = document.querySelector('#preview'), port = event.ports[0];
+  if (event.origin !== location.origin || event.source !== frame.contentWindow || !port
+    || document.body.dataset.case !== 'prerequisite-setup' || event.data?.type !== DESIGN_SETUP_HELP
+    || Object.keys(event.data).length !== 1) return;
+  try { await openPanelSetupHelp('design:prerequisite-setup'); port.postMessage({ opened: true }); }
+  catch { port.postMessage({ opened: false }); }
+  finally { port.close(); }
+});
 const designLink = {id: 'design-system', label: 'Design', url: new URL('/design', origin).href};
 let disposeNavigation;
 // A standalone preview returns to the real panel for maintenance; never issue cross-origin mutations.
@@ -92,7 +109,8 @@ async function render() {
   }
   const values = new URLSearchParams({case: picker.value, state: selected});
   if (origin !== location.origin) values.set('xrbuildPanel', origin);
-  history.replaceState(null, '', `${location.pathname}?${values}`);
+  const localFixture = picker.value === 'prerequisite-setup' ? location.hash : '';
+  history.replaceState(null, '', `${location.pathname}?${values}${localFixture}`);
   const main = picker.value === 'main';
   document.querySelector('#design-main').hidden = !main;
   frame.parentElement.hidden = main;
@@ -103,7 +121,9 @@ async function render() {
   } else {
     catalog?.hide();
     frame.title = `${entry.title} preview`;
-    await new Promise(resolve=>{frame.addEventListener('load',resolve,{once:true});frame.src = `${entry.preview}?${values}`;});
+    const previewUrl = `${entry.preview}?${values}${localFixture}`;
+    if (frame.getAttribute('src') === previewUrl && frame.contentDocument?.documentElement.dataset.fixtureReady === 'true') return;
+    await new Promise(resolve=>{frame.addEventListener('load',resolve,{once:true});frame.src = previewUrl;});
   }
   });
 }

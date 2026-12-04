@@ -12,6 +12,7 @@ test('panel refresh, reinstall, consent and recovery retain authoring behavior',
     return Response.json(route.endsWith('setup-plan') ? plan : { state: 'done' });
   });
   const adapter = panelSetupAdapter({ owner: 'workspace:surface', label: 'Surface' });
+  assert.equal(adapter.canCancel, true, 'panel downloads remain cancellable');
   assert.equal((await adapter.plan()).installText, 'Install');
   assert.equal((await adapter.install(null, () => {})).done, true);
   assert.deepEqual(requests[1], ['/api/hands/postprocessing/setup', { owner: 'workspace:surface', consent: 'consent-one' }]);
@@ -27,8 +28,11 @@ test('packaged adapter accepts only bounded normalized host results and never ex
   let selected: any = { token: 'input-one', name: 'surface.zip', size: 3 }, result: any = { state: 'available' };
   const bridge = { choose: async () => selected, install: async () => result, cancel: async () => {}, hide() {} };
   const adapter = packagedSetupAdapter(surfacePrerequisite(), bridge);
+  assert.equal(adapter.canCancel, false, 'first-run exposes no cancellation control');
   assert.equal((await adapter.choose()).name, 'surface.zip');
   assert.equal((await adapter.install(selected, () => {})).done, true);
+  result = { state: 'failed' }; assert.deepEqual(await adapter.install(selected, () => {}), { done: false, retry: true, cancelled: false, message: 'Install failed. Choose a file and try again.', output: 'Install failed. Choose a file and try again.' });
+  result = { state: 'cancelled' }; assert.equal((await adapter.install(selected, () => {})).cancelled, true);
   result = { state: 'candidate' }; await assert.rejects(adapter.install(selected, () => {}));
   selected = { ...selected, path: 'C:/archive.zip' }; await assert.rejects(adapter.choose());
   selected = { token: 'input-one', name: '../archive.zip', size: 3 }; await assert.rejects(adapter.choose());

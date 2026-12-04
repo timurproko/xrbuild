@@ -14,11 +14,15 @@ import { prerequisitePackageFixture, stagePrerequisiteFixture } from './prerequi
 
 test('closure contains inventoried converter/resources, not provisioned user data or author inputs, for both Embed values', async t => {
   const f = await prerequisitePackageFixture(t), manifests: string[] = [];
+  const helpLink = { text: 'Download here', url: 'https://example.org/models' };
+  f.declaration.packagePolicy!.prerequisite!.helpLink = helpLink; await f.receipt();
   for (const embed of [true, false]) {
     const { staged } = await stagePrerequisiteFixture(f, path.join(f.root, `staged-${embed}`), embed);
     const manifest = await fs.readFile(path.join(staged.runtimeDir, 'hand-mesh/mesh.json'), 'utf8'); manifests.push(manifest);
     assert.equal(JSON.parse(manifest).prerequisite.check.program, 'engine/tool.exe');
     assert.equal(JSON.parse(manifest).prerequisite.store.child, 'SurfaceData');
+    assert.deepEqual(JSON.parse(manifest).prerequisite.helpLink, helpLink, 'only declared help metadata survives the checked closure');
+    assert.equal('helpLink' in (staged.config?.handMesh?.prerequisite ?? {}), false, 'host config remains a manifest/view reference, not a second help declaration');
     assert.equal(Object.keys(staged.stagedTree!.files).filter(p => p.startsWith(SETUP_RESOURCE_PREFIX)).length, 5);
     assert.equal(Object.isFrozen(staged.config?.handMesh?.prerequisite), true);
     const all = await Promise.all(Object.keys(staged.stagedTree!.files).map(p => fs.readFile(path.join(staged.stagedTree!.root, p), 'utf8')));
