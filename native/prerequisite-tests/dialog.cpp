@@ -163,9 +163,25 @@ int wmain(int argc, wchar_t** argv) {
       dialog.testSendHelp(nullptr, "current", &foreign);
       require(openedHelp.empty(), "different real browser/frame cannot borrow dialog authority");
       foreign.close();
-      dialog.testExecute(
-          "__testOpenHelp().then(value=>__localPrerequisiteSend(JSON.stringify({id:90,action:'test',value:{helpReply:true,opened:value.opened,url:location.href}})))");
+      if (action == "help-ui") {
+        // Integration probe: the real shared link must reach the native bridge,
+        // not just the test-only direct bridge function used by the owner probes.
+        dialog.testExecute(
+            "(()=>{const link=document.querySelector('[data-setup-help]');"
+            "const state=()=>JSON.stringify({url:location.href,file:document.querySelector('[data-setup-file-name]').textContent,disabled:document.querySelector('[data-setup-install]').disabled,status:document.querySelector('.xrb-progress-status-icon').dataset.state});"
+            "const before=state(),reply=__prerequisiteReply;"
+            "globalThis.__prerequisiteReply=message=>{reply(message);if(message.value?.opened===true)__localPrerequisiteSend(JSON.stringify({id:90,action:'test',value:{helpReply:true,opened:true,url:location.href,sameState:state()===before,caption:link.textContent,href:link.getAttribute('href')}}))};"
+            "link.click()})()");
+      } else {
+        dialog.testExecute(
+            "__testOpenHelp().then(value=>__localPrerequisiteSend(JSON.stringify({id:90,action:'test',value:{helpReply:true,opened:value.opened,url:location.href}})))");
+      }
       wait([&] { return dialog.testResult().value("helpReply", false); });
+      if (action == "help-ui")
+        require(dialog.testResult().at("sameState") == true &&
+                    dialog.testResult().at("caption") == "Download here" &&
+                    dialog.testResult().at("href").is_null(),
+                "shared link opens through bridge without navigation authority or state changes");
       require(dialog.testResult().at("url") == "https://prerequisite.local/index.html", "help never navigates the host window");
       if (original.empty()) {
         require(openedHelp.empty() && dialog.testResult().at("opened") == false, "absent help opens nothing");

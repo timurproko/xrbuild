@@ -28,10 +28,10 @@ test('native trusted shared dialog, local picker, Done, Cancel, hide and declare
     const files = [{ file: 'engine/tool.exe', sha256: createHash('sha256').update(worker).digest('hex') }];
     // The first case must pass both real native declaration reparses (Store and Dialog),
     // then select/install through the actual shared packaged view, not a stub template.
-    for (const action of ['install-help', 'help', 'help-absent', 'help-stale', 'install', 'documents', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'replace-cancelled', 'oversized', 'invalid', 'progress-flood']) {
+    for (const action of ['install-help', 'help-ui', 'help', 'help-absent', 'help-stale', 'install', 'documents', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'replace-cancelled', 'oversized', 'invalid', 'progress-flood']) {
       const config = path.join(root, 'config.json');
       await fs.writeFile(path.join(root, 'input.zip'), action === 'invalid' ? 'invalid' : 'neutral');
-      const declared = ['install-help', 'help', 'help-stale'].includes(action)
+      const declared = ['install-help', 'help-ui', 'help', 'help-stale'].includes(action)
         ? { ...prerequisite, helpLink: { text: 'Download here', url: 'https://example.org/models?version=1#archive' } }
         : prerequisite;
       await fs.writeFile(config, JSON.stringify({ root, files, prerequisite: action === 'oversized' ? { ...declared, limits: { ...declared.limits, archiveBytes: 1 } } : action === 'progress-flood' ? { ...declared, install: { ...declared.install, args: ['--convert-flood', ...declared.install.args.slice(1)] } } : declared, action, theme: action === 'cancelled' ? 'dark' : 'light' }));
@@ -41,6 +41,7 @@ test('native trusted shared dialog, local picker, Done, Cancel, hide and declare
         child.stdout.on('data', b => { output += b; }); child.stderr.on('data', b => { output += b; });
         child.once('error', reject); child.once('exit', code => resolve({ code, output }));
       });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!, `shared-native-${action}.log`), result.output);
       assert.equal(result.code, 0, `${action}: ${result.output}`);
       assert.match(result.output, /passed/);
     }
