@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include "packaged_mesh.h"
+#include "mesh_control.h"
 #include "prerequisite_lifecycle.h"
 #include <atomic>
 #include <condition_variable>
@@ -196,7 +197,10 @@ struct PackagedMesh::Impl {
     return verificationAllowanceMs;
 #endif
   }
-  bool verificationCurrent() const { return running && verifying && now() - started <= verificationLimit(); }
+  bool bridgeMode = false;
+  std::function<bool()> admitted;
+  bool current() const { return !admitted || admitted(); }
+  bool verificationCurrent() const { return running && verifying && current() && now() - started <= verificationLimit(); }
   HANDLE job = nullptr, child = nullptr, input = nullptr, output = nullptr, verificationThread = nullptr;
   SOCKET listener = INVALID_SOCKET;
   std::atomic<SOCKET> client{INVALID_SOCKET};
@@ -265,7 +269,7 @@ struct PackagedMesh::Impl {
         if (h[0] != magic || h[1] > 16384 || h[1] < 2 || uint64_t(h[1]) + h[2] + 12 > maxPacket) throw std::runtime_error("Invalid mesh output");
         std::vector<char> bytes(12 + h[1] + h[2]); memcpy(bytes.data(), h, 12);
         if (!readAll(output, bytes.data() + 12, h[1] + h[2])) break;
-        const json j = json::parse(bytes.begin() + 12, bytes.begin() + 12 + h[1]);
+        const json j = parseMeshControl(std::string(bytes.begin() + 12, bytes.begin() + 12 + h[1]));
         if (!running) return;
         std::lock_guard lock(mutex);
         if (phase == "Failed" || !running) return;
@@ -326,19 +330,27 @@ struct PackagedMesh::Impl {
     auto body = bytes.substr(end + 4); if (body.size() > size) return;
     while (body.size() < size) { const int n = recv(s, buffer, int(std::min<size_t>(sizeof(buffer), size - body.size())), 0); if (n <= 0) return; body.append(buffer, n); }
     if ((!connect && !frames) || headers["authorization"] != "Bearer " + token) { reply(s, 403, "", origin); return; }
-    const json request = json::parse(body);
+    const auto response = exchange(connect, parseMeshControl(body));
+    const auto extra = connect ? std::string("Content-Type: application/json\r\n")
+      : "x-app-mesh-state: " + response.state + "\r\nx-app-mesh-status: " + response.statusText
+        + "\r\nx-xrb-mesh-state: " + response.state + "\r\nx-xrb-mesh-status: " + response.statusText + "\r\nContent-Type: application/octet-stream\r\n";
+    reply(s, response.status, std::string(response.body.begin(), response.body.end()), origin, extra);
+  }
+  Response exchange(bool connect, const json& request) {
     std::unique_lock lock(mutex);
+    if (!running || !current()) return {403};
+    if (!request.is_object() || request.dump().size() > 16384) return {400};
     if (connect) {
-      if (!request.contains("epoch") || !request["epoch"].is_string()) { reply(s, 409, "", origin); return; }
+      if (!request.contains("epoch") || !request["epoch"].is_string() || bridgeMode && connected) return {409};
       const auto nextEpoch = request["epoch"].get<std::string>();
-      if (nextEpoch.empty() || nextEpoch.size() > 80 || nextEpoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos) { reply(s, 400, "", origin); return; }
+      if (nextEpoch.empty() || nextEpoch.size() > 80 || nextEpoch.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != std::string::npos) return {400};
       // Invalid negotiations must not retire the current page. Retired pages cannot
       // regain ownership by reconnecting, even with the otherwise valid run credential.
-      if (modern() && request.value("protocolVersion", 0) != 2 || retiredEpochs.count(nextEpoch) || nextEpoch != epoch && retiredEpochs.size() >= 64) { reply(s, 409, "", origin); return; }
+      if (modern() && request.value("protocolVersion", 0) != 2 || retiredEpochs.count(nextEpoch) || nextEpoch != epoch && retiredEpochs.size() >= 64) return {409};
       bool reportVerification = false;
       if (request.contains("stateCapabilities")) {
         const auto& caps = request["stateCapabilities"];
-        if (!caps.is_array() || caps.size() > 1 || !caps.empty() && caps[0] != "verification-phase-v1") { reply(s, 400, "", origin); return; }
+        if (!caps.is_array() || caps.size() > 1 || !caps.empty() && caps[0] != "verification-phase-v1") return {400};
         reportVerification = !caps.empty();
       }
       if (connected && epoch != nextEpoch) retiredEpochs.insert(epoch);
@@ -347,12 +359,12 @@ struct PackagedMesh::Impl {
       result.clear(); deliveredAt = 0;
       if (modern()) {
         const json hello{{"protocolVersion", 2}, {"capabilities", manifest["capabilities"]}, {"runId", runId}, {"settingsGeneration", 1}, {"stateCapabilities", verificationState ? json::array({"verification-phase-v1"}) : json::array()}, {"state", state()}};
-        reply(s, 200, hello.dump(), origin, "Content-Type: application/json\r\n");
-      } else reply(s, 204, "", origin);
-      return;
+        const auto text = hello.dump(); return {200, "", "", std::vector<char>(text.begin(), text.end())};
+      }
+      return {204};
     }
     if (!validFrame(request) || !connected || request.value("epoch", "") != epoch || !request.contains("hands") || !request["hands"].is_array() || request["hands"].size() > 2 || request.value("sequence", -1LL) <= sequence
-      || modern() && (request.value("version", 0) != 2 || request.value("runId", "") != runId || request.value("settingsGeneration", 0) != 1)) { reply(s, 400, "", origin); return; }
+      || modern() && (request.value("version", 0) != 2 || request.value("runId", "") != runId || request.value("settingsGeneration", 0) != 1)) return {400};
     sequence = request["sequence"].get<int64_t>(); lastRequest = now();
     const auto allowanceMs = request.contains("maxAgeMs") ? request["maxAgeMs"].get<uint64_t>() : legacySourceAgeMs;
     const auto drawingSourceAt = deliveredAt, drawingAllowanceMs = std::min(allowanceMs, deliveredMaxAgeMs);
@@ -366,15 +378,13 @@ struct PackagedMesh::Impl {
       if (!sent) { lock.unlock(); fail("Mesh processor unavailable"); lock.lock(); }
       cv.wait_for(lock, std::chrono::milliseconds(allowanceMs), [&] { return !running || !executing; });
     }
-    const auto outputBytes = std::move(result); result.clear();
+    auto outputBytes = std::move(result); result.clear();
+    if (!current()) return {403};
     if (!outputBytes.empty()) { deliveredAt = dispatched; deliveredMaxAgeMs = executingMaxAgeMs; }
     const bool drawing = drawingRequested && now() - drawingSourceAt <= drawingAllowanceMs;
     const auto stateJson = state(drawing).dump();
     const auto status = ready ? std::string("Skeleton fallback: mesh not current") : reason.empty() ? visiblePhase() : "Skeleton fallback: " + reason;
-    // Current standalone runtimes use neutral headers; retain legacy aliases for older packaged clients.
-    const auto extra = "x-app-mesh-state: " + stateJson + "\r\nx-app-mesh-status: " + status
-      + "\r\nx-xrb-mesh-state: " + stateJson + "\r\nx-xrb-mesh-status: " + status + "\r\nContent-Type: application/octet-stream\r\n";
-    lock.unlock(); reply(s, outputBytes.empty() ? 204 : 200, std::string(outputBytes.begin(), outputBytes.end()), origin, extra);
+    return {outputBytes.empty() ? 204 : 200, stateJson, status, std::move(outputBytes)};
   }
   void serverLoop(SOCKET socket) noexcept {
     try {
@@ -401,8 +411,8 @@ struct PackagedMesh::Impl {
           if (prerequisite && ready && !prerequisite->eligible()) {
             expired = true; failLocked("Prerequisite snapshot unavailable");
           } else {
-            const auto cause = timeoutCause(time); expired = cause != nullptr;
-            if (expired) failLocked("", cause);
+            const auto cause = timeoutCause(time); expired = cause != nullptr || !current();
+            if (expired) failLocked("Mesh page retired", cause);
           }
         }
         if (expired) {
@@ -424,8 +434,19 @@ nlohmann::json PackagedMesh::measurements() const {
 }
 PackagedMesh::~PackagedMesh() { stop(); }
 std::string PackagedMesh::status() const { std::lock_guard lock(p->mutex); return p->reason.empty() ? p->phase : "Skeleton fallback: " + p->reason; }
-json PackagedMesh::start(const std::wstring& root, const json& selection, PrerequisiteFactory prerequisiteFactory) {
+json PackagedMesh::start(const std::wstring& root, const json& selection, PrerequisiteFactory factory) { return startImpl(root, selection, false, {}, std::move(factory)); }
+bool PackagedMesh::startBridge(const std::wstring& root, const json& selection, std::function<bool()> admitted, PrerequisiteFactory factory) {
+  if (!admitted) return false;
+  return !startImpl(root, selection, true, std::move(admitted), std::move(factory)).is_null();
+}
+PackagedMesh::Response PackagedMesh::exchange(const std::string& route, const json& request) {
+  if (!p->bridgeMode || (route != "/connect" && route != "/frame")) return {403};
+  try { return p->exchange(route == "/connect", request); } catch (...) { return {400}; }
+}
+json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bool bridge, std::function<bool()> admitted, PrerequisiteFactory prerequisiteFactory) {
   try {
+    p->bridgeMode = bridge; p->admitted = std::move(admitted);
+    if (!p->current()) return nullptr;
     if (p->running || p->job || !p->runId.empty() || selection.value("version", 0) != 1 || selection.value("manifest", "") != "hand-mesh/mesh.json") throw std::runtime_error("Invalid packaged mesh selection");
     const auto meshRoot = contained(root, "hand-mesh"), manifestPath = contained(root, "hand-mesh/mesh.json");
     if (std::filesystem::file_size(manifestPath) > 8 * 1024 * 1024) throw std::runtime_error("Mesh manifest too large");
@@ -439,10 +460,13 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
     p->token = randomId(); p->runId = randomId();
     p->job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{}; limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (!p->job || !SetInformationJobObject(p->job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) throw std::runtime_error("Mesh containment unavailable");
+    sockaddr_in address{};
+    if (!bridge) {
     WSADATA wsa; if (WSAStartup(MAKEWORD(2, 2), &wsa)) throw std::runtime_error("Mesh socket unavailable"); p->sockets = true;
-    p->listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); sockaddr_in address{}; address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    p->listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(p->listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) || listen(p->listener, 4)) throw std::runtime_error("Mesh socket unavailable");
     int addressSize = sizeof(address); getsockname(p->listener, reinterpret_cast<sockaddr*>(&address), &addressSize);
+    }
     p->running = true; p->verifying = true; p->phase = "Verifying"; p->started = p->now(); p->consumerSince = p->started;
     // Hashing large immutable runtimes and all processor preparation stay off the host/input thread.
     p->prepare = std::thread([this, root, meshRoot]() noexcept { try {
@@ -482,7 +506,7 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
       phaseLock.unlock();
       const auto evidence = p->prerequisite->awaitSnapshot(p->running);
       phaseLock.lock();
-      if (!p->running || p->phase != "AwaitingPrerequisite" || evidence.is_null() || !p->prerequisite->eligible()) return;
+      if (!p->running || !p->current() || p->phase != "AwaitingPrerequisite" || evidence.is_null() || !p->prerequisite->eligible()) return;
       p->prerequisiteEvidence = evidence; p->consumerSince = p->now();
     }
     p->phase = "Preparing"; p->preparingAt = p->now();
@@ -507,7 +531,7 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
     if (!ok || !IsProcessInJob(launch.process.hProcess, p->job, &inJob) || !inJob) throw std::runtime_error("Mesh supervisor could not start contained");
     p->launchStage("created");
     phaseLock.lock();
-    if (!p->running || p->phase != "Preparing" || generation != p->launchGeneration) { phaseLock.unlock(); return; }
+    if (!p->running || !p->current() || p->phase != "Preparing" || generation != p->launchGeneration) { phaseLock.unlock(); return; }
     if (const auto cause = p->timeoutCause(p->now())) { p->failLocked("", cause); phaseLock.unlock(); p->fail(""); return; }
     // Publication/resume linearizes against retirement. Only nonblocking work here.
     if (ResumeThread(launch.process.hThread) == DWORD(-1)) { phaseLock.unlock(); throw std::runtime_error("Mesh supervisor resume unavailable"); }
@@ -529,8 +553,9 @@ json PackagedMesh::start(const std::wstring& root, const json& selection, Prereq
     // Keep an independent handle until the watchdog joins; std::thread::join closes
     // its own handle and must not race the watchdog's cancellation request.
     if (!DuplicateHandle(GetCurrentProcess(), p->prepare.native_handle(), GetCurrentProcess(), &p->verificationThread, 0, FALSE, DUPLICATE_SAME_ACCESS)) throw std::runtime_error("Mesh verification cancellation unavailable");
-    p->server = std::thread([this, listener = p->listener]() noexcept { p->serverLoop(listener); });
+    if (!bridge) p->server = std::thread([this, listener = p->listener]() noexcept { p->serverLoop(listener); });
     p->watch = std::thread([this]() noexcept { p->watchLoop(); });
+    if (bridge) return {{"version", 1}, {"transport", "page"}};
     return {{"version", 1}, {"url", "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port))}, {"token", p->token}};
   } catch (...) { stop(); std::lock_guard lock(p->mutex); p->phase = "Failed"; p->reason = "Packaged mesh runtime missing, unsafe or changed"; return nullptr; }
 }

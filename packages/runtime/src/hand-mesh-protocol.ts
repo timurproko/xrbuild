@@ -59,6 +59,8 @@ export function validMeshState(v: unknown, verification = false): v is MeshState
     && (v.owner === null || typeof v.owner === 'string' && v.owner.length <= 160) && (v.id === null || typeof v.id === 'string' && v.id.length <= 128);
 }
 export interface MeshRuntime { version: 1; url: string; token: string }
+export type MeshTransport = MeshRuntime | { version: 2; transport: 'page';
+  request: NonNullable<import('./host.ts').HostInfo['meshRequest']>; active: () => boolean };
 const enc = new TextEncoder(), dec = new TextDecoder('utf-8', { fatal: true });
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const integer = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;

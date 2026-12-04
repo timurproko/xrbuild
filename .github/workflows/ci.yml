@@ -228,6 +228,11 @@ jobs:
           XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb_session_test.dll
       # Same user-cache path as installed-product consumers; no source-local host build or private workspace.
       - run: pnpm host --workspace=.artifacts/native-ci --core-only --tests
+      - name: Published app mesh admission and real CEF transport
+        run: node --test --test-concurrency=1 packages/control-panel/test/published-mesh-cef.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/published-app-mesh
       # CEF-free containment/store/crash/concurrency tests use only runner-owned state.
       - run: cmake -S native/prerequisite-tests -B .artifacts/prerequisite-native -A x64
       - run: cmake --build .artifacts/prerequisite-native --config Release

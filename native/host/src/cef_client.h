@@ -21,6 +21,8 @@
 #include "presenter.h"
 #include "shell_policy.h"
 #include "include/cef_process_message.h"
+#include "include/cef_request_handler.h"
+#include "mesh_page_bridge.h"
 #include "prerequisite_dialog.h"
 
 // Renderer side: puts a read-only window.__XRB_HOST__ in every main frame before
@@ -34,15 +36,26 @@ class HostRenderer : public CefRenderProcessHandler {
   }
   void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override { prerequisite::dialogBrowserDestroyed(browser); }
   void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override;
+  void OnContextReleased(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override {
+    if (frame->IsMain() && mesh_ && mesh_->owns(context)) { mesh_->release(); mesh_ = nullptr; }
+  }
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
+    return source == PID_BROWSER && frame->IsMain() && mesh_ && mesh_->ownsFrame(frame) && mesh_->message(message);
+  }
   IMPLEMENT_REFCOUNTING(HostRenderer);
 
  private:
+  CefRefPtr<meshpage::RendererBridge> mesh_;
   CefRefPtr<CefDictionaryValue> info_;
 };
 
 class HostApp : public CefApp, public CefBrowserProcessHandler {
  public:
   explicit HostApp(bool gpu) : gpu_(gpu), renderer_(new HostRenderer) {}
+  bool publishedContent = false;
+  void OnBeforeChildProcessLaunch(CefRefPtr<CefCommandLine> command) override {
+    if (publishedContent) command->AppendSwitch("app-published-content");
+  }
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return renderer_; }
   void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> cl) override {
@@ -62,10 +75,11 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
     // The app origin (https://app.local) counts as "public" to Chromium, so its WebSocket to
     // the host channel on 127.0.0.1 would need a Local Network Access permission that an
     // embedded browser can never grant: the connection is opened and dropped silently.
-    cl->AppendSwitchWithValue("disable-features",
-                              "LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,"
-                              "PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,"
-                              "BlockInsecurePrivateNetworkRequests");
+    if (!publishedContent && !cl->HasSwitch("app-published-content"))
+      cl->AppendSwitchWithValue("disable-features",
+                                "LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,"
+                                "PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,"
+                                "BlockInsecurePrivateNetworkRequests");
     cl->AppendSwitch("disable-pinch");
     // A station agent may run elevated, so the app inherits an admin token. Chromium then tries
     // to "de-elevate" by relaunching itself through Explorer - which the kiosk station has
@@ -92,7 +106,7 @@ class HostImageDownload : public CefDownloadImageCallback {
 };
 
 class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpanHandler, public CefLoadHandler,
-                   public CefDisplayHandler {
+                   public CefDisplayHandler, public CefRequestHandler {
  public:
   std::function<void(HANDLE)> onSharedTexture;
   std::function<void(const void*, int, int)> onSoftwareFrame;
@@ -103,12 +117,23 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   std::function<void()> onShellClose;
   std::function<void(const std::string&)> onCursorStyle;
   bool fullscreen = false;
+  std::shared_ptr<meshpage::BrowserBridge> meshPage;
 
-  void OnLoadStart(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, TransitionType) override {
-    if (frame && frame->IsMain()) { shell_.reset(); if (onCursorStyle) onCursorStyle("ring-dot"); }
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest>, bool, bool) override {
+    if (frame && frame->IsMain() && meshPage) meshPage->retire(); return false;
+  }
+  void OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString& url) override {
+    if (frame && frame->IsMain() && meshPage) meshPage->address(url.ToString());
+  }
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus, int, const CefString&) override {
+    if (meshPage) meshPage->retire();
+  }
+  void OnLoadStart(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, TransitionType) override {
+    if (frame && frame->IsMain()) { shell_.reset(); if (meshPage) meshPage->loaded(browser, frame); if (onCursorStyle) onCursorStyle("ring-dot"); }
   }
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                                CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
+    if (meshPage && meshPage->message(browser, frame, source, message)) return true;
     const std::string name = message->GetName().ToString();
     if (name != "xrb-shell-register" && name != "xrb-shell-close" && name != "xrb-shell-cursor") return false;
     if (source != PID_RENDERER || !browser_ || browser->GetIdentifier() != browser_->GetIdentifier()
@@ -134,6 +159,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
 
   void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override { rect = CefRect(0, 0, w_, h_); }
   bool GetScreenInfo(CefRefPtr<CefBrowser>, CefScreenInfo& info) override {
@@ -153,11 +179,18 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (type == PET_VIEW && onSoftwareFrame) onSoftwareFrame(buffer, width, height);
   }
 
+  bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString&, const CefString&,
+                     CefLifeSpanHandler::WindowOpenDisposition, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
+                     CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
+    return meshPage != nullptr;  // A published package admits only its owning browser.
+  }
   void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
     browser_ = b;
+    if (meshPage) meshPage->bind(b);
     b->GetHost()->SetFocus(true);  // off-screen browsers only get key events while focused
   }
   void OnBeforeClose(CefRefPtr<CefBrowser>) override {
+    if (meshPage) meshPage->retire();
     browser_ = nullptr;
     closed_ = true;
   }

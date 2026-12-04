@@ -40,7 +40,7 @@ async function fixture(t: TestContext) {
   await write(`user/plugins/surface/cpu1/${MESH_RUNTIME_RECEIPT}`, await meshRuntimeReceipt({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, path.join(root, 'user/plugins/surface/cpu1')));
   const selection = { input: 'tracker', inputs: ['tracker'], display: 'desktop', platform: '', handProfile: handProfile({ sizeFactor: 1.1 }) };
   const lines: string[] = [];
-  const options = { mesh: { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
+  const options = { publication: { publisher: 'web', id: 'surface' }, mesh: { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
     app: path.join(root, 'app'), runtimeDir: path.join(root, 'host'), pluginDirs: { tracker: path.join(root, 'bin/tracker') }, pluginPayloads: { tracker: { owner: 'workspace:tracker', sourceRoot: path.join(root, 'provider'), dependencyRoot: path.join(root, 'deps') } }, plugins: ['tracker'], selection,
     handPolicy: 'native' as const, handSelection: { presetId: 'p-example', revision: 'a'.repeat(64) }, config: { ...selection, plugins: { tracker: { profile: 'current' } } }, projectName: 'CPU hand', identity: { version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log: (line: string) => lines.push(line) };
   const source = path.join(root, 'owner/app');
