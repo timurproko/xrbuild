@@ -21,15 +21,18 @@
 #include "presenter.h"
 #include "shell_policy.h"
 #include "include/cef_process_message.h"
+#include "prerequisite_dialog.h"
 
 // Renderer side: puts a read-only window.__XRB_HOST__ in every main frame before
 // any page script runs. Built from the dictionary the browser process passes as
 // CreateBrowser's extra_info (keys documented in host_info.h).
 class HostRenderer : public CefRenderProcessHandler {
  public:
-  void OnBrowserCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefDictionaryValue> extra) override {
+  void OnBrowserCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> extra) override {
+    if (prerequisite::dialogBrowserCreated(browser, extra)) return;
     if (extra) info_ = extra->Copy(false);
   }
+  void OnBrowserDestroyed(CefRefPtr<CefBrowser> browser) override { prerequisite::dialogBrowserDestroyed(browser); }
   void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefV8Context> context) override;
   IMPLEMENT_REFCOUNTING(HostRenderer);
 

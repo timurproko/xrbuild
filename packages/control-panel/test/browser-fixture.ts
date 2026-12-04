@@ -2,26 +2,37 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { browserArguments, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Opt-in real-browser checks use isolated profiles and only worktree-local scratch. */
+/** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
 export async function withBrowser(run: (browser: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any>; navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void> }) => Promise<void>) {
   const artifacts = process.env.XRB_TEST_ROOT ?? path.resolve(import.meta.dirname, '../../../.artifacts');
   await mkdir(artifacts, { recursive: true });
   const profile = await mkdtemp(path.join(artifacts, 'shell-browser-'));
-  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
-  let socket: WebSocket | undefined, launchError: Error | undefined;
+  const processHandle = spawn(process.env.XRB_TEST_BROWSER!, browserArguments(profile), { stdio: ['ignore', 'ignore', 'pipe'] });
+  let socket: WebSocket | undefined, launchError: Error | undefined, stderr = Buffer.alloc(0);
   processHandle.on('error', error => launchError = error);
+  processHandle.stderr?.on('data', chunk => { stderr = Buffer.from(Buffer.concat([stderr, Buffer.from(chunk)]).subarray(-BROWSER_STDERR_BYTES)); });
+  const exited = new Promise<void>(resolve => processHandle.once('close', () => resolve()));
   try {
-    let port = '';
-    for (let i = 0; i < 100; i++) {
-      if (launchError) throw launchError;
-      try { port = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; break; } catch { await sleep(100); }
-    }
-    assert.ok(port, 'browser starts');
-    const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json() as { webSocketDebuggerUrl: string };
+    const port = await waitForBrowserPort({
+      readPort: () => readFile(path.join(profile, 'DevToolsActivePort'), 'utf8'),
+      state: () => ({ error: launchError, exitCode: processHandle.exitCode, signalCode: processHandle.signalCode }),
+      stderr: () => stderr.toString('utf8'),
+    });
+    const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(5000) });
+    assert.ok(response.ok, `Browser debugging endpoint: HTTP ${response.status}`);
+    const target = await response.json() as { webSocketDebuggerUrl: string };
     socket = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise(resolve => socket!.addEventListener('open', resolve, { once: true }));
+    await new Promise<void>((resolve, reject) => {
+      const clear = () => { clearTimeout(timer); socket!.removeEventListener('open', opened); socket!.removeEventListener('error', failed); socket!.removeEventListener('close', closed); };
+      const opened = () => { clear(); resolve(); };
+      const failed = () => { clear(); reject(new Error('Browser debugging connection failed')); };
+      const closed = () => { clear(); reject(new Error('Browser closed before the debugging connection opened')); };
+      const timer = setTimeout(() => { clear(); reject(new Error('Browser debugging connection did not open within 10000 ms')); }, 10000);
+      socket!.addEventListener('open', opened, { once: true }); socket!.addEventListener('error', failed, { once: true }); socket!.addEventListener('close', closed, { once: true });
+    });
     let id = 0, closing = false;
     const pending = new Map<number, { resolve: (value: any) => void; reject: (error: unknown) => void }>();
     socket.addEventListener('message', event => {
@@ -54,11 +65,15 @@ export async function withBrowser(run: (browser: { send(method: string, params?:
       assert.fail(`Page not ready: ${url}`);
     };
     await send('Page.enable');
+    await send('Page.bringToFront');
     await run({ send, evaluate, navigate });
     closing = true;
     await send('Browser.close');
   } finally {
     socket?.close(); processHandle.kill();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try { await Promise.race([exited, new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]); }
+    finally { if (timer) clearTimeout(timer); }
     await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }
