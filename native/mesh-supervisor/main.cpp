@@ -42,6 +42,18 @@ std::wstring quote(const std::wstring& value) {
   }
   out.append(slashes * 2, L'\\'); return out + L"\"";
 }
+#ifdef MESH_LAUNCH_TESTING
+// Only the separate regression executable accepts barrier authority.
+void launchBarrier(const wchar_t* stage) {
+  wchar_t prefix[160]; const auto n = GetEnvironmentVariableW(L"XRB_MESH_TEST_BARRIER", prefix, 160);
+  if (!n || n >= 160) return;
+  const auto name = std::wstring(prefix) + L"-" + stage;
+  HANDLE entered = OpenEventW(EVENT_MODIFY_STATE, FALSE, (name + L"-entered").c_str());
+  HANDLE release = OpenEventW(SYNCHRONIZE, FALSE, (name + L"-release").c_str());
+  if (entered && release) { SetEvent(entered); if (WaitForSingleObject(release, 15000) != WAIT_OBJECT_0) ExitProcess(5); }
+  if (entered) CloseHandle(entered); if (release) CloseHandle(release);
+}
+#endif
 bool emptyJob(HANDLE job) {
   JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
   return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr) && !info.ActiveProcesses;
@@ -113,12 +125,18 @@ int wmain(int argc, wchar_t** argv) {
   ok = ok && initialized && UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr)
     && UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof(job), nullptr, nullptr);
   PROCESS_INFORMATION child{};
+#ifdef MESH_LAUNCH_TESTING
+  launchBarrier(L"worker-create");
+#endif
   if (ok) ok = CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, TRUE,
     CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, cwd.c_str(), &startup.StartupInfo, &child) != 0;
   for (HANDLE h : handles) if (h && h != INVALID_HANDLE_VALUE) CloseHandle(h);
   if (initialized) DeleteProcThreadAttributeList(startup.lpAttributeList);
   BOOL inJob = FALSE;
   if (ok) ok = IsProcessInJob(child.hProcess, job, &inJob) && inJob && WaitForSingleObject(parent, 0) == WAIT_TIMEOUT;
+#ifdef MESH_LAUNCH_TESTING
+  launchBarrier(L"worker-resume");
+#endif
   const auto birth = ok ? birthOf(child.hProcess) : 0;
   if (ok) { receipt("spawned", child.dwProcessId, birth); ok = birth && ResumeThread(child.hThread) != DWORD(-1); }
   if (!ok) {

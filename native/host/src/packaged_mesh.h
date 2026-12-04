@@ -15,6 +15,9 @@ class PackagedMesh {
   struct TestHooks {
     std::function<uint64_t()> now;
     std::function<void(const std::atomic<bool>&)> beforeVerify;
+    // Called outside the state lock. Tests may stall reserved/created/bootstrap work.
+    std::function<void(const char*)> launchStage;
+    std::function<void()> progress;
     uint64_t verificationLimitMs = 300000;
   };
   explicit PackagedMesh(TestHooks hooks);
