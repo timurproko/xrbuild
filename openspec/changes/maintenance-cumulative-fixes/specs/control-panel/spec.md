@@ -24,6 +24,13 @@ A platform chosen on an app SHALL stay selected from the click until its save co
 - **WHEN** the platform save fails
 - **THEN** the selector shows the platform the server still holds, also after a later reload
 
+### Requirement: Status bar top line
+The status bar SHALL show a one-pixel top line in the card outline colour across its full width, in every theme, and the page's bottom fade SHALL end above that line rather than cover it.
+
+#### Scenario: Page content behind the bar
+- **WHEN** a page with the bottom fade shows the status bar
+- **THEN** the bar's top line is visible between the fade and the bar
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

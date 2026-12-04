@@ -55,3 +55,9 @@ so the selector returned to the old platform until the save landed.
 `loadProjects` now applies the pending choice to the incoming project the same way the click's preview does
 (`retainPlatformPreview`), using the newest queued choice when the user clicked again. The overlay exists only while
 `state.savingPlatform` names the project, so a failed or refused save still returns to what the server holds.
+
+## Status bar top line
+
+The bar already declares a one-pixel top border in the card outline colour, but it never showed: the page's bottom
+fade is a pseudo-element anchored at `bottom: 100%` of the bar's padding box, which is the border's inner edge, so
+the fade's opaque end covered the border. The fade now ends one pixel higher. No colour or height changes.

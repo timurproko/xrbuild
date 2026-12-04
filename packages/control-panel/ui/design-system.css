@@ -141,7 +141,7 @@ button.xrb-run-button svg { width: 24px; height: 24px; }
 .xrb-workspace-sidebar > .xrb-workspace-sidebar-content { animation-name: none, xrb-fade-bottom; }
 /* The page: content fades under the sticky header and above the status bar, within the page's own top and bottom padding. */
 :is(.xrb-app-bar, .top)::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--xrb-workspace-block-start); background: linear-gradient(to bottom, var(--bg), transparent); pointer-events: none; }
-.xrb-status-bar::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--xrb-workspace-block-end); background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
+.xrb-status-bar::before { content: ""; position: absolute; left: 0; right: 0; bottom: calc(100% + 1px); height: var(--xrb-workspace-block-end); background: linear-gradient(to top, var(--bg), transparent); pointer-events: none; }
 body.xrb-console-open .xrb-status-bar::before { display: none; }
 /* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
 .xrb-workspace-sidebar { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 var(--card-inline) 16px; }

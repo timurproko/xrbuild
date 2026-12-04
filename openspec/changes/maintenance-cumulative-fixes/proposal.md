@@ -24,6 +24,7 @@ still being saved redrew the selector from the server's old value, so people cli
   After a failed Update the next lower needed action shows beside Update until an Update succeeds or is retried.
 - The startup dialog no longer shows the setup-continuation hint; its footer text appears only with a failure.
 - A platform choice that is still saving stays selected across background project reloads.
+- The status bar's top line is visible again: the page's bottom fade no longer paints over it.
 
 ## Impact
 
@@ -31,4 +32,5 @@ still being saved redrew the selector from the server's old value, so people cli
 - `packages/control-panel/ui/status-bar.js`, its unit and browser tests and README wording.
 - `tools/panel-bootstrap/ui/` startup page and its browser test.
 - `packages/control-panel/ui/app.js` and a new platform switch browser test.
+- `packages/control-panel/ui/design-system.css`.
 - `control-panel` spec: the Maintenance status bar and startup hint requirements and new Update scaling and pending platform choice requirements.

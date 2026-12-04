@@ -45,6 +45,8 @@ test('the status bar holds Restart, Rebuild and Update on every page: coloured a
     await evaluate(`ran.length=0;for(const id of ['restart','rebuild','update'])document.xrbStatusBar.set(id,{needed:false})`);
     assert.deepEqual(await shown(), ['hidden', 'hidden', 'hidden']);
     assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),d=document.querySelector('[data-console-item="debug"]').getBoundingClientRect();return bar.height===30&&bar.right-d.right<60})()`), 'the bar keeps its height and the console items on the right');
+    // The bar's top line stays visible: the page's bottom fade ends above the border instead of painting over it.
+    assert.deepEqual(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar'),style=getComputedStyle(bar),fade=getComputedStyle(bar,'::before');return [style.borderTopWidth,style.borderTopStyle,parseFloat(fade.bottom)>=bar.offsetHeight]})()`), ['1px', 'solid', true]);
     // Restart shows alone; a needed Rebuild replaces it (it restarts by itself); an available Update replaces both.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['rebuild', 'hidden', 'Host is up to date'], ['update', 'hidden', 'Core and workspace are up to date']], 'a needed Restart shows alone, enabled');
