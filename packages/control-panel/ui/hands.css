@@ -129,11 +129,11 @@
 /* Post-process tab: one card per post-processing layer. */
 /* No fill, so the fields inside keep their normal outline and contrast. */
 /* The sections' own pickers give way to the shared Add layer picker at the top of the tab. */
-#hands-post-panel :is([data-mesh-layers], [data-correction-layers]) { display: none; }
+.hands-layers :is([data-mesh-layers], [data-correction-layers]) { display: none; }
 /* A section with nothing to show (no layer, no status) takes no room, so the panel ends right under the picker. */
-#hands-post-panel > :is(#hands-correction-root, #hands-postprocessing-root):not(:has(> form > :not([hidden], [data-mesh-layers], [data-correction-layers]))) { display: none; }
+.hands-layers > :is(#hands-correction-root, #hands-postprocessing-root):not(:has(> form > :not([hidden], [data-mesh-layers], [data-correction-layers]))) { display: none; }
 /* Empty state, as the console shows it: plain muted text, no box. */
-#hands-post-panel .hands-layers-empty { border: 0; background: transparent; padding: 18px 14px 8px; }
+.hands-layers .hands-layers-empty { border: 0; background: transparent; padding: 18px 14px 8px; }
 .hands-mesh-layer { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .hands-mesh-layer { container-type: inline-size; }
 .hands-mesh-layer-header { align-items: center; gap: 8px 12px; flex-wrap: nowrap; }

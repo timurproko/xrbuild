@@ -18,9 +18,9 @@
 
 ## 4. Shared layers module
 
-- [ ] 4.1 Move the combined picker, empty note and both section mounts from `hands.js` and `hands.html` into `hands-layers.js`
-- [ ] 4.2 Scope the layer styles to the module's container class instead of the Hands page panel
-- [ ] 4.3 Keep the existing Hands page layer tests passing against the shared module
+- [x] 4.1 Move the combined picker, empty note and both section mounts from `hands.js` and `hands.html` into `hands-layers.js`
+- [x] 4.2 Scope the layer styles to the module's container class instead of the Hands page panel
+- [x] 4.3 Keep the existing Hands page layer tests passing against the shared module
 
 ## 5. Layers tab in the Hands dialog
 
