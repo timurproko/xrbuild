@@ -21,12 +21,12 @@ Scope revision explicitly approved by the coordinator: retain original outcomes 
 
 ## 3. Real emitted-package regressions cover first-run activation reuse and recovery
 
-- [ ] 3.1 Add a neutral broker-protocol plugin/processor and two app identities built through the real production package path; extracted Desktop and station-format runs show the actual common dialog while app interaction/skeleton frames continue, without fake capable hosts or handcrafted package substitutes.
-- [ ] 3.2 Install a synthetic local file through the actual native picker/converter and observe fresh exact-store processor acknowledgement before same-launch activation; Done hides the row, restart does not prompt and a second packaged app independently reuses the compatible user store silently.
-- [ ] 3.3 Exercise X/Escape/native close/app quit and crash during install, then restart; extracted-package tests show finite owned-child cleanup, epoch fencing and automatic recovery or safe reinstall, including tamper detection and repair.
-- [ ] 3.4 Cover actual CEF/picker declared-only filters, Downloads/Documents fallback and immutable help opening through an injected OS opener; forged-target/foreign-frame cases open nothing and test hooks remain absent from production authority.
-- [ ] 3.5 Enroll the emitted-package matrix in native CI without duplicating published-page admission; targeted fresh native and package/view commands pass locally, and exact-head CI schedules complete control-panel/Desktop suites and fresh native host tests with pending/skipped results reported honestly.
-- [ ] 3.6 Update Acceptance and public docs to claim only package delivery, retain explicit native-export refusal and separate private station/device/account boundaries; stop owned processes and keep proof/disposable output in the assigned task folder.
+- [x] 3.1 Add a neutral broker-protocol plugin/processor and two app identities built through the real production package path; extracted Desktop and station-format runs show the actual common dialog while app interaction/skeleton frames continue, without fake capable hosts or handcrafted package substitutes.
+- [x] 3.2 Install a synthetic local file through the actual native picker/converter and observe fresh exact-store processor acknowledgement before same-launch activation; Done hides the row, restart does not prompt and a second packaged app independently reuses the compatible user store silently.
+- [x] 3.3 Exercise X/Escape/native close/app quit and crash during install, then restart; extracted-package tests show finite owned-child cleanup, epoch fencing and automatic recovery or safe reinstall, including tamper detection and repair.
+- [x] 3.4 Cover actual CEF/picker declared-only filters, Downloads/Documents fallback and immutable help opening through an injected OS opener; forged-target/foreign-frame cases open nothing and test hooks remain absent from production authority.
+- [x] 3.5 Enroll the emitted-package matrix in native CI without duplicating published-page admission; targeted fresh native and package/view commands pass locally, and exact-head CI schedules complete control-panel/Desktop suites and fresh native host tests with pending/skipped results reported honestly.
+- [x] 3.6 Update Acceptance and public docs to claim only package delivery, retain explicit native-export refusal and separate private station/device/account boundaries; stop owned processes and keep proof/disposable output in the assigned task folder.
 
 ## Explicitly deferred follow-up
 

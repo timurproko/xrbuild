@@ -254,6 +254,14 @@ jobs:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
           XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-native
+      - name: Real Desktop and station first-run packages in both Embed modes
+        run: node --test --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_PACKAGE_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-worker.exe
+          XRB_TEST_PACKAGE_PREREQUISITE_DRIVER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-driver.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-packages
       - run: pnpm host --workspace=.artifacts/native-ci --plugins-only
       - name: Package the compiled host and bundled provider
         run: node --test packages/control-panel/test/native-package.fixture.ts
