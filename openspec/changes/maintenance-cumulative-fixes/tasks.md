@@ -55,3 +55,7 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 11.1 Re-measure the Hands tab bar when a tab action is added or changes size, so tabs become icons when needed.
 - [x] 11.2 Add a browser test that adds and fills a tab action after mount.
+
+## 12. Dev snapshots keep installed packages whole
+
+- [x] 12.1 Keep `build` and `builds` folders that sit inside `node_modules` when copying a dev snapshot, with a test.

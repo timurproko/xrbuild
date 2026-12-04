@@ -10,6 +10,7 @@ import { MESH_RUNTIME_RECEIPT, meshUserRoot, resolveMeshRuntime } from './hand-m
 
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);
+const packageContent = new Set(['build', 'builds']);
 const inside = (root: string, file: string) => {
   const relative = path.relative(root, file);
   return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -75,8 +76,10 @@ async function copyTree(source: string, destination: string, boundary: string, e
     if (ancestors.has(real)) throw new Error(`Snapshot refuses a cyclic link: ${source}`);
     const next = new Set(ancestors).add(real);
     await fs.mkdir(destination, { recursive: true });
+    // Inside an installed package, `build` is published content (three ships its entry there), not a build cache.
+    const installed = path.relative(boundary, real).split(path.sep).includes('node_modules');
     for (const name of await fs.readdir(real)) {
-      if (name === '.git' || excludeCaches && skipped.has(name)) continue;
+      if (name === '.git' || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
       await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.

@@ -108,3 +108,11 @@ The Hands side panel prefers labelled tabs, then icon tabs, then an overflow men
 selection and action visibility. The preset menu's slot is appended to the bar and filled after that mount, which
 changed none of those, so with a narrow panel the labels stayed and the preset icon was pushed outside the card. The
 bar now also re-measures when a child is added or removed and when any action changes size.
+
+## Dev snapshot and installed packages
+
+The dev panel copies a workspace without its build caches by skipping folders named `build` or `builds` anywhere.
+That also removed the published `build` folder of installed packages: `three` ships its entry file there, so every
+app importing it failed in a snapshot with "Failed to resolve entry for package three", and a later install did not
+repair the already present package. Inside `node_modules` those two names are now copied; the other cache names and
+all build folders outside `node_modules` are still skipped.

@@ -79,6 +79,15 @@ The Hands side panel tab bar SHALL choose between labelled tabs, icon tabs and t
 - **WHEN** labelled tabs fill the bar and the preset action is then added and filled
 - **THEN** the tabs become icons and the action stays inside the bar
 
+### Requirement: Dev snapshots keep installed packages whole
+
+A development snapshot SHALL copy folders named build or builds when they are inside node_modules, because they are published package content, while still omitting build caches elsewhere in the workspace.
+
+#### Scenario: Package that ships its entry in build
+
+- **WHEN** a snapshot is made of a workspace whose installed package keeps its entry file in a build folder
+- **THEN** the snapshot's copy of that package contains the build folder and workspace build caches are still omitted
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

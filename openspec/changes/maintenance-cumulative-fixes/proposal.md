@@ -30,6 +30,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - Unselected segmented choices hover like a dropdown instead of looking nearly selected.
 - The Build Embed toggle is no longer disabled while a platform choice saves; a choice made then is written after it.
 - Hands tabs switch to icons when the preset icon would not fit, instead of pushing it outside the panel.
+- Dev panel snapshots keep the published build folder of installed packages, so apps using three build there.
 - Rebuild links again: the prerequisite test program now links the Windows sockets library it uses.
 
 ## Impact
@@ -40,5 +41,6 @@ still being saved redrew the selector from the server's old value, so people cli
 - `packages/control-panel/ui/app.js` and a new platform switch browser test.
 - `packages/control-panel/ui/design-system.css` and a new tab hover browser test.
 - `packages/control-panel/ui/hands-layout.js` and a new tab action browser test.
+- `packages/control-panel/src/dev-workspace.ts` and its test.
 - `native/host/CMakeLists.txt`.
 - `control-panel` spec: the Maintenance status bar and startup hint requirements and new Update scaling and pending platform choice requirements.
