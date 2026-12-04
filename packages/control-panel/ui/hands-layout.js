@@ -65,10 +65,14 @@ export function mountTabOverflow(bar) {
   document.addEventListener('scroll', () => { if (!menu.hidden) positionFloating(menu, { anchor: button, align: 'end' }); }, { capture: true });
   // Selecting a tab or showing another tab's action changes what fits.
   // Layout itself toggles tab visibility, so only selection and tab-action changes trigger it.
+  // An action (the preset menu) is added and filled after this mount; its arrival and its size change what fits too.
+  const sizes = new ResizeObserver(() => layout());
+  const watchActions = () => { for (const action of bar.querySelectorAll(':scope > .hands-tab-action')) sizes.observe(action); };
   new MutationObserver(records => {
-    if (records.some(r => r.attributeName === 'aria-selected' || r.target.classList?.contains('hands-tab-action'))) requestAnimationFrame(layout);
-  }).observe(bar, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'hidden'] });
-  new ResizeObserver(() => layout()).observe(bar);
+    if (records.some(r => r.type === 'childList' && r.target === bar)) watchActions();
+    if (records.some(r => (r.type === 'childList' && r.target === bar) || r.attributeName === 'aria-selected' || r.target.classList?.contains('hands-tab-action'))) requestAnimationFrame(layout);
+  }).observe(bar, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'hidden'] });
+  sizes.observe(bar); watchActions();
   document.fonts?.ready.then(layout);
   layout();
 }

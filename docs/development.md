@@ -121,6 +121,10 @@ not `--workspace=<your-live-workspace>` or a junction to that workspace:
 XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --open
 ```
 
+While the snapshot is being prepared, the panel address already answers with a **Preparing** page that names the
+current step and counts the copied files; it moves into the panel on its own, or shows why preparation failed.
+`--open` still opens the browser once the panel is ready.
+
 Run from the development checkout (equivalently `pnpm panel:dev --from=... --open`). `--from` selects the
 existing workspace **read-only**. The server/core always come from this checkout. Port 5192 is the default;
 choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupied port is refused: this command

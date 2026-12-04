@@ -42,6 +42,7 @@ test('core Theme overrides System immediately, persists across routes and frames
     const choose=async(theme:string)=>{
       await evaluate(`document.querySelector('#panel-appearance .dropdown-btn').click()`);
       await evaluate(`[...document.querySelectorAll('[role=option]')].find(option=>option.textContent===${JSON.stringify(theme)}).click()`);
+      await until(evaluate,`document.activeElement===document.querySelector('#panel-appearance .dropdown-btn')`);
       assert.equal(await evaluate(`document.activeElement===document.querySelector('#panel-appearance .dropdown-btn')`),true);
     };
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});await sleep(80);
@@ -307,7 +308,8 @@ test('Design system offers dependency cases on the normal page background with s
     await evaluate(`window.__maintenanceCalls=[];window.__mockMaintenance=true`);
     const maintenanceDiagnostics=`({items:[...document.querySelectorAll('[data-status-item]')].map(e=>({id:e.dataset.statusItem,hidden:e.hidden,needed:e.dataset.needed,disabled:e.getAttribute('aria-disabled'),reason:e.dataset.tooltip})),dialogs:[...document.querySelectorAll('body > dialog')].map(e=>({open:e.open,text:e.textContent})),requests:window.__maintenanceCalls})`;
     const clickable=(item:string)=>`(()=>{const e=document.querySelector('.xrb-status-bar [data-status-item="${item}"]');return e&&!e.hidden&&e.dataset.needed==='true'&&e.getAttribute('aria-disabled')==='false';})()`;
-    // Complete a controlled status transition; future live polls read the same state, never the real missing host.
+    // Update is synthetically not-needed; complete Rebuild-not-needed and Restart-needed as one controlled transition.
+    // Future live polls read this same state, never the real missing host or a newer remote checkout.
     await evaluate(`(async()=>{Object.assign(window.__maintenanceState,{restart:true,rebuild:false});await document.xrbStatusBar.refresh();})()`);
     await until(evaluate,clickable('restart'),maintenanceDiagnostics);
     await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);

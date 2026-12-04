@@ -23,8 +23,9 @@ function render(state) {
   output.textContent = state.output || 'Waiting for output…'; if (following) output.scrollTop = output.scrollHeight;
   $('#startup-retry').hidden = !failed; $('#startup-close').disabled = working; $('#startup-close').hidden = confirm;
   $('#startup-keep').hidden = !confirm; $('#startup-switch').hidden = !confirm;
-  $('#startup-hint').hidden = confirm || (switching && !failed);
-  $('#startup-hint').textContent = failed ? 'Fix the reported problem, then choose Retry.' : 'You can close this tab; setup keeps running. Reopen the shortcut to return.';
+  // Only a failure needs a next step here; running progress speaks for itself.
+  $('#startup-hint').hidden = !failed;
+  $('#startup-hint').textContent = failed ? 'Fix the reported problem, then choose Retry.' : '';
 }
 function disconnected(error) {
   render({...snapshot, state:'failed', message:`Cannot reach setup: ${error.message}. Reopen the shortcut to reconnect.`, output:snapshot?.output || ''});

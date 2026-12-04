@@ -257,6 +257,36 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
   await retire(root, index);
 }
 
+// Only incoming paths can collide. Listing the whole worktree does not scale: ignored build output can hold
+// millions of files, and that single unbroken NUL-separated answer once exhausted the panel process.
+const PATHSPEC_BATCH = 12000;
+async function untrackedCollisions(dir: string, checked: (args: string[]) => Promise<string>, sources: string[]): Promise<string[]> {
+  if (!sources.length) return [];
+  // An untracked file (or link) where an incoming path needs a folder is not matched by that deeper pathspec.
+  const parents = new Set<string>();
+  for (const file of sources) for (let slash = file.lastIndexOf('/'); slash > 0; slash = file.lastIndexOf('/', slash - 1)) parents.add(file.slice(0, slash));
+  const blocked: string[] = [];
+  for (const parent of parents) {
+    const stat = await fs.lstat(path.join(dir, parent)).catch(error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return null; throw error; });
+    if (stat && !stat.isDirectory()) blocked.push(parent);
+  }
+  const magic = process.platform === 'win32' ? ':(literal,icase)' : ':(literal)';
+  const found = new Set<string>();
+  let batch: string[] = [], size = 0;
+  const flush = async () => {
+    if (!batch.length) return;
+    for (const file of records(await checked(['ls-files', '--others', '-z', '--', ...batch]))) found.add(file);
+    batch = []; size = 0;
+  };
+  for (const file of [...sources, ...blocked]) {
+    const spec = `${magic}${file}`;
+    if (size + spec.length + 1 > PATHSPEC_BATCH) await flush();
+    batch.push(spec); size += spec.length + 1;
+  }
+  await flush();
+  return [...found].filter(file => sources.some(incoming => overlaps(file, incoming)));
+}
+
 export async function checkoutFetchedCommit(dir: string, options: CheckoutOptions): Promise<string[]> {
   const { git, before, target, branch, line } = options, { checked, run } = commands(dir, git);
   if (before === target) return [];
@@ -264,8 +294,7 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
   const protect = protectedBy({ ...options, workspaceData: options.workspace }), retained = options.workspace ? changed.filter(protect) : [], sources = changed.filter(file => !retained.includes(file));
   const localSources = async () => [...new Set([...records(await checked(['diff', '--name-only', '-z'])),
     ...records(await checked(['diff', '--cached', '--name-only', '-z']))].filter(file => sources.some(incoming => overlaps(file, incoming))))];
-  const untracked = records(await checked(['ls-files', '--others', '-z']));
-  const collisions = untracked.filter(file => sources.some(incoming => overlaps(file, incoming)));
+  const collisions = await untrackedCollisions(dir, checked, sources);
   if (collisions.length) throw new CheckoutRefusal('Untracked source paths would be overwritten', collisions);
   const deleted = records(await checked(['diff', '--name-only', '--diff-filter=D', '-z']));
   const fetchedEntries = retained.length || deleted.length || options.journaled ? treeEntries(await checked(['ls-tree', '-rz', target])) : [];

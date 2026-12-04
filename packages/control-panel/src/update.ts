@@ -30,11 +30,14 @@ export const runGit: GitRunner = (args, cwd, opts = {}) => new Promise((resolve,
   opts.signal?.addEventListener('abort', cancel, { once: true });
   if (opts.input !== undefined) { child.stdin!.on('error', () => {}); child.stdin!.end(opts.input); }
   const out = new LineSplitter(onLine), err = new LineSplitter(onLine);
-  child.stdout!.setEncoding('utf8').on('data', (d: string) => { stdout.push(d); out.push(d); });
+  // Raw answers can be large and NUL-separated: unless a caller streams them, never accumulate one unterminated "line".
+  const unstreamed = !!opts.raw && !opts.onLine;
+  child.stdout!.setEncoding('utf8').on('data', (d: string) => { stdout.push(d); if (!unstreamed) out.push(d); });
   child.stderr!.setEncoding('utf8').on('data', (d: string) => err.push(d));
   child.on('error', (e) => { lines.push(e.message); });
   child.on('close', async (code) => {
     opts.signal?.removeEventListener('abort', cancel); await killing;
+    if (unstreamed && code !== 0) out.push(stdout.join(''));
     out.flush(); err.flush();
     if (opts.signal?.aborted) reject(new JobCancelled());
     else resolve({ code: code ?? 127, output: opts.raw && code === 0 ? stdout.join('') : lines.join('\n') });

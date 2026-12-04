@@ -10,6 +10,7 @@ import { MESH_RUNTIME_RECEIPT, meshUserRoot, resolveMeshRuntime } from './hand-m
 
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);
+const packageContent = new Set(['build', 'builds']);
 const inside = (root: string, file: string) => {
   const relative = path.relative(root, file);
   return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -57,7 +58,7 @@ export async function devPluginStamp(source: string): Promise<string> {
 }
 
 /** Materialize internal package-manager links as independent files; no writable links survive copying. */
-async function copyTree(source: string, destination: string, boundary: string, excludeCaches = true, ancestors = new Set<string>(), log: (line: string) => void = () => {}): Promise<void> {
+async function copyTree(source: string, destination: string, boundary: string, excludeCaches = true, ancestors = new Set<string>(), log: (line: string) => void = () => {}, copied: () => void = () => {}): Promise<void> {
   const real = await fs.realpath(source).catch(async (error: NodeJS.ErrnoException) => {
     // pnpm can retain dangling aliases for packages no longer installed. Do not repair the live workspace.
     if (error.code === 'ENOENT' && path.relative(boundary, source).split(path.sep).includes('node_modules') && (await fs.lstat(source)).isSymbolicLink()) {
@@ -75,18 +76,21 @@ async function copyTree(source: string, destination: string, boundary: string, e
     if (ancestors.has(real)) throw new Error(`Snapshot refuses a cyclic link: ${source}`);
     const next = new Set(ancestors).add(real);
     await fs.mkdir(destination, { recursive: true });
+    // Inside an installed package, `build` is published content (three ships its entry there), not a build cache.
+    const installed = path.relative(boundary, real).split(path.sep).includes('node_modules');
     for (const name of await fs.readdir(real)) {
-      if (name === '.git' || excludeCaches && skipped.has(name)) continue;
-      await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log);
+      if (name === '.git' || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
+      await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.
-    if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log);
+    if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log, copied);
   } else {
     if (!stat.isFile()) throw new Error(`Snapshot refuses a special file: ${source}`);
     await fs.copyFile(real, destination, constants.COPYFILE_EXCL);
     const after = await fs.stat(real);
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ino !== stat.ino) throw new Error(`Source changed during copy: ${source}`);
     await fs.utimes(destination, stat.atime, stat.mtime);
+    copied();
   }
 }
 
@@ -95,7 +99,7 @@ async function copyTree(source: string, destination: string, boundary: string, e
  * Materializing a linked package elsewhere drops them (`Cannot find module`), so they go into the copy's own `node_modules`,
  * which Node searches first; copies inside `.pnpm` already keep the store layout and need nothing extra.
  */
-async function copyStoreSiblings(real: string, destination: string, boundary: string, excludeCaches: boolean, ancestors: Set<string>, log: (line: string) => void): Promise<void> {
+async function copyStoreSiblings(real: string, destination: string, boundary: string, excludeCaches: boolean, ancestors: Set<string>, log: (line: string) => void, copied: () => void): Promise<void> {
   const parts = real.split(path.sep), at = parts.lastIndexOf('node_modules');
   if (at < 0 || !parts.slice(0, at).includes('.pnpm') || destination.split(path.sep).includes('.pnpm')) return;
   const store = parts.slice(0, at + 1).join(path.sep), own = parts[at + 1], nested = path.join(destination, 'node_modules');
@@ -103,7 +107,7 @@ async function copyStoreSiblings(real: string, destination: string, boundary: st
     if (name === own || name === '.bin') continue;
     const into = path.join(nested, name);
     if (await fs.lstat(into).then(() => true, () => false)) continue;
-    await copyTree(path.join(store, name), into, boundary, excludeCaches, ancestors, log);
+    await copyTree(path.join(store, name), into, boundary, excludeCaches, ancestors, log, copied);
   }
 }
 
@@ -160,6 +164,8 @@ export interface DevSnapshotOptions {
   sourceUserRoot?: string;
   refresh?: boolean;
   log?: (line: string) => void;
+  /** Called after each copied file with the number of files copied so far. */
+  progress?: (files: number) => void;
 }
 export interface DevSnapshot {
   root: string; workspace: string; home: string; stale: boolean; reused: boolean; backup?: string;
@@ -186,6 +192,8 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
 export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<DevSnapshot> {
   const { source, root, sourceUserRoot, core } = await devSnapshotPaths(options);
   const log = options.log ?? (() => {});
+  let files = 0;
+  const copied = () => { options.progress?.(++files); };
   const plugins = await devPluginStamp(source);
   const receiptFile = path.join(root, RECEIPT);
   const existing = await fs.lstat(root).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
@@ -212,7 +220,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
   let backup: string | undefined;
   try {
     log(`[dev-panel] Copying workspace to ${stage} (Git and build caches excluded)…`);
-    await copyTree(source, staged.workspace, source, true, new Set(), log);
+    await copyTree(source, staged.workspace, source, true, new Set(), log, copied);
     await fs.mkdir(staged.home, { recursive: true });
     // Metadata only; selecting/importing modules would execute private workspace code during preparation.
     const catalog = await resolvePluginCatalog(source, core, true);
@@ -230,7 +238,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         log(`[dev-panel] Copying verified installed runtime for ${plugin.id}…`);
         const runtimeRelative = path.join('plugins', declaration.runtime.id, declaration.runtime.generation);
         const copiedRuntime = path.join(staged.home, '.xrbuild', runtimeRelative);
-        await copyTree(runtime.cwd, copiedRuntime, sourceUserRoot, false);
+        await copyTree(runtime.cwd, copiedRuntime, sourceUserRoot, false, new Set(), undefined, copied);
         const receipt = JSON.parse(await fs.readFile(path.join(copiedRuntime, MESH_RUNTIME_RECEIPT), 'utf8'));
         // Only the copied source binding changes. The original source/output hashes stay mandatory.
         receipt.source = await fs.realpath(copiedSource);
@@ -244,7 +252,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         for (const name of await fs.readdir(runtimeHome)) {
           if (name === declaration.runtime.generation || ['cache', '.cache', 'downloads', '.downloads', 'build', 'builds', 'setup-inputs'].includes(name) || name.endsWith('.lock')) continue;
           log(`[dev-panel] Copying companion runtime asset ${plugin.id}/${name}…`);
-          await copyTree(path.join(runtimeHome, name), path.join(copiedHome, name), sourceUserRoot, false);
+          await copyTree(path.join(runtimeHome, name), path.join(copiedHome, name), sourceUserRoot, false, new Set(), undefined, copied);
         }
       }
       if (!declaration) {
