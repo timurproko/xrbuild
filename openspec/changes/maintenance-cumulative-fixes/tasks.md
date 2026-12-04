@@ -9,6 +9,7 @@ These groups match the draft PR's Implementation outcomes in order.
 
 ## 2. Status bar shows only the highest-priority maintenance action
 
-- [ ] 2.1 Replace the Restart-only hiding rule with Update, Rebuild, Restart priority in `status-bar.js`, keeping reasons, blockers and page-forced states.
-- [ ] 2.2 Update the status bar browser test for the priority states, including a running Update and nothing needed.
-- [ ] 2.3 Align the design-system notes and README wording with the single visible action.
+- [x] 2.1 Replace the Restart-only hiding rule with Update, Rebuild, Restart priority in `status-bar.js`, keeping reasons, blockers and page-forced states.
+- [x] 2.2 Show the next lower needed action beside Update while the most recent Update job failed; unit tests cover both rules.
+- [x] 2.3 Update the status bar browser test for the priority states, including a failed and a running Update and nothing needed.
+- [x] 2.4 Describe the single visible action in the README.

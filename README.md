@@ -216,7 +216,7 @@ the shortcut cleanly closes its idle panel before switching. A busy panel or ano
 **Keep it running** leaves it untouched. A panel that accepted quit but remains open after 30 seconds is closed after
 rechecking its process. Terminal launches refuse a different core/workspace; use a different `XRB_PANEL_PORT` to keep both.
 
-The header's **update** label and Update menu dot notice new commits on either repository's remote default branch. A lightweight read-only check runs at panel start and every five minutes while idle; it never fetches or pulls, skips active jobs, and stays silent offline. Local settings/project edits do not affect the notice. Click the label or **Update** to start the existing explicit update and safety checks.
+The header's **update** label and Update menu dot notice new commits on either repository's remote default branch. A lightweight read-only check runs at panel start and every five minutes while idle; it never fetches or pulls, skips active jobs, and stays silent offline. Local settings/project edits do not affect the notice. Click the label or **Update** to start the existing explicit update and safety checks. The status bar offers one maintenance step at a time: **Update**, else **Rebuild**, else **Restart**, since each completes the steps after it; after a failed Update the next step shows beside it.
 
 The panel lists the selected project root's projects while loading plugins and generated state from the integration workspace. It builds projects, runs them with their providers and live status, switches a 3D display between 2D
 and 3D, shows the input provider's camera view and renders app icons.

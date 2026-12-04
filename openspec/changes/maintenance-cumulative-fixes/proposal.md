@@ -15,9 +15,10 @@ lower steps while a higher one is pending invites running them in the wrong orde
 - Update's untracked-collision check asks Git only about incoming paths, in bounded command lines, and Git answers that
   nobody streams are no longer accumulated through the line splitter.
 - The status bar shows only the highest-priority needed maintenance action: Update, else Rebuild, else Restart.
+  After a failed Update the next lower needed action shows beside Update until an Update succeeds or is retried.
 
 ## Impact
 
 - `packages/control-panel/src/update-checkout.ts`, `packages/control-panel/src/update.ts` and their tests.
-- `packages/control-panel/ui/status-bar.js`, its browser test, the design-system notes and README wording.
+- `packages/control-panel/ui/status-bar.js`, its unit and browser tests and README wording.
 - `control-panel` spec: the Maintenance status bar requirement and a new Update scaling requirement.

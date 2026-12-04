@@ -17,7 +17,7 @@ Update SHALL find untracked or ignored local paths that collide with incoming so
 
 ### Requirement: Maintenance status bar
 
-Every panel page SHALL show a status bar along the bottom with Restart, Rebuild and Update at its left, in that order, and not in the menu or header. Only the highest-priority needed action SHALL show: Update, else Rebuild, else Restart, in its own colour with the reason on hover, or disabled with the reason while blocked. A successful Update SHALL rebuild and restart as needed by itself, and a successful Rebuild SHALL restart the panel by itself when needed.
+Every panel page SHALL show a status bar along the bottom with Restart, Rebuild and Update at its left, in that order, and not in the menu or header. Only the highest-priority needed action SHALL show: Update, else Rebuild, else Restart, coloured with its reason on hover, or disabled with the reason while blocked; after a failed Update the next lower needed action SHALL show beside it. A successful Update SHALL rebuild and restart as needed, and a successful Rebuild SHALL restart when needed.
 
 #### Scenario: Nothing needed
 - **WHEN** no restart, rebuild or update is needed
@@ -26,6 +26,10 @@ Every panel page SHALL show a status bar along the bottom with Restart, Rebuild 
 #### Scenario: Update available
 - **WHEN** new commits are available while a rebuild or restart is also needed
 - **THEN** only Update shows, and a successful Update rebuilds and restarts as needed without another click
+
+#### Scenario: Update failed
+- **WHEN** the most recent Update failed and is still available while a rebuild or restart is needed
+- **THEN** Rebuild shows beside Update, or Restart when no rebuild is needed, until an Update is retried or succeeds
 
 #### Scenario: Rebuild needed
 - **WHEN** host sources changed and no update is available

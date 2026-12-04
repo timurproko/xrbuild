@@ -27,8 +27,13 @@ running Update keeps Update visible (it opens the progress dialog), so the lower
 Update's follow-through is unchanged and already present: it rebuilds outdated plugins and host, and a successful
 Update that changed loaded code restarts the panel by itself. No server route or job changes.
 
-### Known limit
+### After a failed Update
 
-While an Update stays available but keeps failing (for example a real source collision in the workspace), Rebuild and
-Restart stay hidden until that is resolved. The failed Update dialog names the recovery; the Apps page's own Rebuild
-prompt and the menu's Restart remain available.
+An Update that stays available but cannot finish (a real source collision in the workspace, or an unreachable remote)
+must not hold back work that would succeed: a restart into core code that did arrive, or a purely local rebuild. When
+the most recent Update job in the console's job list ended as failed, the next lower needed action shows beside
+Update: Rebuild, or Restart when no rebuild is needed. A queued or running retry, a successful Update or a cancelled
+one returns to the single action. The job list belongs to the running panel process, so a restarted panel starts
+again with the single action; that is acceptable because the restart itself was the held-back step.
+
+Both rules are pure functions (`visibleMaintenance`, `latestUpdateFailed`) so they are tested without a browser.
