@@ -69,14 +69,16 @@ selected platform ("Desktop: ...: ... The app runs here without hand input."). I
 length beside a status pill that already names the state and carries the reason on hover. The sentence and its helper
 are removed; the pill, the field and availability logic are unchanged.
 
-## Tab hover
+## Hands data with slow reads
 
-Text tabs (sidebar, workflow, console and legacy `.tab`) only brightened their label on hover, while icon buttons,
-dropdowns and status items show a `--surface-2` fill. A tab stretches the full row height, so filling the button
-itself would paint a tall block touching the row's divider. Instead a `::before` behind the label, 28px high like the
-icon hit area, 6px radius and 6px wider than the label on each side, fades in on hover. The selected tab keeps only
-its underline, and a count badge inside a hovered tab becomes slightly lighter than the fill with the bright label
-colour, so it stays readable without looking like a dark hole.
+The Hands page polls its state every second, and each new read retires the one before it. On a workspace where the
+read takes longer than a second, every answer was discarded: the page finished loading, but the adjustment editor,
+which also wires the tab clicks, never mounted, so the tabs did nothing. The poll now skips while a read is in flight,
+and the first read counts as one. Event-driven reads still retire older ones.
+
+A rounded hover fill behind text tabs was tried in this change and withdrawn on review: tabs keep their brighter label
+on hover and nothing else. The stale sidebar tabs browser test is updated to the current four Hands tabs, to a tab
+pair whose heights differ, and to measure the visible space under New project.
 
 ## Segmented hover
 

@@ -32,10 +32,10 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 6.1 Remove the hint and its helper from the app Hands preset field, keeping the status pill, with a guard test.
 
-## 7. Text tabs show the shared control hover
+## 7. Hands receives its data when reads are slow
 
-- [x] 7.1 Paint a rounded hover fill behind unselected text tab labels in the shared control hover colour.
-- [x] 7.2 Add a browser test comparing the tab hover fill with the icon button hover.
+- [x] 7.1 Never start a Hands poll while a read is in flight, so a read slower than the poll interval is still applied.
+- [x] 7.2 Add a browser test with slow reads, and bring the sidebar tabs test up to date with the current Hands tabs.
 
 ## 8. Segmented choices show the dropdown hover
 

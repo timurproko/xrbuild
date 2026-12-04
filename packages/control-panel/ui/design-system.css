@@ -508,12 +508,6 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-tab-count { font-size: .66rem; font-weight: 600; padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--muted); letter-spacing: 0; }
 .xrb-tab[aria-selected="true"] .xrb-tab-count { background: var(--accent-soft); color: var(--accent); }
 .xrb-tab:hover:not(:disabled), .activity-tab:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--fg); }
-:is(.xrb-tab, .activity-tab, .tab) { isolation: isolate; }
-:is(.xrb-tab, .activity-tab, .tab)::before { content: ""; position: absolute; z-index: -1; top: calc(50% + var(--xrb-tab-hover-shift, 0px)); left: -6px; right: -6px; height: var(--xrb-tab-icon-hit); border-radius: 6px; background: var(--surface-2); opacity: 0; transform: translateY(-50%); transition: opacity .12s; pointer-events: none; }
-:is(.xrb-tab, .activity-tab, .tab):not([aria-selected="true"], .xrb-drop-target):hover:not(:disabled)::before { opacity: 1; }
-.xrb-tab:not([aria-selected="true"]):hover:not(:disabled) .xrb-tab-count { background: color-mix(in srgb, var(--muted) 20%, var(--surface-2)); color: var(--fg); }
-.xrb-tabs-compact .xrb-tab { --xrb-tab-hover-shift: -4px; }
-.xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact .xrb-tab { --xrb-tab-hover-shift: 0px; }
 .xrb-tab[aria-selected="true"], .xrb-tab[aria-selected="true"]:hover:not(:disabled), .activity-tab[aria-selected="true"], .activity-tab[aria-selected="true"]:hover:not(:disabled) { background: transparent; color: var(--fg); border-bottom-color: transparent; }
 .xrb-tab-indicator, :is(.xrb-tab, .activity-tab, .tab)[aria-selected="true"]::after { position: absolute; left: 0; bottom: var(--xrb-tab-underline-bottom); z-index: 1; height: var(--xrb-tab-underline-h); border-radius: var(--xrb-tab-underline-radius); background: var(--accent); pointer-events: none; }
 .xrb-tab-indicator { max-width: 100%; transform-origin: left center; }

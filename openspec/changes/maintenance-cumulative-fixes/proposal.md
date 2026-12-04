@@ -26,7 +26,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - A platform choice that is still saving stays selected across background project reloads.
 - The status bar's top line is visible again: the page's bottom fade no longer paints over it.
 - An app's Hands preset no longer shows a long unavailability sentence under it; its status pill already explains.
-- Unselected text tabs show the same hover fill as other controls instead of only a brighter label.
+- The Hands page applies its data, and so its tabs switch, even when each state read takes longer than its poll.
 - Unselected segmented choices hover like a dropdown instead of looking nearly selected.
 - The Build Embed toggle is no longer disabled while a platform choice saves; a choice made then is written after it.
 - Hands tabs switch to icons when the preset icon would not fit, instead of pushing it outside the panel.
