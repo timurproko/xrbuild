@@ -35,23 +35,39 @@ const palette=`(()=>{const s=getComputedStyle(document.documentElement);return O
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
   const f=await fixture(t);
   await withBrowser(async({navigate,evaluate,send})=>{
+    // CSS media changes may precede the JS identity listener on a busy runner.
+    // Exercise that ordering deterministically, without delaying explicit Theme actions.
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+      const addMediaListener=MediaQueryList.prototype.addEventListener;
+      MediaQueryList.prototype.addEventListener=function(type,listener,options){
+        if(type==='change'&&typeof listener==='function'&&listener.name==='syncPanelIdentity')
+          return addMediaListener.call(this,type,event=>setTimeout(()=>listener.call(this,event),250),options);
+        return addMediaListener.call(this,type,listener,options);
+      };
+    `});
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
     const settings=`${f.url}settings?module=control-panel`;
     await navigate(settings,`!!document.querySelector('#panel-appearance [name=theme]')`);
     assert.equal(await evaluate(`document.querySelector('#panel-appearance [name=theme]').value`),'system');
     assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`),false,'ordinary user menu hides the gallery');
+    const iconMatchesPalette=`(()=>{const href=document.querySelector('link[rel=icon]')?.href??'',filter=getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim();return href.startsWith('data:image/svg+xml,')&&decodeURIComponent(href.slice(href.indexOf(',')+1)).includes('style="filter:'+filter+'"');})()`;
+    await until(evaluate,iconMatchesPalette);
     const light=await evaluate(palette);
+    const systemTheme=async(dark:boolean)=>{
+      await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:dark?'dark':'light'}]});
+      await until(evaluate,`matchMedia('(prefers-color-scheme: dark)').matches===${dark}&&${iconMatchesPalette}`);
+    };
     const choose=async(theme:string)=>{
       await evaluate(`document.querySelector('#panel-appearance .dropdown-btn').click()`);
       await evaluate(`[...document.querySelectorAll('[role=option]')].find(option=>option.textContent===${JSON.stringify(theme)}).click()`);
       assert.equal(await evaluate(`document.activeElement===document.querySelector('#panel-appearance .dropdown-btn')`),true);
     };
-    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});await sleep(80);
+    await systemTheme(true);
     const dark=await evaluate(palette),darkIcon=await evaluate(`document.querySelector('link[rel=icon]').href`);
     assert.notDeepEqual(light,dark);
     await choose('Light');assert.deepEqual(await evaluate(palette),light);
     assert.notEqual(await evaluate(`document.querySelector('link[rel=icon]').href`),darkIcon);
-    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});await sleep(80);
+    await systemTheme(false);
     assert.deepEqual(await evaluate(palette),light);
     await choose('Dark');assert.deepEqual(await evaluate(palette),dark);
     assert.equal(await evaluate(`document.querySelector('link[rel=icon]').href`),darkIcon);
@@ -59,7 +75,7 @@ test('core Theme overrides System immediately, persists across routes and frames
     assert.equal(await evaluate(`document.documentElement.dataset.theme`),'dark');assert.deepEqual(await evaluate(palette),dark);
     await navigate(settings,`document.querySelector('#panel-appearance [name=theme]')?.value==='dark'`);
     await choose('System');assert.equal(await evaluate(`localStorage.getItem('panel.theme')`),null);
-    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});await sleep(80);
+    await systemTheme(true);
     assert.deepEqual(await evaluate(palette),dark);
     await choose('Dark');
     await navigate(`${f.url}design`,frameReady);
