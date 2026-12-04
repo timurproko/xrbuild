@@ -4,8 +4,17 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { startBrowserWithRetry, BrowserStartupTimeout, BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { reapBrowser } from './browser-process.ts';
+import { reapBrowser, browserProcessAlive } from './browser-process.ts';
 import { withBrowser } from './browser-fixture.ts';
+
+test('access-denied liveness is never mistaken for a reaped Windows process', () => {
+  const denied = () => { throw Object.assign(new Error('exiting or inaccessible'), { code: 'EPERM' }); };
+  const gone = () => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); };
+  assert.equal(browserProcessAlive(1, () => true), true);
+  assert.equal(browserProcessAlive(1, denied), true);
+  assert.equal(browserProcessAlive(1, gone), false);
+  assert.throws(() => browserProcessAlive(1, () => { throw new Error('unexpected probe failure'); }), /unexpected probe failure/);
+});
 
 test('only startup timeouts recover once, after reap, within the original aggregate budget', async () => {
   for (const phase of ['endpoint-file', 'http-target', 'websocket', 'cdp-ready']) {
@@ -38,7 +47,12 @@ test('permanent startup stalls, fatal exits, invalid config and failed cleanup r
 for (const mode of ['recover', 'exhaust', 'body'] as const) test(`real browser startup recovery boundary: ${mode}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
   const originalFetch = globalThis.fetch, originalLog = console.log, events: any[] = [];
   let requests = 0, callbacks = 0;
-  console.log = (...args) => { originalLog(...args); if (args[0] === '[browser]') events.push(JSON.parse(args[1])); };
+  console.log = (...args) => {
+    if (args[0] === '[browser]') {
+      const event = JSON.parse(args[1]); events.push(event);
+      originalLog(args[0], JSON.stringify({ ...event, injectedRecoveryTest: mode }));
+    } else originalLog(...args);
+  };
   globalThis.fetch = async (...args) => {
     if (String(args[0]).includes('/json/new')) {
       requests++;

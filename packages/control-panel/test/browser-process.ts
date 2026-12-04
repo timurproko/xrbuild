@@ -11,10 +11,17 @@ export function browserFileVersion(binary: string): Promise<string> {
     : Promise.resolve('see Browser.getVersion at connection'));
   return versions.get(binary)!;
 }
-const alive = (pid: number) => {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error; }
-};
+export function browserProcessAlive(pid: number, probe: (pid: number, signal: 0) => boolean = process.kill) {
+  try { probe(pid, 0); return true; }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ESRCH') return false;
+    // Windows may deny access while a process is exiting. This is NOT proof of exit:
+    // keep it in the kill/wait set until the bounded poll actually observes ESRCH.
+    if (code === 'EPERM') return true;
+    throw error;
+  }
+}
 
 /** Snapshot descendants AND profile-owned processes, including a child whose launcher already exited. */
 export async function reapBrowser(child: ChildProcess, profile: string, log: (event: string, detail?: object) => void) {
@@ -32,7 +39,7 @@ export async function reapBrowser(child: ChildProcess, profile: string, log: (ev
       throw error;
     }
     log('reap-tree', { pids });
-    for (const pid of pids) if (alive(pid)) {
+    for (const pid of pids) if (browserProcessAlive(pid)) {
       await exec('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }).catch(() => {});
     }
   } else {
@@ -41,7 +48,7 @@ export async function reapBrowser(child: ChildProcess, profile: string, log: (ev
   }
   const deadline = performance.now() + 3000;
   for (;;) {
-    const remaining = pids.filter(alive);
+    const remaining = pids.filter(pid => browserProcessAlive(pid));
     const closed = child.exitCode !== null || child.signalCode !== null;
     if (!remaining.length && closed) break;
     if (performance.now() >= deadline) throw new Error(`Browser tree not reaped: ${remaining.join(',')}; root closed=${closed}`);
