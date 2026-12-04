@@ -23,7 +23,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-04-maintenance-cumulative-fixes/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-04-maintenance-cumulative-fixes/acceptance.md",
   "finalizedDate": "2026-12-04",
-  "specBaseSha": "7a46f71d0de08dcc3436d604f721b84059151751",
+  "specBaseSha": "e7bf7c5e60c439268d30fc390de4c377ebf4f6dc",
   "acceptanceScenarios": [
     "Update checks collisions only for incoming paths, so millions of ignored build files are not listed; colliding local paths are still refused.",
     "On Hands, tabs switch even when state reads are slow, and the preset icon stays inside the panel with tabs shown as icons when needed.",
@@ -37,7 +37,7 @@ The maintainer integration decision accepts these scenarios:
     "The host Rebuild links its prerequisite test program, and an app importing three builds in a dev panel snapshot."
   ],
   "archiveDigest": "23fcb65b706617db7f14b3bc7589c7a06f0fb7ac7e26672a5a14c032d3dbd242",
-  "specDigest": "1fdf771bc2e428ff0ff8b493b47b5d880f62a3e521ef039bec22ed8bb580e3cd",
+  "specDigest": "5d2af1ccd4735b98371ae9bc868964971e2e082b58f5028d75fb99956a5b11ac",
   "tasksDigest": "ba2ba792f0f561332c478c563bca8e39f03e23e5410d4820c03d7e1defa83c70",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

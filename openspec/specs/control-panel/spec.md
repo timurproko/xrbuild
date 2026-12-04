@@ -1303,6 +1303,22 @@ Dialog progress SHALL follow the title as (42%), (2/5) or a running time, never 
 - **WHEN** the preset menu refreshes its list
 - **THEN** its icon does not spin, while setup refresh buttons spin only while checking
 
+### Requirement: Development launch shows preparation in the browser
+
+While the explicit development command prepares its snapshot, the panel address SHALL answer on loopback with a Preparing page in the panel's Loading style that names the current step and the number of files copied. The page SHALL move into the panel when it is ready, keeping the requested path, and SHALL show the reason when preparation fails. It SHALL offer no actions and expose nothing but that progress.
+
+#### Scenario: Panel address opened during preparation
+- **WHEN** the panel address is opened while the snapshot is being copied
+- **THEN** the page shows Preparing with the current step and a file count that grows
+
+#### Scenario: Preparation finishes
+- **WHEN** the snapshot is ready and the panel starts on the same address
+- **THEN** the open page loads the panel at the path it was opened with, without a manual reload
+
+#### Scenario: Preparation fails
+- **WHEN** preparation stops with an error while the page is open
+- **THEN** the page shows that error in place of the progress and stops waiting
+
 ### Requirement: Update collision checks follow the incoming change
 Update SHALL find untracked or ignored local paths that collide with incoming source by asking only about incoming paths and their parents, never by listing the whole worktree. Its cost SHALL follow the size of the update, not the amount of ignored build output, and every colliding path SHALL still be refused before anything is written.
 
@@ -1388,19 +1404,3 @@ A development snapshot SHALL copy folders named build or builds when they are in
 
 - **WHEN** a snapshot is made of a workspace whose installed package keeps its entry file in a build folder
 - **THEN** the snapshot's copy of that package contains the build folder and workspace build caches are still omitted
-
-### Requirement: Development launch shows preparation in the browser
-
-While the explicit development command prepares its snapshot, the panel address SHALL answer on loopback with a Preparing page in the panel's Loading style that names the current step and the number of files copied. The page SHALL move into the panel when it is ready, keeping the requested path, and SHALL show the reason when preparation fails. It SHALL offer no actions and expose nothing but that progress.
-
-#### Scenario: Panel address opened during preparation
-- **WHEN** the panel address is opened while the snapshot is being copied
-- **THEN** the page shows Preparing with the current step and a file count that grows
-
-#### Scenario: Preparation finishes
-- **WHEN** the snapshot is ready and the panel starts on the same address
-- **THEN** the open page loads the panel at the path it was opened with, without a manual reload
-
-#### Scenario: Preparation fails
-- **WHEN** preparation stops with an error while the page is open
-- **THEN** the page shows that error in place of the progress and stops waiting
