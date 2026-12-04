@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for motivation and the archived foundation, native-runtime, native-help and shared-row changes for existing contracts. The inspected base is `a8ea126`.
+See proposal.md for motivation and the archived foundation, native-runtime, native-help and shared-row changes for existing contracts. The initial inspected base was `a8ea126`; implementation now consumes merged published-page admission from main at `7a46f71`.
 
 Observed gaps:
 
@@ -12,7 +12,7 @@ Observed gaps:
 - Mesh resolution already freezes the declared tools, operands and resources. Staging and hosted artifact reconciliation already bind host-relative mesh/view/supervisor paths. Native export is refused before resolution completes.
 - `source-staging.ts` remaps runtime to `native/`, keeps root `config.json` and emits standalone launchers, but carries vendor/target-machine proofs only. `delivery-gates.ts` rejects package resource authority in source mode. `source-export.ts` publishes a ZIP after staging/fingerprint checks, without final extracted-member reconciliation.
 - The native runtime already provides contained broker IPC, exact snapshots, journaled recovery, native picker defaults/filter, immutable external help and private processor acknowledgement. Those mechanisms are reused, not replaced by a legacy CLI wrapper.
-- PR 122 owns published-page admission and several native host/mesh integration files. Its current open branch is not a release dependency satisfied by this base.
+- PR 122 owns published-page admission and several native host/mesh integration files. It is now merged; the owner explicitly released its native files for this integration.
 
 ## Goals / Non-Goals
 
@@ -50,9 +50,9 @@ Embed changes only app content/configuration: local tools, hand module, supervis
 
 A public core contract cannot modify a private station installer. Publish precise adoption/update guidance for that owner and distinguish neutral station-format acceptance from real installation/hardware acceptance. Do not claim a private target works because it copied a capability field.
 
-### 4. Native export uses a complete destination proof and final readback
+### Deferred follow-up: native export uses a complete destination proof and final readback
 
-Replace export's blanket prerequisite refusal only after a dedicated checked mapping covers the entire native closure. Map shared resources to exactly `native/prerequisites/`, tools to `native/hand-mesh/`, supervisor next to the installed host, and freeze the correct launcher/config relationship. Bind proof to the fresh staged root, profile, exact source-derived resource hashes/marker occurrence inventory, all installed paths, tool launch operands, mesh manifest, host config and launcher bytes. An existing package proof is not transferable authority for this destination.
+Not implemented or claimed in this PR. Keep export's blanket prerequisite refusal with clear neutral-host/provenance guidance. A separate future change may replace it only after a dedicated checked mapping covers the entire native closure. Map shared resources to exactly `native/prerequisites/`, tools to `native/hand-mesh/`, supervisor next to the installed host, and freeze the correct launcher/config relationship. Bind proof to the fresh staged root, profile, exact source-derived resource hashes/marker occurrence inventory, all installed paths, tool launch operands, mesh manifest, host config and launcher bytes. An existing package proof is not transferable authority for this destination.
 
 Carry non-serializable proof from resolver through source materialization and source leak checks. Admit only the audited non-visible shared-view identifiers at these destinations. Do not exempt native binary branding, app source, plugin copies, author paths, credentials, unsafe entries or extra marker occurrences. Missing any resource/tool/config/launcher mapping refuses the export, rather than silently dropping the prerequisite or falling back to browser-only operation.
 
@@ -80,27 +80,26 @@ Acceptance matrix:
 | Tampered store | Hash/domain rejection leaves skeleton running; reinstall repairs and feature activation requires a new acknowledged check |
 | Declared help | Actual shared-link activation reaches the immutable declared URL through the injected OS opener; forged targets/foreign frames open nothing |
 | Both Embed modes and station format | Same local prerequisite closure/dialog; online admission only through the separately landed authenticated host path |
-| Native source ZIP | Exact extracted membership, unchanged config/tool/resource paths, relocated frozen rebuild and native launch |
 
 Retain absent-declaration, no Hand, mesh disabled/None, CPU refusal and panel long-install Cancel regressions. Use existing browser geometry/pin checks to guard both themes and narrow/wide layouts; do not update style pins to hide drift. Store proof pictures/logs/disposable installs outside the worktree in the assigned crew task folder. Reap every task-owned host, converter, browser and server before reporting.
 
 ### 6. Scope ownership and validation
 
-Expected edits are focused prerequisite runtime modules/tests; prerequisite support/resources/gates and mesh package/staging/artifact contracts; Desktop target; source staging/archive; relevant docs and test enrollment. Avoid PR 122's `main.cpp`, `packaged_mesh.*`, host/page/channel/admission modules and its native admission tests. Shared CI/build registration edits, if necessary, must be small additive coordinated hunks, not a rewrite of its logic. Consume upstream main when required by actual integration, never cherry-pick or reproduce another owner's unpublished implementation.
+Expected edits are focused prerequisite runtime modules/tests; prerequisite support/resources/gates and mesh package/staging/artifact contracts; Desktop target; relevant docs and test enrollment. Source staging/archive changes are deferred. Consume merged PR 122's authenticated admission as-is; its native files are now available for prerequisite integration. Keep CI/build registration changes additive rather than duplicating admission or introducing another recipe.
 
-Local validation stays targeted under the shared delivery workflow and the brief's final Rules. After implementation use fresh native builds for prerequisite containment/lifecycle/dialog and host tests, focused prerequisite/Desktop/source-export regression files and shared-view browser tests. The full control-panel and desktop-package suites plus fresh native CI lane run through explicit `CI` workflow dispatch on the exact pushed implementation head. Opening a draft does not run those broad lanes; record dispatch/ref/head/run and distinguish pending/skipped from passed. Do not wait for CI before handoff. Plan publication runs only name, spec, whitespace and PR-body checks and stops for approval.
+Local validation stays targeted under the shared delivery workflow and the brief's final Rules. After implementation use fresh native builds for prerequisite containment/lifecycle/dialog and host tests, focused prerequisite/Desktop regression files and shared-view browser tests. The full control-panel and desktop-package suites plus fresh native CI lane run through explicit `CI` workflow dispatch on the exact pushed implementation head. Opening a draft does not run those broad lanes; record dispatch/ref/head/run and distinguish pending/skipped from passed. Do not wait for CI before handoff. Plan publication runs only name, spec, whitespace and PR-body checks and stops for approval.
 
 ## Risks / Trade-offs
 
 - Producer attestation could become a self-certified bypass -> audited producer inputs plus exact immutable outputs, separate prebuilt enrollment, resolver-only authority and forged/stale/output-change tests.
 - Close can race publication -> idempotent cancellation with epoch fencing and existing durable recovery; retain a completed valid store, never delete unknown state.
 - Frozen UI may drift through bundling -> leave its sources/styles/pins unchanged wherever possible and compare real computed geometry and exact marker inventory.
-- Export proof may become a scanner exemption -> bind complete destinations and all related configuration/tools/launchers; ordinary branding/path/secret checks remain blocking.
-- Published-page owner has not landed -> both-mode runtime acceptance stays explicitly dependent; no copied authentication and no misleading capability claim.
+- Export proof and neutral-host production are outside this PR -> retain explicit fail-closed refusal and defer original outcome 3 and its tests without weakening any source gate.
+- Published-page integration can regress its owner boundary -> use merged admission in both modes and retain its authentication tests; no copied authentication or misleading capability claim.
 - Neutral station target or injected fixture could be mistaken for product acceptance -> report exact artifact/runtime identity and unmeasured private installer/device/account boundaries separately.
 
 ## Migration Plan
 
-Publish this complete plan as a draft PR and stop. After approval, deliver the four Implementation outcomes in order, updating tasks and PR ticks as each lands. Resolve the intentional old hidden-work semantics through this spec delta, not by editing archive history.
+Publish this complete plan as a draft PR and stop. After approval, deliver the three retained Implementation outcomes in order, updating tasks and PR ticks as each lands. Resolve the intentional old hidden-work semantics through this spec delta, not by editing archive history.
 
 No existing user-store migration, deletion or build-time provisioning is introduced. Existing declarations without prerequisites and panel authoring retain current behavior. Plugins opt in separately only after their adapters implement the generic transport and their target artifacts are supported. Rollback removes affected capability enrollment/declarations and leaves valid stores and recovery journals intact; it never restores unchecked availability or weakens a gate to keep a package building.
