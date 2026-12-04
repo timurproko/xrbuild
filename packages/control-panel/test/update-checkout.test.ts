@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { checkoutFetchedCommit, resumeProtectedCheckout, CHECKOUT_JOURNAL, CheckoutRefusal } from '../src/update-checkout.ts';
 import { fixture, git, snapshot, ENV } from './helpers/update-fixture.ts';
-import type { GitRunner } from '../src/update.ts';
+import { runGit, type GitRunner } from '../src/update.ts';
 
 async function setup(t: Parameters<typeof fixture>[0]) {
   const f = await fixture(t), repo = f.workspace;
@@ -64,6 +64,61 @@ for (const kind of ['modified', 'staged', 'untracked', 'ignored']) test(`refuses
   await assert.rejects(f.update(), error => error instanceof CheckoutRefusal && error.message.includes(file));
   assert.deepEqual(await snapshot(f.repo.checkout), before);
   assert.equal(await fs.readFile(path.join(f.repo.checkout, file), 'utf8'), 'local\n');
+});
+
+test('collision check lists only incoming paths, never the whole untracked or ignored worktree', async t => {
+  const f = await setup(t);
+  await f.put(f.repo.checkout, '.git/info/exclude', 'build/\n');
+  for (const file of ['build/generation/a.bin', 'build/generation/b.bin', 'notes/local.txt']) await f.put(f.repo.checkout, file, 'local\n');
+  await f.put(f.repo.publisher, 'plugins/new/source.txt', 'incoming\n');
+  const target = await f.repo.publish('incoming.txt', 'remote\n');
+  const listed: string[] = [];
+  const runner: GitRunner = async (args, cwd, opts) => {
+    const result = await f.runner(args, cwd, opts);
+    if (args[0] === 'ls-files' && args.includes('--others')) {
+      assert.ok(args.includes('--') && args.indexOf('--') < args.length - 1, 'untracked listing is limited to incoming paths');
+      listed.push(...result.output.split('\0').filter(Boolean));
+    }
+    return result;
+  };
+  await f.update(runner); assert.equal(f.repo.head(), target);
+  assert.deepEqual(listed, []);
+  assert.equal(await fs.readFile(path.join(f.repo.checkout, 'build/generation/a.bin'), 'utf8'), 'local\n');
+});
+
+for (const kind of ['file where incoming needs a folder', 'folder where incoming needs a file', 'differently cased file']) test(`refuses an untracked ${kind}`, async t => {
+  if (kind.startsWith('differently') && process.platform !== 'win32') { t.skip('case-insensitive worktrees only'); return; }
+  const f = await setup(t);
+  const local = kind.startsWith('file') ? 'plugins' : kind.startsWith('folder') ? 'incoming.txt/local.txt' : 'INCOMING.TXT';
+  await f.put(f.repo.checkout, local, 'local\n');
+  if (kind.startsWith('file')) await f.put(f.repo.publisher, 'plugins/new/source.txt', 'incoming\n');
+  await f.repo.publish(kind.startsWith('file') ? 'other.txt' : 'incoming.txt', 'remote\n');
+  const before = await snapshot(f.repo.checkout);
+  await assert.rejects(f.update(), error => error instanceof CheckoutRefusal && error.files.some(file => file.toLowerCase() === local.toLowerCase()));
+  assert.deepEqual(await snapshot(f.repo.checkout), before);
+  assert.equal(await fs.readFile(path.join(f.repo.checkout, local), 'utf8'), 'local\n');
+});
+
+test('many incoming paths are checked in bounded command lines', async t => {
+  const f = await setup(t);
+  for (let i = 0; i < 400; i++) await f.put(f.repo.publisher, `plugins/generated-${'x'.repeat(80)}/${String(i).padStart(4, '0')}/source.txt`, 'incoming\n');
+  await f.put(f.repo.checkout, `plugins/generated-${'x'.repeat(80)}/0399/source.txt`, 'local\n');
+  await f.repo.publish('other.txt', 'remote\n');
+  const lengths: number[] = [];
+  const runner: GitRunner = (args, cwd, opts) => { if (args.includes('--others')) lengths.push(args.join(' ').length); return f.runner(args, cwd, opts); };
+  await assert.rejects(f.update(runner), error => error instanceof CheckoutRefusal && error.files.length === 1 && error.files[0]!.endsWith('/0399/source.txt'));
+  assert.ok(lengths.length > 1 && lengths.every(length => length < 20000), `command lines: ${lengths.join(', ')}`);
+});
+
+test('unstreamed raw Git output is returned whole, and a failure still reports its message', async t => {
+  const f = await setup(t);
+  const raw = await runGit(['ls-files', '-z'], f.repo.checkout, { raw: true });
+  assert.equal(raw.code, 0); assert.ok(raw.output.split('\0').includes('shared.txt'));
+  const failed = await runGit(['rev-parse', '--verify', 'refs/heads/absent'], f.repo.checkout, { raw: true });
+  assert.notEqual(failed.code, 0); assert.match(failed.output, /fatal/);
+  const seen: string[] = [];
+  await runGit(['ls-files'], f.repo.checkout, { raw: true, onLine: line => seen.push(line) });
+  assert.ok(seen.includes('shared.txt'), 'a caller that streams raw output still receives its lines');
 });
 
 test('already adopted incoming defaults use plain fast-forward without a checkout journal', async t => {
