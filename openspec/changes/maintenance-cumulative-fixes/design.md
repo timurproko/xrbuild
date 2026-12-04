@@ -75,4 +75,11 @@ Text tabs (sidebar, workflow, console and legacy `.tab`) only brightened their l
 dropdowns and status items show a `--surface-2` fill. A tab stretches the full row height, so filling the button
 itself would paint a tall block touching the row's divider. Instead a `::before` behind the label, 28px high like the
 icon hit area, 6px radius and 6px wider than the label on each side, fades in on hover. The selected tab keeps only
-its underline, and a count badge inside a hovered tab switches to `--bg` so it stays readable on the fill.
+its underline, and a count badge inside a hovered tab becomes slightly lighter than the fill with the bright label
+colour, so it stays readable without looking like a dark hole.
+
+## Segmented hover
+
+Segmented choices (the app Platform selector and others) inherited the generic button hover: an accent tint and accent
+border, which made a hovered unselected choice look nearly selected. Unselected choices now hover like a dropdown:
+`--surface-2` fill and the field hover line. The pressed choice keeps its accent look on hover.

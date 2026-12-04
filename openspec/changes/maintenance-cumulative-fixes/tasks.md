@@ -36,3 +36,8 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 7.1 Paint a rounded hover fill behind unselected text tab labels in the shared control hover colour.
 - [x] 7.2 Add a browser test comparing the tab hover fill with the icon button hover.
+
+## 8. Segmented choices show the dropdown hover
+
+- [x] 8.1 Give unselected segmented buttons the dropdown hover fill and border instead of the accent tint.
+- [x] 8.2 Extend the hover browser test to compare a segmented choice with a dropdown and keep the pressed look.

@@ -52,6 +52,20 @@ An unselected, enabled text tab SHALL show on hover a rounded fill behind its la
 - **WHEN** the pointer is over the selected text tab
 - **THEN** no hover fill appears and its underline stays
 
+### Requirement: Segmented choices share the dropdown hover
+
+An unselected, enabled segmented choice SHALL show on hover the same fill and border colour as a hovered dropdown, not the accent tint. The pressed choice SHALL look the same hovered as at rest.
+
+#### Scenario: Hovering an unselected choice
+
+- **WHEN** the pointer is over an unselected segmented choice
+- **THEN** its fill and border match a hovered dropdown
+
+#### Scenario: Hovering the pressed choice
+
+- **WHEN** the pointer is over the pressed segmented choice
+- **THEN** its accent fill and border are unchanged
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

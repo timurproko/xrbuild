@@ -264,6 +264,7 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-segmented > button[aria-pressed="true"] { position: relative; z-index: 1; background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 .xrb-segmented > button:hover:not(:disabled), .xrb-segmented > button:focus-visible { position: relative; z-index: 2; }
+.xrb-segmented > button:not([aria-pressed="true"]):hover:not(:disabled) { background: var(--surface-2); border-color: var(--field-hover-line); }
 .xrb-segmented > button:focus-visible { outline-offset: -2px; }
 .xrb-segmented.xrb-segmented-fill { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; overflow: visible; }
 .xrb-segmented.xrb-segmented-fill > button { min-width: 0; }
@@ -510,7 +511,7 @@ button.xrb-search-close { margin-left: auto; }
 :is(.xrb-tab, .activity-tab, .tab) { isolation: isolate; }
 :is(.xrb-tab, .activity-tab, .tab)::before { content: ""; position: absolute; z-index: -1; top: calc(50% + var(--xrb-tab-hover-shift, 0px)); left: -6px; right: -6px; height: var(--xrb-tab-icon-hit); border-radius: 6px; background: var(--surface-2); opacity: 0; transform: translateY(-50%); transition: opacity .12s; pointer-events: none; }
 :is(.xrb-tab, .activity-tab, .tab):not([aria-selected="true"], .xrb-drop-target):hover:not(:disabled)::before { opacity: 1; }
-.xrb-tab:not([aria-selected="true"]):hover:not(:disabled) .xrb-tab-count { background: var(--bg); }
+.xrb-tab:not([aria-selected="true"]):hover:not(:disabled) .xrb-tab-count { background: color-mix(in srgb, var(--muted) 20%, var(--surface-2)); color: var(--fg); }
 .xrb-tabs-compact .xrb-tab { --xrb-tab-hover-shift: -4px; }
 .xrb-workspace-sidebar > .nav-tabs.xrb-tabs-compact .xrb-tab { --xrb-tab-hover-shift: 0px; }
 .xrb-tab[aria-selected="true"], .xrb-tab[aria-selected="true"]:hover:not(:disabled), .activity-tab[aria-selected="true"], .activity-tab[aria-selected="true"]:hover:not(:disabled) { background: transparent; color: var(--fg); border-bottom-color: transparent; }

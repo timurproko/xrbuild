@@ -27,6 +27,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - The status bar's top line is visible again: the page's bottom fade no longer paints over it.
 - An app's Hands preset no longer shows a long unavailability sentence under it; its status pill already explains.
 - Unselected text tabs show the same hover fill as other controls instead of only a brighter label.
+- Unselected segmented choices hover like a dropdown instead of looking nearly selected.
 
 ## Impact
 
