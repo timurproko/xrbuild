@@ -11,7 +11,7 @@ import { resolvedHostPaths } from '../src/host-artifacts.ts';
 
 const explicitExecutable = process.env.XRB_TEST_PREREQUISITE_DIALOG;
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
-test('native trusted shared dialog, local picker, Done, Cancel and hide', { skip: !explicitExecutable && !workspace, timeout: 120000 }, async () => {
+test('native trusted shared dialog, local picker, Done, Cancel, hide and declared help', { skip: !explicitExecutable && !workspace, timeout: 120000 }, async () => {
   const executable = explicitExecutable ?? path.join((await resolvedHostPaths(path.resolve(import.meta.dirname, '../../..'), path.resolve(workspace!))).releaseDir, 'prerequisite-dialog-tests.exe');
   assert.ok(process.env.XRB_TEST_ROOT, 'explicit task-owned scratch is required');
   assert.ok(process.env.XRB_TEST_PREREQUISITE_WORKER, 'the real contained fixture worker is required');
@@ -26,10 +26,15 @@ test('native trusted shared dialog, local picker, Done, Cancel and hide', { skip
     await fs.mkdir(path.join(root, 'runtime/hand-mesh/engine'), { recursive: true });
     await fs.writeFile(path.join(root, 'runtime/hand-mesh/engine/tool.exe'), worker);
     const files = [{ file: 'engine/tool.exe', sha256: createHash('sha256').update(worker).digest('hex') }];
-    for (const action of ['install', 'documents', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'replace-cancelled', 'oversized', 'invalid', 'progress-flood']) {
+    // The first case must pass both real native declaration reparses (Store and Dialog),
+    // then select/install through the actual shared packaged view, not a stub template.
+    for (const action of ['install-help', 'help', 'help-absent', 'help-stale', 'install', 'documents', 'cancelled', 'closed', 'hidden', 'navigated', 'security', 'choose-cancelled', 'replace-cancelled', 'oversized', 'invalid', 'progress-flood']) {
       const config = path.join(root, 'config.json');
       await fs.writeFile(path.join(root, 'input.zip'), action === 'invalid' ? 'invalid' : 'neutral');
-      await fs.writeFile(config, JSON.stringify({ root, files, prerequisite: action === 'oversized' ? { ...prerequisite, limits: { ...prerequisite.limits, archiveBytes: 1 } } : action === 'progress-flood' ? { ...prerequisite, install: { ...prerequisite.install, args: ['--convert-flood', ...prerequisite.install.args.slice(1)] } } : prerequisite, action, theme: action === 'cancelled' ? 'dark' : 'light' }));
+      const declared = ['install-help', 'help', 'help-stale'].includes(action)
+        ? { ...prerequisite, helpLink: { text: 'Download here', url: 'https://example.org/models?version=1#archive' } }
+        : prerequisite;
+      await fs.writeFile(config, JSON.stringify({ root, files, prerequisite: action === 'oversized' ? { ...declared, limits: { ...declared.limits, archiveBytes: 1 } } : action === 'progress-flood' ? { ...declared, install: { ...declared.install, args: ['--convert-flood', ...declared.install.args.slice(1)] } } : declared, action, theme: action === 'cancelled' ? 'dark' : 'light' }));
       const result = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
         const child = spawn(executable!, [config], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, killSignal: 'SIGTERM' });
         let output = '';

@@ -52,25 +52,31 @@ The panel and packaged-dialog adapters SHALL use one authored prerequisite view 
 
 ## ADDED Requirements
 
-### Requirement: A declared file-label help link opens only externally
+### Requirement: Shared declared-help presentation uses validated panel opening
 
-Prerequisite and author setup declarations SHALL allow at most one optional help link with 1–40 characters of plain text and an absolute HTTPS URL of at most 2048 characters. Parsing SHALL reject malformed URLs, credentials, controls, whitespace, backslashes and other schemes. Only the declared link SHALL be clickable beside the file label, using existing link styling. Activation SHALL open the system default browser without navigating or opening a window inside the panel or packaged host.
+The shared view SHALL render at most one declared file-label help link and delegate activation through a no-target adapter operation. The panel SHALL resolve the owner's current checked declaration and open only its HTTPS destination in the system browser, without dialog navigation or embedded popups. Packaged adapters SHALL consume the native help contract delivered separately by PR 124; this change SHALL NOT grant renderer-controlled native URL authority.
 
 #### Scenario: Declared or absent link
 - **WHEN** either adapter renders a required-file setup with a valid optional help link or without one
 - **THEN** the plugin-provided label is followed by a shared-view separator dot and exactly one link with the declared plain-text caption only when declared, and other label, status and details text remains non-clickable
 
 #### Scenario: Invalid help data
-- **WHEN** either declaration parser receives an empty or overlong caption, markup, extra link fields, multiple links, a malformed or relative URL, credentials, an overlong URL, or a javascript, file, data or HTTP scheme
+- **WHEN** either JS declaration parser receives a caption outside 1–40 plain-text characters, markup, extra link fields, multiple links, a malformed/relative URL, credentials, controls, whitespace, backslashes, a URL over 2048 characters, or a javascript, file, data or HTTP scheme
 - **THEN** parsing refuses the declaration before rendering or opening anything rather than silently dropping the invalid link
 
-#### Scenario: External activation in both adapters
-- **WHEN** the person activates the declared help link by pointer or keyboard in the panel or packaged dialog
-- **THEN** the system browser receives only the validated plugin-declared HTTPS destination, the original dialog URL and job/file state remain unchanged, and no embedded popup opens
+#### Scenario: Shared activation and panel target resolution
+- **WHEN** the person activates the declared help link by pointer or keyboard in either shared adapter
+- **THEN** the shared view invokes only the adapter's no-target help operation and preserves the original dialog URL and job/file state
+- **AND** the panel resolves the validated declared HTTPS destination and opens only the system browser, while packaged enforcement uses the separately supplied native bridge
 
-#### Scenario: Forged target or untrusted caller
-- **WHEN** app content, a foreign frame, a stale dialog or a forged request attempts to open another target through the help operation
-- **THEN** the request cannot open a URL, and ordinary navigation/popup prohibitions remain in force
+#### Scenario: Forged panel target or untrusted caller
+- **WHEN** app content, a foreign origin or a forged panel request supplies URL fields or lacks a valid owner-bound help declaration
+- **THEN** panel opening is refused without navigation or an embedded popup; no generic renderer-controlled open-URL capability is added
+
+#### Scenario: Integrated native compatibility
+- **WHEN** the shared packaged bundle is tested after PR 124 is merged with a declaration containing valid helpLink data
+- **THEN** the real native Store and Dialog consumers accept the declaration and the actual shared packaged view reaches file selection and validated installation
+- **AND** native fixed-target opening and caller restrictions are verified through the native owner's real CEF fixture rather than a browser-only mock
 
 ### Requirement: Design previews the actual prerequisite view without operations
 
