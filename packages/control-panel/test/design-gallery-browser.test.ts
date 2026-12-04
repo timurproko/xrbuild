@@ -283,8 +283,9 @@ test('Design system offers dependency cases on the normal page background with s
       if(route==='/api/host/setup')return new Response(JSON.stringify({canBuild:true}),{status:200});
       return new Response(JSON.stringify({error:'Synthetic maintenance refusal'}),{status:409});
     }`);
-    // The maintenance items show (and run) only while needed.
-    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
+    // The maintenance items show (and run) only while needed, one step at a time: Update, else Rebuild, else Restart.
+    // This checkout may itself need an update or a rebuild (it does on CI), which would hide the lower steps.
+    await evaluate(`document.xrbStatusBar.set('update',{needed:false});document.xrbStatusBar.set('rebuild',{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('.xrb-status-bar [data-status-item="restart"]').click()`);
     await until(evaluate,`document.querySelector('[data-xrb-restart-dialog]')?.open&&document.querySelector('[data-xrb-restart-title]').textContent==='Restart failed'`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-message]').textContent`),'Synthetic maintenance refusal');
     // Rebuild can be clicked while it is needed.
