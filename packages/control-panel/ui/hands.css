@@ -166,6 +166,9 @@
 .hands-mesh-setup .hands-mesh-setup-file-row { align-items: center; gap: 12px; flex-wrap: nowrap; min-width: 0; }
 .hands-mesh-setup .hands-mesh-setup-file-row > button { flex: none; display: inline-flex; align-items: center; gap: 8px; }
 .hands-mesh-setup .hands-mesh-setup-file-row > button svg { width: 16px; height: 16px; }
+.hands-mesh-setup .hands-mesh-setup-file-row > [data-setup-install], .hands-mesh-setup .hands-mesh-setup-file-row > [data-setup-cancel] { justify-content: center; }
+.hands-mesh-setup .hands-mesh-setup-label-line { align-items: baseline; }
+.hands-mesh-setup [data-setup-help] { cursor: pointer; text-decoration: underline; }
 .hands-mesh-setup .hands-mesh-setup-file-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Layer on/off sits in the card's top-right corner; an off layer dims its settings. */
 .hands-mesh-layer-switch { margin: 0; gap: 0; }

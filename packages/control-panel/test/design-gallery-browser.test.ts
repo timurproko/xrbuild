@@ -240,7 +240,7 @@ test('Design system offers dependency cases with a clean dimmed background and s
     assert.equal(await evaluate(`!!document.querySelector('#case[data-xrb-select]')`),true);
     assert.equal(await evaluate(`!!document.querySelector('#view,#theme,#width,#reload')`),false);
     await evaluate(`document.querySelector('#case').closest('.dropdown').querySelector('button').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Install dependencies']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Prerequisite setup','Install dependencies']);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     const select=async(state:string)=>{
       await evaluate(`document.querySelector('[data-state="${state}"]').click()`);
@@ -296,6 +296,43 @@ test('Design system offers dependency cases with a clean dimmed background and s
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-home').click()`);
     await until(evaluate,`location.pathname==='/'&&!!document.querySelector('#design-system-open')`);
     assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration','Apps round-trip keeps the Dev entry directly after Cameras');
+  });
+  assert.equal(f.panel.panel.jobs.list().length,0);
+  await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
+});
+
+test('Prerequisite setup registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  const data={label:'Local model file (archive.zip)',status:'Choose your local archive.',details:'Local details.\n\nNo data is uploaded.',fileName:'archive.zip',helpLink:{text:'Download here',url:'https://example.org/models'}};
+  const fragment='#'+new URLSearchParams({fixture:JSON.stringify(data)});
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1200,height:900,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?case=prerequisite-setup&state=first-start${fragment}`,frameReady);
+    assert.equal(await evaluate(`document.querySelector('#case').value`),'prerequisite-setup');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(e=>e.dataset.state)`),['first-start','file-chosen','installing','done','failed']);
+    for(const theme of ['light','dark']){
+      await evaluate(`window.xrbTheme.set('${theme}')`);
+      await until(evaluate,`document.querySelector('#preview').contentDocument.documentElement.dataset.theme==='${theme}'`);
+      for(const state of ['first-start','file-chosen','installing','done','failed']){
+        await evaluate(`document.querySelector('#states [data-state="${state}"]').click()`);
+        await until(evaluate,`document.querySelector('#preview').contentWindow.location.search.includes('state=${state}')&&${frameReady}`);
+        const result=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument;return {label:d.querySelector('[data-setup-file-label]').textContent,fileHidden:d.querySelector('[data-setup-file]').hidden,installHidden:d.querySelector('[data-setup-install]').hidden,cancelHidden:d.querySelector('[data-setup-cancel]').hidden,name:d.querySelector('[data-setup-file-name]').textContent,theme:d.documentElement.dataset.theme,status:d.querySelector('[data-setup-message]').textContent}})()`);
+        assert.equal(result.label,data.label);assert.equal(result.theme,theme);
+        assert.equal(await evaluate(`location.hash`),fragment);
+        assert.equal(result.fileHidden,state==='done');
+        if(state==='installing'){assert.equal(result.cancelHidden,false);assert.equal(result.installHidden,true);}
+        if(state==='file-chosen')assert.match(result.name,/^archive\.zip · 175\.4 MB$/);
+        if(state==='first-start')assert.equal(result.status,data.status);
+      }
+    }
+    await evaluate(`document.querySelector('#states [data-state="first-start"]').click()`);await until(evaluate,frameReady);
+    await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.documentElement.dataset.simulatedHelp`),'true');
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-help]').hasAttribute('href')`),false);
+    await evaluate(`(async()=>{try{await document.querySelector('#preview').contentWindow.fetch('/api/host/rebuild',{method:'POST'})}catch{}})()`);
+    assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'case actions and attempted fetch never reach the server');
+    await navigate(`${f.url}design?case=prerequisite-setup&state=done`,frameReady);
+    assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-setup-file]').hidden`),true,'neutral defaults render Done too');
   });
   assert.equal(f.panel.panel.jobs.list().length,0);
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});

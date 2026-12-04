@@ -1,6 +1,7 @@
 // One authored setup view. Adapters own transport/jobs; removing this DOM never owns or stops a job.
 import { iconSvg, setProgressTitle } from './design-system.js';
 import { installJobLogCopy } from './job-log.js';
+import { setupHelpLink } from './setup-help.js';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 
 export function openSetupView({ adapter, document: doc = globalThis.document }) {
@@ -16,7 +17,7 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
     </span><div><h3 id="hands-mesh-setup-title">Install prerequisites</h3><p class="muted" data-setup-message role="status">Reading the setup plan…</p></div>
       <button type="button" data-setup-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
     <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
-    <div class="hands-mesh-setup-file" data-setup-file hidden><span class="xrb-field-label" data-setup-file-label></span>
+    <div class="hands-mesh-setup-file" data-setup-file hidden><div class="row hands-mesh-setup-label-line"><span class="xrb-field-label" data-setup-file-label></span><span class="muted" data-setup-help-separator aria-hidden="true" hidden>·</span><a role="link" tabindex="0" data-setup-help hidden></a></div>
       <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
       <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
       <input type="file" data-setup-file-input hidden></div>
@@ -29,6 +30,13 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
     const fileRow = dialog.querySelector('[data-setup-file]'), fileInput = dialog.querySelector('[data-setup-file-input]');
     const choose = dialog.querySelector('[data-setup-choose]'), fileName = dialog.querySelector('[data-setup-file-name]');
     const heading = dialog.querySelector('#hands-mesh-setup-title'), title = adapter.title ?? 'Install prerequisites';
+    const help = dialog.querySelector('[data-setup-help]');
+    const openHelp = async event => {
+      event.preventDefault();
+      try { await adapter.openHelp?.(); } catch { help.title = 'Could not open help.'; }
+    };
+    help.addEventListener('click', openHelp);
+    help.addEventListener('keydown', event => { if (event.key === 'Enter') void openHelp(event); });
     let plan = null, selected = null, running = false, done = false, hidden = false, cancelling = false;
     const progress = value => setProgressTitle(heading, title, value);
     const state = value => { status.dataset.state = value; if (value !== 'running') progress(null); };
@@ -73,8 +81,15 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
         if (hidden) return;
         plan = value; update(value);
         if (plan.input) {
+          const link = setupHelpLink(plan.input.helpLink);
           fileRow.hidden = false; fileInput.accept = plan.input.accept;
           dialog.querySelector('[data-setup-file-label]').textContent = plan.input.label;
+          if (link) {
+            help.textContent = link.text; help.hidden = false;
+            dialog.querySelector('[data-setup-help-separator]').hidden = false;
+          }
+          fileRow.querySelector('.hands-mesh-setup-file-row').append(cancel, install);
+          dialog.querySelector('.ask-buttons').hidden = true;
         }
         if (adapter.chooseLabel) choose.querySelector('span').textContent = adapter.chooseLabel;
         if (plan.installText) install.textContent = plan.installText;

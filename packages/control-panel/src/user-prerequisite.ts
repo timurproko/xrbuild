@@ -1,4 +1,5 @@
 // Data-only destination-user prerequisite contract. Parsing never accesses a store or executes code.
+import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { meshPackageArguments, meshPackagePath, resolveMeshPackageArguments, type MeshPackageArgument } from './mesh-package-launch.ts';
 
 export const PREREQUISITE_CAPABILITY = 'user-prerequisite-v1';
@@ -12,6 +13,7 @@ export interface UserPrerequisite {
   store: { knownFolder: 'localAppData'; child: string; schema: string; version: number; compatibility: string };
   texts: { title: string; status: string; fileLabel: string; chooseLabel: string };
   accept: string[];
+  helpLink?: SetupHelpLink;
   check: PrerequisiteLaunch; install: PrerequisiteLaunch;
   limits: typeof PREREQUISITE_LIMITS;
 }
@@ -42,7 +44,7 @@ function launch(v: unknown, operation: 'check' | 'install'): PrerequisiteLaunch 
   return { version: 1, program: v.program, cwd: v.cwd, args } as PrerequisiteLaunch;
 }
 export function userPrerequisite(v: unknown): UserPrerequisite {
-  prerequisiteKeys(v, ['version', 'id', 'store', 'texts', 'accept', 'check', 'install', 'limits']);
+  prerequisiteKeys(v, ['version', 'id', 'store', 'texts', 'accept', 'helpLink', 'check', 'install', 'limits']);
   if (bytes(v) > 65536 || v.version !== 1 || !prerequisiteId(v.id)) bad();
   prerequisiteKeys(v.store, ['knownFolder', 'child', 'schema', 'version', 'compatibility']);
   const s = v.store;
@@ -54,7 +56,8 @@ export function userPrerequisite(v: unknown): UserPrerequisite {
     || v.accept.some(e => typeof e !== 'string' || !/^\.[a-z0-9]{1,16}$/.test(e)) || new Set(v.accept).size !== v.accept.length) bad();
   prerequisiteKeys(v.limits, Object.keys(PREREQUISITE_LIMITS));
   for (const [key, max] of Object.entries(PREREQUISITE_LIMITS)) if (!integer(v.limits[key], max)) bad();
-  return { version: 1, id: v.id, store: { ...s }, texts: { ...v.texts }, accept: [...v.accept as string[]],
+  const helpLink = setupHelpLink(v.helpLink);
+  return { version: 1, id: v.id, store: { ...s }, texts: { ...v.texts }, accept: [...v.accept as string[]], ...(helpLink ? { helpLink } : {}),
     check: launch(v.check, 'check'), install: launch(v.install, 'install'), limits: { ...v.limits } } as UserPrerequisite;
 }
 

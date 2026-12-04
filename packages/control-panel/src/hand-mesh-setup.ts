@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
 import { createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -39,7 +40,7 @@ export interface MeshSetupItem { name: string; version: string; publisher: strin
  * The setup declares it in `plan().input`; the panel copies the chosen file to a private folder and passes its path
  * to `install({ from })`, then deletes the copy.
  */
-export interface MeshSetupInput { label: string; accept: string }
+export interface MeshSetupInput { label: string; accept: string; helpLink?: SetupHelpLink }
 /**
  * Optional install kinds a setup declares (`export const setupKinds`): each kind is a separate runtime, needed always or
  * only while one of the plugin's settings has a given value. Without it the setup has one kind, installed by `plan()`.
@@ -114,9 +115,10 @@ export async function meshSetupNeeded(core: string, workspace: string, owner: st
 
 const setupInput = (value: unknown): MeshSetupInput | null => {
   if (!value || typeof value !== 'object') return null;
-  const { label, accept } = value as Record<string, unknown>;
+  const { label, accept, helpLink: rawHelpLink } = value as Record<string, unknown>;
+  const helpLink = setupHelpLink(rawHelpLink);
   return typeof label === 'string' && label.trim() && label.length <= 80 && !/[\x00-\x1f\x7f]/.test(label)
-    && typeof accept === 'string' && /^\.[a-z0-9]{1,8}(,\.[a-z0-9]{1,8}){0,3}$/i.test(accept) ? { label: label.trim(), accept: accept.toLowerCase() } : null;
+    && typeof accept === 'string' && /^\.[a-z0-9]{1,8}(,\.[a-z0-9]{1,8}){0,3}$/i.test(accept) ? { label: label.trim(), accept: accept.toLowerCase(), ...(helpLink ? { helpLink } : {}) } : null;
 };
 
 /** Private copies of chosen setup files, outside every repository and workspace, removed after their install. */

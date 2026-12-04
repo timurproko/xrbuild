@@ -8,10 +8,10 @@ import { withBrowser } from './browser-fixture.ts';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
-test('the existing authored template is unchanged and resources contain no authoring transport/recovery', async () => {
+test('the reviewed authored template is pinned and resources contain no authoring transport/recovery', async () => {
   const source = await fs.readFile(new URL('../ui/mesh-setup-view.js', import.meta.url), 'utf8');
   const template = /dialog.innerHTML = `([\s\S]*?)`;/.exec(source)![1].replace(/\r\n/g, '\n');
-  assert.equal(createHash('sha256').update(template).digest('hex'), '48d98216ec1b241b76e31b8455f2c107012fa68d4a258853d6391237d0c95870');
+  assert.equal(createHash('sha256').update(template).digest('hex'), 'bf410b1531c1efe7485fb16c40e0058d28ad0af30aec38750e17f1778d21ba44');
   const resources = await buildPrerequisiteResources();
   for (const [file, text] of Object.entries(resources.files)) assert.doesNotMatch(text, /XR Build|\/api\/|setup-input|XMLHttpRequest|Choose Rebuild|https?:\/\//i, file);
   for (const file of ['design-system.css', 'style.css', 'hands.css']) {

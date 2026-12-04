@@ -38,6 +38,10 @@ export function panelSetupAdapter({ owner, label }) {
       else if (plan.installed) message = `${label} is already installed.`;
       return { message, output, input: plan.input, installText: !plan.refresh && plan.installed ? 'Reinstall' : 'Install' };
     },
+    async openHelp() {
+      if (!plan?.input?.helpLink) throw new Error('This setup has no help link');
+      await post('/api/hands/postprocessing/setup-help', { owner });
+    },
     async cancel() {
       cancelling = true;
       try { await post('/api/hands/postprocessing/setup/cancel', {}); } catch (error) { cancelling = false; throw error; }

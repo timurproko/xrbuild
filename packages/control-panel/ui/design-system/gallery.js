@@ -11,6 +11,12 @@ const cases = {
       ['dialogs', 'Dialogs and progress'], ['layout', 'Layout and content'], ['media', 'Media and output'],
     ]]],
   },
+  'prerequisite-setup': {
+    title: 'Prerequisite setup', preview: '/design-system/prerequisite-setup.html', defaultState: 'first-start',
+    groups: [['Setup', [
+      ['first-start', 'First start'], ['file-chosen', 'File chosen'], ['installing', 'Installing'], ['done', 'Done'], ['failed', 'Failed'],
+    ]]],
+  },
   'install-dependencies': {
     title: 'Install dependencies', preview: '/design-system/install-dependencies.html', defaultState: 'ready',
     groups: [
@@ -92,7 +98,8 @@ async function render() {
   }
   const values = new URLSearchParams({case: picker.value, state: selected});
   if (origin !== location.origin) values.set('xrbuildPanel', origin);
-  history.replaceState(null, '', `${location.pathname}?${values}`);
+  const localFixture = picker.value === 'prerequisite-setup' ? location.hash : '';
+  history.replaceState(null, '', `${location.pathname}?${values}${localFixture}`);
   const main = picker.value === 'main';
   document.querySelector('#design-main').hidden = !main;
   frame.parentElement.hidden = main;
@@ -103,7 +110,9 @@ async function render() {
   } else {
     catalog?.hide();
     frame.title = `${entry.title} preview`;
-    await new Promise(resolve=>{frame.addEventListener('load',resolve,{once:true});frame.src = `${entry.preview}?${values}`;});
+    const previewUrl = `${entry.preview}?${values}${localFixture}`;
+    if (frame.getAttribute('src') === previewUrl && frame.contentDocument?.documentElement.dataset.fixtureReady === 'true') return;
+    await new Promise(resolve=>{frame.addEventListener('load',resolve,{once:true});frame.src = previewUrl;});
   }
   });
 }
