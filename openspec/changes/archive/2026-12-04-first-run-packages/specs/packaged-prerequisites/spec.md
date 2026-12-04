@@ -37,7 +37,7 @@ The panel and packaged-dialog adapters SHALL use one authored prerequisite view 
 
 ### Requirement: Prerequisite lifecycle never blocks application or skeleton startup
 
-Startup checks, lock waits, installation and recovery SHALL run independently of app and skeleton input. An unavailable store SHALL offer at most one optional setup dialog per launch. Packaged X/Escape/close and app exit SHALL cancel owned work and suppress current-launch attachment. Dismissal SHALL NOT be a permanent opt-out. Visible success SHALL attach only after a fresh compatible check fenced to the current consumer epoch.
+Startup checks, lock waits, installation and recovery SHALL remain independent of app and input. Unavailable data SHALL offer at most one optional setup per launch. Closing pending setup or quitting SHALL cancel owned work and suppress current-launch attachment, without permanent opt-out. Visible success SHALL attach only after a fresh compatible check fenced to the current consumer epoch. Closing host-confirmed Done SHALL preserve validated data and same-launch activation.
 
 #### Scenario: Missing invalid or incompatible prerequisite
 - **WHEN** a packaged app starts without an available store
@@ -58,6 +58,15 @@ Startup checks, lock waits, installation and recovery SHALL run independently of
 #### Scenario: Visible completion and stale callbacks
 - **WHEN** a visible install completes or an old operation reports after stop, dismissal or consumer replacement
 - **THEN** only a fresh compatible snapshot for the current unsuppressed epoch can enable the optional feature, and stale callbacks cannot restart it
+
+#### Scenario: Closing host-confirmed Done
+- **WHEN** the host has freshly validated completed installation and the person closes Done
+- **THEN** the installed data is kept, the app and selected input continue, and the feature can activate in that launch only after the consumer acknowledges the exact checked snapshot
+- **AND** an already acknowledged feature continues without restarting the app
+
+#### Scenario: Renderer cannot assert completion authority
+- **WHEN** the renderer claims Done without the host's own validated completion
+- **THEN** that claim does not avoid pending-work cancellation and current-launch suppression or authorize feature activation
 
 #### Scenario: Ordinary authoring and app-content modes
 - **WHEN** the declaration is absent, the authoring panel runs, or Embed selects different app content
@@ -95,7 +104,7 @@ While first-run setup is open, its native surface SHALL cover the owning app's e
 - **THEN** the native setup surface matches the complete client rectangle edge to edge, outside-card pixels match the standard plain background in either theme, and the card remains centred
 
 #### Scenario: App animation beneath setup
-- **WHEN** the selected app renders real or explicitly selected fixture hands while setup is open
+- **WHEN** the selected app updates its own content while setup is open
 - **THEN** none is visible behind or around the card, app/skeleton counters continue advancing and closing setup reveals the app without a pause, provider switch or restart
 
 
@@ -147,6 +156,11 @@ Supported release paths SHALL have end-to-end coverage through real built and ex
 #### Scenario: Picker and external help
 - **WHEN** the real trusted dialog chooses a file or activates declared help in an isolated native fixture
 - **THEN** the picker uses declared-only descriptive filters and Downloads with Documents fallback, and an injected opener receives only the immutable declared HTTPS URL without host navigation
+
+#### Scenario: Data-only regressions never enter the working desktop
+- **WHEN** first-run GUI regressions receive test input frames and mesh buffers
+- **THEN** their app page is plain standard background with no hand drawing, renderer, scene or canvas
+- **AND** app, dialog and picker windows remain on a private inactive desktop without working-desktop taskbar or focus interaction, and their owned process tree is reaped on success and failure
 
 #### Scenario: Frozen presentation and panel compatibility
 - **WHEN** native/package regressions exercise initial, running, failed and Done states alongside a long-running panel install

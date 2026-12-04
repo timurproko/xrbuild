@@ -21,6 +21,9 @@ class App : public CefApp, public CefRenderProcessHandler, public CefBrowserProc
   void OnBeforeCommandLineProcessing(const CefString&, CefRefPtr<CefCommandLine> line) override {
     line->AppendSwitch("disable-gpu");
     line->AppendSwitch("no-proxy-server");
+    line->AppendSwitch("disable-background-timer-throttling");
+    line->AppendSwitch("disable-renderer-backgrounding");
+    line->AppendSwitch("disable-backgrounding-occluded-windows");
     // Exercise the host's denial rather than Chromium's earlier gesture policy.
     line->AppendSwitch("disable-popup-blocking");
   }
@@ -211,6 +214,11 @@ int wmain(int argc, wchar_t** argv) {
       wait([&] { return dialog.testResult().value("blocked", false); });
       require(dialog.testResult().at("one") == 1 && dialog.testResult().at("appBridge") == "undefined",
               "isolated local view only");
+    } else if (action == "forged-done") {
+      dialog.testExecute("__localPrerequisiteSend(JSON.stringify({id:91,action:'hide',value:{running:false,done:true}}))");
+      wait([&] { return dialog.closed(); });
+      require(hidden && !installed && lifecycle->state().at("suppressed") == true,
+              "renderer Done alone cannot preserve or authorize an unavailable prerequisite");
     } else if (action == "closed") {
       dialog.testExecute(
           "document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}))");

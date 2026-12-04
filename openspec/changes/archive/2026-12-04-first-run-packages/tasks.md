@@ -4,7 +4,7 @@ Scope revision explicitly approved by the coordinator: retain original outcomes 
 
 ## 1. Packaged close cancels owned conversion without changing the approved dialog
 
-- [x] 1.1 Route packaged X/Escape/hide and native window close through idempotent native cancellation and attachment suppression; fresh native lifecycle/dialog tests prove prompt close, bounded child cleanup and no late activation without changing shared markup, styles or panel behavior.
+- [x] 1.1 Route pending packaged X/Escape/hide and native window close through idempotent native cancellation and attachment suppression; fresh native lifecycle/dialog tests prove prompt close, bounded child cleanup and no late activation without changing shared markup, styles or panel behavior.
 - [x] 1.2 Cover queued install, lock wait, active converter, app quit and publication races using existing runner/store ownership; native tests preserve valid published generations, recover interrupted journals and leave no surviving owned children or unknown-state deletion.
 - [x] 1.3 Retain disabled in-row Install, no packaged Cancel, X focus and Done hiding the full row; real-view/browser checks retain approved geometry/pins in both themes and verify panel Cancel still stops a long author install.
 - [x] 1.4 Update docs/user-prerequisites.md to distinguish renderer hide from packaged native cancellation and successful once-per-user provisioning from retry after dismissal; examples and lifecycle tests agree with the updated spec.
@@ -21,8 +21,8 @@ Scope revision explicitly approved by the coordinator: retain original outcomes 
 
 ## 3. Real emitted-package regressions cover first-run activation reuse and recovery
 
-- [x] 3.1 Add a neutral broker-protocol plugin/processor and two app identities built through the real production package path; extracted Desktop and station-format runs show the actual common dialog while app interaction/skeleton frames continue, without fake capable hosts or handcrafted package substitutes.
-- [x] 3.2 Install a synthetic local file through the actual native picker/converter and observe fresh exact-store processor acknowledgement before same-launch activation; Done hides the row, restart does not prompt and a second packaged app independently reuses the compatible user store silently.
+- [x] 3.1 Add a neutral broker-protocol plugin/processor and two plain data-only app identities built through the real production package path; run all GUI trees on private inactive desktops with failure cleanup and no hand drawing; extracted Desktop and station-format runs show the actual common dialog while app interaction/skeleton frames continue, without fake capable hosts or handcrafted package substitutes.
+- [x] 3.2 Install a synthetic local file through the actual native picker/converter and observe fresh exact-store processor acknowledgement before same-launch activation; Done hides the row, closing host-confirmed Done preserves same-launch activation while a forged renderer Done cannot grant authority, restart does not prompt and a second packaged app independently reuses the compatible user store silently.
 - [x] 3.3 Exercise X/Escape/native close/app quit and crash during install, then restart; extracted-package tests show finite owned-child cleanup, epoch fencing and automatic recovery or safe reinstall, including tamper detection and repair.
 - [x] 3.4 Cover actual CEF/picker declared-only filters, Downloads/Documents fallback and immutable help opening through an injected OS opener; forged-target/foreign-frame cases open nothing and test hooks remain absent from production authority.
 - [x] 3.5 Enroll the emitted-package matrix in native CI without duplicating published-page admission; targeted fresh native and package/view commands pass locally, and exact-head CI schedules complete control-panel/Desktop suites and fresh native host tests with pending/skipped results reported honestly.

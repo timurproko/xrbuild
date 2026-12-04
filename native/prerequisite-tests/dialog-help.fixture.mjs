@@ -7,6 +7,8 @@ import { spawn } from 'node:child_process';
 import { buildPrerequisiteResources } from '../../packages/control-panel/src/prerequisite-resources.ts';
 import { surfacePrerequisite } from '../../packages/control-panel/test/user-prerequisite.fixture.ts';
 import { resolvedHostPaths } from '../../packages/control-panel/src/host-artifacts.ts';
+import { assertIsolatedWindowsDesktop } from '../../packages/control-panel/test/isolated-windows.ts';
+await assertIsolatedWindowsDesktop();
 const [explicitExecutable, explicitWorker, explicitScratch] = process.argv.slice(2);
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
 const executable = explicitExecutable ?? process.env.XRB_TEST_PREREQUISITE_DIALOG ?? (workspace

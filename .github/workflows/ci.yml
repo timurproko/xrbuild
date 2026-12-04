@@ -184,6 +184,8 @@ jobs:
     # Deliberately skip every PR and main push; a dispatch can check a sensitive change before merge.
     if: needs.readiness.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
+    env:
+      XRB_TEST_DESKTOP_RUNNER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -198,6 +200,9 @@ jobs:
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node tools/fetch-deps/fetch-deps.mjs
+      # All GUI fixtures run on an inactive private desktop, never the interactive desktop.
+      - run: cmake -S native/prerequisite-tests -B .artifacts/prerequisite-native -A x64
+      - run: cmake --build .artifacts/prerequisite-native --config Release
       # The acquisition lane configures without CEF and tests only isolated OS namespaces.
       - run: cmake -S native/provider-session -B .artifacts/provider-session -A x64
       - run: cmake --build .artifacts/provider-session --config Release
@@ -213,6 +218,42 @@ jobs:
         env:
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_ACQUISITION_CHILD: ${{ github.workspace }}/.artifacts/provider-session/Release/acquisition-tests.exe
+      # Same user-cache path as installed-product consumers; no source-local host build or private workspace.
+      - run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node packages/control-panel/src/rebuild-host.ts --workspace=.artifacts/native-ci --core-only --tests
+      - name: Real Desktop and station first-run packages in both Embed modes
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_PACKAGE_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-worker.exe
+          XRB_TEST_PACKAGE_PREREQUISITE_DRIVER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-driver.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-packages
+      # CEF-free containment/store/crash/concurrency tests use only runner-owned state.
+      - name: Native prerequisite containment and recovery
+        shell: pwsh
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- .artifacts/prerequisite-native/Release/prerequisite-tests.exe "$env:RUNNER_TEMP/prerequisite-native"
+      - name: Native prerequisite help declaration corpus
+        run: node native/prerequisite-tests/help-link-parity.mjs .artifacts/prerequisite-native/Release/prerequisite-tests.exe "${{ runner.temp }}/prerequisite-help"
+      - name: Native prerequisite immutable external help bridge
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node native/prerequisite-tests/dialog-help.fixture.mjs
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-help
+      # The ordinary managed host build also produced the real shared-dialog harness.
+      # Resolve its immutable runtime read-only; do not create a second host build recipe.
+      - run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/isolated-windows.test.ts packages/control-panel/test/prerequisite-native.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
+          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-native
+      # Keep the real package acceptance ahead of independent live-session checks;
+      # their earlier failures must not prevent this lane's actual artifact exercise.
+      - name: Published app mesh admission and real CEF transport
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test --test-concurrency=1 packages/control-panel/test/published-mesh-cef.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/published-app-mesh
       - name: Isolated live session SDK browser checks
         shell: pwsh
         run: |
@@ -220,51 +261,15 @@ jobs:
           if (-not $browser) { throw 'An existing browser is required for isolated live-session checks' }
           $env:XRB_TEST_BROWSER = $browser
           New-Item -ItemType Directory -Force $env:XRB_TEST_ROOT | Out-Null
-          node --test --test-concurrency=1 packages/control-panel/test/hand-session-browser.test.ts packages/control-panel/test/hands-live-page.test.ts
+          & $env:XRB_TEST_DESKTOP_RUNNER -- node --test --test-concurrency=1 packages/control-panel/test/hand-session-browser.test.ts packages/control-panel/test/hands-live-page.test.ts
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/hands-live-session-state
           XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb_session_test.dll
-      # Same user-cache path as installed-product consumers; no source-local host build or private workspace.
-      - run: pnpm host --workspace=.artifacts/native-ci --core-only --tests
-      - name: Published app mesh admission and real CEF transport
-        run: node --test --test-concurrency=1 packages/control-panel/test/published-mesh-cef.fixture.ts
-        env:
-          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
-          XRB_TEST_ROOT: ${{ runner.temp }}/published-app-mesh
-      # CEF-free containment/store/crash/concurrency tests use only runner-owned state.
-      - run: cmake -S native/prerequisite-tests -B .artifacts/prerequisite-native -A x64
-      - run: cmake --build .artifacts/prerequisite-native --config Release
-      - name: Native prerequisite containment and recovery
-        shell: pwsh
-        run: .artifacts/prerequisite-native/Release/prerequisite-tests.exe "$env:RUNNER_TEMP/prerequisite-native"
-      - name: Native prerequisite help declaration corpus
-        run: node native/prerequisite-tests/help-link-parity.mjs .artifacts/prerequisite-native/Release/prerequisite-tests.exe "${{ runner.temp }}/prerequisite-help"
-      - name: Native prerequisite immutable external help bridge
-        run: node native/prerequisite-tests/dialog-help.fixture.mjs
-        env:
-          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
-          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
-          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-help
-      # The ordinary managed host build also produced the real shared-dialog harness.
-      # Resolve its immutable runtime read-only; do not create a second host build recipe.
-      - run: node --test --test-concurrency=1 packages/control-panel/test/prerequisite-native.fixture.ts
-        env:
-          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
-          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
-          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-native
-      - name: Real Desktop and station first-run packages in both Embed modes
-        run: node --test --test-concurrency=1 packages/control-panel/test/prerequisite-built-package.fixture.ts
-        env:
-          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
-          XRB_TEST_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-fixture.exe
-          XRB_TEST_PACKAGE_PREREQUISITE_WORKER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-worker.exe
-          XRB_TEST_PACKAGE_PREREQUISITE_DRIVER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-package-driver.exe
-          XRB_TEST_ROOT: ${{ runner.temp }}/prerequisite-packages
       - run: pnpm host --workspace=.artifacts/native-ci --plugins-only
       - name: Package the compiled host and bundled provider
-        run: node --test packages/control-panel/test/native-package.fixture.ts
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node --test packages/control-panel/test/native-package.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/native-package-checks

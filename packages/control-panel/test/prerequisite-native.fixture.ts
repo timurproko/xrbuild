@@ -8,13 +8,16 @@ import { test } from 'node:test';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
+import { assertIsolatedWindowsDesktop } from './isolated-windows.ts';
 
 const explicitExecutable = process.env.XRB_TEST_PREREQUISITE_DIALOG;
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
 test('native trusted shared dialog, local picker, Done, owned close cancellation and declared help', { skip: !explicitExecutable && !workspace, timeout: 120000 }, async () => {
+  await assertIsolatedWindowsDesktop();
   const executable = explicitExecutable ?? path.join((await resolvedHostPaths(path.resolve(import.meta.dirname, '../../..'), path.resolve(workspace!))).releaseDir, 'prerequisite-dialog-tests.exe');
   assert.ok(process.env.XRB_TEST_ROOT, 'explicit task-owned scratch is required');
   assert.ok(process.env.XRB_TEST_PREREQUISITE_WORKER, 'the real contained fixture worker is required');
+  await fs.mkdir(process.env.XRB_TEST_ROOT!, { recursive: true });
   const root = await fs.mkdtemp(path.join(path.resolve(process.env.XRB_TEST_ROOT!), 'native-dialog-'));
   try {
     const bundle = await buildPrerequisiteResources();
@@ -28,7 +31,7 @@ test('native trusted shared dialog, local picker, Done, owned close cancellation
     const files = [{ file: 'engine/tool.exe', sha256: createHash('sha256').update(worker).digest('hex') }];
     // The first case must pass both real native declaration reparses (Store and Dialog),
     // then select/install through the actual shared packaged view, not a stub template.
-    for (const action of ['install-help', 'help-ui', 'help', 'help-absent', 'help-stale', 'install', 'documents', 'cancelled', 'closed', 'hidden', 'escape-running', 'window-close', 'quit', 'navigated', 'security', 'choose-cancelled', 'replace-cancelled', 'oversized', 'invalid', 'progress-flood']) {
+    for (const action of ['install-help', 'help-ui', 'help', 'help-absent', 'help-stale', 'install', 'documents', 'cancelled', 'closed', 'forged-done', 'hidden', 'escape-running', 'window-close', 'quit', 'navigated', 'security', 'choose-cancelled', 'replace-cancelled', 'oversized', 'invalid', 'progress-flood']) {
       const config = path.join(root, 'config.json');
       await fs.writeFile(path.join(root, 'input.zip'), action === 'invalid' ? 'invalid' : 'neutral');
       const declared = ['install-help', 'help-ui', 'help', 'help-stale'].includes(action)

@@ -121,7 +121,7 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
   std::atomic<int> browserId = -1;
   std::thread chooser;
   std::atomic<bool> chooserDone = true;
-  bool choosing = false, installing = false, hidden = false;
+  bool choosing = false, installing = false, hidden = false, completed = false, keepAvailable = false;
   std::mutex mutex;
   std::deque<std::function<void()>> queue;
   std::optional<std::pair<int, Json>> latestProgress;
@@ -143,7 +143,10 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
     closing = true;
     if (!hidden) {
       hidden = true;
-      if (hide) hide();
+      // Closing a completed view is not dismissal of pending work. The host
+      // already freshly validated publication; keep the acknowledged consumer
+      // alive when the user reveals the app after Done.
+      if (hide && !keepAvailable) hide();
     }
     token.clear();
     Bytes{}.swap(selected);
@@ -159,7 +162,7 @@ struct Dialog::State : std::enable_shared_from_this<Dialog::State> {
     if (browser) browser->GetHost()->CloseBrowser(true);
   }
   void choose(int id) {
-    if (choosing || installing) {
+    if (choosing || installing || completed) {
       reply(id, nullptr);
       return;
     }
@@ -412,8 +415,10 @@ class Dialog::State::Client : public CefClient,
         keys(j.at("value"), {"running", "done"}, {"running", "done"});
         if (!j.at("value").at("running").is_boolean() || !j.at("value").at("done").is_boolean())
           throw Error("format");
+        s_->keepAvailable = j.at("value").at("done") == true && j.at("value").at("running") == false &&
+                            s_->completed && !s_->installing;
         s_->dismiss();
-      } else if (action == "install" && !s_->installing && !s_->choosing && j.at("value").is_string() &&
+      } else if (action == "install" && !s_->completed && !s_->installing && !s_->choosing && j.at("value").is_string() &&
                  !s_->token.empty() && j.at("value") == s_->token) {
         installRequest = true;
         s_->installing = true;
@@ -424,7 +429,8 @@ class Dialog::State::Client : public CefClient,
             [state, id](Json result) {
               state->post([state, id, result] {
                 state->installing = false;
-                if (result.value("state", "") == "available") {
+                state->completed = result.value("state", "") == "available";
+                if (state->completed) {
                   state->token.clear();
                   Bytes{}.swap(state->selected);
                 }

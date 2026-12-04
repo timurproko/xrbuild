@@ -26,6 +26,7 @@ import { inspectZip } from '../src/artifact-zip.ts';
 import { archiveVerifiedFolder } from '../src/target-access.ts';
 import type { DeliveryTarget, TargetBuildOptions } from '../src/packagers.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
+import { assertIsolatedWindowsDesktop } from './isolated-windows.ts';
 const exec = promisify(execFile), sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function until<T>(get: () => Promise<T>, what: string, ms = 20000): Promise<T> {
   const end = Date.now() + ms; let last: unknown;
@@ -88,6 +89,7 @@ const station: DeliveryTarget = {
 };
 
 test('real built Desktop and station packages provision once, activate and recover in both Embed modes', { skip: !workspace || !worker || !converter || !driver, timeout: 600000 }, async t => {
+  await assertIsolatedWindowsDesktop();
   assert.ok(process.env.XRB_TEST_ROOT, 'explicit owned output required');
   assert.equal(await prerequisiteProducerFingerprint(REPO), REVIEWED_PREREQUISITE_PRODUCER, 'reviewed source and recipe pin');
   const hp = await resolvedHostPaths(REPO, path.resolve(workspace!)); assert.equal(hp.problem, null); assert.equal(hp.rebuilt, true);
@@ -99,27 +101,35 @@ test('real built Desktop and station packages provision once, activate and recov
   const store = path.join(known, childName), journal = path.join(known, `.prerequisite-${createHash('sha256').update(childName.toLowerCase()).digest('hex').slice(0,24)}`);
   assert.equal(await fs.stat(store).then(() => true, () => false), false, 'never adopt an existing personal store');
   assert.equal(await fs.stat(journal).then(() => true, () => false), false, 'never adopt an existing transaction');
-  t.after(async () => { await fs.rm(store, { recursive: true, force: true }); await fs.rm(journal, { recursive: true, force: true }); if (!process.env.XRB_TEST_KEEP_PACKAGE_OUTPUT) await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  const owned = new Set<() => Promise<void>>();
+  t.after(async () => { for (const stop of owned) await stop().catch(error => t.diagnostic(`Cleanup: ${error}`)); await fs.rm(store, { recursive: true, force: true }); await fs.rm(journal, { recursive: true, force: true }); if (!process.env.XRB_TEST_KEEP_PACKAGE_OUTPUT) await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const key = path.join(root, 'key.pem'), cert = path.join(root, 'cert.pem');
   const openssl = path.join(process.env.ProgramFiles!, 'Git/usr/bin/openssl.exe');
   await exec(openssl, ['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost']);
   const certificate = new X509Certificate(await fs.readFile(cert));
   // Child-process-only trust of this fixture's exact public key, never a global certificate/policy change.
   const spki = createHash('sha256').update(certificate.publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
-  const bundled = await build({ stdin: { contents: `import * as THREE from 'three';import {createApp} from './src/index.ts';
-    globalThis.fixture={ticks:0,hands:0,vertices:0,error:''};try{const renderer=new THREE.WebGLRenderer({antialias:false});document.body.append(renderer.domElement);const app=createApp(renderer,{runtime:{pointer:false,hands:{smoothing:false,prediction:false}}});
-    setInterval(()=>{++fixture.ticks;if(app.runtime.currentHands.length)++fixture.hands;const mesh=app.runtime.handsObject.getObjectByName('app-hand-mesh');fixture.vertices=mesh?.children[0]?.geometry?.getAttribute('position')?.count??0;fixture.status=app.runtime.handMeshStatus;fixture.state=app.runtime.handMeshState;},16)}catch(e){fixture.error=e.message}`,
-    resolveDir: path.join(REPO, 'packages/runtime'), sourcefile: 'surface-fixture.ts' }, bundle: true, write: false, format: 'esm', platform: 'browser' });
-  const html = '<!doctype html><title>Surface fixture</title><script type="module" src="fixture.js"></script>';
+  // Data-only receiver: no renderer, scene, canvas, skeleton or mesh drawing.
+  const bundled = await build({ stdin: { contents: `import {HostChannel} from './src/channel.ts';import {HandMeshClient,pageMeshRuntime,meshRuntime} from './src/hand-mesh-client.ts';
+    globalThis.fixture={ticks:0,hands:0,vertices:0,error:''};try{const channel=new HostChannel(globalThis.__APP_HOST__),mesh=new HandMeshClient(pageMeshRuntime(globalThis.__APP_HOST__)??meshRuntime(globalThis.__APP_HOST__.handMeshRuntimeJson));let hands=[],sample=0;
+    channel.onHands(m=>{if(m.hands.length)++fixture.hands;hands=m.hands.map(h=>({id:h.id,handedness:h.handedness===0?'left':h.handedness===1?'right':'unknown',keypoints:h.keypoints}));sample=channel.hostToPage(m.captureTimeMs)});
+    setInterval(()=>{++fixture.ticks;const received=mesh.update(hands,sample);fixture.vertices=received[0]?.positions.length/3||0;fixture.status=mesh.status;fixture.state=mesh.state;},16);
+    addEventListener('pagehide',()=>{channel.close();mesh.close()})}catch(e){fixture.error=e.message}`,
+    resolveDir: path.join(REPO, 'packages/runtime'), sourcefile: 'prerequisite-data-fixture.ts' }, bundle: true, write: false, format: 'esm', platform: 'browser' });
+  const standardCss = await fs.readFile(path.join(REPO,'packages/control-panel/ui/design-system.css'),'utf8');
+  const background = standardCss.match(/--bg:\s*(#[0-9a-f]{6});/i)![1];
+  const pageCss = `:root{--bg:${background}}html,body{margin:0;width:100%;height:100%;background:var(--bg)}`;
+  const html = '<!doctype html><title>Prerequisite fixture</title><link rel="stylesheet" href="fixture.css"><script type="module" src="fixture.js"></script>';
   const server = https.createServer({ key: await fs.readFile(key), cert: await fs.readFile(cert) }, (req, res) => {
-    res.writeHead(200, { 'content-type': req.url?.endsWith('fixture.js') ? 'text/javascript' : 'text/html' }); res.end(req.url?.endsWith('fixture.js') ? bundled.outputFiles[0].text : html);
+    const script = req.url?.endsWith('fixture.js'), css = req.url?.endsWith('fixture.css');
+    res.writeHead(200, { 'content-type': script ? 'text/javascript' : css ? 'text/css' : 'text/html' }); res.end(script ? bundled.outputFiles[0].text : css ? pageCss : html);
   });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
   const launchUrl = `https://localhost:${(server.address() as net.AddressInfo).port}/surface/`;
   const app = path.join(root, 'app'), sourceRoot = path.join(root, 'layer'), generation = path.join(root, 'user/plugins/surface/g1');
   for (const dir of [app, sourceRoot, generation]) await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(app, 'index.html'), html); await fs.writeFile(path.join(app, 'fixture.js'), bundled.outputFiles[0].text);
+  await fs.writeFile(path.join(app, 'index.html'), html); await fs.writeFile(path.join(app,'fixture.css'),pageCss); await fs.writeFile(path.join(app, 'fixture.js'), bundled.outputFiles[0].text);
   await fs.copyFile(converter!, path.join(generation, 'tool.exe')); await fs.copyFile(worker!, path.join(generation, 'processor.exe')); await fs.writeFile(path.join(generation, 'NOTICE.txt'), 'Synthetic fixture components. No user data ships.');
   await fs.writeFile(path.join(sourceRoot, 'xrb-mesh-payload.json'), JSON.stringify({ version: 2, notices: ['NOTICE.txt'], files: [{ from: 'runtime', include: ['tool.exe','processor.exe','NOTICE.txt'], redistributable: true }] }));
   const prerequisite = { ...surfacePrerequisite(), store: { ...surfacePrerequisite().store, child: childName },
@@ -138,7 +148,7 @@ test('real built Desktop and station packages provision once, activate and recov
     const id = `${format}-${embed?'embedded':'online'}`;
     const options = { app, runtimeDir: hp.releaseDir, plugins: [], selection, config: { ...selection, plugins: {} }, handPolicy: 'native' as const, handProfile: handProfile(), embed, launchUrl, publication: { publisher: 'fixture', id: 'surface' },
       mesh: { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
-      projectName: 'Surface fixture', identity: { id, title: 'Surface fixture', version: '1.0.0' }, out: path.join(root, id, 'out'), workDir: path.join(root, id, 'work'), log(message: string) { t.diagnostic(`${id}: ${message}`); } };
+      projectName: 'Prerequisite fixture', identity: { id, title: 'Prerequisite fixture', version: '1.0.0' }, out: path.join(root, id, 'out'), workDir: path.join(root, id, 'work'), log(message: string) { t.diagnostic(`${id}: ${message}`); } };
     const result = format === 'desktop' ? await packager.build(options) : await buildDelivery(station, options, path.join(root, id, 'inputs'));
     const extracted = path.join(root, id, 'extracted'); await fs.mkdir(extracted, { recursive: true });
     await inspectZip(result.file, async (name, bytes) => { const file = path.join(extracted, name); await fs.mkdir(path.dirname(file), { recursive: true }); await pipeline(bytes, createWriteStream(file, { flags: 'wx' })); });
@@ -149,16 +159,25 @@ test('real built Desktop and station packages provision once, activate and recov
     localClosures.push(JSON.stringify(closure));
     async function launch() {
       const port = await freePort(), connections: Awaited<ReturnType<typeof cdp>>[] = [];
-      const proc = spawn(path.join(installedRoot,'xrb-host.exe'), [`--remote-debugging-port=${port}`,`--ignore-certificate-errors-spki-list=${spki}`,'--status=stdout','--gpu=0'], { cwd: installedRoot, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
+      const proc = spawn(path.join(installedRoot,'xrb-host.exe'), [`--remote-debugging-port=${port}`,`--ignore-certificate-errors-spki-list=${spki}`,'--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--status=stdout','--gpu=0'], { cwd: installedRoot, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
       let output = ''; proc.stdout.on('data',b=>output+=b);proc.stderr.on('data',b=>output+=b);proc.on('error',e=>output+=String(e));
       const ended = new Promise<void>(r=>proc.once('close',()=>r()));
       const targets = async () => { assert.equal(proc.exitCode,null,output); return await (await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(1000)})).json() as {url:string;webSocketDebuggerUrl:string}[]; };
+      async function stop(crash=false) {
+        for(const connection of connections)connection.close();
+        if(proc.exitCode===null){if(crash)proc.kill();else await exec(driver!,[String(proc.pid),'close'],{windowsHide:true}).catch(()=>proc.kill());}
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try{await Promise.race([ended,new Promise<void>(resolve=>{timer=setTimeout(resolve,10000);})]);}finally{clearTimeout(timer);}
+        if(proc.exitCode===null){await exec('taskkill.exe',['/PID',String(proc.pid),'/T','/F'],{windowsHide:true}).catch(()=>proc.kill());await ended;}
+        owned.delete(cleanup); assert.equal(proc.exitCode,crash?proc.exitCode:0,output);
+      }
+      const cleanup=()=>stop(); owned.add(cleanup);
       try {
       const appTarget = await until(async()=> (await targets()).find(x=>embed?x.url.startsWith('https://app.local/'):x.url===launchUrl),'app target');
       const page = await cdp(appTarget.webSocketDebuggerUrl); connections.push(page);
-      await until(async()=>await page.evaluate('globalThis.fixture?.hands>5'),'nonblocking skeleton frames');
+      await until(async()=>{const state=await page.evaluate('globalThis.fixture');if(state?.hands>5)return true;throw Error(JSON.stringify(state));},'nonblocking input data');
+      assert.deepEqual(await page.evaluate('({canvas:document.querySelectorAll("canvas,svg,video,iframe").length,text:document.body.innerText.trim(),bg:getComputedStyle(document.body).backgroundColor})'),{canvas:0,text:'',bg:`rgb(${background.slice(1).match(/../g)!.map(x=>parseInt(x,16)).join(', ')})`},'fixture contains only the standard plain page background');
       async function dialog() { const target = await until(async()=> (await targets()).find(x=>x.url==='https://prerequisite.local/index.html'),'real first-run dialog');const view=await cdp(target.webSocketDebuggerUrl);connections.push(view);await until(async()=>view.evaluate('!!document.querySelector("dialog[open]")'),'shared view');return view; }
-      async function stop(crash=false) { for(const c of connections)c.close();if(proc.exitCode===null){if(crash)proc.kill();else await exec(driver!,[String(proc.pid),'close']);}let timer: ReturnType<typeof setTimeout> | undefined;try{await Promise.race([ended,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('host did not exit')),10000);})]);}finally{clearTimeout(timer);}assert.equal(proc.exitCode,crash?proc.exitCode:0,output); }
       return {page,dialog,targets,stop,pid:proc.pid!,ended,trace:()=>output.replace(/@channel[^\r\n]*/g,'@channel [redacted]')};
       } catch (error) {
         for (const connection of connections) connection.close();
@@ -191,9 +210,18 @@ test('real built Desktop and station packages provision once, activate and recov
       await view.evaluate('document.querySelector("[data-setup-choose]").click()');const chosen=await exec(driver!,[String(first.pid),'choose',input]);assert.match(chosen.stdout,/PASS/);
       await until(()=>view.evaluate('!document.querySelector("[data-setup-install]").disabled'),'chosen file');
       await view.evaluate('document.querySelector("[data-setup-install]").click()');
-      await until(async()=>{const state=await first.page.evaluate('fixture');if(state.vertices===3)return true;throw Error(JSON.stringify({state,dialog:await view.evaluate('document.body.innerText'),trace:first.trace()}));},'freshly acknowledged same-launch geometry');
-      await until(()=>view.evaluate('document.querySelector("[data-setup-file]").hidden'),'Done hides row');
+      await until(()=>view.evaluate('document.querySelector("[data-setup-file]").hidden'),'host-confirmed Done hides row');
       assert.equal(await fs.readFile(path.join(store,'surface.dat'),'utf8'),'surface-v1');
+      await view.evaluate('document.querySelector("[data-setup-x]").click()');
+      await until(async()=>!(await first.targets()).some(x=>x.url.includes('prerequisite.local')),'Done view closes');
+      assert.match((await exec(driver!,[String(first.pid),'revealed'])).stdout,/PASS running app revealed/);
+      await until(async()=>{const state=await first.page.evaluate('fixture');if(state.vertices===3)return true;throw Error(JSON.stringify({state,trace:first.trace()}));},'freshly acknowledged same-launch mesh data after Done closes');
+      await sleep(500);
+      assert.equal(await first.page.evaluate('fixture.vertices'),3,'closing Done preserves freshly acknowledged mesh data without requiring restart');
+      assert.deepEqual(await first.page.evaluate('[document.querySelectorAll("canvas,svg,video,iframe").length,document.body.innerText.trim()]'),[0,''],'the app remains plain after feature activation');
+      const plain=Buffer.from((await first.page.send('Page.captureScreenshot',{format:'png'})).data,'base64'),pixels=pngPixels(plain),colour=background.slice(1).match(/../g)!.map(x=>parseInt(x,16));
+      for(const [x,y] of [[2,2],[Math.floor(pixels.width/2),Math.floor(pixels.height/2)],[pixels.width-3,pixels.height-3]])assert.deepEqual(pixels.at(x,y).slice(0,3),colour,'no hand or mesh is drawn by the data-only fixture');
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!,`plain-app-${id}.png`),plain);
     } catch(error) { firstFailure=true; throw error; } finally {try{await first.stop();}catch(error){if(!firstFailure)throw error;t.diagnostic(`Additional owner teardown failure: ${error}`);}}
     t.diagnostic(`${id}: first install and acknowledged geometry passed`);
     const restarted=await launch();try{await until(()=>restarted.page.evaluate('fixture.vertices===3'),'restart silent reuse');assert.equal((await restarted.targets()).some(x=>x.url.includes('prerequisite.local')),false);}finally{await restarted.stop();}
@@ -202,7 +230,7 @@ test('real built Desktop and station packages provision once, activate and recov
     const interrupted=await launch();try{
       const view=await interrupted.dialog();await view.evaluate('document.querySelector("[data-setup-choose]").click()');await exec(driver!,[String(interrupted.pid),'choose',slowInput]);
       await until(()=>view.evaluate('!document.querySelector("[data-setup-install]").disabled'),'slow selection');await view.evaluate('document.querySelector("[data-setup-install]").click()');
-      await until(()=>view.evaluate('document.querySelector("[data-setup-install]").disabled && document.querySelector("[data-setup-cancel]").hidden'),'disabled stationary Install');
+      await until(()=>view.evaluate('document.querySelector("[data-setup-install]").disabled && document.querySelector("[data-setup-cancel]").hidden && document.body.innerText.includes("(50%)")'),'real blocked converter, disabled stationary Install');
       const before=await interrupted.page.evaluate('fixture.hands');await sleep(300);assert.ok(await interrupted.page.evaluate('fixture.hands')>before);
       if(format==='desktop'&&embed)await view.evaluate('document.querySelector("[data-setup-x]").click()');
       else if(format==='desktop')await view.evaluate('document.querySelector("dialog").dispatchEvent(new Event("cancel",{cancelable:true}))');
@@ -219,7 +247,7 @@ test('real built Desktop and station packages provision once, activate and recov
       const view=await repair.dialog();await view.evaluate('document.querySelector("[data-setup-choose]").click()');await exec(driver!,[String(repair.pid),'choose',input]);await until(()=>view.evaluate('!document.querySelector("[data-setup-install]").disabled'),'repair selection');await view.evaluate('document.querySelector("[data-setup-install]").click()');await until(()=>repair.page.evaluate('fixture.vertices===3'),'tamper/interruption repair');
     }finally{await repair.stop();}
     previousPackage=true;
-    t.diagnostic(`PASS ${id}: real emitted artifact, optional dialog, live skeleton, acknowledged no-restart geometry, restart/reuse, tamper, interruption and repair`);
+    t.diagnostic(`PASS ${id}: real emitted artifact, optional dialog, received input data, acknowledged no-restart mesh data, restart/reuse, tamper, interruption and repair`);
   }
   assert.ok(localClosures.every(value=>value===localClosures[0]),'all local hand/tool/view bytes identical in both formats and Embed modes');
 });

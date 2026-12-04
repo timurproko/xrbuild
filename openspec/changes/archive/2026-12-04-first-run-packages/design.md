@@ -24,11 +24,11 @@ Observed gaps:
 
 ### 1. Close cancels native ownership without changing the shared view
 
-Leave the template, CSS, typography, spacing and action nodes unchanged. Keep renderer X/Escape as `hide({running,done})`, not `cancel()`, so panel author jobs retain their current independent lifetime and Cancel button. At the packaged native boundary, route corner X, Escape, OS window close and owning app exit through one idempotent retirement path: suppress current-epoch attachment, revoke selected-file authority, signal queued/active work cancellation and drain/terminate the owned process tree within the existing finite allowance. Do not join conversion on the UI thread.
+Leave the template, CSS, typography, spacing and action nodes unchanged. Keep renderer X/Escape as `hide({running,done})`, not `cancel()`, so panel author jobs retain their current independent lifetime and Cancel button. For pending setup at the packaged native boundary, route corner X, Escape, OS window close and owning app exit through one idempotent retirement path: suppress current-epoch attachment, revoke selected-file authority, signal queued/active work cancellation and drain/terminate the owned process tree within the existing finite allowance. Do not join conversion on the UI thread.
 
 Reuse store transactions and the runner's cooperative-cancel/kill fallback. If close races a completed publication, retain any fully validated published generation and recover recognized journal state on the next launch; do not roll back a sound store solely because the view disappeared. Late completion cannot attach mesh after dismissal. A closed unprovisioned app may ask on its next start; successful compatible provisioning is once per machine user, shared across app IDs, not once per app. No permanent opt-out or persisted availability bit is introduced.
 
-Visible success remains eligible for same-launch activation after a fresh published-store check and the processor's exact snapshot acknowledgement. That is the intended no-restart path. If an actual supported consumer cannot do this, report the limitation explicitly rather than calling a UI Done result feature activation.
+Visible success remains eligible for same-launch activation after a fresh published-store check and the processor's exact snapshot acknowledgement. Closing host-confirmed Done revokes the completed view's authority but preserves validated data and same-launch eligibility, including while its consumer is still preparing; an already acknowledged consumer continues. A renderer Done flag without native validated completion cannot bypass pending cancellation or grant eligibility. That is the intended no-restart path. If an actual supported consumer cannot do this, report the limitation explicitly rather than calling a UI Done result feature activation.
 
 Rejected: changing shared hide into Cancel, adding Skip or another dialog, continuing hidden conversion, synchronous teardown on the app thread, or recording a success/dismissal flag instead of checking store bytes.
 
@@ -38,7 +38,9 @@ The owner's screenshot was the test app titled Surface fixture. Its blue synthet
 
 The owner explicitly approved an opaque full-client backdrop while retaining the card's approved look. Host the same shared view as an Alloy child browser covering the owner's complete client rectangle. Resize it synchronously from the owner's native resize notification, including restore/maximise; child coordinates also track owner movement. Only the package bootstrap overrides the standard backdrop to the existing page background token. Do not edit the shared renderer/card styles, invent a colour, pause the app, change the selected provider or restart acquisition. Closing the child reveals the continuously running app.
 
-Real-package tests compare native child/client bounds at several sizes and after maximise, sample actual screenshot pixels outside the card in both themes against the page token, assert centring and prove skeleton counters keep advancing beneath the cover. The fixture's selected simulated provider remains explicit test data; first-run never starts any source on its own.
+Real-package tests compare native child/client bounds at several sizes and after maximise, sample actual screenshot pixels outside the card in both themes against the page token, assert centring and prove skeleton counters keep advancing beneath the cover. The fixture's selected simulated provider remains explicit test data; first-run never starts any source on its own. The app is now an empty standard-background data receiver using the host channel and mesh client, not createApp, a renderer, scene or canvas. It never draws a synthetic arm, hand or mesh. Received frames and acknowledged buffers provide the nonblocking/activation assertions.
+
+Every first-run GUI command runs through a test-only inactive Windows desktop launcher, never SwitchDesktop. It has no working-desktop/taskbar/focus interaction. A kill-on-close job owns the complete command tree and reaps abandoned descendants on success, failure and interrupted startup. Fixtures verify their actual desktop, not merely an environment label, and fail before opening windows if isolation is absent. A visible preview needs explicit permission.
 
 ### 2. Reviewed producer authority, not a capable-looking sidecar
 
@@ -80,7 +82,8 @@ Acceptance matrix:
 | --- | --- |
 | First launch, missing store | Exactly one common optional dialog; app interaction and skeleton frames continue during delayed check/install |
 | Native picker | Declared-only descriptive ZIP filter; Downloads on each open, Documents only when Downloads is unavailable; path-free dialog token |
-| Valid local file | Actual contained conversion, exact publication/recheck, Done hides whole file row and processor acknowledges matching bytes before visible feature activation without restart |
+| Valid local file | Actual contained conversion, exact publication/recheck, Done hides whole file row and processor acknowledges matching bytes before same-launch feature-data activation, without drawing a hand or mesh |
+| Done closed | Host-confirmed completion preserves data and lets the same launch activate/continue only after exact consumer acknowledgement; renderer Done alone cannot bypass cancellation |
 | Restart | Same extracted package freshly checks store and shows no dialog |
 | Second app | Different app identity independently reuses the same compatible user store without choosing a file |
 | X, Escape, OS close, quit | Bounded cancellation/no surviving owned descendants, no stale attachment; next launch recovers or offers repair |
