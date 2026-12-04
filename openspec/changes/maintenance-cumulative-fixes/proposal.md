@@ -28,6 +28,7 @@ still being saved redrew the selector from the server's old value, so people cli
 - An app's Hands preset no longer shows a long unavailability sentence under it; its status pill already explains.
 - Unselected text tabs show the same hover fill as other controls instead of only a brighter label.
 - Unselected segmented choices hover like a dropdown instead of looking nearly selected.
+- The Build Embed toggle is no longer disabled while a platform choice saves; a choice made then is written after it.
 - Rebuild links again: the prerequisite test program now links the Windows sockets library it uses.
 
 ## Impact

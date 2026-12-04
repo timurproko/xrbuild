@@ -45,3 +45,8 @@ These groups match the draft PR's Implementation outcomes in order.
 ## 9. The host Rebuild links its prerequisite test program
 
 - [x] 9.1 Link `ws2_32` into `mesh-prerequisite-tests`, which compiles the address check in `prerequisite_contract.cpp`.
+
+## 10. Embed stays usable while a platform choice saves
+
+- [x] 10.1 Keep the Embed toggle enabled during a platform save, show the choice made, and write it after that save.
+- [x] 10.2 Update the Embed browser test: the toggle is not disabled and its write waits for the platform request.

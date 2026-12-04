@@ -66,6 +66,15 @@ An unselected, enabled segmented choice SHALL show on hover the same fill and bo
 - **WHEN** the pointer is over the pressed segmented choice
 - **THEN** its accent fill and border are unchanged
 
+### Requirement: Embed stays usable during a platform save
+
+The Build Embed toggle SHALL stay enabled while a platform choice for the same app is being saved. A choice made during that save SHALL be shown immediately and SHALL be written only after the platform save completes, onto the saved manifest, so neither write undoes the other.
+
+#### Scenario: Toggling during the save
+
+- **WHEN** a platform save is pending and the person changes Embed
+- **THEN** the toggle shows the new value, no second manifest write starts until the platform save completes, and both the platform and the Embed value are then saved
+
 ## MODIFIED Requirements
 
 ### Requirement: Maintenance status bar

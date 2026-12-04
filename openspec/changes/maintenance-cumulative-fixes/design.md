@@ -90,3 +90,12 @@ Rebuild failed with `LNK2019: unresolved external symbol InetPtonW` for `mesh-pr
 link check in `prerequisite_contract.cpp` calls `InetPtonW` from `ws2_32`; every other target compiling that file
 links it directly or through the CEF standard libraries, and this one listed only `bcrypt userenv ole32 advapi32`.
 `ws2_32` is added to that target. No source or behaviour change, so there is no spec delta for it.
+
+## Embed during a platform save
+
+Opening Build or choosing a platform can start a platform save, and the Embed toggle was disabled until it finished, so
+it appeared greyed out for seconds with no reason shown. The lock existed because both writes replace the whole
+manifest and an Embed write based on the old manifest could undo the platform. The toggle now stays enabled: a choice
+made during the save is remembered per platform, shown at once, and written through the settings writer onto the
+manifest the platform save produced. Only the newest choice is written, and nothing is written if it equals the saved
+value.

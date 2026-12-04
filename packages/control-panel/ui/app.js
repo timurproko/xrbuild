@@ -70,6 +70,8 @@ const state = {
   savingPlatform: null,
   savingPlatformChoice: null,
   queuedPlatform: null,
+  queuedEmbed: null,
+  platformSaveDone: null,
 };
 
 // ---- API ----------------------------------------------------------------------------------
@@ -2345,7 +2347,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${packageEmbedded(m, p.packaging.platform) ? 'checked' : ''} ${state.savingPlatform === p.id ? 'disabled' : ''}> Embed</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embed</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
@@ -2529,11 +2531,25 @@ function renderDetail(force = false) {
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
   $('#act-embed')?.addEventListener('change', action(async (event) => {
-    if (state.savingPlatform === p.id) return;
-    const previous = p.manifest;
-    const next = withPackageEmbed(previous, p.packaging.platform, event.target.checked);
-    const saving = settingsWriter.enqueue(p.id, previous, next);
-    p.manifest = settingsWriter.overlay(p.id, previous);
+    const platform = p.packaging.platform, checked = event.target.checked;
+    let project = p;
+    if (state.savingPlatform === p.id) {
+      // A platform save writes the whole manifest. Keep the choice shown, and write it onto the saved result.
+      const queued = state.queuedEmbed = { projectId: p.id, platform, checked };
+      await state.platformSaveDone;
+      if (state.queuedEmbed !== queued) return;
+      project = allProjects().find((candidate) => candidate.id === p.id);
+      if (!project?.manifest || packageEmbedded(project.manifest, platform) === checked) {
+        state.queuedEmbed = null;
+        if (selected()?.id === p.id) renderDetail(true);
+        return;
+      }
+    }
+    const previous = project.manifest;
+    const next = withPackageEmbed(previous, platform, checked);
+    const saving = settingsWriter.enqueue(project.id, previous, next);
+    project.manifest = settingsWriter.overlay(project.id, previous);
+    state.queuedEmbed = null;
     state.dirty = false;
     renderDetail(true);
     await saving;
@@ -2661,12 +2677,22 @@ async function rebasePlatformChoice(p, choice) {
   throw conflict;
 }
 
+/** Embed as shown: a choice made during a platform save wins until it is written after that save. */
+const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
+  ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
+
 async function savePlatformChoice(p, choice) {
   if (state.savingPlatform === p.id) {
     state.queuedPlatform = { projectId: p.id, choice };
     previewPlatformChoice(p, choice);
     return;
   }
+  const run = runPlatformSave(p, choice);
+  state.platformSaveDone = run.catch(() => {});
+  return run;
+}
+
+async function runPlatformSave(p, choice) {
   const previous = p.manifest;
   const previousPackaging = p.packaging;
   const previousPublication = p.publication;
