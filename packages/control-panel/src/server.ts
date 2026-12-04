@@ -300,6 +300,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const hub = new EventHub();
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository');
   panel.panelUrl = url;
+  panel.designSetupHelp = opts.developerMode === true ? async () => {
+    const { prerequisiteSetupFixture } = await import('../ui/design-system/prerequisite-setup-fixture.js');
+    return { ...prerequisiteSetupFixture.helpLink };
+  } : undefined;
   const uiDir = path.join(PANEL_DIR, 'ui');
   let server: http.Server;
   let closing = false, activeMutations = 0;

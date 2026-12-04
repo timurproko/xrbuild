@@ -39,7 +39,7 @@ The panel and packaged-dialog adapters SHALL use one authored prerequisite view 
 #### Scenario: Required-file action alignment
 - **WHEN** either adapter displays setup requiring a file
 - **THEN** Choose file, the selected filename and Install share one row, with Install right-aligned and vertically centred with Choose file
-- **AND** a running job shows Cancel in Install's position without changing existing enabled/disabled rules or focus order
+- **AND** a running cancellable panel job shows Cancel in Install's position without changing that cancellation behavior
 
 #### Scenario: Narrow row and long filename
 - **WHEN** the file-required dialog displays a very long chosen filename at a narrow supported width in either theme
@@ -74,15 +74,62 @@ Prerequisite and author setup declarations SHALL allow at most one optional help
 
 ### Requirement: Design previews the actual prerequisite view without operations
 
-The existing Design gallery SHALL list a prerequisite setup case rendering the actual shared view with a fixture adapter in first-start, file-chosen, installing, done and failed states in both themes. The case SHALL perform no real install, upload, download, external-browser opening or API connection. Local preview data SHALL remain separate from product/package metadata and SHALL never supply markup or executable code.
+The Design gallery SHALL show the actual shared prerequisite view in first-start, file-chosen, installing, done and failed states in both themes. Fixtures SHALL perform no real install, upload or download. Only explicit declared help SHALL open externally through the validated developer-only panel path; case frames SHALL make no API connections. Approved public fixture data and local overrides SHALL remain outside product/package metadata and SHALL never supply markup or executable code.
 
 #### Scenario: Scenario selection and local content
 - **WHEN** the person selects the prerequisite case and one of its five states, with optional bounded local preview data
 - **THEN** the actual shared dialog renders the selected state, retains the local content across state selection, and Done hides the entire file row
 
+#### Scenario: Consistent unclipped Design dialog hosts
+- **WHEN** either prerequisite setup or dependency dialog scenarios are shown in either theme at a normal 1280 by 800 or tall 1850 by 2000 viewport
+- **THEN** both groups share the full available-height host, centred whole dialogs and visible action rows without clipping or inner scrolling
+- **AND** the Design page uses its normal background without dimming or a second visible dialog, while product and packaged modal styles and backdrops remain unchanged
+
 #### Scenario: Safe simulated interactions
-- **WHEN** the person uses Choose file, Install, Cancel, Copy, help or dismissal in the Design case
-- **THEN** only fixture state or local clipboard changes occur, with no network or native operation
+- **WHEN** the person uses Choose file, Install, Copy or dismissal in the Design case
+- **THEN** only fixture state or local clipboard changes occur, with no installation, upload or native conversion
+
+#### Scenario: Explicit development help
+- **WHEN** the person activates the approved default fixture's help link in a developer-mode Design gallery
+- **THEN** the trusted serving gallery uses the same owner-bound panel opener for the validated fixed declaration URL, without a renderer URL operand or navigation
+- **AND** alternate local preview data grants no external-opening target, ordinary launches refuse the fixture owner, and automated checks inject the opener
+
+### Requirement: Non-cancellable adapters retain disabled Install while running
+
+The shared view SHALL use adapter cancellation capability. Cancellable panel jobs SHALL retain their Cancel action. Packaged first-run setup and its Design fixture SHALL keep Install visible but disabled while running, show no Cancel, and move focus to corner X. Failures SHALL re-enable retry controls; packaged Done SHALL hide the entire file row. X and Escape SHALL hide and notify the adapter without calling Cancel; native operation and store lifetime SHALL remain host-owned.
+
+#### Scenario: Running first-run conversion
+- **WHEN** a non-cancellable packaged or Design adapter starts an installation
+- **THEN** Choose file and Install are disabled, the filename and Install stay in their row positions, Cancel is hidden, and X receives focus
+
+#### Scenario: Dismissal of owned work
+- **WHEN** the person closes a running non-cancellable view with X or Escape
+- **THEN** the view calls hide with its running state, does not call cancel, and does not claim to stop or publish the host-owned conversion
+
+### Requirement: Failed setup retains the standard error-circle while retry is available
+
+Failed jobs, refused conversion and plan/operation errors SHALL show the existing red error-circle. A retry flag SHALL NOT reset failure to idle. Retryable failure SHALL re-enable Choose file and Install. Choosing a file SHALL reset the icon to idle; starting another attempt SHALL show the spinner. Copy or other non-attempt actions SHALL preserve failure. Titles and messages SHALL remain unchanged.
+
+#### Scenario: Retryable failure in both adapters
+- **WHEN** either real adapter reports a failed install with retry allowed
+- **THEN** the view retains failed status and the visible standard error-circle while its retry controls are enabled
+
+#### Scenario: New attempt and plan error
+- **WHEN** a failed view receives a newly chosen file or starts another install
+- **THEN** it returns to idle or running respectively
+- **AND** an unreadable plan shows the same failed icon rather than idle
+
+### Requirement: File-label captions reuse existing dialog typography and surrounding rhythm
+
+The file label, separator and help link SHALL use the Desktop setup error-line font size, weight and line height, without adopting its error colour. Their surrounding gaps SHALL equal the gaps above and below that reference line. The shared stack and typography rules SHALL provide these metrics without new one-off values or changes to Desktop setup or unrelated field labels.
+
+#### Scenario: Caption reference equality
+- **WHEN** the prerequisite file section and Desktop setup blocked state are rendered at the same viewport and theme
+- **THEN** the two surrounding gaps and caption font metrics match, the label and link share one baseline, and only the help link uses link colour and underline
+
+#### Scenario: Standard log presentation
+- **WHEN** the prerequisite and standard job-progress logs are rendered in Design
+- **THEN** both use the same log class, computed font and text properties and enrolled font faces, and the fixture details sentences occupy consecutive lines
 
 ### Requirement: Help omission and completion retain compatibility
 

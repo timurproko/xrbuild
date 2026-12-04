@@ -162,7 +162,6 @@
 .hands-adjustment-tabs > .hands-tab-more[hidden], .hands-adjustment-tabs > .xrb-tab[hidden] { display: none; }
 /* Install dialog: the description stays one line so nothing moves between states. */
 .hands-mesh-setup [data-setup-message] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hands-mesh-setup .hands-mesh-setup-file { margin-top: 16px; display: grid; gap: 8px; }
 .hands-mesh-setup .hands-mesh-setup-file-row { align-items: center; gap: 12px; flex-wrap: nowrap; min-width: 0; }
 .hands-mesh-setup .hands-mesh-setup-file-row > button { flex: none; display: inline-flex; align-items: center; gap: 8px; }
 .hands-mesh-setup .hands-mesh-setup-file-row > button svg { width: 16px; height: 16px; }

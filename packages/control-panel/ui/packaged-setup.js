@@ -10,7 +10,7 @@ export function packagedSetupAdapter(prerequisite, bridge) {
     || !Array.isArray(accept) || !accept.length || accept.length > 8 || accept.some(e => !/^\.[a-z0-9]{1,16}$/.test(e))) failure();
   const texts = { ...t }, filter = accept.join(','), helpLink = setupHelpLink(prerequisite.helpLink);
   return {
-    title: texts.title, initialMessage: texts.status, initialOutput: texts.status, chooseLabel: texts.chooseLabel, hideFileOnDone: true,
+    title: texts.title, initialMessage: texts.status, initialOutput: texts.status, chooseLabel: texts.chooseLabel, hideFileOnDone: true, canCancel: false,
     async plan() { return { message: texts.status, output: texts.status, input: { label: texts.fileLabel, accept: filter, ...(helpLink ? { helpLink } : {}) } }; },
     async openHelp() {
       if (!helpLink || typeof bridge.openHelp !== 'function') failure();
@@ -35,7 +35,7 @@ export function packagedSetupAdapter(prerequisite, bridge) {
       if (!only(result, ['state']) || !['available', 'cancelled', 'failed'].includes(result.state)) failure();
       if (result.state === 'available') return { done: true, message: 'Prerequisites are ready.' };
       const message = result.state === 'cancelled' ? 'Install cancelled.' : 'Install failed. Choose a file and try again.';
-      return { done: false, retry: true, message, output: message };
+      return { done: false, retry: true, cancelled: result.state === 'cancelled', message, output: message };
     },
     cancel: () => bridge.cancel(),
     hide: state => bridge.hide(state),

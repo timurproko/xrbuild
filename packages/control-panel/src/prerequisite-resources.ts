@@ -8,10 +8,10 @@ import { digest, plainPath } from './package-content.ts';
 
 // Audited core bytes, not a plugin declaration or path-prefix waiver. Marker occurrences are internal selectors/classes/events only.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['a659bf8197422532e92f629b6e046293f820739ef24240fcf8438422c29dcdb0', 58, '3a084ed698d395cc4108b65d6b0bb3299cf6bec7f5127650f69be75101bef6fb'],
-  'design-system.css': ['ba66c024b707f8a42c84b00868b38daf2319785b7f9d02b3efc1936b49ba256f', 890, '680bac9578953f1c5901094e86b773cc8d32dec6c4a35f773526047f710b9c59'],
+  'setup.mjs': ['50b2619c1976c26004a84633e53379a9a287e4e15709320a5091cb2124ef82e5', 59, 'd156e6abd31110928d355cf2621a21d778eeb307dc86679be434fca251783687'],
+  'design-system.css': ['b0721f8d4b3066488ef1368c217e4f712fadd40b932bf132dbc1928d4db79017', 892, 'c817b42b6c5da31df2bc4859e4fbd335c14ab1ea36946226f5f93887ec64da31'],
   'style.css': ['2af923f30e2f886f26ea2557776669cd8b480a173890c39e4ab128fed4566757', 42, 'ded9dfa4d0c36a3c7f2d54010ec28bec7eac45c5acefb3620d16c1c8be746f2c'],
-  'hands.css': ['eccbf1b3b08b6883029d3a6528c5fc73a01800c8f87565c80a001cd03e973431', 46, '9371348d3b25a756069cc359c82ae01e26432302e95a4123b91a8171fb630108'],
+  'hands.css': ['b409e3854ca17c5d73ed97922553f508a17ab013d4f156c7b770e1896285e587', 46, '9c3182699b92dc2af76984e33e8184c294a1fd120fcf312eb24668281b8c5a47'],
   'index.html': ['9b16bb96170e355b2a1bc01acb08fd9196a50d3e385c840727b57ce0ab56639c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);
 Object.values(AUDITED_SETUP_RESOURCES).forEach(Object.freeze);

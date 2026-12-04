@@ -2,6 +2,8 @@ import {pageLoading} from '/page-loading.js';
 import {setPageIdentity} from '/design-system.js';
 import {initializeComponentDocument, mountComponentCatalog} from './components.js';
 import {mountToolNavigation, panelOrigin} from '/navigation.js';
+import {openPanelSetupHelp} from '/hands-mesh-setup.js';
+import {DESIGN_SETUP_HELP} from './preview-help.js';
 const cases = {
   main: {
     title: 'Main', preview: '/design-system/components.html', defaultState: 'all',
@@ -33,6 +35,15 @@ const cases = {
 };
 const query = new URLSearchParams(location.search), picker = document.querySelector('#case');
 const origin = panelOrigin(query.get('xrbuildPanel')) ?? location.origin;
+window.addEventListener('message', async event => {
+  const frame = document.querySelector('#preview'), port = event.ports[0];
+  if (event.origin !== location.origin || event.source !== frame.contentWindow || !port
+    || document.body.dataset.case !== 'prerequisite-setup' || event.data?.type !== DESIGN_SETUP_HELP
+    || Object.keys(event.data).length !== 1) return;
+  try { await openPanelSetupHelp('design:prerequisite-setup'); port.postMessage({ opened: true }); }
+  catch { port.postMessage({ opened: false }); }
+  finally { port.close(); }
+});
 const designLink = {id: 'design-system', label: 'Design', url: new URL('/design', origin).href};
 let disposeNavigation;
 // A standalone preview returns to the real panel for maintenance; never issue cross-origin mutations.

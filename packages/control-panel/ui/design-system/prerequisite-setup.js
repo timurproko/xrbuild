@@ -1,12 +1,8 @@
 // Real shared component, simulated operations only. The case CSP also blocks all connections.
 import { openSetupView } from '/mesh-setup-view.js';
 import { setupHelpLink } from '/setup-help.js';
-const defaults = {
-  title: 'Install prerequisites', status: 'Choose your model archive. It stays on this computer.',
-  details: 'This app uses optional models to draw the hand mesh.\n\nDownload the model archive with your own account, choose it below and press Install.\n\nWithout it the app still works and shows the hand skeleton only.',
-  label: 'Model file (models.zip)', helpLink: { text: 'Download here', url: 'https://example.org/models' },
-  fileName: 'models.zip', fileSize: 183920230, installing: 'Installing models…', done: 'Models are ready.', failed: 'Install failed. Choose a file and try again.',
-};
+import { prerequisiteSetupFixture as defaults } from './prerequisite-setup-fixture.js';
+import { requestDesignSetupHelp } from './preview-help.js';
 function fixtureData() {
   const encoded = new URLSearchParams(location.hash.slice(1)).get('fixture');
   if (!encoded) return defaults;
@@ -19,23 +15,28 @@ function fixtureData() {
     if (typeof text !== 'string' || !text.trim() || text.length > (key === 'details' ? 2048 : 240)
       || /[\x00-\x08\x0b-\x1f\x7f<>]/.test(text)) throw new Error('Invalid preview text.');
   }
-  return { ...defaults, ...value };
+  return { ...defaults, ...value, details: (value.details ?? defaults.details).replace(/\n\s*\n/g, '\n') };
 }
 try {
   const data = fixtureData(), state = new URLSearchParams(location.search).get('state') ?? 'first-start';
   let finish;
   const adapter = {
-    title: data.title, initialMessage: data.status, initialOutput: data.details, hideFileOnDone: true,
+    title: data.title, initialMessage: data.status, initialOutput: data.details, hideFileOnDone: true, canCancel: false,
     plan: async () => ({ message: data.status, output: data.details, input: { label: data.label, accept: '.zip', helpLink: data.helpLink } }),
     choose: async () => ({ name: data.fileName, size: data.fileSize }),
-    openHelp: async () => { document.documentElement.dataset.simulatedHelp = 'true'; },
+    openHelp: async () => {
+      if (data.helpLink?.url === defaults.helpLink.url) {
+        await requestDesignSetupHelp(); document.documentElement.dataset.externalHelpOpened = 'true';
+      }
+      else document.documentElement.dataset.simulatedHelp = 'true'; // Local alternate data grants no browser-opening target.
+    },
     async install(file, update) {
       update({ message: data.installing, output: data.details });
       if (state === 'done') return { done: true, message: data.done };
       if (state === 'failed') return { done: false, retry: true, message: data.failed, output: data.failed };
       return new Promise(resolve => { finish = resolve; });
     },
-    cancel: async () => { finish?.({ done: false, retry: true, message: 'Install cancelled.', output: data.details }); },
+    cancel: async () => { finish?.({ done: false, retry: true, cancelled: true, message: 'Install cancelled.', output: data.details }); },
     hide: () => {}, error: () => ({ message: 'The simulated setup could not finish.', retry: true }),
   };
   void openSetupView({ adapter });
@@ -52,7 +53,7 @@ try {
   if (['installing', 'done', 'failed'].includes(state)) {
     document.querySelector('[data-setup-install]').click();
     await waitFor(() => state === 'done' ? document.querySelector('[data-setup-file]').hidden
-      : state === 'failed' ? !document.querySelector('[data-setup-install]').hidden : !document.querySelector('[data-setup-cancel]').hidden);
+      : state === 'failed' ? document.querySelector('.xrb-progress-status-icon').dataset.state === 'failed' : document.querySelector('.xrb-progress-status-icon').dataset.state === 'running');
   }
   document.documentElement.dataset.fixtureReady = 'true';
 } catch (error) {

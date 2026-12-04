@@ -17,7 +17,7 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
     </span><div><h3 id="hands-mesh-setup-title">Install prerequisites</h3><p class="muted" data-setup-message role="status">Reading the setup plan…</p></div>
       <button type="button" data-setup-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
     <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
-    <div class="hands-mesh-setup-file" data-setup-file hidden><div class="row hands-mesh-setup-label-line"><span class="xrb-field-label" data-setup-file-label></span><span class="muted" data-setup-help-separator aria-hidden="true" hidden>·</span><a role="link" tabindex="0" data-setup-help hidden></a></div>
+    <div class="hands-mesh-setup-file xrb-stack" data-setup-file hidden><div class="row hands-mesh-setup-label-line xrb-dialog-caption"><span class="muted" data-setup-file-label></span><span class="muted" data-setup-help-separator aria-hidden="true" hidden>·</span><a role="link" tabindex="0" data-setup-help hidden></a></div>
       <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
       <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
       <input type="file" data-setup-file-input hidden></div>
@@ -46,17 +46,18 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
       if (value.output !== undefined) { output.textContent = value.output; output.scrollTop = output.scrollHeight; }
       if (value.progress !== undefined) progress(value.progress);
     };
-    const fileReady = () => {
+    const fileReady = (newAttempt = false) => {
       const file = selected;
+      if (newAttempt && file && status.dataset.state === 'failed') state('idle');
       fileName.textContent = file ? `${file.name} · ${size(file.size)}` : 'No file chosen'; fileName.title = file?.name ?? '';
-      install.disabled = !plan || !!plan.input && !file;
+      install.disabled = running || !plan || !!plan.input && !file;
     };
     choose.addEventListener('click', async () => {
       if (!adapter.choose) { fileInput.click(); return; }
-      try { const file = await adapter.choose(); if (!hidden && !running && file) { selected = file; fileReady(); } }
+      try { const file = await adapter.choose(); if (!hidden && !running && file) { selected = file; fileReady(true); } }
       catch (error) { if (!hidden) { state('failed'); update(adapter.error(error, 'choose')); } }
     });
-    fileInput.addEventListener('change', () => { selected = fileInput.files?.[0] ?? null; fileReady(); });
+    fileInput.addEventListener('change', () => { selected = fileInput.files?.[0] ?? null; fileReady(true); });
     const removeCopy = installJobLogCopy(dialog.querySelector('[data-setup-copy]'), async () => output.textContent);
     const observer = new doc.defaultView.MutationObserver(() => { message.title = message.textContent; });
     observer.observe(message, { childList: true, characterData: true, subtree: true });
@@ -85,7 +86,7 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
           fileRow.hidden = false; fileInput.accept = plan.input.accept;
           dialog.querySelector('[data-setup-file-label]').textContent = plan.input.label;
           if (link) {
-            help.textContent = link.text; help.hidden = false;
+            help.textContent = link.text; help.title = link.url; help.hidden = false;
             dialog.querySelector('[data-setup-help-separator]').hidden = false;
           }
           fileRow.querySelector('.hands-mesh-setup-file-row').append(cancel, install);
@@ -98,14 +99,16 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
     })();
     install.addEventListener('click', async () => {
       if (!plan || running || hidden) return;
-      running = true; install.hidden = true; fileInput.disabled = choose.disabled = true; state('running');
-      cancel.hidden = false; cancel.classList.remove('primary');
+      const canCancel = adapter.canCancel !== false && typeof adapter.cancel === 'function';
+      running = true; install.hidden = canCancel; install.disabled = true; fileInput.disabled = choose.disabled = true; state('running');
+      cancel.hidden = !canCancel; cancel.classList.remove('primary');
+      if (!canCancel) dialog.querySelector('[data-setup-x]').focus();
       update({ message: adapter.installing ?? 'Installing…', output: 'Starting…' });
       try {
         const result = await adapter.install(plan.input ? selected : null, value => update(cancelling ? value.output === undefined ? {} : { output: value.output } : value));
         done = result.done === true;
         if (!hidden) {
-          state(result.retry ? 'idle' : done ? 'done' : 'failed'); update(result);
+          state(done ? 'done' : result.cancelled ? 'idle' : 'failed'); update(result);
           if (done && adapter.hideFileOnDone) fileRow.hidden = true;
           if (result.retry) { install.hidden = false; install.textContent = 'Install'; fileInput.disabled = choose.disabled = false; }
         }
@@ -116,7 +119,7 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
         }
       }
       running = false; cancelling = false;
-      if (!hidden) { cancel.disabled = false; cancel.hidden = true; }
+      if (!hidden) { cancel.disabled = false; cancel.hidden = true; if (!done) fileReady(); }
     });
     dialog.showModal();
   });
