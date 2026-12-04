@@ -25,6 +25,11 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../mesh-supervisor" mesh-superviso
 set(HOST_SOURCES
   src/main.cpp
   src/packaged_mesh.cpp
+  src/prerequisite_contract.cpp
+  src/prerequisite_runner.cpp
+  src/prerequisite_store.cpp
+  src/prerequisite_dialog.cpp
+  src/prerequisite_lifecycle.cpp
   src/log.cpp
   src/args.cpp
   src/presenter.cpp
@@ -46,13 +51,13 @@ set(HOST_SOURCES
 add_executable(xrb-host ${HOST_SOURCES} src/host.manifest src/app.rc)
 SET_EXECUTABLE_TARGET_PROPERTIES(xrb-host)
 target_compile_features(xrb-host PRIVATE cxx_std_20)
-target_compile_definitions(xrb-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+target_compile_definitions(xrb-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
   JSON_DIAGNOSTICS=1)  # own nlohmann namespace: see src/json_util.h
 target_include_directories(xrb-host PRIVATE src "${XRB_PLUGIN_SDK}/include" "${THIRD_PARTY}/nlohmann")
 add_dependencies(xrb-host libcef_dll_wrapper)
 target_link_libraries(xrb-host PRIVATE
   libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS}
-  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh)
+  d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh userenv comdlg32)
 add_dependencies(xrb-host xrb-acquisition xrb-provider-session xrb-provider-supervisor xrb-mesh-supervisor mesh-supervisor)
 # GUI subsystem (entry still main()): a console exe opens a terminal window for itself and for
 # every CEF sub-process (same exe) when a station agent starts it. Logs go to the log file.
@@ -101,6 +106,15 @@ add_dependencies(host-tests libcef_dll_wrapper)
 target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32)
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests xrb-host)  # runs from the same folder as libcef.dll
+
+# Real CEF/native-picker harness; test authority is compiled out of the host.
+add_executable(prerequisite-dialog-tests ../prerequisite-tests/dialog.cpp src/prerequisite_dialog.cpp src/prerequisite_contract.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp src/prerequisite_lifecycle.cpp)
+SET_EXECUTABLE_TARGET_PROPERTIES(prerequisite-dialog-tests)
+target_compile_features(prerequisite-dialog-tests PRIVATE cxx_std_20)
+target_compile_definitions(prerequisite-dialog-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 JSON_DIAGNOSTICS=1 PREREQUISITE_TESTING)
+target_include_directories(prerequisite-dialog-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
+target_link_libraries(prerequisite-dialog-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} bcrypt ole32 comdlg32 userenv advapi32)
+add_dependencies(prerequisite-dialog-tests xrb-host)
 
 # Focused package-owned mesh lifecycle checks, also invoked by the real package fixture.
 add_executable(packaged-mesh-tests ../packaged-mesh-tests/main.cpp src/packaged_mesh.cpp)
