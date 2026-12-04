@@ -77,8 +77,12 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   const page = await fs.readFile(path.join(ui, 'hands.js'), 'utf8');
   assert.match(page, /let gridOpacity = Number\.isFinite\(savedOpacity\) \? Math\.min\(1, Math\.max\(0, savedOpacity\)\) : \.1;/, 'only an absent or invalid saved opacity uses the 0.1 default');
   assert.match(page, /view\?\.setGrid\(\{ color: gridColor, opacity: gridOpacity \}\)/, 'the viewer and both controls use the same opacity');
-  assert.match(page, /import \{ mountHandsPostprocessing \} from '\.\/hands-postprocessing\.js'/);
-  assert.equal((page.match(/mountHandsPostprocessing\(\$\('hands-postprocessing-root'\)/g) ?? []).length, 1);
+  // The Layers tab is one shared module, mounted once; it owns both section editors.
+  assert.match(page, /import \{ mountHandLayers, shortLayerName \} from '\.\/hands-layers\.js'/);
+  assert.equal((page.match(/mountHandLayers\(\$\('hands-post-panel'\)/g) ?? []).length, 1);
+  const layersModule = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands-layers.js'), 'utf8');
+  assert.match(layersModule, /import \{ mountHandsPostprocessing \} from '\.\/hands-postprocessing\.js'/);
+  assert.equal((layersModule.match(/mountHandsPostprocessing\(meshRoot, meshOptions\)/g) ?? []).length, 1);
   assert.match(page, /postprocessing\.dispose\(\)/);
   assert.doesNotMatch(page, /mountRecordingTools|mountHandsTools|import\(status\.module\)/);
   assert.match(page, /export const handsPage = \{ get view\(\)/);
@@ -162,11 +166,11 @@ test('a post-processing layer at work shows after its name in Display, and Displ
 });
 
 test('the Display box groups the skeleton provider and the short mesh layer name', async () => {
-  const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands.js'), 'utf8');
+  const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands.js'), 'utf8'), layersJs = await fs.readFile(path.resolve(import.meta.dirname, '../ui/hands-layers.js'), 'utf8');
   assert.match(js, /const skeletons = displayCorrection \? \[\['raw', skeletonName\(\), true\], \['skeleton', displayCorrection\.label \?\? 'Corrected skeleton', true\]\] : \[\['skeleton', skeletonName\(\), true\]\];/, 'with a filter on, the provider row is the uncorrected skeleton and the filter adds its own row under its name');
   assert.match(js, /const groups = \[\['Skeleton', skeletons\], \.\.\.\(displayLayer \? \[\['Hand mesh',/, 'provider and mesh groups are preserved');
   const short = (label: string) => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
-  assert.ok(js.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
+  assert.ok(layersJs.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
   assert.deepEqual(['SOMA hand mesh', 'MANO hand mesh', 'Surface'].map(short), ['SOMA', 'MANO', 'Surface']);
 });
 
@@ -174,9 +178,12 @@ test('one Add layer picker lists Filters, then a line and Hand mesh, and hands e
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../ui/hands.html', import.meta.url), 'utf8'), js = await readFile(new URL('../ui/hands.js', import.meta.url), 'utf8');
   const css = await readFile(new URL('../ui/hands.css', import.meta.url), 'utf8'), system = await readFile(new URL('../ui/design-system.js', import.meta.url), 'utf8');
+  // The tab's wiring is the shared module that the Apps dialog mounts too.
+  const layers = await readFile(new URL('../ui/hands-layers.js', import.meta.url), 'utf8');
+  assert.match(js, /mountHandLayers\(\$\('hands-post-panel'\), \{ correction: \{/, 'the page mounts the shared Layers tab');
   assert.match(html, /<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer"[^>]*data-groups="\{\}" data-checked=""[^>]*>/, 'the button always reads Add layer');
   assert.match(html, /<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden>No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
-  assert.match(js, /\$\('hands-layers-empty'\)\.hidden = picker\.hidden \|\| added;/, 'the empty state hides once a layer is added');
+  assert.match(layers, /empty\.hidden = picker\.hidden \|\| added;/, 'the empty state hides once a layer is added');
   const viewSource = await readFile(new URL('../ui/hands-view.js', import.meta.url), 'utf8'), cardSource = await readFile(new URL('../ui/hands-postprocessing.js', import.meta.url), 'utf8');
   assert.doesNotMatch(viewSource, /opacity: \.08/, 'the provider skeleton is no longer faded under a corrective layer');
   assert.match(viewSource, /rawVisual\.applyAppearance\(\{ \.\.\.appearance, showPinchGrabIndicator: false \}\)/, 'the provider skeleton keeps every preset setting');
@@ -185,8 +192,8 @@ test('one Add layer picker lists Filters, then a line and Hand mesh, and hands e
   assert.match(cardSource, /id="hands-correction-color" class="xrb-swatch"/, 'the Corrective skeleton card exposes its colour');
   assert.match(js, /view\?\.setCorrectiveColor\?\.\(correctiveColor\)/, 'the chosen colour reaches the view');
   assert.match(html, /data-tab="post"[^>]*>Layers<\/button>/, 'the tab is named Layers');
-  assert.match(js, /title: 'Filters', layers: '\[data-correction-layers\]'[\s\S]*title: 'Hand mesh', layers: '\[data-mesh-layers\]'/, 'filters come first, then hand meshes');
-  assert.match(js, /value\.value = key; value\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'a pick goes to its section');
-  assert.match(css, /#hands-post-panel :is\(\[data-mesh-layers\], \[data-correction-layers\]\) \{ display: none; \}/, 'the sections hide their own pickers');
+  assert.match(layers, /title: 'Filters', layers: '\[data-correction-layers\]'[\s\S]*title: 'Hand mesh', layers: '\[data-mesh-layers\]'/, 'filters come first, then hand meshes');
+  assert.match(layers, /value\.value = key; value\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'a pick goes to its section');
+  assert.match(css, /\.hands-layers :is\(\[data-mesh-layers\], \[data-correction-layers\]\) \{ display: none; \}/, 'the sections hide their own pickers');
   assert.match(system, /label=current\?\.label\|\|owner\.dataset\.placeholder\|\|/, 'dropdowns show a placeholder while nothing is chosen');
 });

@@ -2,10 +2,11 @@ import { pageLoading } from './page-loading.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
-import { openColorPopover, closeColorPopover, installNumberSteppers, refreshDropdown } from './design-system.js';
+import { openColorPopover, closeColorPopover, installNumberSteppers } from './design-system.js';
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
-import { mountHandsPostprocessing } from './hands-postprocessing.js';
+import { mountHandLayers, shortLayerName } from './hands-layers.js';
+export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from './hands-commits.js';
 import { handsRuntimeRequests } from './hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from './hands-layout.js';
@@ -298,7 +299,6 @@ $('hands-display-options').addEventListener('change', () => { store('xrb.hands.d
 let displayLayer, displayCorrection = null, displayActivity = null, displayTracking = null;
 /** The Display widget's checkboxes: Skeleton, plus the active mesh layer once a post-processing plugin offers one. */
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
-export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
 /** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
 const skeletonName = () => snapshot?.providers?.find(p => key(p) === key(snapshot.selected))?.label ?? 'Skeleton';
 const renderDisplayChoices = () => {
@@ -371,14 +371,13 @@ const correctionRequest = async (method, body, suffix = '') => {
   if (method !== 'GET' && session.active) await session.refreshProfile();
   return result;
 };
-const correction = mountHandsPostprocessing($('hands-correction-root'), {
-  correction: true,
+// The Layers tab (filters and hand meshes behind one Add layer picker) is the shared module the Apps dialog mounts too.
+const { correction, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { correction: {
   onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(displayCorrection)) return; displayCorrection = layer; renderDisplayChoices(); },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),
   serialize: operation => enqueue(async () => { beginWrite(); try { return await operation(); } finally { endWrite(); } }),
-});
-const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), {
+}, mesh: {
   load: presetId => request('GET', null, presetId ? `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}` : '/api/hands/postprocessing'),
   save: body => request('PUT', body, '/api/hands/postprocessing'),
   retry: body => request('POST', body, '/api/hands/postprocessing/retry'),
@@ -389,7 +388,7 @@ const postprocessing = mountHandsPostprocessing($('hands-postprocessing-root'), 
     beginWrite();
     try { return await operation(); } finally { endWrite(); }
   }),
-});
+} });
 async function reloadPreset(data = null) {
   const next = data ?? await request('GET');
   const mesh = await request('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(next.presetId)}`);
@@ -421,47 +420,6 @@ async function reloadPreset(data = null) {
     const text = status === 'None' ? 'No mesh stream address from the session yet' : error ? `Could not connect to the mesh stream: ${error}` : status;
     if (text !== lastMesh) { lastMesh = text; handsActivity(text, { subject: 'Mesh', level: /fallback|unavailable|refused|failed/i.test(text) ? 'warn' : 'info' }); }
   }, 1000); }
-// The Post-process tab stays in place; with no post-processing plugin it shows a short empty note.
-const showPostEmpty = () => { $('hands-post-empty').hidden = !$('hands-postprocessing-root').hidden || !$('hands-correction-root').hidden; };
-new MutationObserver(showPostEmpty).observe($('hands-correction-root'), { attributes: true, attributeFilter: ['hidden'] });
-new MutationObserver(showPostEmpty).observe($('hands-postprocessing-root'), { attributes: true, attributeFilter: ['hidden'] }); showPostEmpty();
-// One Add layer picker for both sections: Filters (corrective skeletons) first, then a line and Hand mesh. Each section
-// still owns its layers: a pick goes to that section's own (hidden) picker, which adds the layer as before.
-{ const picker = $('hands-layer-picker'), pickerValue = $('hands-layer-value');
-  const sections = [
-    { root: $('hands-correction-root'), title: 'Filters', layers: '[data-correction-layers]', value: '[data-correction-layer-value]', name: label => label },
-    { root: $('hands-postprocessing-root'), title: 'Hand mesh', layers: '[data-mesh-layers]', value: '[data-mesh-layer-value]', name: shortLayerName },
-  ];
-  const sync = () => {
-    const options = [], labels = {}, groups = {}, checked = [];
-    for (const section of sections) {
-      const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
-      if (section.root.hidden || !layers?.dataset.options) continue;
-      const names = JSON.parse(layers.dataset.labels || '{}');
-      for (const key of layers.dataset.options.split('|').filter(Boolean)) {
-        options.push(key); labels[key] = section.name(names[key] ?? key); groups[key] = section.title;
-        if (value?.value === key) checked.push(key);
-      }
-    }
-    picker.dataset.options = options.join('|'); picker.dataset.labels = JSON.stringify(labels);
-    picker.dataset.groups = JSON.stringify(groups); picker.dataset.checked = checked.join('|');
-    picker.hidden = !options.length; pickerValue.value = ''; refreshDropdown(picker);
-    const added = sections.some(section => !section.root.hidden && section.root.querySelector('[data-mesh-layer], [data-correction-layer]')?.hidden === false);
-    $('hands-layers-empty').hidden = picker.hidden || added;
-  };
-  // Re-read before the list opens, and whenever a section re-renders its choices.
-  picker.addEventListener('pointerdown', sync, { capture: true }); picker.addEventListener('keydown', sync, { capture: true });
-  for (const section of sections) new MutationObserver(sync).observe(section.root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'data-options', 'data-labels'] });
-  pickerValue.addEventListener('change', () => {
-    const key = pickerValue.value; if (!key) return;
-    for (const section of sections) {
-      const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
-      if (!value || !layers?.dataset.options.split('|').includes(key)) continue;
-      value.value = key; value.dispatchEvent(new Event('change', { bubbles: true })); break;
-    }
-    sync();
-  });
-  sync(); }
 /** good / warn / bad colouring shared with the Apps stats dock; a dash is neutral. */
 function rateTone(value, text, good, warn) {
   const n = Number(text), stat = value.parentElement;
