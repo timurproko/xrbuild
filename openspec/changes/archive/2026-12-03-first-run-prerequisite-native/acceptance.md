@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-03-first-run-prerequisite-native/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-03-first-run-prerequisite-native/acceptance.md",
   "finalizedDate": "2026-12-03",
-  "specBaseSha": "fdfe8e4e59c237aac2ebb068ed98aed34b078594",
+  "specBaseSha": "3bd63c2e146463ddaa25accd9fa2be9e057e591d",
   "acceptanceScenarios": [
     "Native checks, installation and lock waits run independently of app and skeleton input, with current-epoch attachment fencing.",
     "Contained data-only tools have native memory, time, transcript and candidate byte limits, explicit capabilities and owned cancellation.",
@@ -28,9 +28,9 @@ The maintainer integration decision accepts these scenarios:
     "Neutral native and browser fixtures cover missing, invalid, cancelled, hidden, tampered, interrupted, reused and concurrent stores without private assets.",
     "Unsupported production artifacts and targets still refuse; published-page admission and Desktop/station integration acceptance remain separate."
   ],
-  "archiveDigest": "b79193a8a460f705ab67fd310ede7dcf96f6bbac43b2eaa45063db7dbe298405",
-  "specDigest": "3a0e1f4338cfe389351cfce90c256f77c3afd71e59b6036f92a4b04399479373",
-  "tasksDigest": "97f8fe333cf9c9970d721e24f5012e2bd6d8182acb7a9bd293cf5ebb461d53c5",
+  "archiveDigest": "3725ba46a9f9610c9cb3c0d60af30b302115cae66cffa8dd1848c4d3ab02bb07",
+  "specDigest": "97c8e0d04e54b59ed73e924a2893d1883b38ff3ce0cc2d5890393c3785aa0420",
+  "tasksDigest": "476a1c38a779f86a84e7a78a4af130e6f29801d219ad169f4017004b0c764a3c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
