@@ -214,7 +214,8 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(app, /setRevealed\(block, block\.dataset\.publicationEffect === 'enter'/, 'new and removed deployment blocks use the shared reveal behavior');
   assert.match(shared, /input\[aria-invalid="true"\], select\[aria-invalid="true"\] \{ border-color: var\(--err\); \}/, 'inputs keep their normal surface and use only the semantic error border');
   assert.match(shared, /\.dropdown-btn\[aria-invalid="true"\] \{ border-color: var\(--err\); \}[\s\S]*\.dropdown-btn\[aria-expanded="true"\], \.dropdown-btn:focus-visible/, 'dropdown errors use the same red border while focus retains the shared accent treatment');
-  assert.match(shared, /\.xrb-help\.field-error \{ color: var\(--err\); font-size: \.71rem; font-weight: 400; line-height: 1\.45; \}/, 'field errors retain standard description typography and change only color');
+  assert.match(shared, /\.xrb-help\.field-error \{ color: var\(--err\); \}/, 'field errors change only the semantic color');
+  assert.match(shared, /\.xrb-help\.field-error, \.xrb-dialog-caption \{ font-size: \.71rem; font-weight: 400; line-height: 1\.45; \}/, 'field errors retain the exact standard description typography shared with dialog captions');
   assert.doesNotMatch(shared, /\[aria-invalid="true"\][^{]*\{[^}]*var\(--err-soft\)/, 'invalid fields do not use a red-filled background');
   assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: \.4;/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
   assert.match(css, /#ask-cancel, #ask-ok \{ width: 96px;/, 'confirmation actions are compact and equal-width');

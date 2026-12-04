@@ -4,13 +4,13 @@
 
 See proposal.md for motivation. `mesh-setup-view.js` is the single renderer for panel and packaged adapters. File-row CSS already supplies non-wrapping layout and an ellipsised shrinking filename, but Install/Cancel are in a later action row. `hands.css` makes every direct file-row button inline-flex, so newly moved action labels need explicit centring without resizing them. Existing browser tests compare adapter geometry and the bundle/template are exact-byte pinned.
 
-The panel author setup input is parsed in `src/hand-mesh-setup.ts`; packaged metadata is strictly parsed in `src/user-prerequisite.ts`. Neither accepts help metadata yet. Panel startup's `server.ts::openBrowser` already invokes the Windows URL handler without a shell command string. PR 119 head `2a7da173acf292c88e3c5fea6521361a5ac5ab0a` introduces strict native declaration parsing and an isolated dialog bridge, but its bridge exposes only choose/install/cancel/hide and rejects navigation and popups. Merely adding an ordinary external anchor cannot meet the packaged-system-browser requirement.
+The panel author setup input is parsed in `src/hand-mesh-setup.ts`; packaged metadata is strictly parsed in `src/user-prerequisite.ts`. Neither accepts help metadata yet. Panel startup's `server.ts::openBrowser` already invokes the Windows URL handler without a shell command string. Merged PR 119 introduced strict native declaration parsing and an isolated dialog bridge without help support. PR 124 (`first-run-integration`) separately owns the native parser/bridge update; this branch must integrate it from main and exercise the real consumer before publishing help-bearing packaged admission. Merely adding an ordinary external anchor cannot meet that compatibility requirement.
 
 The owner's read-only reference mock was inspected outside the checkout. Adopt its label–dot–link sequence and action placement only, using neutral public fixtures; do not copy private supplier text/URLs, illustrative details content, inline one-off styles or its ordinary target-blank behavior.
 
 ## Goals / Non-Goals
 
-**Goals:** Conditional action placement plus exactly one optional file-label help link, with identical shared rendering and default-system-browser activation in both adapters. Preserve the existing actions and all unrelated visual and job behavior.
+**Goals:** Shared conditional action placement and declared-help presentation, validated panel external opening, and the approved real-view Design preview. Consume the native help contract delivered by PR 124 and prove combined compatibility, without claiming native implementation in this outcome. Preserve the existing actions and all unrelated visual and job behavior.
 
 **Non-Goals:** No private plugin implementation, arbitrary open-URL capability, automatic navigation/download, clickable status/log text, new window inside the host, global restyle, new one-off values or native runner/store changes. The owner explicitly approved the public Design fixture data and the two Design host groups' presentation; product data/contracts remain generic.
 
@@ -36,15 +36,11 @@ Activation delegates to adapter `openHelp()` without passing a target URL. The r
 
 Add `POST /api/hands/postprocessing/setup-help` in `src/panel.ts`, accepting only the setup owner, not a URL. Apply existing same-origin/mutation request protection, re-read/validate that owner's current setup declaration and refuse absent/invalid help. Invoke an injectable external-browser opener with only that validated declaration URL. Reuse the existing Windows URL-handler invocation pattern through a small helper if necessary to avoid importing `server.ts` from `panel.ts`; use argument arrays, never a shell command assembled from plugin data. The panel adapter sends only owner on `openHelp()`. No window.open or navigation fallback.
 
-### 5. Smallest native hook belongs in PR 119
+### 5. Native implementation belongs in PR 124
 
-Recommended ownership: ask first-run-native PR 119 to add the following isolated changes, because it owns the not-yet-landed native dialog and strict contract files:
+PR 124 owns native optional-help validation in `native/host/src/prerequisite_contract.cpp`, the trusted fixed-target opener in `prerequisite_dialog.cpp`, and native parser/dialog security tests. It retains frame/document/nonce checks and navigation/popup prohibitions; the renderer supplies no URL operand. This PR implements none of that native half.
 
-- `native/host/src/prerequisite_contract.cpp`: allow and validate optional top-level helpLink in `declaration()` with the same exact shape, text/URL bounds and HTTPS/credential restrictions. Keep all other unknown-field rejection.
-- `native/host/src/prerequisite_dialog.cpp`: add `bridge.openHelp: () => call('open-help', null)` to the trusted dialog bootstrap. In `Client::OnProcessMessageReceived`, accept only action open-help with null value under the existing browser/frame/main-document/nonce checks. Read the immutable host-owned declaration's URL; never accept a renderer-supplied target. Open it using Windows `ShellExecuteW` with the open verb and a separately passed validated URL, reporting bounded success/failure. Keep `OnBeforeBrowse` and `OnBeforePopup` restrictions unchanged, and do not add this capability to app-page bridges.
-- `native/prerequisite-tests/main.cpp` and `dialog.cpp`: parser rejection cases and an injectable/test-recorded external opener asserting the exact declared destination, no navigation/popup, absent-link refusal and rejection of forged/foreign/stale requests. Any required test seam stays within the native dialog/test boundary.
-
-This PR changes `ui/packaged-setup.js` only to map validated metadata and invoke that fixed no-target bridge method. The native hook is a prerequisite for declaring the help outcome complete; coordinate the contract before implementation and verify the combined heads. If PR 119 cannot take it, obtain an updated ownership decision before touching its native files; do not silently broaden this PR or claim fixture-only evidence is native acceptance. No native edits are planned here.
+The packaged adapter here maps checked metadata and invokes the no-target bridge. Because merged PR 119 rejects helpLink during both Store construction and dialog opening, unsupported admission is a release blocker, not just an inert link. Wait for PR 124 to merge, bring main into this branch and run the real package-shaped Store/CEF dialog fixture with a help-bearing declaration and this exact shared bundle. Verify acceptance, dialog opening and declared-target delivery with an injected native opener, without claiming a browser mock or fake host capability is native acceptance. Publish the combined fix only after that compatibility proof; otherwise keep admission fail-closed. No native source edits are planned here.
 
 ### 6. Preserve integrity and document the new contract
 
@@ -71,9 +67,9 @@ Capture before/after screenshots of the actual shared dialog in the panel adapte
 - A broad selector could restyle every dialog → only setup selectors and a selector-only reuse of existing link declarations; compare unaffected spacing, details size and button geometry.
 - Moving buttons may disturb hidden/retry states → retain original nodes/listeners and test focus order, Cancel, X/Escape and Done row hiding.
 - URL parsers differ across JS/native → use a common rejection-case table and require combined integration evidence; never trust renderer URL operands.
-- New optional schema fields are rejected by old native strict parsers → coordinate with PR 119 before shipping declared links; omitted links remain compatible.
+- New optional schema fields are rejected by old native strict parsers → integrate merged PR 124 and verify the real consumer before shipping declared links; omitted links remain compatible.
 - Native dependency is outside this PR → do not tick the final help outcome or claim packaged external opening until the owning change and combined tests exist.
 
 ## Migration Plan
 
-No settings/data migration. The coordinator explicitly relayed approval to implement this complete scope, including the real Design preview; publish the draft plan before code edits, then proceed without another approval wait. After approval, capture baseline proof before code edits, land the layout outcome with its tests/pins, then the help-link outcome with its parser/transport/UI tests and updated documentation/pins. Coordinate PR 119's native hook before completing packaged acceptance. Revert matching view/schema/pin changes together to roll back; do not leave declared links for unsupported native consumers.
+No settings/data migration. The coordinator explicitly relayed approval to implement this complete scope, including the real Design preview; publish the draft plan before code edits, then proceed without another approval wait. After approval, capture baseline proof before code edits, land the layout outcome with its tests/pins, then the help-link outcome with its parser/transport/UI tests and updated documentation/pins. Consume merged PR 124's native hook and prove compatibility before publishing the combined repair. Revert matching view/schema/pin changes together to roll back; do not leave declared links for unsupported native consumers.
