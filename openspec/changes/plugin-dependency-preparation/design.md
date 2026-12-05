@@ -44,8 +44,8 @@ declared `delivery-runtime-setup` export for a missing runtime generation before
 
 ## Migration Plan
 
-Additive: plugins without the export get only the earlier refusal. The private hand-mesh plugin adds the export in
-its repository after this merges. Rollback is reverting this change.
+Additive: plugins without the export get only the earlier refusal. Workspace plugins add the export in their own
+repositories after this merges. Rollback is reverting this change.
 
 ## Code map (start here)
 
@@ -75,8 +75,8 @@ its repository after this merges. Rollback is reverting this change.
 
 ## Follow-up outside this repository
 
-The private hand-mesh plugin implements the export by wrapping its supplier tool (`setup/supplier-files.py`) and
-reusing archives its runtime install downloaded; that is a separate pull request in the private repository.
+Workspace plugins whose dependencies come from their own tooling implement the export in their own repositories,
+ideally reusing archives their runtime install already downloaded.
 
 ## Open Questions
 
