@@ -53,6 +53,7 @@ nothing in the panel ever made one, even though every input was on the machine.
 - Build offers Fullscreen per platform: a choice on Desktop, always on (shown checked and disabled) on Station.
 - A Station package ID follows the package title, so the station manager files the app under that title.
 - An unpublished app's disabled Build explains itself in a tooltip.
+- Every copy-block log shows all its lines; Install for prerequisites starts at once, keeping the plan lines in the log.
 
 ## Impact
 

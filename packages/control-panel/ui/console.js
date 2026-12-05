@@ -451,7 +451,17 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       try { await post(`/api/jobs/${button.dataset.jobCancel}/cancel`); } catch (error) { report(error); }
     }));
     fresh.querySelectorAll('details').forEach((d) => {
-      d.addEventListener('toggle', () => { if (d.open) openJob = Number(d.dataset.job); });
+      d.addEventListener('toggle', async () => {
+        if (!d.open) return;
+        const id = openJob = Number(d.dataset.job);
+        // The jobs list sends each job's last lines only: an opened card reads its whole log once.
+        const job = jobs.get(id); if (!job || job.fullLog) return;
+        try {
+          const text = await readJobLog(origin, job);
+          const current = jobs.get(id);
+          if (current && text.split('\n').length >= (current.lines?.length ?? 0)) { jobs.set(id, { ...current, lines: text.split('\n'), fullLog: true }); jobsChanged(); }
+        } catch { /* the card keeps the lines it has */ }
+      });
       installJobLogCopy(d.querySelector('.job-copy'), () => readJobLog(origin, jobs.get(Number(d.dataset.job))));
     });
     syncItems();

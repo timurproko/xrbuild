@@ -41,3 +41,61 @@ test('the setup dialog asks for a required file, waits for it, then copies it be
     });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
+
+test('Install starts at once when no file is needed, keeps the plan lines and shows every job line with the jump arrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+  const ui = path.resolve(import.meta.dirname, '../ui'), installs: unknown[] = [];
+  const lines = Array.from({ length: 450 }, (_, i) => `step ${i + 1}`);
+  let polls = 0;
+  const server = http.createServer(async (req, res) => {
+    const pathname = new URL(req.url!, 'http://localhost').pathname;
+    const json = (value: unknown) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
+    let body = ''; for await (const chunk of req) body += chunk;
+    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main></main>'); return; }
+    if (pathname === '/api/hands/postprocessing/setup-plan') return json({ owner: 'workspace:surface', kind: 'cpu', label: 'CPU runtime', consent: 'c0ffee', installed: false, refresh: false,
+      destination: 'home', downloadBytes: 1048576, installedBytes: 2097152, licences: [], items: [{ publisher: 'Example', name: 'runtime', version: '1.0', bytes: 1048576, licence: 'MIT' }] });
+    if (pathname === '/api/hands/postprocessing/setup') { installs.push(JSON.parse(body)); return json({ id: 7, state: 'running', lines: [] }); }
+    // The list sends the last lines only; the job itself carries all of them.
+    if (pathname === '/api/jobs') return json({ jobs: [{ id: 7, state: 'running', lines: lines.slice(-200) }] });
+    if (pathname === '/api/jobs/7') { polls++; return json({ id: 7, state: polls > 2 ? 'done' : 'running', lines }); }
+    const file = path.resolve(ui, '.' + pathname);
+    if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
+    try { res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css'); res.end(await fs.readFile(file)); } catch { res.writeHead(404).end(); }
+  });
+  server.listen(0, '127.0.0.1'); await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
+      await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh',start:true})})()`);
+      await evaluate(`new Promise(r=>{const t=setInterval(()=>{if(document.querySelector('.xrb-progress-status-icon')?.dataset.state==='done'){clearInterval(t);r()}},50)})`);
+      assert.deepEqual(installs, [{ owner: 'workspace:surface', consent: 'c0ffee' }], 'the install started without a second press');
+      const log = await evaluate(`(async()=>{const pre=document.querySelector('[data-setup-output]');await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const text=pre.textContent,end=pre.scrollHeight-pre.clientHeight-pre.scrollTop<=8;pre.scrollTop=0;pre.dispatchEvent(new Event('scroll'));
+        const jump=pre.parentElement.querySelector('.xrb-log-jump');return {plan:text.startsWith('Destination: home'),licence:text.includes('Example · runtime 1.0'),first:text.includes('\\nstep 1\\n'),last:text.endsWith('step 450'),end,arrow:!jump.hidden}})()`);
+      assert.deepEqual(log, { plan: true, licence: true, first: true, last: true, end: true, arrow: true }, 'plan lines stay, every job line shows, the log opens at its end and offers the arrow when scrolled up');
+    });
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test('every log in a copy block follows its output, including one added later', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+  const ui = path.resolve(import.meta.dirname, '../ui');
+  const server = http.createServer(async (req, res) => {
+    const pathname = new URL(req.url!, 'http://localhost').pathname;
+    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><main><div class="xrb-copy-block"><pre class="log" id="a" style="height:80px"></pre></div></main>'); return; }
+    const file = path.resolve(ui, '.' + pathname);
+    if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
+    try { res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css'); res.end(await fs.readFile(file)); } catch { res.writeHead(404).end(); }
+  });
+  server.listen(0, '127.0.0.1'); await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
+      const result = await evaluate(`(async()=>{const {installLogFollowing}=await import('/job-log.js');installLogFollowing(document);
+        const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const later=document.createElement('div');later.className='xrb-copy-block';later.innerHTML='<pre class="log" id="b" style="height:80px"></pre>';document.querySelector('main').append(later);await frame();
+        const text=Array.from({length:300},(_,i)=>'line '+(i+1)).join('\\n');
+        for(const id of ['a','b'])document.getElementById(id).textContent=text;await frame();
+        return ['a','b'].map(id=>{const pre=document.getElementById(id);return {end:pre.scrollHeight-pre.clientHeight-pre.scrollTop<=8,arrow:!!pre.parentElement.querySelector('.xrb-log-jump')}})})()`);
+      assert.deepEqual(result, [{ end: true, arrow: true }, { end: true, arrow: true }]);
+    });
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});

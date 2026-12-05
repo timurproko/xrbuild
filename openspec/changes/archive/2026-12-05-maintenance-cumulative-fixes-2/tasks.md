@@ -92,3 +92,5 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 14.1 Show every line in the package, Rebuild and Update progress dialogs and the console's job logs, follow new output only at the end, and offer an arrow that jumps back to the latest output when scrolled up, with browser tests.
 - [x] 14.2 Remember whether a log follows its output so a log filled while hidden opens at its latest line, with a browser test.
+- [x] 14.3 Show every line in every copy-block log, including setup dialogs and opened Jobs cards, with browser tests.
+- [x] 14.4 Start a prerequisite install at once from Install when its plan needs no file, keeping the plan lines in the log, with a browser test.

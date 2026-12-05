@@ -229,7 +229,7 @@ The chosen platform segment and a checked toggle pill such as Embedded SHALL ans
 - **THEN** it takes the selected app's hover fill
 
 ### Requirement: Job logs follow the latest output
-A job log in a progress dialog or the console SHALL show every line it holds, follow new output only while scrolled to its end, and while scrolled up SHALL show an arrow at its bottom that jumps to the latest output.
+Every log in a copy block (progress and setup dialogs, the console's Jobs) SHALL show every line its job holds, not only the last lines a job list sends, follow new output only while scrolled to its end, and while scrolled up SHALL show an arrow at its bottom that jumps to the latest output.
 
 #### Scenario: Reading earlier build output
 - **GIVEN** a build is writing its log
@@ -240,6 +240,11 @@ A job log in a progress dialog or the console SHALL show every line it holds, fo
 - **GIVEN** a build wrote its log while the console was closed
 - **WHEN** the person opens Jobs
 - **THEN** the job's log shows its latest output, without an arrow, and keeps following new lines
+
+#### Scenario: A long setup log
+- **GIVEN** a prerequisite install has written more lines than the job list sends
+- **WHEN** the person scrolls its log up in the setup dialog or opens its card in Jobs
+- **THEN** every line from the first one is there and the arrow offers the way back to the latest
 
 ### Requirement: Embedded answers one press at a time
 
@@ -264,3 +269,18 @@ Build SHALL offer a Fullscreen toggle beside Embedded for apps that run on the d
 
 - **WHEN** the person selects Station
 - **THEN** Fullscreen shows checked and disabled, and the Station package opens fullscreen whatever the author last ran with
+
+### Requirement: Install starts the prerequisite install at once
+
+Pressing Install for a plugin's prerequisites SHALL start the install as soon as its plan is read, without a second Install press, when the plan needs no file from the person. The plan's lines (destination, what is downloaded, from whom, under which licence) SHALL stay at the top of the log above the install output. A cancelled or failed install SHALL offer Install again in the same dialog.
+
+#### Scenario: Installing a runtime
+
+- **WHEN** the person presses Install for a plugin whose prerequisites need no file
+- **THEN** the setup dialog opens already installing, its log starts with the plan and licence lines, and no second Install press is asked for
+
+#### Scenario: Cancelling the install
+
+- **GIVEN** the install started at once
+- **WHEN** the person cancels it
+- **THEN** the dialog says the install was cancelled and offers Install, which continues where it stopped

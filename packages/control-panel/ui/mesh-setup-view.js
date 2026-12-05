@@ -1,10 +1,14 @@
 // One authored setup view. Adapters own transport/jobs; removing this DOM never owns or stops a job.
 import { iconSvg, setProgressTitle } from './design-system.js';
-import { installJobLogCopy } from './job-log.js';
+import { followLog, installJobLogCopy } from './job-log.js';
 import { setupHelpLink } from './setup-help.js';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 
-export function openSetupView({ adapter, document: doc = globalThis.document }) {
+/**
+ * `start`: the person already pressed Install, so a plan that needs no file starts at once; its plan lines (what is
+ * downloaded, from whom, under which licence) stay at the top of the log.
+ */
+export function openSetupView({ adapter, start = false, document: doc = globalThis.document }) {
   return new Promise(resolve => {
     const dialog = doc.createElement('dialog');
     dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog hands-mesh-setup';
@@ -37,13 +41,14 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
     };
     help.addEventListener('click', openHelp);
     help.addEventListener('keydown', event => { if (event.key === 'Enter') void openHelp(event); });
-    let plan = null, selected = null, running = false, done = false, hidden = false, cancelling = false;
+    let plan = null, selected = null, running = false, done = false, hidden = false, cancelling = false, lead = '';
     const progress = value => setProgressTitle(heading, title, value);
     const state = value => { status.dataset.state = value; if (value !== 'running') progress(null); };
     const update = value => {
       if (hidden) return;
       if (value.message !== undefined) message.textContent = value.message;
-      if (value.output !== undefined) { output.textContent = value.output; output.scrollTop = output.scrollHeight; }
+      // The shared log component keeps every line, follows only at the end and offers the arrow back when scrolled up.
+      if (value.output !== undefined) followLog(output).show(value.output);
       if (value.progress !== undefined) progress(value.progress);
     };
     const fileReady = (newAttempt = false) => {
@@ -95,17 +100,19 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
         if (adapter.chooseLabel) choose.querySelector('span').textContent = adapter.chooseLabel;
         if (plan.installText) install.textContent = plan.installText;
         fileReady();
+        if (start && !plan.input && !hidden) { lead = value.output ? `${value.output}\n\n` : ''; void run(); }
       } catch (error) { if (!hidden) { state('failed'); update(adapter.error(error, 'plan')); } }
     })();
-    install.addEventListener('click', async () => {
+    const run = async () => {
       if (!plan || running || hidden) return;
       const canCancel = adapter.canCancel !== false && typeof adapter.cancel === 'function';
       running = true; install.hidden = canCancel; install.disabled = true; fileInput.disabled = choose.disabled = true; state('running');
       cancel.hidden = !canCancel; cancel.classList.remove('primary');
       if (!canCancel) dialog.querySelector('[data-setup-x]').focus();
-      update({ message: adapter.installing ?? 'Installing…', output: 'Starting…' });
+      const show = value => update(value.output === undefined ? value : { ...value, output: lead + value.output });
+      show({ message: adapter.installing ?? 'Installing…', output: 'Starting…' });
       try {
-        const result = await adapter.install(plan.input ? selected : null, value => update(cancelling ? value.output === undefined ? {} : { output: value.output } : value));
+        const result = await adapter.install(plan.input ? selected : null, value => show(cancelling ? value.output === undefined ? {} : { output: value.output } : value));
         done = result.done === true;
         if (!hidden) {
           state(done ? 'done' : result.cancelled ? 'idle' : 'failed'); update(result);
@@ -120,7 +127,8 @@ export function openSetupView({ adapter, document: doc = globalThis.document }) 
       }
       running = false; cancelling = false;
       if (!hidden) { cancel.disabled = false; cancel.hidden = true; if (!done) fileReady(); }
-    });
+    };
+    install.addEventListener('click', run);
     dialog.showModal();
   });
 }

@@ -26,11 +26,33 @@ export function followLog(pre) {
   // Opening the card, the console or the dialog gives the log its height: it shows the latest output then.
   if (typeof ResizeObserver === 'function') new ResizeObserver(follow).observe(pre);
   jump.addEventListener('click', () => { toEnd(); pre.focus?.({ preventScroll: true }); });
+  // However its owner writes the text (show() or textContent), new output is followed while the log is at its end.
+  const view = doc.defaultView;
+  if (typeof view?.MutationObserver === 'function') new view.MutationObserver(follow).observe(pre, { childList: true, characterData: true, subtree: true });
   const show = (text) => {
     if (pre.textContent !== text) pre.textContent = text;
     follow();
   };
   return (pre.xrbFollowLog = { show, toEnd, sync });
+}
+
+const FOLLOWED_LOG = '.xrb-copy-block > pre.log';
+/**
+ * Every log in a copy block, on the page now or added later, follows its output as one component: it keeps all its
+ * lines, opens at the latest one, and scrolled up offers the arrow back. Returns the stop.
+ */
+export function installLogFollowing(root = globalThis.document) {
+  const attach = (node) => {
+    if (node.nodeType !== 1) return;
+    if (node.matches(FOLLOWED_LOG)) followLog(node);
+    node.querySelectorAll(FOLLOWED_LOG).forEach((pre) => followLog(pre));
+  };
+  attach(root.documentElement ?? root);
+  const view = (root.ownerDocument ?? root).defaultView;
+  if (typeof view?.MutationObserver !== 'function') return () => {};
+  const observer = new view.MutationObserver((records) => { for (const record of records) record.addedNodes.forEach(attach); });
+  observer.observe(root.documentElement ?? root, { childList: true, subtree: true });
+  return () => observer.disconnect();
 }
 export async function readJobLog(origin, job, fallback = '') {
   if (!Number.isSafeInteger(job?.id) || job.id < 1) return job?.lines?.length ? job.lines.join('\n') : fallback;

@@ -396,7 +396,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   on(install, 'click', async () => {
     const p = plugin(); if (!p || installing) return;
     installing = true; buttons(); render();
-    try { if (await openMeshSetup({ owner: p.owner, label: p.label })) await read(); }
+    try { if (await openMeshSetup({ owner: p.owner, label: p.label, start: true })) await read(); }
     finally { installing = false; render(); }
   });
   on(fields, 'input', event => editField(event.target)); on(fields, 'change', event => editField(event.target, true));

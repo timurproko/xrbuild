@@ -5,7 +5,7 @@ import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
 import { mountNameEditor } from './name-editor.js';
-import {followLog, installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
+import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packageFullscreen, withPackageFullscreen, packagePublicationReady } from './package-embed.js';
@@ -1192,6 +1192,8 @@ document.addEventListener('click', (event) => {
 // Shared design-system dropdown behavior is state-model agnostic; this panel only supplies values.
 installIcons(document);
 installDropdowns(document);
+// Every log in a copy block, in any dialog or page section, follows its output the same way.
+installLogFollowing(document);
 installNumberSteppers(document); installRanges(document);
 installTooltips(document);
 installTabs(document);
