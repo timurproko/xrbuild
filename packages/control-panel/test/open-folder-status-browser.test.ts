@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Open package folder says Opening at once, left of the icon, holds it, and the row does not move', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('Open package folder shows no label when it opens; a failure says Could not open, left of the icon, through redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'open-status-browser-'));
@@ -21,32 +21,32 @@ test('Open package folder says Opening at once, left of the icon, holds it, and 
   server.panel.packagers = { found: [{ dir: repo, packager }], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   const opened: string[] = [];
-  server.panel.openInShell = (target: string) => { opened.push(target); };
+  let fail = false;
+  server.panel.openInShell = (target: string) => { if (fail) throw new Error('no shell'); opened.push(target); };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   try {
-    await withBrowser(async ({ navigate, evaluate, send }) => {
-      // The request is held, so the pill must come from the press itself, not from the answer.
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-        const originalFetch = window.fetch;
-        let release; const held = new Promise(r => { release = r; }); window.__release = release;
-        window.fetch = async (...args) => { if (String(args[0]).endsWith('/packages/open-folder')) await held; return originalFetch(...args); };
-      ` });
+    await withBrowser(async ({ navigate, evaluate }) => {
       const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Open status').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`!!document.querySelector('#out-path')`, 'the Build tab offers Open package folder');
+      await evaluate(`document.querySelector('#out-path').click()`);
+      for (let i = 0; i < 20 && !opened.length; i++) await sleep(100);
+      assert.deepEqual(opened, [path.join(workspace, 'builds', 'desktop')]);
+      assert.equal(await evaluate(`!!document.querySelector('.xrb-action-pill.is-shown')`), false, 'the opened window answers the press; no label');
+      fail = true;
       const before: any = await evaluate(`(() => { const r = document.querySelector('#out-path').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
       await evaluate(`document.querySelector('#out-path').click()`);
-      const pill: any = await evaluate(`(() => { const p = document.querySelector('.xrb-action-pill.is-shown'); if (!p) return null; const r = p.getBoundingClientRect(), b = document.querySelector('#out-path').getBoundingClientRect(); return { text: p.textContent, right: r.right, left: b.left, x: b.x, y: b.y }; })()`);
-      assert.equal(pill?.text, 'Opening', 'the press is answered before the panel replies');
-      assert.ok(pill.right <= pill.left, 'the pill sits left of the icon');
+      await until(`!!document.querySelector('.xrb-action-pill.is-shown')`, 'a failure is said');
+      const pill: any = await evaluate(`(() => { const p = document.querySelector('.xrb-action-pill.is-shown'), r = p.getBoundingClientRect(), b = document.querySelector('#out-path').getBoundingClientRect(); return { text: p.textContent, err: p.classList.contains('err'), right: r.right, left: b.left, x: b.x, y: b.y }; })()`);
+      assert.equal(pill.text, 'Could not open');
+      assert.ok(pill.err && pill.right <= pill.left, 'in the error tone, left of the icon');
       assert.deepEqual({ x: pill.x, y: pill.y }, before, 'the icon row does not move');
-      await evaluate(`window.__release()`);
-      await sleep(2000);
-      assert.equal(await evaluate(`!!document.querySelector('.xrb-action-pill.is-shown')`), true, 'the label settles long enough to be noticed, through the redraw that follows the folder opening');
-      await until(`!document.querySelector('.xrb-action-pill.is-shown')`, 'the pill fades after the folder was opened');
-      assert.deepEqual(opened, [path.join(workspace, 'builds', 'desktop')]);
+      server.panel.hub.send('projects-changed', {});
+      await sleep(600);
+      assert.equal(await evaluate(`document.querySelector('.xrb-action-pill.is-shown')?.textContent`), 'Could not open', 'a redraw does not drop it early');
+      await until(`!document.querySelector('.xrb-action-pill.is-shown')`, 'it fades');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

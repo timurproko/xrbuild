@@ -2119,8 +2119,8 @@ function packageSetupStatus(p) {
   return state.packageSetup.get(key);
 }
 /**
- * The copy blocks' status pill for an icon button whose work happens outside the page: "Opening" appears at once, left
- * of the icon, and fades shortly after the shell was asked; "Could not open" in the error tone.
+ * The copy blocks' status pill for an icon button whose work happens outside the page, left of the icon: "Could not open"
+ * in the error tone when the shell could not be asked. It survives a redraw that replaces the button until it fades.
  */
 const actionPillTimers = new WeakMap();
 /** Pills still showing, by button id, so a redraw that replaces the button keeps its pill until it was due to fade. */
@@ -2162,13 +2162,9 @@ function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
     if (actionPills.get(button.id) === entry) actionPills.delete(button.id);
   }, hideAfterMs));
 }
-/** How long "Opening" stays after the press: the new window takes focus, so the label outlasts it before fading. */
-const OPENING_HOLD_MS = 3000;
-/** Asks the panel to open a folder or file in the shell, confirming the press with "Opening". */
+/** Asks the panel to open a folder or file in the shell; the window itself answers the press, so only a failure is said. */
 async function openWithStatus(button, request) {
-  const pressed = performance.now();
-  showActionStatus(button, 'Opening');
-  try { await request(); showActionStatus(button, 'Opening', true, Math.max(1, OPENING_HOLD_MS - (performance.now() - pressed))); }
+  try { await request(); }
   catch (error) { showActionStatus(button, 'Could not open', false, 2500); throw error; }
 }
 /** Puts Build's enabled state back in step with the app (its own build ended, a check answered), without a redraw. */

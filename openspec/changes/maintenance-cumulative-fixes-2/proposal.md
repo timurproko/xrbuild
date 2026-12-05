@@ -32,7 +32,7 @@ nothing in the panel ever made one, even though every input was on the machine.
 - The final package check no longer treats build-configuration and output folder names (Release, x64, dist) as
   author fingerprints, which refused every reviewed supplier library that names its own build folders.
 - Opening a folder or file from the panel no longer waits for the plugin discovery scan that other writes start with,
-  and its icon says Opening at once, as the copy icon says Copied.
+  and its icon says Could not open, left of the icon, only when the folder cannot be opened.
 - A package row shows its file name and size, without repeating the app title, and a package that was just built
   slides into the list.
 
