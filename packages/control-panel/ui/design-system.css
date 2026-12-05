@@ -611,8 +611,8 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 /* The same pill for an icon button whose work happens outside the page (Open folder): it floats just left of the icon,
    so the row around it never moves. */
 .xrb-action-pill-host { position: relative; }
-.xrb-action-pill { position: absolute; z-index: 2; translate: -100% -50%; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; }
-.xrb-action-pill.is-shown { opacity: 1; }
+.xrb-action-pill { position: absolute; z-index: 2; translate: -100% -50%; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .45s; }
+.xrb-action-pill.is-shown { opacity: 1; transition-duration: .15s; }
 @media (prefers-reduced-motion: reduce) { .xrb-action-pill { transition: none; } }
 .empty-note { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px 14px; border: 1px dashed var(--line); border-radius: 8px; background: color-mix(in srgb, var(--fg) 2%, transparent); color: color-mix(in srgb, var(--muted) 62%, transparent); font-size: .85rem; line-height: 1.4; text-align: center; }
 .empty-note[hidden] { display: none; }

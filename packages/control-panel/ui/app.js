@@ -2119,10 +2119,22 @@ function packageSetupStatus(p) {
   return state.packageSetup.get(key);
 }
 /**
- * The copy blocks' status pill for an icon button whose work happens outside the page: "Opening…" appears at once, left
+ * The copy blocks' status pill for an icon button whose work happens outside the page: "Opening" appears at once, left
  * of the icon, and fades shortly after the shell was asked; "Could not open" in the error tone.
  */
 const actionPillTimers = new WeakMap();
+/** Pills still showing, by button id, so a redraw that replaces the button keeps its pill until it was due to fade. */
+const actionPills = new Map();
+let actionPillObserver = null;
+function restoreActionPills() {
+  const now = performance.now();
+  for (const [id, pill] of actionPills) {
+    if (pill.until && now >= pill.until) { actionPills.delete(id); continue; }
+    const button = document.getElementById(id);
+    if (button?.parentElement && !button.parentElement.querySelector(':scope > .xrb-action-pill.is-shown')) showActionStatus(button, pill.text, pill.ok, pill.until ? Math.max(1, pill.until - now) : 0);
+  }
+  if (!actionPills.size) { actionPillObserver?.disconnect(); actionPillObserver = null; }
+}
 function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
   const host = button.parentElement;
   if (!host) return;
@@ -2140,12 +2152,23 @@ function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
   pill.classList.toggle('neutral', ok); pill.classList.toggle('err', !ok);
   pill.classList.add('is-shown');
   clearTimeout(actionPillTimers.get(host));
-  if (hideAfterMs) actionPillTimers.set(host, setTimeout(() => pill.classList.remove('is-shown'), hideAfterMs));
+  const entry = { text, ok, until: hideAfterMs ? performance.now() + hideAfterMs : 0 };
+  if (button.id) {
+    actionPills.set(button.id, entry);
+    if (!actionPillObserver) (actionPillObserver = new MutationObserver(restoreActionPills)).observe(document.body, { childList: true, subtree: true });
+  }
+  if (hideAfterMs) actionPillTimers.set(host, setTimeout(() => {
+    pill.classList.remove('is-shown');
+    if (actionPills.get(button.id) === entry) actionPills.delete(button.id);
+  }, hideAfterMs));
 }
-/** Asks the panel to open a folder or file in the shell, confirming the press with "Opening…". */
+/** How long "Opening" stays after the press: the new window takes focus, so the label outlasts it before fading. */
+const OPENING_HOLD_MS = 3000;
+/** Asks the panel to open a folder or file in the shell, confirming the press with "Opening". */
 async function openWithStatus(button, request) {
-  showActionStatus(button, 'Opening…');
-  try { await request(); showActionStatus(button, 'Opening…', true, 1500); }
+  const pressed = performance.now();
+  showActionStatus(button, 'Opening');
+  try { await request(); showActionStatus(button, 'Opening', true, Math.max(1, OPENING_HOLD_MS - (performance.now() - pressed))); }
   catch (error) { showActionStatus(button, 'Could not open', false, 2500); throw error; }
 }
 /** Puts Build's enabled state back in step with the app (its own build ended, a check answered), without a redraw. */

@@ -117,11 +117,11 @@ The package check SHALL NOT use a build-configuration or output folder name (suc
 - **THEN** the package check accepts the reviewed library, and still refuses a path under the host output folder
 
 ### Requirement: Opening a folder answers at once
-Opening a folder or file in the shell from the panel SHALL NOT wait for plugin discovery, and its icon button SHALL show an Opening… status pill at once, left of the icon, like the copy confirmation.
+Opening a folder or file in the shell from the panel SHALL NOT wait for plugin discovery, and its icon button SHALL show an Opening status pill at once, left of the icon, like the copy confirmation.
 
 #### Scenario: Open package folder
 - **WHEN** the person presses Open package folder
-- **THEN** Opening… appears left of the icon at once, and the panel asks the shell to open it without first scanning plugin sources
+- **THEN** Opening appears left of the icon at once, and the panel asks the shell to open it without first scanning plugin sources, and the pill stays about three seconds, through any redraw, before it fades
 
 ### Requirement: Package list rows
 Each row of an app's package list SHALL show the package file name and its size on one plain line without repeating the app title, and a package that appears after the list was first shown SHALL animate into the list once.

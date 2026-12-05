@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Open package folder says Opening… at once, left of the icon, and the row does not move', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('Open package folder says Opening at once, left of the icon, holds it, and the row does not move', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'open-status-browser-'));
@@ -39,10 +39,12 @@ test('Open package folder says Opening… at once, left of the icon, and the row
       const before: any = await evaluate(`(() => { const r = document.querySelector('#out-path').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
       await evaluate(`document.querySelector('#out-path').click()`);
       const pill: any = await evaluate(`(() => { const p = document.querySelector('.xrb-action-pill.is-shown'); if (!p) return null; const r = p.getBoundingClientRect(), b = document.querySelector('#out-path').getBoundingClientRect(); return { text: p.textContent, right: r.right, left: b.left, x: b.x, y: b.y }; })()`);
-      assert.equal(pill?.text, 'Opening…', 'the press is answered before the panel replies');
+      assert.equal(pill?.text, 'Opening', 'the press is answered before the panel replies');
       assert.ok(pill.right <= pill.left, 'the pill sits left of the icon');
       assert.deepEqual({ x: pill.x, y: pill.y }, before, 'the icon row does not move');
       await evaluate(`window.__release()`);
+      await sleep(2000);
+      assert.equal(await evaluate(`!!document.querySelector('.xrb-action-pill.is-shown')`), true, 'the label settles long enough to be noticed, through the redraw that follows the folder opening');
       await until(`!document.querySelector('.xrb-action-pill.is-shown')`, 'the pill fades after the folder was opened');
       assert.deepEqual(opened, [path.join(workspace, 'builds', 'desktop')]);
     });
