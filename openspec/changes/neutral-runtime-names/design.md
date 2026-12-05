@@ -23,7 +23,9 @@ types, `XRB_*` macros, manifest file names such as `xrb-plugin.json`) that never
   and test driver (window class) move in this one change, so no mixed old/new set ships.
 - **Per-app data folder in packages.** A packaged host derives its folder from the app's package identity; the dev
   panel's `XRBuild` folder is unchanged, so existing logs and cache stay where people find them.
-- **Older-SDK aliases only in development builds**, behind the same portable switch `mesh-supervisor` uses.
+- **Older-SDK aliases stay as exact reviewed names for now.** The development panel runs the same portable host that
+  packages use, so a development-only switch would remove them from Run too. The gate passes only those exact strings in
+  the host image, and the follow-up removes them with the `xrb_` plugin fallback.
 - **Forced, ordinary rebuild.** The host runtime version and `REVIEWED_PREREQUISITE_PRODUCER` change, and the
   prerequisites artifact key becomes `app-host.exe`; an old receipt reads as "host changed: Rebuild".
 - **Gate checked before it is tightened.** Real Desktop packages are built and scanned with the host exception

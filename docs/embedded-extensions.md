@@ -600,9 +600,10 @@ Before a target runs, completeness checks every declared file and parses normal 
 DLL. Imports must resolve beside that DLL, in `runtime/`, or in the bounded Windows system-library list; compiler/device
 redistributables are not assumed installed. The leak gate checks names and streamed text/UTF-16/binary strings for
 build-tool markers and absolute author paths, plus exact declared membership and content hashes. Findings name the
-staged path and reason; no target/output write occurs on gate failure. The temporary reviewed branding exception is
-`runtime/app-host.exe`; provider `xrb_*.dll` filenames, their identical PE export-directory module name and the four C ABI
-exports are narrowly retained for current host compatibility. Author-path detection uses printable binary-string context,
+staged path and reason; no target/output write occurs on gate failure. The host image `runtime/app-host.exe` has no branding exception;
+it keeps only exact reviewed compatibility names (the deprecated `xrb_` plugin lookup and older-SDK aliases). Core plugins
+are `app_*.dll` exporting `app_plugin_query` and `app_*_create`. A plugin still built as `xrb_*.dll` passes with its
+module name and the four old exports, and the build reports it as a deprecated name to rebuild. Author-path detection uses printable binary-string context,
 not incidental drive-prefix bytes or bare `file://` protocol constants; named pipes are operating-system endpoints, not
 machine-local source files. The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES`
 retain reviewed upstream filesystem/build constants; any replacement bytes receive the full path check. These are not

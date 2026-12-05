@@ -4,19 +4,22 @@ import { containsProtectedAuthorPath, type UpstreamPathFinding } from './vendor-
 import { authorRootBackstop } from './author-root-backstop.ts';
 
 const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
-// Temporary, reviewed branding exception: only the host image, never app/dependency files.
-export const HOST_BRANDING_EXCEPTIONS = Object.freeze(['runtime/app-host.exe']);
+// The host image has no branding exception. It keeps only these exact, reviewed names so that plugins and apps built
+// before the neutral names still work; the follow-up that removes the deprecated plugin names removes them too.
+export const HOST_IMAGE = 'runtime/app-host.exe';
+const DEPRECATED_ABI = /xrb_(?:plugin_query|input_create|display_create|platform_create)\b/g;
+const HOST_COMPATIBILITY = /\\xrb_\*\.dll|\\xrb-app\.json|__XRB_HOST__|__XRB_HAND_POLICY__|x-xrb-mesh-(?:state|status)\b|\[xrb-icon\] ready|&xrb-icon=/g;
+/** A plugin DLL still built with the deprecated xrb_ file name; it passes, and the build reports it. */
+export const deprecatedPluginName = (relative: string) => /^plugins\/[^/]+\/xrb_[a-z0-9_]+\.dll$/i.test(relative);
 function markerText(text: string, relative: string) {
-  if (HOST_BRANDING_EXCEPTIONS.includes(relative)) return false;
-  if (/^plugins\/[^/]+\/xrb_[a-z0-9_]+\.dll$/i.test(relative)) {
+  if (relative === HOST_IMAGE) text = text.replace(HOST_COMPATIBILITY, '').replace(DEPRECATED_ABI, '');
+  if (deprecatedPluginName(relative)) {
     const moduleName = path.posix.basename(relative).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    text = text.replace(new RegExp(`(?<![a-z0-9_])${moduleName}(?![a-z0-9_.])`, 'gi'), '')
-      .replace(/xrb_(?:plugin_query|input_create|display_create|platform_create)\b/g, '');
+    text = text.replace(new RegExp(`(?<![a-z0-9_])${moduleName}(?![a-z0-9_.])`, 'gi'), '').replace(DEPRECATED_ABI, '');
   }
   return MARKER.test(text);
 }
 function markerName(relative: string) {
-  if (HOST_BRANDING_EXCEPTIONS.includes(relative)) return false;
   return MARKER.test(relative.replace(/^(plugins\/[^/]+\/)xrb_([a-z0-9_]+\.dll)$/i, '$1$2'));
 }
 

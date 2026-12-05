@@ -214,7 +214,8 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `<exe>\app.json` (packages have one; older ones `xrb-app.json`), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
-Logs: `%LOCALAPPDATA%\XRBuild\logs` (`app-host.log`).
+Logs: `%LOCALAPPDATA%\XRBuild\logs\host.log` when the panel runs the host (it passes `APP_HOST_DATA_DIR`); a packaged
+app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
 
 ## Hard-won facts (keep)
 

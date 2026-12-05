@@ -2,23 +2,23 @@
 
 ### Requirement: Leak gate
 
-The build SHALL fail for an undeclared or changed file, any absolute author-machine path, or a non-app build-tool marker in a name, text, source map or binary string, including the host image. Only a plugin DLL's deprecated `xrb_*` filename, module name and C ABI exports SHALL pass, each reported in job output. Blocking findings SHALL name the staged path and reason and leave output unchanged.
+The build SHALL fail for an undeclared or changed file, any absolute author-machine path, or a non-app build-tool marker in a name, text, source map or binary string. The host image SHALL pass only its exact reviewed compatibility names; a plugin DLL's deprecated `xrb_*` file name, module name and four C ABI exports SHALL pass with a job-output warning. Blocking findings SHALL name the staged path and reason and leave output unchanged.
 
 #### Scenario: Author path in app output
 - **WHEN** a staged app file contains an absolute author-machine path, with or without app branding
 - **THEN** the build fails, names that file, and leaves the output folder unchanged
 
 #### Scenario: Marker outside app output
-- **WHEN** a staged non-app file contains a build-tool marker outside the reviewed plugin ABI exception
+- **WHEN** a staged non-app file contains a build-tool marker outside the reviewed compatibility names
 - **THEN** the build fails, names that file, and leaves the output folder unchanged
 
 #### Scenario: Marker in the host image
-- **WHEN** the staged host executable contains a build-tool marker
-- **THEN** the build fails and names the host file; there is no host exception
+- **WHEN** the staged host executable contains a build-tool marker other than its reviewed compatibility names
+- **THEN** the build fails and names the host file
 
 #### Scenario: Deprecated plugin DLL name
 - **WHEN** a package stages a plugin DLL named `xrb_*.dll` with the old exports and no other marker
-- **THEN** the build succeeds and job output names the DLL as a deprecated name
+- **THEN** the build succeeds and job output warns that the DLL uses a deprecated name to rebuild
 
 ## ADDED Requirements
 

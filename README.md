@@ -278,7 +278,7 @@ providers and plugin settings), else `<exe>\app.json` (a package has one; older 
 desktop display and no input. Stop a running host with `taskkill /PID <pid>` (never `/F`: it skips the
 providers' cleanup, and a 3D display may stay in 3D).
 
-Logs: `%LOCALAPPDATA%\XRBuild\logs`.
+Logs: `%LOCALAPPDATA%\XRBuild\logs` when the panel runs the host (`host.log`); a packaged app uses `%LOCALAPPDATA%\<app exe name>\logs`.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 

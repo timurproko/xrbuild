@@ -14,8 +14,8 @@ by source export, so the shipped binaries can drop the old names without a third
 - The host is built as `app-host.exe`. Its mutex, event, pipe, window class, environment variable, page messages and
   PDB name are neutral. A packaged app keeps logs and browser cache in its own folder under `%LOCALAPPDATA%`; the
   development panel keeps its existing folder. Compatibility aliases for apps built with an older SDK
-  (`__XRB_HOST__`, `__XRB_HAND_POLICY__`, `x-xrb-mesh-*`, `xrb-icon`, `xrb-app.json`) remain only in development
-  builds of the host.
+  (`__XRB_HOST__`, `__XRB_HAND_POLICY__`, `x-xrb-mesh-*`, `xrb-icon`, `xrb-app.json`) stay as exact reviewed names
+  until the follow-up removes them.
 - The panel, Desktop packager, app-icon renderer, helper processes and their callers use the new names together;
   the producer pin and host runtime version change, so an existing machine rebuilds the host once.
 - The leak gate drops the host-image exception. An `xrb_*` plugin DLL in a package is reported in job output as a

@@ -258,7 +258,7 @@ test('source producer includes only selected native payloads and refuses binary 
   assert.ok(tree.files['native/app-host.exe']); assert.ok(tree.files['native/plugins/tracker/app_tracker.dll']);
   assert.ok(!Object.keys(tree.files).some(name => /pdb|runtime.json|^app\//.test(name)));
   await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), Buffer.from('binary containing xrb-marker', 'utf16le'));
-  await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected')), /native\/app-host.exe: build-tool marker/);
+  await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected')), /app-host\.exe: build-tool marker/);
   await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), peFixture());
   await fs.writeFile(path.join(plugin, 'xrb_tracker.dll'), peFixture([], [], 'xrb_tracker.dll'));
   await fs.writeFile(path.join(plugin, 'xrb-runtime.json'), JSON.stringify({ version: 1, files: ['xrb_tracker.dll'] }));
