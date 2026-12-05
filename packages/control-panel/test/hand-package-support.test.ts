@@ -54,7 +54,7 @@ async function fixture(t: TestContext) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'cpu-package-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
   const write = async (name: string, value: unknown) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
-  await write('app/index.html', '<html>CPU fixture</html>'); await write('host/xrb-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
+  await write('app/index.html', '<html>CPU fixture</html>'); await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
   await write('layer/xrb-mesh-payload.json', { version: 2, notices: ['LICENSE.txt'], files: [{ from: 'runtime', include: ['worker.exe', 'LICENSE.txt'], redistributable: true }] });
   await write('user/plugins/surface/cpu1/LICENSE.txt', 'TERMS'); await write('user/plugins/surface/cpu1/worker.exe', 'CPU');
   const declaration = handMeshDeclaration(raw()), sourceRoot = path.join(root, 'layer');

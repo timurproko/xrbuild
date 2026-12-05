@@ -17,7 +17,7 @@ async function fixture(t: TestContext) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   for (const dir of ['app', 'runtime', 'plugin']) await fs.mkdir(path.join(root, dir));
   await fs.writeFile(path.join(root, 'app/index.html'), '<html>Station</html>');
-  await fs.writeFile(path.join(root, 'runtime/xrb-host.exe'), 'host');
+  await fs.writeFile(path.join(root, 'runtime/app-host.exe'), 'host');
   await fs.writeFile(path.join(root, 'plugin/station.dll'), peFixture(['kernel32.dll']));
   const log: string[] = [], selection = { input: 'none', display: 'desktop', platform: 'station' };
   const options: PackagerBuildOptions = { app: path.join(root, 'app'), runtimeDir: path.join(root, 'runtime'),
@@ -32,7 +32,7 @@ test('station target receives only a verified inventory, immutable metadata and 
   const target: PipelineTarget = { name: 'station', needs: { built: true }, async build(o) {
     assert.deepEqual(Object.keys(o).sort(), ['built', 'log', 'out', 'project']);
     assert.ok(o.built.fingerprint);
-    assert.deepEqual(Object.keys(o.built.files).sort(), ['app/index.html', 'config.json', 'plugins/station/station.dll', 'runtime/closure-summary.json', 'runtime/xrb-host.exe']);
+    assert.deepEqual(Object.keys(o.built.files).sort(), ['app/index.html', 'config.json', 'plugins/station/station.dll', 'runtime/app-host.exe', 'runtime/closure-summary.json']);
     const summary = JSON.parse(await fs.readFile(path.join(o.built.root, 'runtime/closure-summary.json'), 'utf8'));
     assert.equal(summary.version, 1); assert.equal(summary.totals.excludesSummary, true);
     assert.equal(summary.totals.payloadFiles, Object.keys(o.built.files).length - 1);

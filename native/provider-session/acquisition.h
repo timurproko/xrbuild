@@ -35,7 +35,7 @@ class Security {
     if (!ok || !ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid, &sid)) return;
     std::wstring user(sid); LocalFree(sid);
     // Local object namespace supplies logon-session scope. Explicit user ACL also covers elevation.
-    name = L"Local\\XRBuildHands-v1-" + user;
+    name = L"Local\\XRHostHands-v1-" + user;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW((L"D:P(A;;GA;;;" + user + L")").c_str(), SDDL_REVISION_1, &descriptor, nullptr))
       attributes.lpSecurityDescriptor = descriptor;
@@ -126,7 +126,7 @@ inline bool pipeIo(HANDLE pipe, void* data, DWORD bytes, bool write, DWORD timeo
 }
 inline bool acceptHandoff(Lease& lease, const std::wstring& ticket, const std::string& label, std::string* error) {
   if (ticket.size() != 64 || ticket.find_first_not_of(L"0123456789abcdef") != std::wstring::npos) { *error = "Invalid acquisition handoff"; return false; }
-  const auto name = L"\\\\.\\pipe\\xrb-hands-" + ticket;
+  const auto name = L"\\\\.\\pipe\\xrhost-hands-" + ticket;
   if (!WaitNamedPipeW(name.c_str(), 5000)) { *error = "Acquisition reservation expired"; return false; }
   HANDLE pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
   if (pipe == INVALID_HANDLE_VALUE) { *error = "Cannot reach acquisition reservation"; return false; }

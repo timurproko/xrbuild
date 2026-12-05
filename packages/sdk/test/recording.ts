@@ -1,4 +1,4 @@
-// Reader for .hands recordings written by xrb-host --record-hands (native/host/src/hand_recording.h).
+// Reader for .hands recordings written by app-host --record-hands (native/host/src/hand_recording.h).
 import { readFileSync } from 'node:fs';
 import { decodeMessage, MSG_HANDS, type HandsMessage } from '../src/protocol.ts';
 

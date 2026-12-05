@@ -14,7 +14,7 @@ test('session preparation snapshots selected owner/settings/profile without an a
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const runtime = path.join(core, 'native/host/build/Release');
-  for (const name of ['xrb-host.exe', 'xrb-provider-session.exe', 'xrb-acquisition.exe', 'xrb-provider-supervisor.exe']) await write(path.join(runtime, name), 'fake executable, never started');
+  for (const name of ['app-host.exe', 'xrb-provider-session.exe', 'xrb-acquisition.exe', 'xrb-provider-supervisor.exe']) await write(path.join(runtime, name), 'fake executable, never started');
   const plugin = path.join(workspace, 'plugins/example'), dll = path.join(plugin, 'bin/xrb_live.dll');
   await write(path.join(plugin, 'xrb-plugin.json'), { title: 'Example source', type: 'input', version: '1.0.0',
     settings: [{ key: 'gain', type: 'number', label: 'Gain', default: 1 }], handProviders: [{ version: 1, id: 'live', runtimeName: 'live', transport: 'native', purpose: 'tracked' }] });

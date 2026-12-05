@@ -119,6 +119,22 @@ function rebuildStepText(line) {
   return /\s/u.test(text) ? `${text[0].toUpperCase()}${text.slice(1)}…` : `Rebuild ${text}…`;
 }
 
+const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
+/**
+ * Progress a running job reports in its own recent output: the latest "(NN%)" or package pipeline stage, as
+ * {percent} or {at, total} for the dialog title. Null when the recent output reports none.
+ */
+export function jobLineProgress(lines = []) {
+  for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 20; i--, seen++) {
+    const line = String(lines[i]);
+    const percent = /\((\d{1,3})%\)/.exec(line);
+    if (percent) return { percent: Math.min(100, Number(percent[1])) };
+    const stage = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(line);
+    if (stage) return { at: PIPELINE_STAGES.indexOf(stage[1]) + 1, total: PIPELINE_STAGES.length };
+  }
+  return null;
+}
+
 export function rebuildPresentation(job, error = '') {
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
     state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind) ? 'Run cancelled' : 'Rebuild cancelled',
@@ -146,10 +162,11 @@ export function rebuildPresentation(job, error = '') {
     state: running ? 'running' : failed ? 'failed' : 'done',
     title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
-      ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'xrb-host'}…`
+      ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'app-host'}…`
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
     output: job?.lines?.length ? job.lines.join('\n')
       : error ? error : 'Waiting for build output…',
+    progress: running ? jobLineProgress(job?.lines) : null,
     running,
     succeeded: !running && !failed && !restart && !panelRestart,
   };
@@ -246,8 +263,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       restartOnClose = !presentation.running && restartsOnClose(job) && !!recovery.restart;
       if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
       restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
-      // The corner X closes the dialog in every state; the bottom row keeps only actions (Cancel, Retry, Restart).
-      close.hidden = true;
+      // The corner X closes the dialog in every state. A finished job also offers Close as its one clear action:
+      // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
+      close.hidden = presentation.running || !(presentation.succeeded || restartOnClose);
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
       const cancellable = presentation.running && cancellableJob(job) && !!job?.id && !!recovery.cancel;

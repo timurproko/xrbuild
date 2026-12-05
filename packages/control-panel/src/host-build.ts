@@ -168,9 +168,9 @@ function hostFreshnessAt(repo: string, workspace: string, hp: ReturnType<typeof 
   // relink it; MSBuild's last-build stamp says the build ran after that source change. A failed
   // build (a link refused while the host runs) writes the stamp too, but leaves an
   // "unsuccessfulbuild" marker next to it until a build succeeds: the stamp then means nothing.
-  const tlog = path.join(hp.buildDir, 'xrb-host.dir', 'Release', 'xrb-host.tlog');
+  const tlog = path.join(hp.buildDir, 'app-host.dir', 'Release', 'app-host.tlog');
   const failed = !!statSync(path.join(tlog, 'unsuccessfulbuild'), { throwIfNoEntry: false });
-  const stamp = failed ? null : statSync(path.join(tlog, 'xrb-host.lastbuildstate'), { throwIfNoEntry: false });
+  const stamp = failed ? null : statSync(path.join(tlog, 'app-host.lastbuildstate'), { throwIfNoEntry: false });
   const builtMs = exeSt ? receipt?.builtMs ?? Math.max(exeSt.mtimeMs, stamp?.mtimeMs ?? 0) : null;
   const src = newestOf(hp.sources);
   const plugins = resolved ?? pluginProjects(workspace, repo).map((p) => pluginFreshness(workspace, p));
@@ -242,7 +242,7 @@ export async function resolvedHostFreshness(repo: string, workspace: string, cor
       const bins = await nativeBinaries([plugin], workspace);
       if (bins.problems.length) throw new Error(bins.problems.join('; '));
       const bin = bins.bins[0];
-      const dlls = bin ? (await fs.readdir(bin)).filter(file => /^xrb_.*\.dll$/i.test(file)) : [];
+      const dlls = bin ? (await fs.readdir(bin)).filter(file => /^(?:app|xrb)_.*\.dll$/i.test(file)) : [];
       const output = dlls.length ? newestOf(dlls.map(file => path.join(bin, file))) : null;
       const stamp = statSync(path.join(plugin.nativeStateRoot, NATIVE_RECEIPT), { throwIfNoEntry: false });
       const legacy = statSync(path.join(project.buildDir, PLUGIN_BUILD_SUCCESS), { throwIfNoEntry: false });
@@ -273,10 +273,10 @@ export function staleHostPluginDirs(repo: string, hp = hostPaths(repo)): string[
   const stat = lstatSync(dir, { throwIfNoEntry: false });
   if (!stat) return [];
   if (stat.isSymbolicLink() || !stat.isDirectory()) return ['(unsafe plugins root)'];
-  return readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() || e.isSymbolicLink() || /^xrb_.*\.dll$/i.test(e.name)).map(e => e.name).sort();
+  return readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() || e.isSymbolicLink() || /^(?:app|xrb)_.*\.dll$/i.test(e.name)).map(e => e.name).sort();
 }
 
-/** One provider as `xrb-host --list-plugins` reports it. */
+/** One provider as `app-host --list-plugins` reports it. */
 export interface ProviderInfo {
   role: 'input' | 'display' | 'platform';
   name: string;
@@ -302,10 +302,10 @@ export interface ProviderList {
 const providerCache = new Map<string, ProviderList>();
 export function clearProviderCache(): void { providerCache.clear(); }
 
-/** Parses the `@plugins {json}` line of `xrb-host --list-plugins` (log lines share stdout). */
+/** Parses the `@plugins {json}` line of `app-host --list-plugins` (log lines share stdout). */
 export function parseProviderList(stdout: string): ProviderList {
   const line = stdout.split(/\r?\n/).find((l) => l.startsWith('@plugins '));
-  if (!line) return { providers: [], rejected: [], error: 'xrb-host --list-plugins printed no @plugins line' };
+  if (!line) return { providers: [], rejected: [], error: 'app-host --list-plugins printed no @plugins line' };
   return providerQuery(JSON.parse(line.slice('@plugins '.length)));
 }
 
@@ -324,7 +324,7 @@ export async function listProviders(repo: string, workspace: string, includeDisa
   const hp = await resolvedHostPaths(repo, workspace);
   if (hp.problem) return { providers: [], rejected: [], pluginBins: [], unsafe: true, error: hp.problem };
   const exe = statSync(hp.exe, { throwIfNoEntry: false });
-  if (!exe) return { providers: [], rejected: [], error: 'xrb-host.exe is not built' };
+  if (!exe) return { providers: [], rejected: [], error: 'app-host.exe is not built' };
   const local = path.join(hp.releaseDir, 'plugins');
   const localStat = lstatSync(local, { throwIfNoEntry: false });
   if (localStat && (localStat.isSymbolicLink() || !localStat.isDirectory() || readdirSync(local).length)) return { providers: [], rejected: [], pluginBins: [], unsafe: true, error: 'Host-local plugins must be preserved aside before managed provider discovery' };
@@ -510,7 +510,7 @@ export async function rebuildNativePlugins(repo: string, workspace: string, ctx:
         await recordPluginBuildSuccess(project.buildDir);
       }
       await plainNativeTree(projects[0].outputDir);
-      if (!(await fs.readdir(projects[0].outputDir)).some(file => /^xrb_.*\.dll$/i.test(file))) throw new Error(`${plugin.key}: build installed no native plugin DLL`);
+      if (!(await fs.readdir(projects[0].outputDir)).some(file => /^(?:app|xrb)_.*\.dll$/i.test(file))) throw new Error(`${plugin.key}: build installed no native plugin DLL`);
       await writeNativeReceipt(repo, workspace, plugin.sourceRoot, plugin.nativeStateRoot, 'complete');
     } catch (error) {
       if (started) await writeNativeReceipt(repo, workspace, plugin.sourceRoot, plugin.nativeStateRoot, 'failed');

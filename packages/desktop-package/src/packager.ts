@@ -30,7 +30,7 @@ function stagedContent(o: PackagerBuildOptions, prefix: string): ContentPlan {
 }
 
 /** A package carries the app's own names, not the tool's: the host runs as <package id>.exe, as on a station, and reads app.json beside it. */
-const BUILT_HOST = 'xrb-host.exe', PACKAGED_CONFIG = 'app.json';
+const BUILT_HOST = 'app-host.exe', PACKAGED_CONFIG = 'app.json';
 const packagedHost = (o: Pick<PackagerBuildOptions, 'identity' | 'projectName'>) => `${metadata(o).id}.exe`;
 const packagedName = (name: string, host: string) => name === 'config.json' ? PACKAGED_CONFIG : name === `runtime/${BUILT_HOST}` ? host : name.replace(/^runtime\//, '');
 function metadata(o: Pick<PackagerBuildOptions, 'identity' | 'projectName'>) {

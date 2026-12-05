@@ -13,13 +13,13 @@ int wmain(int argc, wchar_t** argv) {
     return 0;
   }
   if (argc == 3 && (std::wstring(argv[1]) == L"--legacy" || std::wstring(argv[1]) == L"--capable")) {
-    HANDLE host = CreateMutexW(nullptr, FALSE, (std::wstring(L"Local\\XRBuildHost") + argv[2]).c_str());
-    HANDLE capable = std::wstring(argv[1]) == L"--capable" ? CreateEventW(nullptr, TRUE, TRUE, (std::wstring(L"Local\\XRBuildHostHandsLeaseV1") + argv[2]).c_str()) : nullptr;
+    HANDLE host = CreateMutexW(nullptr, FALSE, (std::wstring(L"Local\\XRHostRuntime") + argv[2]).c_str());
+    HANDLE capable = std::wstring(argv[1]) == L"--capable" ? CreateEventW(nullptr, TRUE, TRUE, (std::wstring(L"Local\\XRHostRuntimeHandsLeaseV1") + argv[2]).c_str()) : nullptr;
     std::cout << "ready" << std::endl; char ch; std::cin.get(ch); if (capable) CloseHandle(capable); CloseHandle(host); return 0;
   }
   if (argc == 3 && std::wstring(argv[1]) == L"--handoff") {
     Lease lease; std::string why; wchar_t ticket[65]{};
-    if (GetEnvironmentVariableW(L"XRB_HAND_LEASE_TICKET", ticket, 65) != 64 || !lease.open(&why, argv[2]) || !acquisition::acceptHandoff(lease, ticket, "App designated test child", &why)) {
+    if (GetEnvironmentVariableW(L"APP_HAND_LEASE_TICKET", ticket, 65) != 64 || !lease.open(&why, argv[2]) || !acquisition::acceptHandoff(lease, ticket, "App designated test child", &why)) {
       std::cerr << why << '\n'; return 4;
     }
     std::cout << "held" << std::endl; char ch; std::cin.get(ch); return 0;

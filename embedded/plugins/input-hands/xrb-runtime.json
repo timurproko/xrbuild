@@ -1,6 +1,6 @@
 {
   "version": 2,
   "files": [
-    { "from": "bin", "include": ["xrb_input_hand_tracking.dll"] }
+    { "from": "bin", "include": ["app_input_hand_tracking.dll"] }
   ]
 }

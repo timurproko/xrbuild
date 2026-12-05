@@ -16,7 +16,11 @@ int wmain(int argc, wchar_t** argv) {
   catalog.scan({argv[1]});
   for (const char* name : {"legacy", "neutral"}) {
     const auto* plugin = catalog.find(XRB_ROLE_INPUT, name);
-    if (!plugin) { std::printf("FAIL discover %s\n", name); return 2; }
+    if (!plugin) {
+      std::printf("FAIL discover %s\n", name);
+      for (const auto& r : catalog.rejected()) std::printf("  rejected %s: %s\n", narrow(r.path).c_str(), r.reason.c_str());
+      return 2;
+    }
     std::string error;
     HMODULE module = catalog.load(*plugin, &error);
     if (!module || !plugins::providerCreateExport(module, XRB_ROLE_INPUT)) return 3;
@@ -26,7 +30,9 @@ int wmain(int argc, wchar_t** argv) {
     if (!!GetProcAddress(module, "app_input_create") != neutral) return 6;
     if (!!GetProcAddress(module, "xrb_input_create") == neutral) return 7;
   }
-  if (catalog.all().size() != 2 || !catalog.rejected().empty()) return 8;
-  std::puts("PASS legacy and neutral filenames, query exports and provider create exports");
+  const auto* both = catalog.find(XRB_ROLE_INPUT, "both");
+  if (!both || both->path.find(L"app_both.dll") == std::wstring::npos) { std::puts("FAIL app_ build does not win"); return 9; }
+  if (catalog.all().size() != 3 || catalog.rejected().size() != 1 || catalog.rejected()[0].path.find(L"xrb_both.dll") == std::wstring::npos) return 8;
+  std::puts("PASS legacy and neutral filenames, query exports, provider create exports, and app_ first");
   return 0;
 }

@@ -42,9 +42,9 @@ class ShellHandler : public CefV8Handler {
   }
   bool Execute(const CefString& name, CefRefPtr<CefV8Value>, const CefV8ValueList& args,
                CefRefPtr<CefV8Value>& retval, CefString&) override {
-    if (name == "requestClose") send("xrb-shell-close");
+    if (name == "requestClose") send("app-shell-close");
     else if (name == "setCursorStyle" && args.size() == 1 && args[0]->IsString())
-      send("xrb-shell-cursor", args[0]->GetStringValue().ToString());
+      send("app-shell-cursor", args[0]->GetStringValue().ToString());
     retval = CefV8Value::CreateUndefined();
     return true;
   }
@@ -110,7 +110,7 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   static std::atomic<unsigned long long> sequence{0};
   CefRefPtr<ShellHandler> shell = new ShellHandler(frame, frame->GetURL().ToString(),
       std::to_string(channel::hostTimeMs()) + "-" + std::to_string(++sequence));
-  shell->send("xrb-shell-register");
+  shell->send("app-shell-register");
   host->SetValue("requestClose", CefV8Value::CreateFunction("requestClose", shell), kFrozen);
   host->SetValue("setCursorStyle", CefV8Value::CreateFunction("setCursorStyle", shell), kFrozen);
   context->GetGlobal()->SetValue("__APP_HOST__", host, kFrozen);

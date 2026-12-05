@@ -13,11 +13,11 @@ import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
-import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
+import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceHelpText,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {enhanceHelpText,setProgressTitle,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -1337,7 +1337,7 @@ function startProjectRun(p) {
 const isHeadset = (m) => m?.target === 'webxr';
 /**
  * A role selector: the providers the built host offers for the role (built-ins and plugins, from
- * `xrb-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
+ * `app-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
 const SETTINGS_COLLAPSED_KEY = 'panel.appSettingsCollapsed';
@@ -2491,7 +2491,9 @@ function renderDetail(force = false) {
   const lockedByRun = busy && (publishSurface || surface === 'build');
   // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
   const lockedByRebuild = !lockedByRun && !!componentsPending(p) && (publishSurface || surface === 'build');
-  if (lockedByRebuild && !state.rebuildToastShown) {
+  // A rebuild or update in progress already answers the notice: it stays hidden until that job ends.
+  if (lockedByRebuild && maintenanceRunning()) { if (state.rebuildToastShown) closeToast('components-rebuild'); state.rebuildToastShown = false; }
+  else if (lockedByRebuild && !state.rebuildToastShown) {
     state.rebuildToastShown = true;
     toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
   } else if (!componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
@@ -4289,10 +4291,11 @@ function renderProgressDialog() {
   const setup = progressKind === 'setup';
   const source = progressKind === 'source';
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
-  $('#job-progress-title').textContent = running
+  // A running job's progress, from its own output, follows the title as in every progress dialog.
+  setProgressTitle($('#job-progress-title'), running
     ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
-      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built');
+      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines) : null);
   $('#job-progress-message').textContent = progressError || (running
     ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : 'Preparing the package…')
     : job?.state === 'failed' ? job.error || 'See job output below.'
@@ -4309,8 +4312,10 @@ function renderProgressDialog() {
   // Cancel is there from the first frame (disabled until the job exists and can be cancelled), so nothing jumps.
   cancel.hidden = !running;
   // While the job runs the bottom offers only Cancel (stop it); the corner X hides the dialog and the job keeps running.
-  // The corner X closes the dialog in every state; the bottom row keeps only actions (Cancel, Retry, Restart).
-  $('#job-progress-close').hidden = true;
+  // The corner X closes the dialog in every state. A successful job also ends with one primary Close; a failure keeps
+  // Retry or Restart instead.
+  $('#job-progress-close').hidden = running || failed || !$('#job-progress-restart').hidden;
+  $('#job-progress-close').classList.add('primary');
   cancel.disabled = !job?.cancellable || !!job?.cancelling;
   if (job?.cancelBlocked) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
   $('#job-progress-actions').classList.toggle('is-building', running && !setup);
@@ -4380,7 +4385,13 @@ activity.onRunLog((text) => {
   // An app error before the first frame shows a note in Debug that opens Logs (null: the retained log has loaded).
   if (text === null || /\[page\]\s+Uncaught\b/.test(text) && state.status?.pageFps == null) renderRun();
 });
+/** A host rebuild or update is queued or running. */
+function maintenanceRunning() {
+  return [...state.jobs.values()].some(job => (job.kind === 'host-rebuild' || job.kind === 'update') && (job.state === 'queued' || job.state === 'running'));
+}
 activity.onJob((j, prev) => {
+  // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
+  if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
     const p = allProjects().find((project) => project.id === j.projectId);
     const active = p ? activePublicationJob(p.id) : null;
@@ -4405,7 +4416,7 @@ activity.onJob((j, prev) => {
       void finishPackageSetup(j).catch(report);
     }
   }
-  if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => renderDetail()).catch(report);
+  if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }).catch(report);
 });
 
 let panelEvents = null;
@@ -4504,7 +4515,7 @@ if(navigationRequest.job){await jobsReady;await openJobInActivity(navigationRequ
  * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears.
  */
 function syncPluginServicesToast(problem) {
-  if (!problem) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
+  if (!problem || maintenanceRunning()) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
   const restart = /restart/i.test(problem) && !/rebuild/i.test(problem);

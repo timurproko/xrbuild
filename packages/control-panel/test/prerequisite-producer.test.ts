@@ -12,7 +12,7 @@ test('enrolled native source and recipe identity is explicit and copied metadata
   assert.equal(await prerequisiteProducerFingerprint(REPO), REVIEWED_PREREQUISITE_PRODUCER);
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO,'.artifacts'); await fs.mkdir(scratch,{recursive:true});
   const root=await fs.mkdtemp(path.join(scratch,'producer-proof-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
-  const artifacts={'xrb-host.exe':'HOST','mesh-supervisor.exe':'SUPERVISOR'}, hashes:Record<string,string>={};
+  const artifacts={'app-host.exe':'HOST','mesh-supervisor.exe':'SUPERVISOR'}, hashes:Record<string,string>={};
   const {createHash}=await import('node:crypto');
   for(const [name,text] of Object.entries(artifacts)){await fs.writeFile(path.join(root,name),text);hashes[name]=createHash('sha256').update(text).digest('hex');}
   const resources=(await buildPrerequisiteResources()).hashes;

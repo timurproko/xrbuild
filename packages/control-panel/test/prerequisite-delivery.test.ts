@@ -43,12 +43,12 @@ test('program/cwd operands missing from actual CPU payload and unsupported nativ
 test('real builds refuse unsupported hosts and targets; valid-looking metadata cannot fabricate native capability', async t => {
   const f = await prerequisitePackageFixture(t), bundle = await buildPrerequisiteResources();
   await assert.rejects(prepareDelivery(f.options, path.join(f.root, 'blocked')), /Update the host and target/);
-  const files = { 'xrb-host.exe': await digest(path.join(f.root, 'host/xrb-host.exe')), 'mesh-supervisor.exe': await digest(path.join(f.root, 'host/mesh-supervisor.exe')) };
+  const files = { 'app-host.exe': await digest(path.join(f.root, 'host/app-host.exe')), 'mesh-supervisor.exe': await digest(path.join(f.root, 'host/mesh-supervisor.exe')) };
   const metadata = { version: 1, capabilities: ['user-prerequisite-v1'], files, resources: bundle.hashes };
   assert.deepEqual(prerequisiteHostMetadata(metadata, files, bundle.hashes), metadata, 'consistency parser is not an authority grant');
   await f.write('host/host-prerequisites.json', metadata);
   await assert.rejects(assertPrerequisiteHost(f.options.runtimeDir, bundle.hashes), /reviewed native artifacts and target enrollment are required/);
-  for (const value of [{ ...metadata, extra: true }, { ...metadata, version: 2 }, { ...metadata, files: { ...files, 'xrb-host.exe': 'a'.repeat(64) } }, { ...metadata, resources: {} }]) assert.throws(() => prerequisiteHostMetadata(value, files, bundle.hashes));
+  for (const value of [{ ...metadata, extra: true }, { ...metadata, version: 2 }, { ...metadata, files: { ...files, 'app-host.exe': 'a'.repeat(64) } }, { ...metadata, resources: {} }]) assert.throws(() => prerequisiteHostMetadata(value, files, bundle.hashes));
   const target = { name: 'station', needs: { built: true as const }, async build() { throw new Error('must not run'); } };
   await assert.rejects(buildDelivery(target, f.options, path.join(f.root, 'target-blocked')), /Target station: Update/);
   assert.throws(() => assertPrerequisiteTarget({ ...target, prerequisites: { version: 1 } }), /Update/);

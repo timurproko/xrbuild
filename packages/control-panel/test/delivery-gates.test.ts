@@ -104,15 +104,37 @@ test('provider PE export-directory module names are reviewed ABI metadata, not a
   await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
 });
 
-test('reviewed host branding and ABI exceptions never exempt author paths or other libraries', async t => {
+test('the host image has no branding exception, only its reviewed compatibility names', async t => {
   const f = await fixture(t);
-  await f.write('runtime/xrb-host.exe', 'XR Build host');
+  await f.write('runtime/app-host.exe', 'XR Build host');
+  assert.ok((await deliveryFindings(f.root, f.declared)).some(f => f.path === 'runtime/app-host.exe' && /marker/.test(f.reason) && !f.severity));
+  await f.write('runtime/app-host.exe', 'Local\\XRBuildHost');
+  await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
+  await f.write('runtime/app-host.exe', '__APP_HOST__ __XRB_HOST__ __XRB_HAND_POLICY__ x-xrb-mesh-state x-xrb-mesh-status [xrb-icon] ready &xrb-icon= xrb_plugin_query xrb_input_create');
+  await verifyDelivery(f.root, f.declared);
+});
+
+test('a deprecated xrb_ plugin DLL passes with a warning in job output', async t => {
+  const f = await fixture(t), lines: string[] = [];
+  const provider = peFixture(); provider.write('xrb_plugin_query\0xrb_input_create', 3000);
+  await f.write('plugins/tracker/xrb_input_tracker.dll', provider);
+  await verifyDelivery(f.root, f.declared, line => lines.push(line));
+  assert.deepEqual(lines, ['warning: plugins/tracker/xrb_input_tracker.dll: deprecated plugin name: rebuild this plugin with app_ names']);
+  const g = await fixture(t), neutral = peFixture([], [], 'app_input_tracker.dll'); neutral.write('app_plugin_query\0app_input_create', 3000);
+  await g.write('plugins/tracker/app_input_tracker.dll', neutral);
+  lines.length = 0; await verifyDelivery(g.root, g.declared, line => lines.push(line));
+  assert.deepEqual(lines, []);
+});
+
+test('reviewed compatibility names never exempt author paths or other libraries', async t => {
+  const f = await fixture(t);
+  await f.write('runtime/app-host.exe', '__XRB_HOST__');
   const provider = peFixture(); provider.write('xrb_plugin_query\0xrb_input_create', 3000);
   await f.write('plugins/tracker/xrb_input_tracker.dll', provider);
   await verifyDelivery(f.root, f.declared);
   await f.write('runtime/other.dll', 'XRBuild');
-  await f.write('runtime/xrb-host.exe', 'C:\\Users\\author\\host.cpp');
+  await f.write('runtime/app-host.exe', 'C:\\Users\\author\\host.cpp');
   const findings = await deliveryFindings(f.root, f.declared);
   assert.ok(findings.some(f => f.path === 'runtime/other.dll' && /marker/.test(f.reason)));
-  assert.ok(findings.some(f => f.path === 'runtime/xrb-host.exe' && /author path/.test(f.reason)));
+  assert.ok(findings.some(f => f.path === 'runtime/app-host.exe' && /author path/.test(f.reason)));
 });

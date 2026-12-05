@@ -275,7 +275,13 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
       const declaration = plugin.meta.handMesh;
       if (!declaration) {
         const native = await nativeArtifacts(core, source, plugin.sourceRoot, 'workspace');
-        if (native.nativeProblem) throw new Error(`Native build for ${plugin.id}: ${native.nativeProblem}`);
+        // A source build this core cannot use (another SDK, failed or incomplete) is not copied as built: the snapshot
+        // shows the plugin as not built, to build in the panel, instead of failing the whole preparation.
+        if (native.nativeProblem) {
+          log(`[dev-panel] WARNING: ${plugin.id} needs a native build in the panel (${native.nativeProblem}).`);
+          await fs.rm(path.join(copiedSource, 'bin'), { recursive: true, force: true });
+          continue;
+        }
         if (native.nativeRebuilt) {
           const copied = await nativeArtifacts(core, staged.workspace, copiedSource, 'workspace');
           await writeNativeReceipt(core, staged.workspace, copiedSource, copied.nativeStateRoot, 'complete');

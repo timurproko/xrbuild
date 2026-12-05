@@ -50,7 +50,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     const app = path.join(root, 'web'), runtime = path.join(root, 'runtime');
     await fs.mkdir(app); await fs.mkdir(runtime);
     await fs.writeFile(path.join(app, 'index.html'), '<html><head></head><body>Example</body></html>');
-    await fs.writeFile(path.join(runtime, 'xrb-host.exe'), 'inert host fixture');
+    await fs.writeFile(path.join(runtime, 'app-host.exe'), 'inert host fixture');
     const options: PackagerBuildOptions = { app, runtimeDir: runtime, plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, config: { input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} }, projectName: 'Example', identity: { id: 'example', version: '1.0.0' }, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
     const debug = await tools.packageSnapshot('cameras');
     const inputs = await stagePackagerInputs({ ...options, debug }, path.join(root, 'inputs'));
