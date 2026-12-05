@@ -212,6 +212,8 @@ export interface PackagerMetadata {
   target?: BuildTarget;
   /** Packages the target's standalone choice without adding another Platform option. */
   standalone?: boolean;
+  /** Its packages present the desktop display fullscreen (a kiosk station), whatever the author last ran with. */
+  fullscreen?: boolean;
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
   /** Read-only check; never installs tools or generates signing keys. Required when setup is exposed. */
@@ -256,6 +258,7 @@ function isPackager(p: unknown): p is Packager {
       && (o.needs.source === undefined || typeof o.needs.source === 'boolean'))
     && (!('prepare' in o) || o.needs !== undefined && typeof o.prepare === 'function')
     && (o.target === undefined || BUILD_TARGETS.includes(o.target)) && (o.standalone === undefined || typeof o.standalone === 'boolean')
+    && (o.fullscreen === undefined || typeof o.fullscreen === 'boolean')
     && ((o.setup === undefined && o.setupStatus === undefined) || (typeof o.setup === 'function' && typeof o.setupStatus === 'function'));
 }
 

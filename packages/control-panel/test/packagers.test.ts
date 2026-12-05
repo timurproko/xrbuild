@@ -214,10 +214,31 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.deepEqual(metadata, {
     identity: { code: 'D1', version: '1.0.0' }, plugins: ['fake'], from: 'plugins', shipped: ['xrb_platform_fake.dll'],
     selection: { input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake' }, projectName: 'Demo',
-    config: { handProfile: { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake', plugins: { fake: { code: 'D1', version: '1.0.0' } } }, app: 'app',
+    config: { handProfile: { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake', plugins: { fake: { code: 'D1', version: '1.0.0' }, desktop: { fullscreen: false } } }, app: 'app',
   });
   const m = JSON.parse(await fs.readFile(path.join(repo, 'projects/Apps/demo/xrb-project.json'), 'utf8'));
   assert.deepEqual(m.plugins.fake, { code: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'version raised after the package');
+});
+
+test('a package opens fullscreen when its platform fixes it, else as chosen for that platform, windowed by default', async () => {
+  const { repo, panel, projects } = await fixture(true);
+  const fake = panel.packagers.found.find((f) => f.packager.name === 'fake')!, original = fake.packager.build;
+  const configs: any[] = [];
+  fake.packager = { ...fake.packager, build: async (o: any) => { configs.push(o.config); return original(o); } };
+  const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');
+  const build = async (settings: Record<string, string>, fixed: boolean) => {
+    fake.packager.fullscreen = fixed;
+    await fs.rm(path.join(repo, 'builds', 'fake', 'D1.pkg'), { force: true }); // the fixture names every build D1.pkg
+    const manifest = { ...JSON.parse(await fs.readFile(file, 'utf8')), plugins: { fake: { code: 'D1', version: `1.0.${configs.length}`, ...settings }, desktop: { monitor: 1 } } };
+    await fs.writeFile(file, JSON.stringify(manifest)); project.manifest = manifest as any;
+    const done = await finished(panel, (await panel.packageBuild(project, {})).id);
+    assert.equal(done.state, 'done', done.error ?? '');
+    return configs.at(-1).plugins.desktop;
+  };
+  assert.deepEqual(await build({}, false), { monitor: 1, fullscreen: false }, 'windowed by default, keeping the display settings');
+  assert.deepEqual(await build({ fullscreen: 'true' }, false), { monitor: 1, fullscreen: true }, 'Fullscreen chosen for the platform');
+  assert.deepEqual(await build({}, true), { monitor: 1, fullscreen: true }, 'a platform that fixes fullscreen');
+  assert.equal(panel.packagingOf(project.manifest).fullscreen, true, 'the panel says the platform fixes it');
 });
 
 test('an ID that follows the title is derived from the package title at every build, not kept from an earlier one', async () => {

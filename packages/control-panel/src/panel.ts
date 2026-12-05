@@ -180,6 +180,8 @@ export interface Packaging {
   setupSupported?: boolean;
   /** identity fields the packager declares */
   fields: IdentityField[];
+  /** the platform's packages always run fullscreen (Station); otherwise Fullscreen is the person's choice */
+  fullscreen?: boolean;
   /** the packager's complaints about the project's identity, as manifest fields (package.<key>) */
   errors: FieldError[];
   /** why packaging is unavailable */
@@ -1617,7 +1619,7 @@ export class Panel {
     if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
     const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields);
     const errors = found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
-    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, errors, reason: null };
+    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, errors, reason: null };
   }
 
   packagingChoicesOf(m: Manifest | null): Record<string, Packaging> {
@@ -1826,6 +1828,10 @@ export class Panel {
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && packager.standalone) delete config.plugins[packaging.platform];
+    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as chosen for this
+    // platform (Desktop, windowed by default), whatever the author last ran with; its other settings are kept.
+    if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
+      fullscreen: packager.fullscreen === true || (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true' };
     let publication: Awaited<ReturnType<typeof packagePublication>>;
     try { publication = await packagePublication(m, packaging.platform, this.publishers); }
     catch (error) { throw new HttpError(409, (error as Error).message); }

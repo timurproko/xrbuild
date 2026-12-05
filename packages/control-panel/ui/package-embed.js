@@ -10,6 +10,16 @@ export function packagePublicationReady(project) {
   return status?.state === 'published' && (status.deployedSlug === undefined || status.deployedSlug === publication.slug);
 }
 
+/** A Desktop package opens windowed unless Fullscreen is chosen; a platform that fixes fullscreen ignores the choice. */
+export const packageFullscreen = (manifest, platform) => manifest?.plugins?.[platform]?.fullscreen === 'true';
+
+export function withPackageFullscreen(manifest, platform, fullscreen) {
+  const settings = { ...manifest.plugins?.[platform] };
+  if (fullscreen) settings.fullscreen = 'true';
+  else delete settings.fullscreen;
+  return { ...manifest, plugins: { ...manifest.plugins, [platform]: settings } };
+}
+
 export function withPackageEmbed(manifest, platform, embedded) {
   const settings = { ...manifest.plugins?.[platform] };
   if (embedded) delete settings.embed;

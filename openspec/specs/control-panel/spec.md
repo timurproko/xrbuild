@@ -1395,6 +1395,20 @@ The Build Embed toggle, labelled Embedded, SHALL stay enabled while a platform c
 - **WHEN** a platform save is pending and the person changes Embedded
 - **THEN** the toggle shows the new value, no second manifest write starts until the platform save completes, and both the platform and the Embed value are then saved
 
+### Requirement: Build offers Fullscreen per platform
+
+Build SHALL offer a Fullscreen toggle beside Embedded for apps that run on the desktop display. On a platform whose packager declares that its packages always run fullscreen (Station) the toggle SHALL show checked and disabled. Elsewhere (Desktop) it SHALL be saved per platform, unchecked by default, and the package SHALL open fullscreen exactly when it is checked.
+
+#### Scenario: Choosing Fullscreen for Desktop
+
+- **WHEN** the person checks Fullscreen on Desktop and builds
+- **THEN** the choice is saved for Desktop and the package's frozen configuration opens its window fullscreen
+
+#### Scenario: Building for Station
+
+- **WHEN** the person selects Station
+- **THEN** Fullscreen shows checked and disabled, and the Station package opens fullscreen whatever the author last ran with
+
 ### Requirement: Embedded answers one press at a time
 
 While its own choice is being saved, the Embedded toggle SHALL show a spinner in place of its box and SHALL take no further press, so each press saves exactly once and a quick second press never flips the choice back.
@@ -1497,6 +1511,12 @@ Each row of an app's package list SHALL show the package file name and its size 
 #### Scenario: A package is deleted
 - **WHEN** the person confirms deleting a package
 - **THEN** its row slides out, the other rows stay, and the row is gone once the package is deleted
+
+#### Scenario: No builds folder yet
+
+- **GIVEN** a workspace with no builds folder
+- **WHEN** the panel serves its pages
+- **THEN** it creates no builds folder, and the list follows the folder once the first build makes it
 
 #### Scenario: A package is removed outside the panel
 - **WHEN** a package file is deleted from the builds folder in Explorer while the panel is open

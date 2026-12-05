@@ -8,7 +8,7 @@ import { mountNameEditor } from './name-editor.js';
 import {followLog, installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
-import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { packageEmbedded, withPackageEmbed, packageFullscreen, withPackageFullscreen, packagePublicationReady } from './package-embed.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -2448,7 +2448,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${packageFullscreenToggle(p, m)}` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
@@ -2647,11 +2647,18 @@ function renderDetail(force = false) {
   }));
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
+  $('#act-package-fullscreen')?.addEventListener('change', action(async (event) => {
+    const platform = p.packaging.platform, checked = event.target.checked;
+    if (state.embedSaving) { event.target.checked = !checked; return; }
+    const busy = state.embedSaving = { projectId: p.id, platform, key: 'fullscreen' };
+    try { await savePackageChoice(p, (manifest) => withPackageFullscreen(manifest, platform, checked)); }
+    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+  }));
   $('#act-embed')?.addEventListener('change', action(async (event) => {
     const platform = p.packaging.platform, checked = event.target.checked;
     // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
     if (state.embedSaving) { event.target.checked = !checked; return; }
-    const busy = state.embedSaving = { projectId: p.id, platform };
+    const busy = state.embedSaving = { projectId: p.id, platform, key: 'embed' };
     try { await saveEmbed(p, platform, checked); }
     finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
@@ -2809,7 +2816,27 @@ async function saveEmbed(p, platform, checked) {
   await loadProjects();
 }
 
-const embedSaving = (p) => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform;
+const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform && state.embedSaving.key === key;
+
+/** Fullscreen for the package: the person's choice on Desktop, shown checked and fixed where the platform always runs fullscreen. */
+function packageFullscreenToggle(p, m) {
+  if (isHeadset(m)) return '';
+  if (p.packaging.fullscreen) return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-package-fullscreen-fixed data-tooltip="Packages for this platform always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
+  return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'fullscreen') ? 'aria-busy="true"' : ''} data-tooltip="Open the packaged app fullscreen. Unchecked, it opens in a window."><input type="checkbox" id="act-package-fullscreen" ${packageFullscreen(m, p.packaging.platform) ? 'checked' : ''}> Fullscreen</label>`;
+}
+
+/** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
+async function savePackageChoice(p, change) {
+  if (state.savingPlatform === p.id) await state.platformSaveDone;
+  const project = allProjects().find((candidate) => candidate.id === p.id) ?? p;
+  const previous = project.manifest, next = change(previous);
+  const saving = settingsWriter.enqueue(project.id, previous, next);
+  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === project.id) copy.manifest = settingsWriter.overlay(project.id, copy.manifest);
+  state.dirty = false;
+  renderDetail(true);
+  await saving;
+  await loadProjects();
+}
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
 
