@@ -3,7 +3,8 @@ import path from 'node:path';
 import { containsProtectedAuthorPath, type UpstreamPathFinding } from './vendor-path-reviews.ts';
 import { authorRootBackstop } from './author-root-backstop.ts';
 
-const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
+/** The build tool's name as it must never appear in anything a package ships. */
+export const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
 // The host image has no branding exception. It keeps only these exact, reviewed names so that plugins and apps built
 // before the neutral names still work; the follow-up that removes the deprecated plugin names removes them too.
 export const HOST_IMAGE = 'runtime/app-host.exe';
@@ -11,8 +12,10 @@ const DEPRECATED_ABI = /xrb_(?:plugin_query|input_create|display_create|platform
 const HOST_COMPATIBILITY = /\\xrb_\*\.dll|\\xrb-app\.json|__XRB_HOST__|__XRB_HAND_POLICY__|x-xrb-mesh-(?:state|status)\b|\[xrb-icon\] ready|&xrb-icon=/g;
 /** A plugin DLL still built with the deprecated xrb_ file name; it passes, and the build reports it. */
 export const deprecatedPluginName = (relative: string) => /^plugins\/[^/]+\/xrb_[a-z0-9_]+\.dll$/i.test(relative);
+/** Text without the host image's reviewed compatibility names and deprecated ABI exports (source checks use the same list). */
+export const withoutReviewedHostNames = (text: string) => text.replace(HOST_COMPATIBILITY, '').replace(DEPRECATED_ABI, '');
 function markerText(text: string, relative: string) {
-  if (relative === HOST_IMAGE) text = text.replace(HOST_COMPATIBILITY, '').replace(DEPRECATED_ABI, '');
+  if (relative === HOST_IMAGE) text = withoutReviewedHostNames(text);
   if (deprecatedPluginName(relative)) {
     const moduleName = path.posix.basename(relative).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(`(?<![a-z0-9_])${moduleName}(?![a-z0-9_.])`, 'gi'), '').replace(DEPRECATED_ABI, '');

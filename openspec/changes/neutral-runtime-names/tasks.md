@@ -20,3 +20,8 @@
 - [x] 4.1 Remove the host-image exception and report an `xrb_*` plugin DLL as a deprecated name in job output, with gate tests.
 - [ ] 4.2 Scan real Desktop packages under the strict gate and fix any finding at its source.
 - [x] 4.3 Update docs and specs that name the old files.
+
+## 5. Naming rule
+
+- [x] 5.1 Document the no-build-tool-name rule for shipped names in docs/confidentiality.md.
+- [x] 5.2 Check the string literals of shipped native sources against the leak-gate pattern and reviewed names on every pull request, with tests.
