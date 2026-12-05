@@ -101,8 +101,8 @@ export interface ServerOptions {
   autoRoute?: AutoRouteOptions;
   /** override for tests: the panel's services */
   panel?: Panel;
-  /** override for tests: the folder the developer-mode asset watcher watches (default: the panel's ui folder) */
-  assetDir?: string;
+  /** override for tests: the folder the panel's browser assets are served from and, in developer mode, watched */
+  uiDir?: string;
 }
 
 export interface PanelServer {
@@ -308,12 +308,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const { prerequisiteSetupFixture } = await import('../ui/design-system/prerequisite-setup-fixture.js');
     return { ...prerequisiteSetupFixture.helpLink };
   } : undefined;
-  const uiDir = path.join(PANEL_DIR, 'ui');
+  const uiDir = opts.uiDir ?? path.join(PANEL_DIR, 'ui');
   // Development reload: only the development panel watches its own browser assets and tells open pages what changed.
   let assetWatcher: AssetWatcher | null = null;
   if (opts.developerMode === true) {
     try {
-      assetWatcher = watchAssets(opts.assetDir ?? uiDir, paths => hub.send('assets-changed', { paths }), { log });
+      assetWatcher = watchAssets(uiDir, paths => hub.send('assets-changed', { paths }), { log });
     } catch (e) {
       log(`[panel] development reload unavailable: ${(e as Error).message}`);
     }

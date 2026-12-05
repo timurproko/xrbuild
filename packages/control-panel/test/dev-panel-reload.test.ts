@@ -43,7 +43,7 @@ async function listen(port: number) {
 
 test('the development panel tells open pages which of its assets changed, coalescing a burst of saves', async () => {
   const { root, repo, workspace, assets } = await fixture('dev-reload-on-');
-  const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, assetDir: assets });
+  const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, uiDir: assets });
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
     assert.ok(panel.assetWatcher, 'developer mode watches the assets');
@@ -65,7 +65,7 @@ test('the development panel tells open pages which of its assets changed, coales
 
 test('an ordinary launch creates no asset watcher and sends no asset event', async () => {
   const { root, repo, workspace, assets } = await fixture('dev-reload-off-');
-  const port = await freePort(), panel = createServer({ repo, workspace, port, assetDir: assets });
+  const port = await freePort(), panel = createServer({ repo, workspace, port, uiDir: assets });
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
     assert.equal(panel.assetWatcher, null);
@@ -81,7 +81,7 @@ test('an ordinary launch creates no asset watcher and sends no asset event', asy
 
 test('closing the server closes the asset watcher', async () => {
   const { root, repo, workspace, assets } = await fixture('dev-reload-close-');
-  const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, assetDir: assets });
+  const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, uiDir: assets });
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   const sent: string[] = [], send = panel.hub.send.bind(panel.hub);
   panel.hub.send = (type, data) => { sent.push(type); send(type, data); };

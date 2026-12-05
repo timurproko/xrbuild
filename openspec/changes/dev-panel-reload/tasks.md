@@ -5,8 +5,8 @@
 
 ## 2. Stylesheet swap
 
-- [ ] 2.1 Add one client module, loaded by every panel page, that replaces a changed stylesheet once its replacement has loaded and keeps the old one on error.
-- [ ] 2.2 Add a browser test that a saved stylesheet applies without a page reload and a partly filled form keeps its input.
+- [x] 2.1 Add one client module, loaded by every panel page, that replaces a changed stylesheet once its replacement has loaded and keeps the old one on error.
+- [x] 2.2 Add a browser test that a saved stylesheet applies without a page reload and a partly filled form keeps its input.
 
 ## 3. Refresh for pages and scripts
 
