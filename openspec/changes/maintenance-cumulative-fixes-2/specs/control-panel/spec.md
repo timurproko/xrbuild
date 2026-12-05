@@ -197,3 +197,11 @@ The chosen platform segment SHALL answer hover with the same lighter fill as the
 - **GIVEN** Desktop is the chosen platform
 - **WHEN** the pointer moves over it
 - **THEN** it takes the selected app's hover fill
+
+### Requirement: Job logs follow the latest output
+A job log in a progress dialog or the console SHALL show every line it holds, follow new output only while scrolled to its end, and while scrolled up SHALL show an arrow at its bottom that jumps to the latest output.
+
+#### Scenario: Reading earlier build output
+- **GIVEN** a build is writing its log
+- **WHEN** the person scrolls the log up
+- **THEN** it stays where they scrolled while lines arrive, an arrow shows at its bottom, and pressing it jumps to the latest line and following resumes

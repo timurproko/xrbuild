@@ -606,6 +606,10 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 .xrb-copy-block > .log, .xrb-copy-block > .xrb-code-block { padding-right: 44px; }
 .xrb-copy-block.xrb-copy-block-area > .log, .xrb-copy-block.xrb-copy-block-area > .xrb-code-block { height: 128px; max-height: 128px; overflow: auto; }
 .xrb-copy-block > button.xrb-copy-action { position: absolute; z-index: 1; top: 4px; right: 6px; background: transparent; }
+/* A log scrolled up from its end: the arrow at its bottom jumps back to the latest output. */
+.xrb-copy-block > button.xrb-log-jump { position: absolute; z-index: 1; left: 50%; bottom: 10px; transform: translateX(-50%); width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 4px 12px rgb(0 0 0 / .35); }
+.xrb-copy-block > button.xrb-log-jump:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); color: var(--fg); }
+.xrb-copy-block > button.xrb-log-jump[hidden] { display: none; }
 .xrb-copy-status { min-height: 1.45em; margin: 4px 2px 0; color: var(--muted); font-size: .71rem; line-height: 1.45; }
 /* Copy confirmation: a small status pill (like Hands' Ready) just before the copy icon, fading in and out. */
 .xrb-copy-block > .xrb-copy-pill { position: absolute; z-index: 1; top: 6px; right: 40px; pointer-events: none; opacity: 0; transform: translateX(4px); transition: opacity .15s, transform .15s; }

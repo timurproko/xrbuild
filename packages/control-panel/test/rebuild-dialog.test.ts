@@ -12,7 +12,7 @@ test('rebuild presentation has stable running, success and failure states',()=>{
   const lines=Array.from({length:25},(_,index)=>index===22?'plugin stereo-panel':`line ${index}`);
   const running=rebuildPresentation({id:4,state:'running',lines});
   assert.equal(running.message,'Build stereo-panel…');
-  assert.equal(running.output,lines.slice(-20).join('\n'));
+  assert.equal(running.output,lines.join('\n'),'the whole log shows, not its last lines');
   const done=rebuildPresentation({id:4,state:'done',lines:['ready']});
   assert.equal(done.state,'done');assert.equal(done.title,'Rebuilt');assert.equal(done.succeeded,true);
   const failed=rebuildPresentation({id:4,state:'failed',error:'compile failed',lines:['error']});

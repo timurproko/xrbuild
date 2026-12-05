@@ -79,3 +79,7 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 13.1 Report pending plugin services as needing a rebuild on the host route and show Rebuild in the status bar whenever Publish and Build are locked, so closing the toast keeps it, with a browser test.
 - [x] 13.2 Give the chosen platform segment the selected app's hover fill, with a browser test.
 - [x] 13.3 Let Rebuild finish and ask for a restart when plugin code changed since the panel started, so its dialog restarts the panel by itself instead of failing with Restart needed, with panel tests.
+
+## 14. Job logs show every line and jump back to the latest
+
+- [x] 14.1 Show every line in the package, Rebuild and Update progress dialogs and the console's job logs, follow new output only at the end, and offer an arrow that jumps back to the latest output when scrolled up, with browser tests.

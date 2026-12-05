@@ -1,4 +1,34 @@
 // The Jobs list and progress dialogs share one clipboard interaction and log source.
+import { iconSvg } from './design-system.js';
+
+/**
+ * A job log that keeps all its lines and follows new output only while it is scrolled to its end. Scrolled up, an arrow
+ * at its bottom says the log goes on below; pressing it jumps to the latest line and following resumes. One controller
+ * per log element: `show(text)` replaces the text, `toEnd()` jumps to the end (a new job in the same log).
+ */
+export function followLog(pre) {
+  if (pre.xrbFollowLog) return pre.xrbFollowLog;
+  const doc = pre.ownerDocument, host = pre.parentElement;
+  const jump = doc.createElement('button');
+  jump.type = 'button'; jump.className = 'xrb-icon-button xrb-log-jump'; jump.hidden = true;
+  jump.setAttribute('aria-label', 'Jump to the latest output'); jump.dataset.tooltip = 'Latest output';
+  jump.innerHTML = iconSvg('arrow-down');
+  host.append(jump);
+  const atEnd = () => pre.scrollHeight - pre.clientHeight - pre.scrollTop <= 8;
+  const sync = () => { jump.hidden = pre.hidden || atEnd(); };
+  const toEnd = () => { pre.scrollTop = pre.scrollHeight; sync(); };
+  pre.addEventListener('scroll', sync, { passive: true });
+  jump.addEventListener('click', () => { toEnd(); pre.focus?.({ preventScroll: true }); });
+  const show = (text) => {
+    if (pre.textContent !== text) {
+      const following = atEnd();
+      pre.textContent = text;
+      if (following) pre.scrollTop = pre.scrollHeight;
+    }
+    sync();
+  };
+  return (pre.xrbFollowLog = { show, toEnd, sync });
+}
 export async function readJobLog(origin, job, fallback = '') {
   if (!Number.isSafeInteger(job?.id) || job.id < 1) return job?.lines?.length ? job.lines.join('\n') : fallback;
   const response = await fetch(new URL(`/api/jobs/${job.id}`, origin), {cache: 'no-store'});

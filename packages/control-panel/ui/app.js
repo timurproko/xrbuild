@@ -5,7 +5,7 @@ import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
 import { mountNameEditor } from './name-editor.js';
-import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
+import {followLog, installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
 import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
@@ -4248,10 +4248,10 @@ function renderProgressDialog() {
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.
   $('#job-progress-message').title = $('#job-progress-message').textContent;
-  const output = $('#job-progress-output');
-  output.textContent = job?.lines?.length ? job.lines.slice(setup ? -200 : -20).join('\n')
-    : progressError || 'Waiting for output…';
-  output.scrollTop = output.scrollHeight;
+  // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
+  const output = followLog($('#job-progress-output'));
+  if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
+  output.show(job?.lines?.length ? job.lines.join('\n') : progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
