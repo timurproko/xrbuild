@@ -78,3 +78,15 @@ When the workspace's installed packages no longer match its lockfile or package 
 #### Scenario: Workspace without packages
 - **WHEN** the workspace has no package manifest
 - **THEN** Rebuild installs nothing for it
+
+### Requirement: Finished progress dialogs end with Close
+
+A progress dialog for a rebuild, update, build or prerequisite install SHALL show a primary Close button in its bottom row when the work succeeds, as its one action, and focus it. A failed or restart-required outcome SHALL keep its Retry or Restart action instead. The corner close button SHALL stay available in every state.
+
+#### Scenario: Install succeeds
+- **WHEN** a prerequisite install or a rebuild finishes successfully with the dialog open
+- **THEN** the bottom row shows only a primary Close, which closes the dialog
+
+#### Scenario: Restart needed
+- **WHEN** a finished job needs a restart
+- **THEN** the bottom row shows Restart as its primary action

@@ -246,8 +246,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       restartOnClose = !presentation.running && restartsOnClose(job) && !!recovery.restart;
       if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
       restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
-      // The corner X closes the dialog in every state; the bottom row keeps only actions (Cancel, Retry, Restart).
-      close.hidden = true;
+      // The corner X closes the dialog in every state. A finished job also offers Close as its one clear action:
+      // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
+      close.hidden = presentation.running || !(presentation.succeeded || restartOnClose);
       close.classList.toggle('primary', restart.hidden);
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
       const cancellable = presentation.running && cancellableJob(job) && !!job?.id && !!recovery.cancel;

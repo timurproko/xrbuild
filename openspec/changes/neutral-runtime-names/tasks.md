@@ -42,3 +42,7 @@
 
 - [x] 9.1 Report stale workspace packages as Rebuild needed and install them in an explicit Rebuild, restarting after, with a test.
 - [x] 9.2 Count a workspace as installed when the folders its lockfile installs have their links, ignoring archived projects and nested libraries pnpm does not link, with a test.
+
+## 10. Close after success
+
+- [x] 10.1 Show a primary Close as the one action when a rebuild, build or prerequisite install succeeds, re-pin the reviewed setup view, with browser tests.
