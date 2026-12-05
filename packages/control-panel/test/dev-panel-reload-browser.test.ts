@@ -67,3 +67,84 @@ test('a replacement stylesheet that cannot load leaves the page with the stylesh
     assert.equal(await evaluate('window.__samePage === true'), true, 'the page was not reloaded');
   });
 });
+
+const NOTICE = `!!document.querySelector('.xrb-toast[data-toast-id="xrb-panel-reload"]')`;
+const DESIGN_READY = `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system.css"]')?.sheet`;
+/** Saves a panel script on disk (the watcher reports it) and returns once the page has shown the notice or reloaded. */
+async function saveScript(ui: string, evaluate: Browser['evaluate']) {
+  const file = path.join(ui, 'design-system', 'gallery.js');
+  await fs.appendFile(file, '\n// saved\n');
+  await until(evaluate, `window.__samePage !== true || ${NOTICE}`);
+}
+
+test('a script saved while the development panel is idle refreshes the page by itself', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-idle');
+  await withBrowser(async ({ evaluate, navigate }) => {
+    await navigate(new URL('/design', panel.url).href, DESIGN_READY);
+    await evaluate('window.__samePage = true');
+    await saveScript(ui, evaluate);
+    await until(evaluate, `window.__samePage !== true && document.readyState === 'complete'`);
+    assert.equal(panel.panel.jobs.list().length, 0, 'a save starts no job');
+  });
+});
+
+test('a script saved while a job runs shows the refresh notice and reloads only on Refresh', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-job');
+  const active = panel.panel.jobs.active.bind(panel.panel.jobs);
+  panel.panel.jobs.active = () => [{ id: 1, state: 'running' } as ReturnType<typeof active>[number]];
+  await withBrowser(async ({ evaluate, navigate }) => {
+    await navigate(new URL('/design', panel.url).href, DESIGN_READY);
+    await evaluate('window.__samePage = true');
+    await saveScript(ui, evaluate);
+    await sleep(500);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'no reload under a running job');
+    assert.equal(await evaluate(`document.querySelector('.xrb-toast[data-toast-id="xrb-panel-reload"] strong').textContent`), 'Panel files changed');
+    // A repeated save updates the same notice.
+    await fs.appendFile(path.join(ui, 'design-system', 'components.js'), '\n// saved\n');
+    await until(evaluate, `document.querySelector('.xrb-toast[data-toast-id="xrb-panel-reload"]')?.textContent.includes('components.js')`);
+    assert.equal(await evaluate(`document.querySelectorAll('.xrb-toast[data-toast-id="xrb-panel-reload"]').length`), 1);
+    assert.equal(await evaluate('window.__samePage === true'), true);
+    await evaluate(`[...document.querySelectorAll('.xrb-toast[data-toast-id="xrb-panel-reload"] button')].find(button=>button.textContent==='Refresh').click()`);
+    await until(evaluate, `window.__samePage !== true && document.readyState === 'complete'`);
+  });
+  panel.panel.jobs.active = active;
+});
+
+test('a script saved with unsaved input or an open dialog only shows the refresh notice', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-busy');
+  await withBrowser(async b => {
+    const { evaluate, navigate } = b;
+    await navigate(new URL('/design', panel.url).href, DESIGN_READY);
+    await evaluate('window.__samePage = true');
+    await typeInto(b, 'unsaved');
+    await saveScript(ui, evaluate);
+    await sleep(500);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'no reload with unsaved input');
+    assert.equal(await evaluate(NOTICE), true);
+    assert.equal(await evaluate(`document.querySelector('#fixture-field').value`), 'unsaved');
+
+    await navigate(new URL('/design', panel.url).href, DESIGN_READY);
+    await evaluate(`window.__samePage = true;(()=>{const dialog=document.createElement('dialog');dialog.textContent='Open dialog';document.body.append(dialog);dialog.showModal();})()`);
+    await saveScript(ui, evaluate);
+    await sleep(500);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'no reload with an open dialog');
+    assert.equal(await evaluate(NOTICE), true);
+  });
+});
+
+test('an ordinary launch neither swaps nor notifies when a panel asset changes', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-ordinary', false);
+  await withBrowser(async ({ evaluate, navigate }) => {
+    await navigate(panel.url, `document.readyState === 'complete'`);
+    await sleep(300);
+    await evaluate('window.__samePage = true');
+    assert.equal(await evaluate('globalThis.xrbPanelReload === undefined'), true, 'the client stays idle');
+    const links = await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`);
+    await fs.appendFile(path.join(ui, 'style.css'), '\nbody{outline:3px solid rgb(7, 8, 9)}\n');
+    await fs.appendFile(path.join(ui, 'app.js'), '\n// saved\n');
+    await sleep(800);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'no reload');
+    assert.equal(await evaluate(NOTICE), false, 'no notice');
+    assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`), links, 'no stylesheet swap');
+  });
+});

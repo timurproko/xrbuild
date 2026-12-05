@@ -1,6 +1,43 @@
 // Development reload: loaded by every panel page. Only a development panel watches its browser assets; there this
 // module follows the panel's `assets-changed` event. A changed stylesheet is swapped in place once its replacement has
-// loaded. In an ordinary launch it asks once and does nothing.
+// loaded. Any other changed file shows a Refresh notice, and the page refreshes by itself only when nothing can be lost:
+// no active job, no open dialog and no field the person changed. In an ordinary launch it asks once and does nothing.
+const NOTICE = 'xrb-panel-reload';
+
+/** Fields the person has edited, with the value each had before the edit. */
+const before = new WeakMap(), edited = new Set();
+const valueOf = field => field.type === 'checkbox' || field.type === 'radio' ? field.checked : field.value;
+const isField = target => target instanceof Element && target.matches('input, textarea, select') && target.type !== 'hidden';
+function remember(event) {
+  const field = event.target;
+  if (!isField(field) || before.has(field)) return;
+  // focusin runs before the edit; an input or change without focus (a script, a picker) records the default value.
+  before.set(field, event.type === 'focusin' ? valueOf(field) : field.type === 'checkbox' || field.type === 'radio' ? field.defaultChecked : field.defaultValue);
+}
+function track(event) { if (isField(event.target)) { remember(event); edited.add(event.target); } }
+
+/** True when a field the person edited no longer holds the value it had, or a page reports unsaved or saving work. */
+export function unsavedInput(doc = document) {
+  if (doc.querySelector('[data-dirty="true"], [data-saving="true"]')) return true;
+  for (const field of edited) {
+    if (!field.isConnected) { edited.delete(field); continue; }
+    if (valueOf(field) !== before.get(field)) return true;
+  }
+  return false;
+}
+
+export function dialogOpen(doc = document) {
+  return [...doc.querySelectorAll('dialog[open], [aria-modal="true"]')].some(element => !element.hidden && element.getClientRects().length > 0);
+}
+
+/** Asks the panel; a page that cannot tell counts as busy. */
+async function activeJob() {
+  try {
+    const info = await fetch('/api/panel-assets', { cache: 'no-store' }).then(response => response.json());
+    return info?.activeJobs !== 0;
+  } catch { return true; }
+}
+
 const assetPath = (href, base = location.href) => {
   try {
     const url = new URL(href, base);
@@ -32,19 +69,35 @@ function swap(link) {
   link.after(copy);
 }
 
-/** Handles one `assets-changed` event: stylesheets in place. */
+const changed = new Set();
+async function notify(paths) {
+  for (const p of paths) changed.add(p);
+  const { toast } = await import('./toast.js');
+  const names = [...changed].slice(0, 3).join(', ') + (changed.size > 3 ? ` and ${changed.size - 3} more` : '');
+  toast({ id: NOTICE, title: 'Panel files changed', message: `${names}. Refresh to load them.`, tone: 'info', timeoutMs: 0,
+    actions: [{ label: 'Refresh', onClick: () => location.reload() }] });
+  if (dialogOpen() || unsavedInput() || await activeJob()) return;
+  // Read the page again: the person may have opened a dialog or typed while the panel answered.
+  if (!dialogOpen() && !unsavedInput()) location.reload();
+}
+
+/** Handles one `assets-changed` event: stylesheets in place, everything else through the notice. */
 export function assetsChanged(paths, doc = document) {
   const other = [];
   for (const rel of paths) {
     const links = rel.endsWith('.css') ? linksFor(rel, doc) : [];
     if (links.length) links.forEach(swap); else other.push(rel);
   }
+  if (other.length) return notify(other);
 }
 
 async function start() {
   let info;
   try { info = await fetch('/api/panel-assets', { cache: 'no-store' }).then(response => response.ok ? response.json() : null); } catch { return; }
   if (!info?.watching) return;
+  document.addEventListener('focusin', remember, true);
+  document.addEventListener('input', track, true);
+  document.addEventListener('change', track, true);
   const events = new EventSource('/api/events');
   events.addEventListener('assets-changed', event => {
     let paths;
@@ -52,7 +105,7 @@ async function start() {
     if (Array.isArray(paths)) void assetsChanged(paths.filter(p => typeof p === 'string'));
   });
   events.onerror = () => { /* EventSource reconnects by itself */ };
-  globalThis.xrbPanelReload = { assetsChanged };
+  globalThis.xrbPanelReload = { assetsChanged, unsavedInput, dialogOpen };
 }
 
 if (globalThis.document && globalThis.EventSource) void start();

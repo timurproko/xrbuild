@@ -183,6 +183,21 @@ Private copies/binaries stay ignored and must never be committed or exported as 
 
 Focused regression command: `node --test packages/control-panel/test/dev-workspace.test.ts`.
 
+### Development reload of the panel UI
+
+In developer mode (the XR Build Dev shortcut, an explicit repository workspace and this development launcher) the
+panel watches its own browser assets, `packages/control-panel/ui/`, and tells open panel pages which files changed.
+A saved stylesheet is swapped in place once the new copy has loaded: no page reload, open dialogs and form input stay;
+if the new copy fails to load, the page keeps the old one. A saved page or script shows a **Panel files changed**
+notice with **Refresh**. The page refreshes by itself only when no job is active, no dialog is open and no field the
+person edited differs from its value before the edit (or a page marks work as `data-dirty`/`data-saving`); otherwise
+the notice stays until **Refresh**. There is no module hot replacement. Server code (`src/`) still needs **Restart**,
+and plugin tools served from elsewhere are not watched. An ordinary launch has no watcher and no notice; the client
+module only asks the panel once whether it watches. A save never starts a build, install or job.
+
+Focused regression commands: `node --test packages/control-panel/test/dev-panel-reload.test.ts` and, with
+`XRB_TEST_BROWSER` set to Chrome, `node --test packages/control-panel/test/dev-panel-reload-browser.test.ts`.
+
 Public production TypeScript is checked with `pnpm check:types` (exact pinned compiler/type packages, strict no-emit,
 Node-compatible erasable syntax). Root `pnpm test` runs it before suites; private/embedded package workspaces remain separate.
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host

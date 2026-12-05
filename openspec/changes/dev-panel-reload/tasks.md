@@ -10,6 +10,6 @@
 
 ## 3. Refresh for pages and scripts
 
-- [ ] 3.1 Show one refresh notice for any other changed asset, using the existing toast.
-- [ ] 3.2 Refresh automatically only with no active job, no open dialog and no unsaved input, with browser tests for the idle, running-job and unsaved-input cases.
-- [ ] 3.3 Describe the development reload and its limits in `docs/development.md`.
+- [x] 3.1 Show one refresh notice for any other changed asset, using the existing toast.
+- [x] 3.2 Refresh automatically only with no active job, no open dialog and no unsaved input, with browser tests for the idle, running-job and unsaved-input cases.
+- [x] 3.3 Describe the development reload and its limits in `docs/development.md`.
