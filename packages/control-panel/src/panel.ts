@@ -210,9 +210,22 @@ async function packageGraphFingerprint(root: string, files?: string[]): Promise<
   for (const file of files) hash.update(file.split(path.sep).join('/')).update('\0').update(await fs.readFile(path.join(root, file))).update('\0');
   return hash.digest('hex');
 }
-async function packageLinksReady(root: string, files: string[]): Promise<boolean> {
+/** The package folders a pnpm lockfile installs (its importers), as relative paths with forward slashes. */
+export function lockImporters(lock: string): Set<string> {
+  const importers = new Set<string>();
+  let inside = false;
+  for (const line of lock.split(/\r?\n/)) {
+    if (/^\S/.test(line)) { inside = line.trim() === 'importers:'; continue; }
+    const match = inside ? /^ {2}(\S[^:]*):/.exec(line) : null;
+    if (match) importers.add(match[1].replace(/^['"]|['"]$/g, ''));
+  }
+  return importers;
+}
+/** Installed package folders keep their dependency links; with a lockfile only the folders it installs are checked. */
+async function packageLinksReady(root: string, files: string[], importers?: Set<string>): Promise<boolean> {
   for (const file of files) {
     if (path.basename(file) !== 'package.json' || path.dirname(file) === '.') continue;
+    if (importers && !importers.has(path.dirname(file).split(path.sep).join('/'))) continue;
     const manifest = JSON.parse(await fs.readFile(path.join(root, file), 'utf8')) as Record<string, unknown>;
     const needsLinks = ['dependencies', 'devDependencies', 'optionalDependencies'].some((key) => Object.keys(manifest[key] as Record<string, unknown> ?? {}).length > 0);
     if (needsLinks && !await fs.access(path.join(root, path.dirname(file), 'node_modules')).then(() => true, () => false)) return false;
@@ -233,7 +246,7 @@ export async function packageGraphReady(root: string): Promise<boolean> {
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   const files = await packageGraphFiles(root);
-  return stamp?.trim() === await packageGraphFingerprint(root, files) && await packageLinksReady(root, files);
+  return stamp?.trim() === await packageGraphFingerprint(root, files) && await packageLinksReady(root, files, lock === null ? undefined : lockImporters(lock));
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
