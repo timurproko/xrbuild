@@ -24,6 +24,7 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 4.2 Add a browser test with a typed title and one real press on Build.
 - [x] 4.3 Disable Build and open its dialog on the press, keep a packager last known ready pressable while it is checked again, and let the build wait for that check and any platform save.
 - [x] 4.4 Add a browser test pressing Build while the packager status is held.
+- [x] 4.5 Explain an unpublished app's disabled Build in its tooltip instead of an error line, with a browser test.
 
 ## 5. Installing a plugin's dependencies asks for a restart
 
@@ -56,6 +57,7 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 9.4 Show a row's delete icon only while the row is hovered or focused (always without hover), with the browser test extended.
 - [x] 9.5 Watch the builds folder while the panel serves pages so a package removed or added outside the panel updates the list, a row that goes any way sliding out, with a watch test and the browser test extended.
 - [x] 9.6 List the builds under the Build button so a new or deleted build never moves it, with the browser test extended.
+- [x] 9.7 Watch the builds folder without creating it, so serving pages writes nothing in the workspace, with the watch test updated.
 
 ## 10. Packages carry the app's names, not the tool's
 
@@ -64,6 +66,8 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 10.3 Update package tests, fixtures and docs to the new names.
 - [x] 10.4 Name the Desktop archive after the package title and version (<title>-<version>.zip) and the Station archive after the title alone (<title>.zip), with tests where title and ID differ.
 - [x] 10.5 Show a package's version after its file name in the list when the name does not carry it, with a browser test.
+- [x] 10.6 Let a packager's package ID follow the package title at every build, which Station's does, with panel and Station tests.
+- [x] 10.7 Offer Fullscreen on Build, saved per platform and shown checked and fixed where the packager declares fullscreen (Station), freezing it into the package, with panel and browser tests.
 
 ## 11. A focused field shows one ring
 
@@ -82,7 +86,9 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 13.3 Let Rebuild finish and ask for a restart when plugin code changed since the panel started, so its dialog restarts the panel by itself instead of failing with Restart needed, with panel tests.
 - [x] 13.4 Label the Build Embed toggle Embedded.
 - [x] 13.5 Give a checked toggle pill such as Embedded the selected app's hover fill, re-audit the packaged stylesheet, and extend the browser test.
+- [x] 13.6 Show a spinner on Embedded while its choice saves and take no further press until it is saved, with a browser test.
 
 ## 14. Job logs show every line and jump back to the latest
 
 - [x] 14.1 Show every line in the package, Rebuild and Update progress dialogs and the console's job logs, follow new output only at the end, and offer an arrow that jumps back to the latest output when scrolled up, with browser tests.
+- [x] 14.2 Remember whether a log follows its output so a log filled while hidden opens at its latest line, with a browser test.

@@ -144,6 +144,12 @@ Each row of an app's package list SHALL show the package file name and its size 
 - **WHEN** the person confirms deleting a package
 - **THEN** its row slides out, the other rows stay, and the row is gone once the package is deleted
 
+#### Scenario: No builds folder yet
+
+- **GIVEN** a workspace with no builds folder
+- **WHEN** the panel serves its pages
+- **THEN** it creates no builds folder, and the list follows the folder once the first build makes it
+
 #### Scenario: A package is removed outside the panel
 - **WHEN** a package file is deleted from the builds folder in Explorer while the panel is open
 - **THEN** its row slides out of the list without a reload
@@ -159,6 +165,11 @@ A Desktop package SHALL name its host after its package ID (<id>.exe), as a Stat
 - **GIVEN** a package whose title is Demo Tour, version 0.1.1 and fixed ID Demo
 - **WHEN** it is built for Desktop, or for Station
 - **THEN** its archive is Demo Tour-0.1.1.zip on Desktop and Demo Tour.zip on Station, and the Station row reads Demo Tour.zip · 0.1.1 · its size
+
+#### Scenario: Renaming a Station app
+- **GIVEN** a Station package was built with the title Demo and the title is now Demo Tour
+- **WHEN** it is built again
+- **THEN** its package ID, and the app the station manager files it under, is Demo Tour, not the ID saved by the earlier build
 
 ### Requirement: A focused field shows one ring
 A focused text field and an open or focused dropdown SHALL show only their accent selection ring; hovering them SHALL NOT add the hover border or a second outline.
@@ -224,3 +235,32 @@ A job log in a progress dialog or the console SHALL show every line it holds, fo
 - **GIVEN** a build is writing its log
 - **WHEN** the person scrolls the log up
 - **THEN** it stays where they scrolled while lines arrive, an arrow shows at its bottom, and pressing it jumps to the latest line and following resumes
+
+#### Scenario: Opening a running job
+- **GIVEN** a build wrote its log while the console was closed
+- **WHEN** the person opens Jobs
+- **THEN** the job's log shows its latest output, without an arrow, and keeps following new lines
+
+### Requirement: Embedded answers one press at a time
+
+While its own choice is being saved, the Embedded toggle SHALL show a spinner in place of its box and SHALL take no further press, so each press saves exactly once and a quick second press never flips the choice back.
+
+#### Scenario: Pressing again during the save
+
+- **GIVEN** the person unchecked Embedded and its save is still in progress
+- **WHEN** they press it again
+- **THEN** the toggle keeps spinning and shows unchecked, and after the save it stays unchecked with one manifest write made
+
+### Requirement: Build offers Fullscreen per platform
+
+Build SHALL offer a Fullscreen toggle beside Embedded for apps that run on the desktop display. On a platform whose packager declares that its packages always run fullscreen (Station) the toggle SHALL show checked and disabled. Elsewhere (Desktop) it SHALL be saved per platform, unchecked by default, and the package SHALL open fullscreen exactly when it is checked.
+
+#### Scenario: Choosing Fullscreen for Desktop
+
+- **WHEN** the person checks Fullscreen on Desktop and builds
+- **THEN** the choice is saved for Desktop and the package's frozen configuration opens its window fullscreen
+
+#### Scenario: Building for Station
+
+- **WHEN** the person selects Station
+- **THEN** Fullscreen shows checked and disabled, and the Station package opens fullscreen whatever the author last ran with

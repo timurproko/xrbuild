@@ -49,6 +49,10 @@ nothing in the panel ever made one, even though every input was on the machine.
 - The chosen platform segment and a checked toggle pill such as Embedded answer hover with the selected app's hover fill.
 - The Build Embed toggle reads Embedded.
 - Job logs show every line, follow only at their end, and offer an arrow back to the latest output when scrolled up.
+- Embedded shows a spinner while it saves and takes one press at a time; a job log opens at its latest output.
+- Build offers Fullscreen per platform: a choice on Desktop, always on (shown checked and disabled) on Station.
+- A Station package ID follows the package title, so the station manager files the app under that title.
+- An unpublished app's disabled Build explains itself in a tooltip.
 
 ## Impact
 
