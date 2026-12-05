@@ -12,8 +12,9 @@ every new snapshot. Adding the next kind repeats the problem.
 
 - One list of preparations. Each kind registers a name, a check (ready, or needed with a reason) and a prepare
   step. The Rebuild needed notice, Rebuild itself and the checks before Run and Build all go through this list;
-  none keeps its own flags. Workspace packages, services, native host and plugins, prepared runtimes,
-  plugin-declared dependencies and package prerequisites become entries.
+  none keeps its own flags. Workspace packages, services, native host and plugins, prepared runtimes and plugin
+  dependencies become entries; the dependency entry reuses the check and preparation from
+  `plugin-dependency-preparation`, which lands first.
 - Location-independent receipts. One shared receipt format records paths relative to the root that owns them and
   a hash of the inputs that made the result (sources, SDK headers, lockfiles, toolchain). A receipt is valid when
   its inputs still match, wherever the folder lives. Current receipts stay accepted until each kind is rebuilt once.
@@ -39,5 +40,5 @@ None.
   runtimes, project outputs, package prerequisites and the development snapshot.
 - Existing workspaces keep working: current receipts are read until replaced; the first Rebuild after upgrading
   writes the new format.
-- Plugins that declare dependencies keep their declarations; preparing them moves from an author-only step to the
-  entry Rebuild runs, through the plugin's declared preparation.
+- Builds on `plugin-dependency-preparation` (Build prepares declared plugin dependencies); this change lets Rebuild
+  and the readiness notice use the same step.

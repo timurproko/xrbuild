@@ -35,10 +35,8 @@ copying.
    root id is `core`, `workspace` or `user`, resolved by the reader. Each kind supplies its input set. Readers accept
    version 1 receipts unchanged until a kind writes version 2. Alternative considered: keep absolute paths and teach
    the snapshot to rewrite them. Rejected: it is the current approach.
-3. **Plugin dependencies and prerequisites as entries.** A plugin's declared dependency that is missing or does not
-   match its pins is a needed entry, prepared through the plugin's declared preparation step. A plugin without one
-   reports the reason and what to run. Package prerequisites are checked before Build starts instead of during
-   resolve.
+3. **Plugin dependencies as an entry.** The dependency check and preparation from `plugin-dependency-preparation`
+   become one entry, so Rebuild and the readiness notice report and prepare them too, not only Build.
 4. **Snapshot.** Copy sources, settings and existing output (excluding Git and caches, as today), then nothing else.
    The first panel start reads readiness from the list; mismatched inputs show as Rebuild needed.
 
@@ -46,8 +44,6 @@ copying.
 
 - [The first dev launch after an SDK, lockfile or toolchain change rebuilds what changed] → This is the behaviour of
   a normal workspace and replaces failures or stale copies.
-- [Large plugin dependencies are fetched by Rebuild] → Entries report size and source before downloading, and
-  Rebuild asks once per entry that downloads.
 - [Migrating many receipt kinds at once] → Version 1 receipts stay readable; kinds move one at a time behind the same
   reader.
 

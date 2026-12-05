@@ -12,18 +12,6 @@ Every kind of state the panel prepares SHALL be an entry in one ordered list wit
 - **WHEN** Build is pressed while an entry it needs is not ready
 - **THEN** Build refuses before starting the package job and names the entry and how to prepare it
 
-### Requirement: Plugin dependencies are prepared before Build
-
-A plugin's declared dependency or package prerequisite that is missing or does not match its pins SHALL be a preparation entry. Its check SHALL run before a package job starts, and its prepare step SHALL use the plugin's declared preparation, stating the download size and source before fetching anything.
-
-#### Scenario: Declared dependency missing
-- **WHEN** an app's package needs a plugin dependency that is not present in the workspace
-- **THEN** the panel reports Rebuild needed naming that dependency, before any package job starts
-
-#### Scenario: Dependency downloads
-- **WHEN** Rebuild prepares a dependency that must be downloaded
-- **THEN** the panel shows its size and source and asks before downloading
-
 ### Requirement: Receipts do not depend on location
 
 A receipt SHALL record paths relative to the root that owns them and a hash of the inputs that produced its result. A receipt SHALL be valid when its inputs match, wherever its workspace is, and stale when any input differs. Receipts written in the earlier format SHALL stay readable until replaced.
