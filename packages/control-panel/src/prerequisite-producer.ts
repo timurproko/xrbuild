@@ -7,7 +7,7 @@ import { hostPaths, resolvedHostPaths } from './host-artifacts.ts';
 import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 
 // Deliberate source/recipe review pin. Do not refresh it at build time.
-export const REVIEWED_PREREQUISITE_PRODUCER = '6d05399c701fa41f75a3674f51bff74cd82483c7f0d5eaf5c5855f591ff3c61f';
+export const REVIEWED_PREREQUISITE_PRODUCER = '928e00feccc74587dc02a252b8613ce8c67b64f26de3a7a1af4505cd7d73951a';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
