@@ -535,12 +535,14 @@ export class Panel {
     return !fresh.exists || fresh.outdated;
   }
 
-  private async prepareRebuild(ctx: JobContext, native: boolean, force = false): Promise<void> {
+  /** Prepares what a job needs; true when Rebuild (force) found plugin code that only a restart loads, so it restarts after. */
+  private async prepareRebuild(ctx: JobContext, native: boolean, force = false): Promise<boolean> {
     throwIfJobCancelled(ctx);
     const services = await embeddedServiceReadiness(this.repo, this.workspace);
     const buildNative = native && (force || await this.nativeRebuildNeeded());
     const prepareServices = services.needsBuild || force && !services.installed && await fs.access(path.join(this.repo, 'embedded/package.json')).then(() => true, () => false);
-    if (!prepareServices && !buildNative && !this.servicesPending) return;
+    if (!prepareServices && !buildNative && !this.servicesPending) return false;
+    let restart = false;
     if (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1)
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
     this.preparingRebuild = true;
@@ -551,12 +553,18 @@ export class Panel {
         try {
           if (prepareServices) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
           throwIfJobCancelled(ctx);
-          await this.refreshPluginServices();
+          // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
+          await this.refreshPluginServices().catch((error: unknown) => { if (!(force && this.servicesPending && this.servicesNeedRestart)) throw error; });
           this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
         } finally { this.changingPlugins = false; }
         ctx.line('Application components are ready.');
       }
-      if (this.servicesPending) throw this.servicesRefusal();
+      if (this.servicesPending) {
+        // Rebuild does what it can and then restarts by itself to load changed plugin code, instead of failing with Restart.
+        if (!(force && this.servicesNeedRestart)) throw this.servicesRefusal();
+        restart = true;
+        ctx.line('Plugin code changed since the panel started: the panel restarts after the rebuild to load it.');
+      }
       if (buildNative) {
         throwIfJobCancelled(ctx);
         ctx.line('Rebuild: compile the host and selected plugins…');
@@ -571,6 +579,7 @@ export class Panel {
         throw new JobFailure(error.message, error.details, error.message);
       throw error;
     } finally { this.preparingRebuild = false; }
+    return restart;
   }
 
   private async withPluginServices<T>(work: () => Promise<T>): Promise<T> {
@@ -712,10 +721,11 @@ export class Panel {
     const originalWork = args[3];
     const work: typeof originalWork = async ctx => {
       try {
-        if (['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind))
-          await this.prepareRebuild(ctx, kind === 'host-rebuild' || kind === 'run', kind === 'host-rebuild');
+        const restartRequired = ['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind)
+          && await this.prepareRebuild(ctx, kind === 'host-rebuild' || kind === 'run', kind === 'host-rebuild');
         throwIfJobCancelled(ctx);
-        return await originalWork(ctx);
+        const result = await originalWork(ctx);
+        return restartRequired && result && typeof result === 'object' ? { ...result, restartRequired: true } : result;
       } catch (error) {
         if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
           throw new JobFailure(error.message, error.details, error.message);

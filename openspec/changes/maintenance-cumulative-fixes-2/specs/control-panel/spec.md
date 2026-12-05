@@ -180,6 +180,11 @@ While Publish and Build are locked until a rebuild, the status bar SHALL show Re
 - **WHEN** the person closes the Rebuild toast
 - **THEN** the status bar still shows Rebuild, and pressing it starts the rebuild
 
+#### Scenario: Rebuild after plugin code changed
+- **GIVEN** plugin code changed since the panel started
+- **WHEN** the person presses Rebuild
+- **THEN** the rebuild finishes and the panel shows Restarting and restarts by itself, without a Restart needed failure
+
 ### Requirement: The chosen platform answers hover
 The chosen platform segment SHALL answer hover with the same lighter fill as the selected app in the list, keeping its accent edge.
 

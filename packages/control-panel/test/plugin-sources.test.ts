@@ -317,6 +317,21 @@ test('a plugin change that needs a restart refuses settings saves with the Resta
   assert.match(refused.data.error, /Restart the panel/);
 });
 
+test('Rebuild after a plugin change that needs a restart finishes and asks for the restart instead of failing', async t => {
+  const f = await fixture(t), revision = (await f.plugins())[0].sourceRevision;
+  assert.equal((await f.request('PUT', 'api/plugins/manage/workspace%3Ashared/origin', { origin: 'workspace', revision })).status, 200);
+  const services = path.join(f.workspace, 'plugins/shared/services.mjs');
+  await fs.writeFile(services, `${await fs.readFile(services, 'utf8')}\n// edited while the panel runs\n`);
+  await f.panel.synchronizePluginServices(true);
+  f.panel.rebuildDeps = { setupServices: async () => {}, rebuildNative: async () => {} };
+  const started = await f.request('POST', 'api/host/rebuild', {});
+  assert.equal(started.status, 202, JSON.stringify(started.data));
+  const done = await f.panel.jobs.wait(f.panel.jobs.get(started.data.id)!);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true, 'the dialog restarts the panel by itself');
+  assert.ok(done.lines.some(line => /restarts after the rebuild/.test(line)));
+});
+
 test('a configuration file edited outside Settings refreshes services without a restart', async t => {
   const f = await fixture(t), revision = (await f.plugins())[0].sourceRevision;
   assert.equal((await f.request('PUT', 'api/plugins/manage/workspace%3Ashared/origin', { origin: 'workspace', revision })).status, 200);
