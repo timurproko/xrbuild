@@ -99,7 +99,8 @@ export class PackageList {
 
   /**
    * Calls `changed` shortly after a package file appears or goes in the builds folder, also when that happens outside
-   * the panel (deleted in Explorer). The folder is created to be watched; a lost watch is re-armed. Returns the stop.
+   * the panel (deleted in Explorer). Showing pages writes nothing: a folder not made yet is looked for again until a
+   * build makes it, and a lost watch is re-armed. Returns the stop.
    */
   watch(changed: () => void): () => void {
     let watcher: FSWatcher | null = null, debounce: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined, stopped = false;
@@ -107,7 +108,7 @@ export class PackageList {
     const arm = async () => {
       if (stopped) return;
       try {
-        await fs.mkdir(this.outDir, { recursive: true });
+        await fs.stat(this.outDir);
         if (stopped) return;
         watcher = watch(this.outDir, { recursive: true }, notify);
         watcher.unref();

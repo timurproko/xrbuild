@@ -12,9 +12,11 @@ test('the package list notices a package removed or added outside the panel', as
   let changes = 0;
   const stop = list.watch(() => { changes++; }); t.after(stop);
   const until = async (expected: number, message: string) => { for (let i = 0; i < 60 && changes < expected; i++) await new Promise(r => setTimeout(r, 100)); assert.ok(changes >= expected, message); };
-  await new Promise(r => setTimeout(r, 300)); // the watch is armed once the folder exists
-  assert.ok((await fs.stat(builds)).isDirectory(), 'the builds folder is created to be watched');
-  await fs.mkdir(path.join(builds, 'desktop'));
+  await new Promise(r => setTimeout(r, 300));
+  await assert.rejects(fs.stat(builds), { code: 'ENOENT' }, 'watching writes nothing: the builds folder is not created');
+  // The first build makes the folder; the watch is armed once it exists.
+  await fs.mkdir(path.join(builds, 'desktop'), { recursive: true });
+  await new Promise(r => setTimeout(r, 2500));
   await fs.writeFile(path.join(builds, 'desktop', 'Demo-0.1.0.zip'), 'zip');
   await until(1, 'a new package file is noticed');
   const seen = changes;
