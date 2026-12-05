@@ -47,6 +47,37 @@ declared `delivery-runtime-setup` export for a missing runtime generation before
 Additive: plugins without the export get only the earlier refusal. The private hand-mesh plugin adds the export in
 its repository after this merges. Rollback is reverting this change.
 
+## Code map (start here)
+
+- `packages/control-panel/src/delivery-runtime-setup.ts`: the pattern to mirror. `prepareDeliveryRuntimes(owners, use,
+  context)` groups owners, skips unused nodes, imports the plugin export through `resolvePluginModule`, runs one
+  preparation per key at a time and re-checks. Add `prepareDeliveryDependencies` beside it (new file
+  `delivery-dependency-setup.ts`) with the same shape and export name constant `DELIVERY_DEPENDENCY_SETUP_EXPORT`.
+- Call sites: `packages/control-panel/src/panel.ts`, both places that call `prepareDeliveryRuntimes` (the package job
+  in `packageBuild` and source export, search for `prepareDeliveryRuntimes(`). Call the new step right after it,
+  with the same owners (`deliveryOwners(...)`).
+- Which dependencies an owner uses: the plugin's payload declaration (`xrb-mesh-payload.json`, or the payload file
+  `plugin-payload.ts` reads) lists entries `from: "dependency:<id>"`. Read them the way `plugin-payload.ts` does
+  (around `entry.from.startsWith('dependency:')`); resolve `dest` with `dependencyProjection` from
+  `dependency-payload.ts` and pins from the owner's `deps.lock.json` (directory members keyed by
+  `dependencyMember(...).key`, archives by `archive:<id>` plus `.fetched-sha256`).
+- Pin check: reuse `digest` from `package-content.ts`; check only pinned members, refusing links and non-files as
+  `plugin-payload.ts` does.
+- Tests: extend `test/delivery-runtime-setup.test.ts`'s fixture style in a new `test/delivery-dependency-setup.test.ts`
+  (fixture plugin with `deps.json`, `deps.lock.json`, a payload entry and an export that writes the files; cases:
+  prepared and continues, no export refuses before resolve, wrong bytes fail naming the file, unused plugin untouched,
+  concurrent Builds share one preparation).
+- Docs: `docs/delivery-prerequisites.md` describes `delivery-runtime-setup` (around "Resolution never prepares
+  anything"); add the dependency export there. Unlike runtime setup, which uses only files on this machine, a
+  dependency preparation may download; it must log size and source first.
+- Name rule: no plugin or vendor name in core code, tests or docs (`docs/confidentiality.md`); use made-up names such
+  as `surface` or `tracker` in fixtures.
+
+## Follow-up outside this repository
+
+The private hand-mesh plugin implements the export by wrapping its supplier tool (`setup/supplier-files.py`) and
+reusing archives its runtime install downloaded; that is a separate pull request in the private repository.
+
 ## Open Questions
 
 None.
