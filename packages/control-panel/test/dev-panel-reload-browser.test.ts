@@ -10,11 +10,11 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 const browser = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
 
 /** A development panel that serves and watches a copy of the panel's ui folder, so a test can save its files. */
-async function developmentPanel(t: { after(fn: () => Promise<void>): void }, name: string, developerMode = true): Promise<{ panel: PanelServer; ui: string }> {
+async function developmentPanel(t: { after(fn: () => Promise<void>): void }, name: string, developerMode = true, realCore = false): Promise<{ panel: PanelServer; ui: string }> {
   await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
   const root = await fs.mkdtemp(path.join(REPO, `.artifacts/${name}-`)), ui = path.join(root, 'ui');
   await fs.cp(path.join(PANEL_DIR, 'ui'), ui, { recursive: true });
-  const port = await freePort(), panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port, developerMode, uiDir: ui });
+  const port = await freePort(), panel = createServer({ repo: realCore ? REPO : path.join(root, 'core'), workspace: path.join(root, 'workspace'), port, developerMode, uiDir: ui });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   t.after(async () => { await panel.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   return { panel, ui };
@@ -146,5 +146,36 @@ test('an ordinary launch neither swaps nor notifies when a panel asset changes',
     assert.equal(await evaluate('window.__samePage === true'), true, 'no reload');
     assert.equal(await evaluate(NOTICE), false, 'no notice');
     assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`), links, 'no stylesheet swap');
+  });
+});
+
+test('the development reload opens no event stream of its own on any panel page', { ...browser, timeout: 180000 }, async t => {
+  const pages = ['/', '/debug/', '/calibration/', '/hands/', '/design'];
+  // The real core serves the SDK and three.js, so every page, Hands included, runs its own scripts and streams.
+  const ordinary = await developmentPanel(t, 'dev-reload-streams-off', false, true), development = await developmentPanel(t, 'dev-reload-streams-on', true, true);
+  /** The panel's open event streams once the page has started everything it starts (whenPageReady falls back after 3 s). */
+  const settled = async (panel: PanelServer) => {
+    await sleep(3500);
+    let last = -1, same = 0;
+    for (let i = 0; i < 100 && same < 5; i++) { const size = panel.hub.size; same = size === last ? same + 1 : 0; last = size; await sleep(100); }
+    return last;
+  };
+  await withBrowser(async ({ evaluate, navigate }) => {
+    for (const page of pages) {
+      await navigate(new URL(page, ordinary.panel.url).href, `document.readyState === 'complete'`, { loading: true });
+      const plain = await settled(ordinary.panel);
+      await navigate('about:blank', 'true', { loading: true });
+      await navigate(new URL(page, development.panel.url).href, `document.readyState === 'complete'`, { loading: true });
+      const developer = await settled(development.panel);
+      assert.ok(plain >= 1, `${page}: the page listens to the panel`);
+      if (page === '/hands/') assert.equal(await evaluate(`document.xrbConsole?.events instanceof EventSource`), true, 'Hands hands its stream to the console');
+      assert.equal(developer, plain, `${page}: as many event streams in developer mode as in an ordinary launch`);
+      // The reload listens on the page's existing stream: a stylesheet change still reaches this page.
+      await until(evaluate, '!!globalThis.xrbPanelReload');
+      await evaluate(`window.__swapped=false;new MutationObserver(()=>{if([...document.querySelectorAll('link[rel="stylesheet"]')].some(link=>link.href.includes('xrb-reload=')))__swapped=true;}).observe(document.head,{childList:true})`);
+      development.panel.hub.send('assets-changed', { paths: ['design-system.css'] });
+      await until(evaluate, '__swapped === true');
+      await navigate('about:blank', 'true', { loading: true });
+    }
   });
 });

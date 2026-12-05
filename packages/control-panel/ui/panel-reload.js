@@ -1,7 +1,8 @@
 // Development reload: loaded by every panel page. Only a development panel watches its browser assets; there this
 // module follows the panel's `assets-changed` event. A changed stylesheet is swapped in place once its replacement has
 // loaded. Any other changed file shows a Refresh notice, and the page refreshes by itself only when nothing can be lost:
-// no active job, no open dialog and no field the person changed. In an ordinary launch it asks once and does nothing.
+// no active job, no open dialog and no field the person changed. It listens on the page's existing event stream and
+// opens no connection of its own. In an ordinary launch it asks once, after the page is ready, and does nothing.
 const NOTICE = 'xrb-panel-reload';
 
 /** Fields the person has edited, with the value each had before the edit. */
@@ -91,21 +92,38 @@ export function assetsChanged(paths, doc = document) {
   if (other.length) return notify(other);
 }
 
+/**
+ * Opens no connection of its own: a browser allows only a few per origin. It listens on the stream the page's console
+ * already uses (its own, or the one the page handed it), announced with `xrb-events`, and asks the panel only after the
+ * page has shown its content.
+ */
 async function start() {
-  let info;
-  try { info = await fetch('/api/panel-assets', { cache: 'no-store' }).then(response => response.ok ? response.json() : null); } catch { return; }
-  if (!info?.watching) return;
-  document.addEventListener('focusin', remember, true);
-  document.addEventListener('input', track, true);
-  document.addEventListener('change', track, true);
-  const events = new EventSource('/api/events');
-  events.addEventListener('assets-changed', event => {
+  let stream = document.xrbConsole?.events ?? null, attached = null, watching = false;
+  const onChange = event => {
     let paths;
     try { paths = JSON.parse(event.data).paths; } catch { return; }
     if (Array.isArray(paths)) void assetsChanged(paths.filter(p => typeof p === 'string'));
-  });
-  events.onerror = () => { /* EventSource reconnects by itself */ };
+  };
+  const attach = () => {
+    if (!watching || !stream || stream === attached) return;
+    attached?.removeEventListener('assets-changed', onChange);
+    stream.addEventListener('assets-changed', onChange);
+    attached = stream;
+  };
+  const announced = event => { stream = event.detail ?? null; attach(); };
+  document.addEventListener('xrb-events', announced);
+  const { whenPageReady } = await import('./console.js');
+  await whenPageReady(document);
+  let info;
+  try { info = await fetch('/api/panel-assets', { cache: 'no-store' }).then(response => response.ok ? response.json() : null); } catch { info = null; }
+  if (!info?.watching) { document.removeEventListener('xrb-events', announced); return; }
+  watching = true;
+  stream ??= document.xrbConsole?.events ?? null;
+  attach();
+  document.addEventListener('focusin', remember, true);
+  document.addEventListener('input', track, true);
+  document.addEventListener('change', track, true);
   globalThis.xrbPanelReload = { assetsChanged, unsavedInput, dialogOpen };
 }
 
-if (globalThis.document && globalThis.EventSource) void start();
+if (globalThis.document) void start();

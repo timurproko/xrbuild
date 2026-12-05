@@ -192,8 +192,9 @@ if the new copy fails to load, the page keeps the old one. A saved page or scrip
 notice with **Refresh**. The page refreshes by itself only when no job is active, no dialog is open and no field the
 person edited differs from its value before the edit (or a page marks work as `data-dirty`/`data-saving`); otherwise
 the notice stays until **Refresh**. There is no module hot replacement. Server code (`src/`) still needs **Restart**,
-and plugin tools served from elsewhere are not watched. An ordinary launch has no watcher and no notice; the client
-module only asks the panel once whether it watches. A save never starts a build, install or job.
+and plugin tools served from elsewhere are not watched. An ordinary launch has no watcher and no notice. The client
+module asks the panel once, after the page has shown its content, whether it watches; it then listens on the stream
+the page's console already uses and opens no connection of its own. A save never starts a build, install or job.
 
 Focused regression commands: `node --test packages/control-panel/test/dev-panel-reload.test.ts` and, with
 `XRB_TEST_BROWSER` set to Chrome, `node --test packages/control-panel/test/dev-panel-reload-browser.test.ts`.

@@ -586,11 +586,14 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
   }).catch(() => {});
   const activityReady = pageReady.then(() => get('/api/activity')).then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); }).catch(() => {});
 
-  let detach = () => {}, own = null, disposed = false;
+  let detach = () => {}, own = null, disposed = false, current = null;
   /** Listens to a live event stream (the console's own, or the page's when it has one). */
   function useEvents(es) {
     detach();
     if (own && own !== es) { own.close(); own = null; }
+    // Other page modules (the development reload) listen on this same stream instead of opening one more connection.
+    current = es;
+    doc.dispatchEvent(new win.CustomEvent('xrb-events', { detail: es }));
     const ctl = new AbortController();
     const on = (type, fn) => es.addEventListener(type, (e) => { try { fn(JSON.parse(e.data)); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
     on('job', (j) => {
@@ -668,6 +671,8 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
     debug,
     get open() { return open; },
     get tab() { return tab; },
+    /** The event stream the console listens to (its own or the page's), or null before it connects. */
+    get events() { return current; },
     /** Whether an app runs (or is starting or stopping): Rebuild waits for it. */
     get appRunning() { return !!run && run.phase !== 'idle'; },
     get filters() { return { levels: [...filters.levels], sources: [...filters.sources], jobStates: [...filters.jobStates] }; },
