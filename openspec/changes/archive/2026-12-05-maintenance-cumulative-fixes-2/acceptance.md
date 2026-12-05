@@ -32,9 +32,9 @@ The maintainer integration decision accepts these scenarios:
     "The status bar keeps Rebuild while Build is locked, and Rebuild restarts the panel by itself when needed.",
     "Job logs show every line and offer an arrow back to the latest output when scrolled up."
   ],
-  "archiveDigest": "f9a7860bdfbf3952316ac6e3a355050d0294ae2773e4f83f58522b2054e94bd6",
-  "specDigest": "7a4cd8f45d1cbf64c51dbe1ce15eaf9c9334a9c3feb2ec26a423fb70a287a03d",
-  "tasksDigest": "0a31340e08117bc037064505b9e8951787316089fd1a0f4f160ca884a5dbc2d9",
+  "archiveDigest": "0c90eb71500ea40d23e9358f4727c6de3ad567179d1909f7da75d7517d487023",
+  "specDigest": "ca39035612171824688532d812c2b2260d7836e81e9932dc8b7dd4803772e53d",
+  "tasksDigest": "393503066c4ac79ac910d03ce0d5e2567442cc8cf2e522963ffd908509cc1864",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
