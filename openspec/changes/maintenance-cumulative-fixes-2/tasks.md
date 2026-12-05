@@ -46,3 +46,4 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 8.1 Treat build-configuration and output folder names as generic in the author-root backstop, with a test on supplier-style paths.
 - [x] 8.2 Skip the plugin discovery scan for requests that only open a folder or file, with a test that other writes still scan.
+- [x] 8.3 Show an Opening… status pill left of every open-folder icon at the press, with a browser test, and re-audit the packaged stylesheet.

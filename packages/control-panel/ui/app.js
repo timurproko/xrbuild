@@ -2118,6 +2118,36 @@ function packageSetupStatus(p) {
   if (!state.packageSetup.has(key)) void refreshPackageSetup(p).catch(report);
   return state.packageSetup.get(key);
 }
+/**
+ * The copy blocks' status pill for an icon button whose work happens outside the page: "Opening…" appears at once, left
+ * of the icon, and fades shortly after the shell was asked; "Could not open" in the error tone.
+ */
+const actionPillTimers = new WeakMap();
+function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
+  const host = button.parentElement;
+  if (!host) return;
+  host.classList.add('xrb-action-pill-host');
+  let pill = host.querySelector(':scope > .xrb-action-pill');
+  if (!pill) {
+    pill = document.createElement('span');
+    pill.className = 'state neutral xrb-action-pill';
+    pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
+    host.append(pill);
+  }
+  const box = button.getBoundingClientRect(), hostBox = host.getBoundingClientRect();
+  pill.style.left = `${box.left - hostBox.left - 6}px`; pill.style.top = `${box.top - hostBox.top + box.height / 2}px`;
+  pill.textContent = text;
+  pill.classList.toggle('neutral', ok); pill.classList.toggle('err', !ok);
+  pill.classList.add('is-shown');
+  clearTimeout(actionPillTimers.get(host));
+  if (hideAfterMs) actionPillTimers.set(host, setTimeout(() => pill.classList.remove('is-shown'), hideAfterMs));
+}
+/** Asks the panel to open a folder or file in the shell, confirming the press with "Opening…". */
+async function openWithStatus(button, request) {
+  showActionStatus(button, 'Opening…');
+  try { await request(); showActionStatus(button, 'Opening…', true, 1500); }
+  catch (error) { showActionStatus(button, 'Could not open', false, 2500); throw error; }
+}
 /** Puts Build's enabled state back in step with the app (its own build ended, a check answered), without a redraw. */
 function syncBuildButton() {
   const p = selected(), button = document.querySelector('#act-package');
@@ -2368,7 +2398,7 @@ function renderDetail(force = false) {
   const actionRow = heroButton ? `<div class="project-actions">${heroButton}</div>` : '';
   if (!m) {
     el.innerHTML = `<div class="card hero project-hero">${top}</div>` + '<p class="empty">Fix the manifest file, then it reloads here.</p>';
-    $('#open-dir').addEventListener('click', action(() => api('POST', `${projectUrl(p.id)}/open-folder`)));
+    $('#open-dir').addEventListener('click', action((e) => openWithStatus(e.currentTarget, () => api('POST', `${projectUrl(p.id)}/open-folder`))));
     syncRunDock(p);
     return;
   }
@@ -2458,7 +2488,7 @@ function renderDetail(force = false) {
     toolsButton.focus({ preventScroll: true });
   }
   // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
-  $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await api('POST', `${projectUrl(p.id)}/open-folder`); }));
+  $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await openWithStatus(e.currentTarget, () => api('POST', `${projectUrl(p.id)}/open-folder`)); }));
   $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     closeMenu();
@@ -2467,7 +2497,7 @@ function renderDetail(force = false) {
   });
   $('#out-path')?.addEventListener('click', action(async (e) => {
     e.preventDefault();
-    await api('POST', '/api/packages/open-folder', { channel: p.packaging.channel });
+    await openWithStatus(e.currentTarget, () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }));
   }));
   wireVersionMenu($('#act-version'), 'input');
   renderPackages();
@@ -3694,7 +3724,7 @@ function renderManagedPlugins() {
       await Promise.all([loadManagedPlugins(), loadPlugins(), loadNavigation(), loadProjects()]);
     } finally { if (form.isConnected) form.querySelector('button[type="submit"]').disabled = false; }
   }));
-  el.querySelector('#open-plugin-folder').addEventListener('click', action(() => api('POST', `/api/plugins/manage/${encodeURIComponent(p.id)}/open-folder`)));
+  el.querySelector('#open-plugin-folder').addEventListener('click', action((e) => openWithStatus(e.currentTarget, () => api('POST', `/api/plugins/manage/${encodeURIComponent(p.id)}/open-folder`))));
   el.querySelectorAll('[data-import-sample]').forEach((button) => button.addEventListener('click', action(() => {
     const sample = samples.find((item) => item.id === button.dataset.importSample);
     return sample ? importPluginSample(p, sample) : Promise.resolve();

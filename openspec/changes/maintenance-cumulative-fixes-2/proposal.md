@@ -31,7 +31,8 @@ nothing in the panel ever made one, even though every input was on the machine.
   exports (`delivery-runtime-setup`) in the Build job, then checks the result. Plugins without one stay blocked.
 - The final package check no longer treats build-configuration and output folder names (Release, x64, dist) as
   author fingerprints, which refused every reviewed supplier library that names its own build folders.
-- Opening a folder or file from the panel no longer waits for the plugin discovery scan that other writes start with.
+- Opening a folder or file from the panel no longer waits for the plugin discovery scan that other writes start with,
+  and its icon says Opening… at once, as the copy icon says Copied.
 
 ## Impact
 

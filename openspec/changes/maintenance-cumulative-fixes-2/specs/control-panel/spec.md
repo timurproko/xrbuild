@@ -117,8 +117,8 @@ The package check SHALL NOT use a build-configuration or output folder name (suc
 - **THEN** the package check accepts the reviewed library, and still refuses a path under the host output folder
 
 ### Requirement: Opening a folder answers at once
-Opening a folder or file in the shell from the panel SHALL NOT wait for plugin discovery.
+Opening a folder or file in the shell from the panel SHALL NOT wait for plugin discovery, and its icon button SHALL show an Opening… status pill at once, left of the icon, like the copy confirmation.
 
 #### Scenario: Open package folder
 - **WHEN** the person presses Open package folder
-- **THEN** the panel asks the shell to open it without first scanning plugin sources
+- **THEN** Opening… appears left of the icon at once, and the panel asks the shell to open it without first scanning plugin sources
