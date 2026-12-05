@@ -92,3 +92,33 @@ When a loaded plugin package's installed dependencies change, the panel SHALL re
 #### Scenario: Missing dependency installed later
 - **WHEN** a platform's packager failed to load for a missing dependency and the dependency is then installed
 - **THEN** the panel asks for a restart, after which the platform is offered for Build
+
+### Requirement: Build prepares missing runtimes
+Before packaging, Build SHALL prepare each runtime generation the package selects that is missing or fails its check, by running the owning plugin's exported runtime preparation in the Build job, and SHALL check the result before staging. A runtime without a preparation SHALL stay blocked as before.
+
+#### Scenario: Tracker runtime never prepared
+- **GIVEN** a hand-tracking app whose tracker runtime generation does not exist yet and whose plugin exports a preparation
+- **WHEN** Build is pressed
+- **THEN** the build log shows the runtime being prepared from files on this machine, and the package is built with it
+
+#### Scenario: Prepared runtime already checks
+- **WHEN** Build runs again with the generation prepared and unchanged
+- **THEN** it is not prepared again
+
+#### Scenario: Preparation leaves nothing usable
+- **WHEN** the plugin's preparation finishes but the generation still fails its check
+- **THEN** the build fails naming the runtime and the reason
+
+### Requirement: Build folder names are not author fingerprints
+The package check SHALL NOT use a build-configuration or output folder name (such as Release, Debug, x64 or dist) alone as an author fingerprint; the full protected root, its trailing pair and the nearest other distinctive folder SHALL still be checked.
+
+#### Scenario: Supplier library names its own Release folder
+- **WHEN** a reviewed supplier library contains its own build path ending in Release and the host output folder also ends in Release
+- **THEN** the package check accepts the reviewed library, and still refuses a path under the host output folder
+
+### Requirement: Opening a folder answers at once
+Opening a folder or file in the shell from the panel SHALL NOT wait for plugin discovery.
+
+#### Scenario: Open package folder
+- **WHEN** the person presses Open package folder
+- **THEN** the panel asks the shell to open it without first scanning plugin sources

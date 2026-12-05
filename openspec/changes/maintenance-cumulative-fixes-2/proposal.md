@@ -13,6 +13,10 @@ checked again; a failed job's subtitle took
 two lines; and a platform whose packager failed for a missing dependency disappeared from Build with no way back but
 a manual restart nobody asked for.
 
+Build also refused hand-tracking apps on every machine where nobody had run a plugin's preparation script by hand:
+a runtime the package needs (the tracker's model runtime) must exist as a checked generation in the user root, and
+nothing in the panel ever made one, even though every input was on the machine.
+
 ## What Changes
 
 - The development Preparing page shows one short sentence per stage; warnings and details stay in the terminal.
@@ -23,6 +27,11 @@ a manual restart nobody asked for.
 - Installing a plugin's dependencies after the panel loaded it asks for a restart, so its packager loads.
 - The development snapshot mirrors every prepared runtime generation of the regular user root on every launch,
   rebinding only receipt sources, so Run and Build find and verify the same runtimes as a regular launch.
+- Build prepares a runtime the package needs that is missing or outdated, by running the preparation its plugin
+  exports (`delivery-runtime-setup`) in the Build job, then checks the result. Plugins without one stay blocked.
+- The final package check no longer treats build-configuration and output folder names (Release, x64, dist) as
+  author fingerprints, which refused every reviewed supplier library that names its own build folders.
+- Opening a folder or file from the panel no longer waits for the plugin discovery scan that other writes start with.
 
 ## Impact
 
@@ -31,4 +40,6 @@ a manual restart nobody asked for.
 - `packages/control-panel/ui/app.js` and a new Build press browser test.
 - `packages/control-panel/src/plugin-discovery.ts` and a new discovery dependency test.
 - `packages/control-panel/src/dev-workspace.ts`, its test and `docs/development.md`.
+- `packages/control-panel/src/delivery-runtime-setup.ts` (new), `package-staging.ts`, `delivery-prerequisites.ts`,
+  `panel.ts`, a new test and `docs/delivery-prerequisites.md`. The tracker plugin's preparation itself ships in the workspace repository.
 - `control-panel` spec: the development workspace launch and reuse requirements, and new requirements for the fixes.

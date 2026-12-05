@@ -41,3 +41,29 @@ fingerprints and file hashes stay as prepared, so consumers verify the copy exac
 generation fails in both launches alike. The mirror runs at preparation and on every reuse: a generation whose rebound
 receipt differs (or is absent) is copied to a temporary sibling and swapped in; an unchanged one is kept. The regular
 user root is never written.
+
+## Runtime preparation before Build
+
+Prerequisite resolution stays data only. Before staging, the Build job (and source export) lists the selected runtime
+nodes of each delivery owner with the same conditions resolution uses, and checks each generation as resolution would.
+For one that is missing or does not check, it loads the owning plugin's `delivery-runtime-setup` export and calls
+`prepare` with the node, the app's plugin settings, the owner, its source and dependency roots, the user root, core and
+workspace, the job log and its cancel signal. The plugin writes the generation and receipt from files on this machine;
+the panel checks it again and fails the build if it still does not check. One preparation per generation runs at a
+time; a second Build waits for it. A plugin without the export changes nothing: resolution reports it blocked as before.
+The tracker plugin compiles its package-only provider and runs its existing checked preparation, replacing an outdated
+generation only once the new one is in place.
+
+## Generic build folder names in the author backstop
+
+The raw-byte backstop searches staged binaries for each protected root, its last two components and its nearest
+distinctive component. The host output folder ends in `Release` and app output in `dist`, so those single words
+became fingerprints and matched supplier libraries (onnxruntime, cuDNN, OpenCV, librealsense) that name their own build
+folders; their reviewed paths were then refused as protected. Build-configuration and output names join the generic
+list, so the next folder up (for example the hashed host cache or the app's folder) is the distinctive fingerprint.
+Full roots and trailing pairs are unchanged.
+
+## Opening a folder without plugin discovery
+
+Every API write first forces a plugin discovery scan (hashing enabled plugins' sources), about a second here. Opening a
+folder or file in the shell uses no plugin service, so those routes skip it; other writes still scan first.

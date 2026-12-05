@@ -16,6 +16,7 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 3.1 Clamp the progress dialog subtitle to one line, keeping two lines on loading cards and four for Update results.
 - [x] 3.2 Add a stylesheet test for the three clamps.
+- [x] 3.3 Re-audit the packaged prerequisite stylesheet built from the design system (only internal class selectors were added).
 
 ## 4. Build answers the first press
 
@@ -34,3 +35,14 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 6.1 Mirror prepared generations of the regular user root at preparation and on reuse, rebinding only receipt sources and replacing changed generations.
 - [x] 6.2 Add a snapshot test for a delivery runtime, skipped caches, a generation without a receipt, re-preparation and unchanged reuse.
 - [x] 6.3 Describe the mirror in the development guide.
+
+## 7. Build prepares a missing runtime through its plugin
+
+- [x] 7.1 Before staging and source export, prepare each selected runtime generation that is missing or fails its check through the owning plugin's `delivery-runtime-setup` export, then check it again.
+- [x] 7.2 Add tests for preparing once, skipping a prepared or unselected runtime, a plugin without a preparation and a preparation that leaves nothing usable.
+- [x] 7.3 Document the export for plugin authors.
+
+## 8. The package check and folder opening stop refusing and waiting needlessly
+
+- [x] 8.1 Treat build-configuration and output folder names as generic in the author-root backstop, with a test on supplier-style paths.
+- [x] 8.2 Skip the plugin discovery scan for requests that only open a folder or file, with a test that other writes still scan.
