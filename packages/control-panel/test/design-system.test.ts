@@ -40,6 +40,17 @@ test('dropdown lists open inside a fullscreen element that holds their dropdown'
   assert.equal(floatingHost(Object.assign(outside,{ownerDocument:doc})),body);
 });
 
+test('dropdown lists open inside the modal dialog that holds their dropdown, above the dialog',()=>{
+  const body={id:'body'},dialog={id:'dialog'};
+  const doc={body,fullscreenElement:null};
+  const inDialog={ownerDocument:doc,closest:selector=>selector==='dialog:modal'?dialog:null};
+  const onPage={ownerDocument:doc,closest:()=>null};
+  assert.equal(floatingHost(inDialog),dialog);
+  assert.equal(floatingHost(onPage),body);
+  doc.fullscreenElement={contains:()=>true};
+  assert.equal(floatingHost(inDialog),dialog,'a modal dialog shown over a fullscreen element still owns its lists');
+});
+
 test('lifecycle status captions are capitalised and retain initial, stopped and ready distinctions',()=>{
   assert.equal(lifecycleStatusLabel('idle'), 'Ready');
   assert.equal(lifecycleStatusLabel('idle',{startedMs:123}), 'Stopped');
