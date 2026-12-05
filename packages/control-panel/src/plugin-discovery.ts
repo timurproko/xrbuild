@@ -6,6 +6,23 @@ import { pluginPrefsRevision } from './plugin-manager.ts';
 import { metadataText } from './embedded-inputs.ts';
 import { embeddedServiceRuntime } from './service-artifacts.ts';
 
+/**
+ * What a plugin package's direct dependencies resolve to in its own node_modules: missing, or where the installed
+ * entry points (a package manager's link moves when the version changes). An install after the panel loaded the
+ * plugin changes this, so the panel asks for a restart: a module that failed to import, or loaded an older
+ * dependency, stays cached until then.
+ */
+async function installedDependencies(dir: string, pkg: any): Promise<string> {
+  const names = [...new Set([pkg.dependencies, pkg.optionalDependencies, pkg.devDependencies].flatMap(deps => deps && typeof deps === 'object' ? Object.keys(deps) : []))].sort();
+  const state: string[] = [];
+  for (const name of names) {
+    const entry = path.join(dir, 'node_modules', ...name.split('/'));
+    const stat = await fs.lstat(entry).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null; throw error; });
+    state.push(`${name}=${!stat ? 'missing' : stat.isSymbolicLink() ? `link:${await fs.readlink(entry)}` : `${stat.ino}:${stat.mtimeMs}`}`);
+  }
+  return state.join('|');
+}
+
 export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null }
 export async function pluginDiscoverySnapshot(core: string, workspace: string): Promise<DiscoverySnapshot> {
   const catalog = await resolvePluginCatalog(workspace, core, true), hash = createHash('sha256'), code = new Map<string, string>();
@@ -45,7 +62,12 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string): 
           if (stat.nlink !== 1) throw new Error('Plugin discovery source contains a hard link');
           const stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
           if (entry.name === 'package.json') {
-            try { const pkg = JSON.parse(await metadataText(file)); code.set(`${file}\0dependencies`, JSON.stringify([pkg.type, pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.imports, pkg.exports])); } catch { /* Discovery reports malformed declarations. */ }
+            try {
+              const pkg = JSON.parse(await metadataText(file));
+              code.set(`${file}\0dependencies`, JSON.stringify([pkg.type, pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.imports, pkg.exports]));
+              const installed = await installedDependencies(dir, pkg);
+              code.set(`${file}\0installed`, installed); hash.update(`${file}\0installed\0${installed}\0`);
+            } catch { /* Discovery reports malformed declarations. */ }
           } else if (entry.name !== 'xrb-plugin.json') code.set(file, stamp);
           hash.update(`${file}\0${stamp}\0`);
         }
