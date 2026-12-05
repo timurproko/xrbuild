@@ -53,6 +53,46 @@ Three pull requests under this change, each releasable on its own: the preparati
 receipt format (kinds move one at a time, version 1 still read), and the snapshot simplification (rewrites deleted
 once every kind reads version 2). Rollback is reverting the pull request; version 1 receipts remain valid.
 
+## Prerequisites
+
+- Start after #130 (`neutral-runtime-names`) merges: it adds the workspace-package check and install to Rebuild
+  (`workspacePackagesStale`, `rebuildDeps.installWorkspace`), the incompatible-native-build handling in the snapshot
+  and `lockImporters`, all of which become entries or are removed here.
+- `plugin-dependency-preparation` (#132) should merge first; its dependency check becomes the dependency entry.
+- Deliver as three pull requests, one per Implementation outcome, all linked to this change (rename or split the
+  change per pull request if the workflow needs exactly one change per pull request).
+
+## Code map (start here)
+
+Readiness and Rebuild today, in `packages/control-panel/src/panel.ts` (search by name):
+
+- `preparationNeeded(native)`: what `GET host` reports as `componentsNeedRebuild` (services, workspace packages,
+  optionally native).
+- `prepareRebuild(ctx, native, force)`: the per-kind flags (`installPackages`, `prepareServices`, `buildNative`,
+  `servicesPending`) and the restart decision; called from `startJob` for the kinds in `prepares`.
+- `nativeRebuildNeeded()`, `workspacePackagesStale()`, `embeddedServiceReadiness(...)` (`service-artifacts.ts`),
+  `resolvedHostFreshness(...)` (`host-build.ts`): the current checks that become entry `check`s.
+- `rebuildDeps` (`setupServices`, `rebuildNative`, `installWorkspace`): the current prepare steps and the test seam;
+  keep an equivalent seam on the registry so `test/rebuild-components.test.ts` style tests still stub steps.
+- Package job preflights: `packageBuild(...)` calls `prepareDeliveryRuntimes(...)` (`delivery-runtime-setup.ts`).
+
+Receipts that compare absolute paths (the version 1 formats to read and replace):
+
+- Native plugins: `plugin-artifacts.ts` (`nativeArtifacts`, `writeNativeReceipt`, `coreNativeCompatibility`).
+- Host: `host-artifacts.ts`. Services: `service-artifacts.ts`. Embedded working copies: `embedded-project-state.ts`,
+  `cache-maintenance.ts`. Project outputs: `project-build.ts`, `embedded-project-output.ts`.
+- Prepared runtimes: `hand-mesh-runtime.ts` (`meshRuntimeReceipt`, `resolveMeshRuntime`). Run settings scope:
+  `project-run-settings.ts`. Package graph stamp: `packageGraphReady` / `writePackageGraphStamp` in `panel.ts`.
+
+Snapshot rewrites to delete (outcome 3), in `dev-workspace.ts`: `rebaseSavedPaths`, `rebasePackageMetadata`,
+`reboundReceipt` / `mirrorPreparedRuntimes`, and the native receipt rebinding loop in `prepareDevSnapshot`.
+
+Tests to extend: `test/rebuild-components.test.ts`, `test/package-graph.test.ts`, `test/dev-workspace.test.ts`,
+`test/plugin-payload.test.ts`, `test/service-artifacts.test.ts`. Manual check: run the development panel
+(`docs/development.md`) on a fresh snapshot and confirm it reports the same readiness as the source panel.
+
+Name rule: no plugin or vendor name in core code, tests or docs (`docs/confidentiality.md`).
+
 ## Open Questions
 
 - Whether a plugin's declared preparation for a large dependency runs inside Rebuild or as its own install dialog.
