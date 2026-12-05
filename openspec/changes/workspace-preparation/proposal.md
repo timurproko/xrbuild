@@ -13,7 +13,7 @@ checked only when a package resolved, so they failed late. Adding the next kind 
   step. The Rebuild needed notice, Rebuild itself and the checks before Run, browser actions and Build all go through
   this list; none keeps its own flags. Workspace packages, services, native host and plugins, prepared runtimes and
   plugin dependencies become entries; the dependency entry reuses the check and preparation from
-  `plugin-dependency-preparation`, which lands first.
+  `plugin-dependency-preparation`.
 - An action refuses with the reason of the first entry it needs but cannot prepare in its own job, before starting
   that job; the notice names every entry that is not ready.
 
@@ -37,5 +37,5 @@ None.
 - `GET /api/host` additionally reports `rebuildReasons`, the labels of the entries that are not ready.
 - Build refuses while the workspace packages no longer match the lockfile, instead of starting a package job whose
   packager may not load; Rebuild installs them.
-- Builds on `plugin-dependency-preparation` (Build prepares declared plugin dependencies); this change lets Rebuild
-  and the readiness notice use the same step.
+- Builds on `plugin-dependency-preparation` (Build prepares declared plugin dependencies); its step now runs as an
+  entry of the list.

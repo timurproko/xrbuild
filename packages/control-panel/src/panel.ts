@@ -22,6 +22,7 @@ import { metadataText } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
 import { deliveryOwners, packagerHandUse, stagePackagerInputs } from './package-staging.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
+import { checkPluginDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
 import { PreparationList, type PreparationCheck, type PreparationRequest } from './preparations.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
@@ -261,6 +262,8 @@ const handSkippedNotice = (reason: string) => `Hands: ${reason}; running without
 interface DeliveryNeeds { owners: DeliveryOwner[]; use: DeliveryUse }
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const READY: PreparationCheck = { ready: true };
+/** The entries only a resolved package can check: what the package itself needs on this machine. */
+const DELIVERY_PREPARATIONS = ['delivery-runtimes', 'plugin-dependencies'];
 /** The preparation a job of this kind does in its own log before its work; other kinds prepare nothing. */
 function jobPreparation(kind: string): PanelPreparationRequest | null {
   switch (kind) {
@@ -579,7 +582,7 @@ export class Panel {
 
   /**
    * Everything the panel prepares, in order: workspace packages, application components (services), the native host
-   * and selected plugins, then the runtimes a package needs. Rebuild, the Rebuild needed notice and the checks before
+   * and selected plugins, then the runtimes and declared plugin dependencies a package needs. Rebuild, the Rebuild needed notice and the checks before
    * Run, browser actions and Build use only this list. Steps go through `rebuildDeps`, the test seam.
    */
   readonly preparations = new PreparationList<JobContext, DeliveryNeeds>([
@@ -655,6 +658,21 @@ export class Panel {
       },
       preparedBy: request => request.action === 'package',
       prepare: async (request, ctx) => prepareDeliveryRuntimes(request.delivery!.owners, request.delivery!.use, { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal }),
+    },
+    {
+      // A declared dependency a used plugin's payload projects must match its pins. The declaring plugin prepares a
+      // missing one in the Build job; without its preparation the step names the dependency and stops the Build.
+      id: 'plugin-dependencies', label: 'plugin dependencies',
+      check: async request => {
+        if (!request.delivery) return READY;
+        for (const { owner, dependency } of await usedPluginDependencies(request.delivery.owners, request.delivery.use)) {
+          const check = await checkPluginDependency(owner, dependency.id);
+          if (!check.ready) return { ready: false, reason: `${owner.key}: dependency ${dependency.id} is not prepared (${check.reason}).` };
+        }
+        return READY;
+      },
+      preparedBy: request => request.action === 'package',
+      prepare: async (request, ctx) => prepareDeliveryDependencies(request.delivery!.owners, request.delivery!.use, { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal }),
     },
   ]);
 
@@ -1831,7 +1849,7 @@ export class Panel {
         const inputRoot = path.join(this.workspace, 'build', 'source-inputs');
         assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
         const generation = await fs.mkdtemp(path.join(inputRoot, 's-'));
-        if (native) await this.prepareFor(ctx, { action: 'package', delivery: { owners: deliveryOwners(native), use: packagerHandUse(native) } }, ['delivery-runtimes']);
+        if (native) await this.prepareFor(ctx, { action: 'package', delivery: { owners: deliveryOwners(native), use: packagerHandUse(native) } }, DELIVERY_PREPARATIONS);
         const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
@@ -1964,8 +1982,8 @@ export class Panel {
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
         handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: options.log };
-      // A runtime the package needs that was never prepared on this machine is prepared now, by its plugin.
-      if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: { owners: deliveryOwners(options), use: packagerHandUse(options) } }, ['delivery-runtimes']);
+      // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
+      if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: { owners: deliveryOwners(options), use: packagerHandUse(options) } }, DELIVERY_PREPARATIONS);
       const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);

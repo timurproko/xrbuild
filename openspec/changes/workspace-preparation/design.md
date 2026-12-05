@@ -38,8 +38,9 @@ prepared runtimes and plugin dependencies were checked only when a package resol
    runtimes are a Build-only entry because only a resolved package knows which runtimes it needs; a runtime no plugin
    can prepare stays blocked in resolution as before.
 4. **Plugin dependencies as an entry.** The dependency check and preparation from `plugin-dependency-preparation`
-   become one entry, so Rebuild and the readiness notice report and prepare them too, not only Build. Registered
-   once that change is on the default branch.
+   become one entry after prepared runtimes. Like runtimes it is a Build-only entry: only a resolved package knows
+   which dependencies its used payloads project, so Build checks and prepares it in its job; a dependency without a
+   plugin preparation still stops the Build naming the plugin's documented step.
 
 ## Risks / Trade-offs
 
@@ -51,7 +52,7 @@ prepared runtimes and plugin dependencies were checked only when a package resol
 ## Prerequisites
 
 - `neutral-runtime-names` (#130) is merged: its workspace-package check and install became an entry.
-- `plugin-dependency-preparation` (#132) merges first; its dependency check becomes the dependency entry (task 1.2).
+- `plugin-dependency-preparation` (#132) is merged; its dependency check became the dependency entry (task 1.2).
 
 ## Follow-up changes
 
