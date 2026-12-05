@@ -132,6 +132,10 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* A package that was just built slides in at the top of the list; the ones already there just make room. */
 @keyframes package-in { from { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-new { animation: package-in .32s cubic-bezier(.2, .8, .2, 1) both; }
+/* A row's delete icon shows while the row is hovered or holds focus; without hover (touch) it always shows. */
+.package-history .item .package-delete { opacity: 0; transition: opacity .15s; }
+.package-history .item:is(:hover, :focus-within) .package-delete { opacity: 1; }
+@media (hover: none) { .package-history .item .package-delete { opacity: 1; } }
 @keyframes package-out { to { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-out { animation: package-out .32s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }

@@ -124,7 +124,7 @@ Opening a folder or file in the shell from the panel SHALL NOT wait for plugin d
 - **THEN** Opening appears left of the icon at once, and the panel asks the shell to open it without first scanning plugin sources, and the pill appears without a fade-in and stays steady about three seconds, through any redraw, before it fades out
 
 ### Requirement: Package list rows
-Each row of an app's package list SHALL show the package file name and its size on one plain line without repeating the app title, a package that appears after the list was first shown SHALL animate into the list once, and a deleted package SHALL slide out the same way in reverse.
+Each row of an app's package list SHALL show the package file name and its size on one plain line without repeating the app title, a package that appears after the list was first shown SHALL animate into the list once, and a deleted package SHALL slide out the same way in reverse; a row's delete icon SHALL show only while the row is hovered or focused.
 
 #### Scenario: A build finishes
 - **GIVEN** the Build tab lists an earlier package

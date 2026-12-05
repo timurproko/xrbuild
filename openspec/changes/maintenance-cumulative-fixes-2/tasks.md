@@ -53,6 +53,7 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 9.1 Show each package as one plain (not bold) line of file name and size, animate only packages that arrive after the list first showed, resume that animation across redraws, and re-audit the packaged stylesheet.
 - [x] 9.2 Add a browser test for the row text, the arrival animation and a redraw that does not replay it.
 - [x] 9.3 Slide a deleted package out in reverse, kept out of sight until the list drops it, with the browser test extended.
+- [x] 9.4 Show a row's delete icon only while the row is hovered or focused (always without hover), with the browser test extended.
 
 ## 10. Packages carry the app's names, not the tool's
 

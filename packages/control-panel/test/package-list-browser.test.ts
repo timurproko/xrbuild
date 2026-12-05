@@ -56,6 +56,13 @@ test('a package row is one plain line of file and size (no repeated app title), 
       server.panel.hub.send('projects-changed', {});
       await sleep(400);
       assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'a later redraw does not animate it again');
+      // The delete icon shows only on the hovered row.
+      const opacity = (i: number) => evaluate(`getComputedStyle(document.querySelectorAll('#packages .package-delete')[${i}]).opacity`);
+      const row: any = await evaluate(`(() => { const r = document.querySelector('#packages .item').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }); await sleep(250);
+      assert.deepEqual([await opacity(0), await opacity(1)], ['0', '0'], 'no delete icon until a row is hovered');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y }); await sleep(250);
+      assert.deepEqual([await opacity(0), await opacity(1)], ['1', '0'], 'the hovered row shows its delete icon');
       await evaluate(`document.querySelector('#packages .item .package-delete').click()`);
       await until(`document.querySelector('#ask')?.open`, 'deleting asks first');
       await evaluate(`document.querySelector('#ask-ok').click()`);
