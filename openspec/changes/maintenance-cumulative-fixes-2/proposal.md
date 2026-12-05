@@ -35,7 +35,7 @@ nothing in the panel ever made one, even though every input was on the machine.
   and its icon says Opening at once, as the copy icon says Copied.
 - A package row shows its file name and size, without repeating the app title, and a package that was just built
   slides into the list.
-- A Desktop package names its host `host.exe` and its configuration `app.json` instead of the tool's names; the host
+- A Desktop package names its host `app.exe` and its configuration `app.json` instead of the tool's names; the host
   reads `app.json`, falling back to `xrb-app.json` for older packages, and the Station packager writes `app.json` too.
 - A focused text field or an open dropdown keeps one accent ring while hovered, without a second outline.
 

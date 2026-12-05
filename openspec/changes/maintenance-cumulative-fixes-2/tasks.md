@@ -55,7 +55,7 @@ These groups match the draft PR's Implementation outcomes in order.
 
 ## 10. Packages carry the app's names, not the tool's
 
-- [x] 10.1 Name the Desktop package's host host.exe and its configuration app.json, with package.json and README.txt naming host.exe.
+- [x] 10.1 Name the Desktop package's host app.exe and its configuration app.json, with package.json and README.txt naming app.exe.
 - [x] 10.2 Make the host read app.json beside it, falling back to xrb-app.json for older packages, and recognise both in running-host detection.
 - [x] 10.3 Update package tests, fixtures and docs to the new names.
 
