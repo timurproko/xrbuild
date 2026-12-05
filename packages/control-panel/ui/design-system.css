@@ -682,13 +682,14 @@ dialog.xrb-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: 24p
    Parts carry no margins of their own, so no dialog's spacing can drift from the others. */
 dialog.xrb-progress-dialog[open] { display: flex; flex-direction: column; gap: var(--xrb-dialog-gap, 20px); }
 dialog.xrb-progress-dialog > .xrb-stack { gap: var(--xrb-dialog-gap, 20px); }
-/* No dialog ever scrolls sideways: long paths wrap anywhere. The subtitle stays a short summary (two lines at most;
-   the full text is its tooltip and the job log below). */
+/* No dialog ever scrolls sideways: long paths wrap anywhere. A dialog's subtitle stays a one-line summary cut with an
+   ellipsis (the full text is its tooltip and the job log below); a loading card's may take two lines. */
 dialog.xrb-progress-dialog { overflow-x: hidden; }
 dialog.xrb-progress-dialog :is(.xrb-progress-status > div, .xrb-copy-block, .log, .xrb-setup-list) { min-width: 0; }
 .xrb-progress-status p { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+dialog.xrb-progress-dialog .xrb-progress-status p { -webkit-line-clamp: 1; line-clamp: 1; }
 /* Update's result lists one short line per repository plus the next step. */
-.xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
+.xrb-progress-status p[style*="pre-line"], dialog.xrb-progress-dialog .xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
 dialog.xrb-progress-dialog .log { overflow-wrap: anywhere; }
 dialog.xrb-progress-dialog .xrb-dialog-actions { margin-top: 0; }
 dialog.xrb-progress-dialog:focus, dialog.xrb-progress-dialog:focus-visible { outline: none; }

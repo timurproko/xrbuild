@@ -138,3 +138,9 @@ test('a checkbox inside a pill has no outline of its own; only the pill outlines
   assert.match(system,/\.xrb-toggle-pill:hover:not\(:has\(input:disabled\)\) \{ border-color: var\(--field-hover-line\); \}/);
 });
 test('icon buttons spin only when asked to, apart from busy and disabled',()=>{assert.match(system,/\.xrb-icon-button\[data-spin\] svg \{ animation: xrb-spin/);assert.doesNotMatch(system,/\.xrb-icon-button\[aria-busy="true"\] svg/);});
+
+test('a progress dialog keeps its subtitle to one line; loading cards and Update results keep more',()=>{
+  assert.match(system,/dialog\.xrb-progress-dialog \.xrb-progress-status p \{ -webkit-line-clamp: 1; line-clamp: 1; \}/);
+  assert.match(system,/\.xrb-progress-status p \{[^}]*-webkit-line-clamp: 2;/,'a loading card may take two lines');
+  assert.match(system,/dialog\.xrb-progress-dialog \.xrb-progress-status p\[style\*="pre-line"\] \{ -webkit-line-clamp: 4;/,'Update lists one line per repository');
+});
