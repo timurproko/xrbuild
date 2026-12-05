@@ -2476,7 +2476,9 @@ function renderDetail(force = false) {
         ${packageFields}
         ${publication}
         <span class="field-error"></span>
-      </form>${packageHistory}` : '';
+      </form>` : '';
+  // Builds list under the Build button, so a new or deleted build never moves the button.
+  const builds = buildSettings ? packageHistory : '';
   // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
   const lockedByRun = busy && (publishSurface || surface === 'build');
   // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
@@ -2488,7 +2490,7 @@ function renderDetail(force = false) {
   const lock = lockedByRun ? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';
   // Until the rebuild loads publishers and packagers there is nothing to show: one empty state, like Debug's.
   const surfaceBody = lockedByRebuild ? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild.</p>'
-    : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}</fieldset>` : `${settings}${buildSettings}${actionRow}`;
+    : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);

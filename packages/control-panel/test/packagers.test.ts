@@ -220,18 +220,19 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.deepEqual(m.plugins.fake, { code: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'version raised after the package');
 });
 
-test('a version set by hand is built, also below an earlier deleted build, and counting continues from it', async () => {
+test('a version set by hand is built, also below an earlier deleted build, counting continues from it, and other platforms keep theirs', async () => {
   const { repo, panel, projects } = await fixture(true);
   const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');
   // 1.0.5 was built earlier and deleted; the person set the version back to 1.0.0.
-  const identity = { code: 'D1', id: 'D1', version: '1.0.0', lastPackaged: '1.0.5' };
-  const manifest = { ...JSON.parse(await fs.readFile(file, 'utf8')), plugins: { fake: identity } };
+  const identity = { code: 'D1', id: 'D1', version: '1.0.0', lastPackaged: '1.0.5' }, other = { id: 'D1', version: '0.4.0', lastPackaged: '0.3.0' };
+  const manifest = { ...JSON.parse(await fs.readFile(file, 'utf8')), plugins: { fake: identity, other } };
   await fs.writeFile(file, JSON.stringify(manifest)); project.manifest = manifest as any;
   let existing: string[] = [];
   panel.packages.versionsOf = async (id: string) => id === 'D1' ? existing : [];
   const done = await finished(panel, (await panel.packageBuild(project, {})).id);
   assert.equal(done.state, 'done', done.error ?? '');
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).plugins.fake, { code: 'D1', id: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'the next version counts from the one built');
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).plugins.other, other, 'another platform keeps its own version');
   // A package of that exact version still in the list is not overwritten: the next free version is offered.
   existing = ['1.0.1', '1.0.2'];
   await assert.rejects(panel.packageBuild(project, { version: '1.0.1' }), (error: any) => error.status === 409 && error.details?.suggested === '1.0.3' && /already packaged/.test(error.message));

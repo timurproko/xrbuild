@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('a package row is one plain line of file and size (no repeated app title), only a package built later animates in, and a deleted one slides out, also when removed outside the panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('builds list below the Build button; a package row is one plain line of file and size (no repeated app title), only a package built later animates in, and a deleted one slides out, also when removed outside the panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'package-list-browser-'));
@@ -47,9 +47,13 @@ test('a package row is one plain line of file and size (no repeated app title), 
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, !!i.querySelector('.main .detail'), getComputedStyle(i.querySelector('.title')).fontWeight])`),
         [['DemoList-0.1.0.zip · 1.75 GB', false, '400']], 'one plain line holds the file and its size; the app title is not repeated');
       assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'packages already there do not animate');
+      const buildTop = () => evaluate(`document.querySelector('#act-package').getBoundingClientRect().top`);
+      const before = await buildTop();
+      assert.ok(await evaluate(`document.querySelector('#packages').getBoundingClientRect().top > document.querySelector('#act-package').getBoundingClientRect().bottom`), 'the builds list sits below the Build button');
       await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.1.zip', sizeBytes: 1.75e9 }, ...window.__packages]`);
       server.panel.hub.send('projects-changed', {});
       await until(`document.querySelectorAll('#packages .item').length === 2`, 'the new build is listed');
+      assert.equal(await buildTop(), before, 'a new build does not move the Build button');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-new'), getComputedStyle(i).animationName])`),
         [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-in'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'only the new build animates in');
       await sleep(600);

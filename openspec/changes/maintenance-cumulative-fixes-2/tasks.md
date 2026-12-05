@@ -55,6 +55,7 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 9.3 Slide a deleted package out in reverse, kept out of sight until the list drops it, with the browser test extended.
 - [x] 9.4 Show a row's delete icon only while the row is hovered or focused (always without hover), with the browser test extended.
 - [x] 9.5 Watch the builds folder while the panel serves pages so a package removed or added outside the panel updates the list, a row that goes any way sliding out, with a watch test and the browser test extended.
+- [x] 9.6 List the builds under the Build button so a new or deleted build never moves it, with the browser test extended.
 
 ## 10. Packages carry the app's names, not the tool's
 
@@ -68,4 +69,4 @@ These groups match the draft PR's Implementation outcomes in order.
 
 ## 12. A package version set by hand is kept
 
-- [x] 12.1 Refuse only a version that a package still in the list carries, offering the next free version, so a version set by hand is built and the next counts from it, with a panel test.
+- [x] 12.1 Refuse only a version that a package still in the list carries, offering the next free version, so a version set by hand is built and the next counts from it, with a panel test that another platform keeps its own version.

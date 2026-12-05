@@ -124,7 +124,7 @@ Opening a folder or file in the shell from the panel SHALL NOT wait for plugin d
 - **THEN** Opening appears left of the icon at once, and the panel asks the shell to open it without first scanning plugin sources, and the pill appears without a fade-in and stays steady about three seconds, through any redraw, before it fades out
 
 ### Requirement: Package list rows
-Each row of an app's package list SHALL show the package file name and its size on one plain line without repeating the app title, a package that appears after the list was first shown SHALL animate into the list once, and a deleted package SHALL slide out the same way in reverse; a row's delete icon SHALL show only while the row is hovered or focused.
+Each row of an app's package list SHALL show the package file name and its size on one plain line without repeating the app title, a package that appears after the list was first shown SHALL animate into the list once, and a deleted package SHALL slide out the same way in reverse; a row's delete icon SHALL show only while the row is hovered or focused, and the list SHALL sit below the Build button.
 
 #### Scenario: A build finishes
 - **GIVEN** the Build tab lists an earlier package
@@ -160,7 +160,7 @@ Build SHALL package the version the person set, also when it is lower than an ea
 #### Scenario: Building again after deleting a wrong build
 - **GIVEN** 1.0.5 was built and deleted, and the person set the version to 1.0.0
 - **WHEN** they press Build
-- **THEN** 1.0.0 is packaged and the version becomes 1.0.1
+- **THEN** 1.0.0 is packaged and the version becomes 1.0.1, while another platform's version stays as it was
 
 #### Scenario: The version is still in the list
 - **GIVEN** packages 1.0.1 and 1.0.2 are in the list
