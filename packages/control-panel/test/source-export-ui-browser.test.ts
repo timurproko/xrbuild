@@ -86,6 +86,7 @@ test('gear menu preserves JSON, keyboard dismissal and source export progress', 
     await evaluate(`document.querySelector('#export-source').click()`);
     await until(`document.querySelector('#job-progress').open`);
     await until(`document.querySelector('#job-progress-title').textContent === 'Source exported'`);
+    assert.equal(await evaluate(`(() => { const close = document.querySelector('#job-progress-close'); return close.checkVisibility() && close.classList.contains('primary'); })()`), true, 'success ends with a primary Close');
     assert.equal(f.opened.length, 1);
     assert.ok(await evaluate(`document.querySelector('#job-progress-output').textContent.includes('source export:')`));
   });

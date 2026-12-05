@@ -90,3 +90,15 @@ A progress dialog for a rebuild, update, build or prerequisite install SHALL sho
 #### Scenario: Restart needed
 - **WHEN** a finished job needs a restart
 - **THEN** the bottom row shows Restart as its primary action
+
+### Requirement: Build dialogs show progress in their title
+
+While a package build, source export, package setup or rebuild runs, its progress dialog SHALL show the progress its own recent output reports after the title, as the prerequisite installer does: the latest percentage, or the package pipeline stage as a step of four. With no recent report the title SHALL show no progress, and a finished job SHALL show none.
+
+#### Scenario: Package build reaches a pipeline stage
+- **WHEN** a running package build logs its verify stage
+- **THEN** the dialog title reads Building package (3/4)
+
+#### Scenario: Output reports a percentage
+- **WHEN** the latest progress line of a running rebuild ends with (35%)
+- **THEN** the dialog title shows (35%) after Rebuilding

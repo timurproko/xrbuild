@@ -119,6 +119,22 @@ function rebuildStepText(line) {
   return /\s/u.test(text) ? `${text[0].toUpperCase()}${text.slice(1)}…` : `Rebuild ${text}…`;
 }
 
+const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
+/**
+ * Progress a running job reports in its own recent output: the latest "(NN%)" or package pipeline stage, as
+ * {percent} or {at, total} for the dialog title. Null when the recent output reports none.
+ */
+export function jobLineProgress(lines = []) {
+  for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 20; i--, seen++) {
+    const line = String(lines[i]);
+    const percent = /\((\d{1,3})%\)/.exec(line);
+    if (percent) return { percent: Math.min(100, Number(percent[1])) };
+    const stage = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(line);
+    if (stage) return { at: PIPELINE_STAGES.indexOf(stage[1]) + 1, total: PIPELINE_STAGES.length };
+  }
+  return null;
+}
+
 export function rebuildPresentation(job, error = '') {
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
     state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind) ? 'Run cancelled' : 'Rebuild cancelled',
@@ -150,6 +166,7 @@ export function rebuildPresentation(job, error = '') {
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
     output: job?.lines?.length ? job.lines.join('\n')
       : error ? error : 'Waiting for build output…',
+    progress: running ? jobLineProgress(job?.lines) : null,
     running,
     succeeded: !running && !failed && !restart && !panelRestart,
   };

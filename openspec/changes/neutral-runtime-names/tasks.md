@@ -46,3 +46,4 @@
 ## 10. Close after success
 
 - [x] 10.1 Show a primary Close as the one action when a rebuild, build or prerequisite install succeeds, re-pin the reviewed setup view, with browser tests.
+- [x] 10.2 Show progress from a running job's output after the title of the package build and rebuild dialogs, and Close after a successful package build, with tests.

@@ -13,11 +13,11 @@ import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
-import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace} from './rebuild-dialog.js';
+import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
-import {enhanceHelpText,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
+import {enhanceHelpText,setProgressTitle,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
@@ -4291,10 +4291,11 @@ function renderProgressDialog() {
   const setup = progressKind === 'setup';
   const source = progressKind === 'source';
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
-  $('#job-progress-title').textContent = running
+  // A running job's progress, from its own output, follows the title as in every progress dialog.
+  setProgressTitle($('#job-progress-title'), running
     ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
-      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built');
+      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines) : null);
   $('#job-progress-message').textContent = progressError || (running
     ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : 'Preparing the package…')
     : job?.state === 'failed' ? job.error || 'See job output below.'
@@ -4311,8 +4312,10 @@ function renderProgressDialog() {
   // Cancel is there from the first frame (disabled until the job exists and can be cancelled), so nothing jumps.
   cancel.hidden = !running;
   // While the job runs the bottom offers only Cancel (stop it); the corner X hides the dialog and the job keeps running.
-  // The corner X closes the dialog in every state; the bottom row keeps only actions (Cancel, Retry, Restart).
-  $('#job-progress-close').hidden = true;
+  // The corner X closes the dialog in every state. A successful job also ends with one primary Close; a failure keeps
+  // Retry or Restart instead.
+  $('#job-progress-close').hidden = running || failed || !$('#job-progress-restart').hidden;
+  $('#job-progress-close').classList.add('primary');
   cancel.disabled = !job?.cancellable || !!job?.cancelling;
   if (job?.cancelBlocked) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
   $('#job-progress-actions').classList.toggle('is-building', running && !setup);

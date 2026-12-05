@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
-import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation,restartsOnClose,rebuildRestartsAfter} from '../ui/rebuild-dialog.js';
+import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter} from '../ui/rebuild-dialog.js';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
   assert.deepEqual(rebuildPresentation(null),{
-    state:'running',title:'Rebuilding',message:'Build app-host…',output:'Waiting for build output…',running:true,succeeded:false,
+    state:'running',title:'Rebuilding',message:'Build app-host…',output:'Waiting for build output…',progress:null,running:true,succeeded:false,
   });
   const lines=Array.from({length:25},(_,index)=>index===22?'plugin stereo-panel':`line ${index}`);
   const running=rebuildPresentation({id:4,state:'running',lines});
@@ -86,7 +86,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
-  assert.match(app,/import \{rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace\} from '\.\/rebuild-dialog\.js'/);
+  assert.match(app,/import \{rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress\} from '\.\/rebuild-dialog\.js'/);
   assert.match(component,/data-xrb-rebuild-retry hidden>Retry/);
   assert.match(component,/data-xrb-rebuild-restart hidden>Restart/);
   assert.doesNotMatch(component,/The job could not start\./);
@@ -136,4 +136,15 @@ test('progress shows after a dialog title in brackets, never in its description'
   assert.equal(progressLabel(null), '');
   const done = rebuildPresentation({ id: 8, kind: 'update', state: 'done', lines: ['step check'], result: { summary: 'Updated' } });
   assert.equal(done.progress, null);
+});
+
+test('running job progress comes from its recent output: a percentage or the package pipeline stage',()=>{
+  assert.equal(jobLineProgress([]),null);
+  assert.equal(jobLineProgress(['compiling','linking']),null);
+  assert.deepEqual(jobLineProgress(['download: 2 MB of 4 MB (50%)','unpacking']),{percent:50});
+  assert.deepEqual(jobLineProgress(['packages: 1 of 3 (33%)','pipeline: verify']),{at:3,total:4},'the latest report wins');
+  assert.deepEqual(jobLineProgress(['pipeline: target station']),{at:4,total:4});
+  assert.equal(jobLineProgress(['(40%)',...Array.from({length:20},(_,i)=>`line ${i}`)]),null,'an old report does not stay in the title');
+  assert.deepEqual(rebuildPresentation({kind:'host-rebuild',state:'running',lines:['fetch (25%)']}).progress,{percent:25});
+  assert.equal(rebuildPresentation({kind:'host-rebuild',state:'done',lines:['fetch (25%)']}).progress,null);
 });
