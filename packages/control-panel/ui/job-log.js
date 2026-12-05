@@ -14,18 +14,21 @@ export function followLog(pre) {
   jump.setAttribute('aria-label', 'Jump to the latest output'); jump.dataset.tooltip = 'Latest output';
   jump.innerHTML = iconSvg('arrow-down');
   host.append(jump);
+  // Whether the log follows its output is remembered, not measured: a log in a closed card or a hidden console has no
+  // height, and it must still open at its latest line. Only the person scrolling up stops following.
+  let following = true;
+  const shown = () => pre.clientHeight > 0;
   const atEnd = () => pre.scrollHeight - pre.clientHeight - pre.scrollTop <= 8;
-  const sync = () => { jump.hidden = pre.hidden || atEnd(); };
-  const toEnd = () => { pre.scrollTop = pre.scrollHeight; sync(); };
-  pre.addEventListener('scroll', sync, { passive: true });
+  const sync = () => { jump.hidden = pre.hidden || !shown() || following; };
+  const follow = () => { if (following && shown()) pre.scrollTop = pre.scrollHeight; sync(); };
+  const toEnd = () => { following = true; follow(); };
+  pre.addEventListener('scroll', () => { if (shown()) following = atEnd(); sync(); }, { passive: true });
+  // Opening the card, the console or the dialog gives the log its height: it shows the latest output then.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(follow).observe(pre);
   jump.addEventListener('click', () => { toEnd(); pre.focus?.({ preventScroll: true }); });
   const show = (text) => {
-    if (pre.textContent !== text) {
-      const following = atEnd();
-      pre.textContent = text;
-      if (following) pre.scrollTop = pre.scrollHeight;
-    }
-    sync();
+    if (pre.textContent !== text) pre.textContent = text;
+    follow();
   };
   return (pre.xrbFollowLog = { show, toEnd, sync });
 }

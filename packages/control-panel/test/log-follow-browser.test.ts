@@ -47,3 +47,34 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
     });
   } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });
+
+test('a job log filled while its card or the console is closed opens at its latest output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  const root = path.resolve(import.meta.dirname, '../../..'), parent = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
+  await fs.mkdir(parent, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(parent, 'log-open-')), port = await freePort();
+  const panel = createServer({ repo: root, workspace, port, developerMode: true });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(panel.url, `!!document.querySelector('#jobs')`);
+      // A Jobs card in a hidden console: its log has no height while the job's output arrives, the first time included.
+      await evaluate(`(async () => {
+        const { followLog } = await import('/job-log.js');
+        const console = document.createElement('section');
+        console.id = 'hidden-console'; console.hidden = true;
+        console.innerHTML = '<details id="closed-job" open><summary>output</summary><div class="xrb-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';
+        document.body.append(console);
+        window.closedLog = followLog(console.querySelector('pre'));
+        closedLog.toEnd();
+        closedLog.show(Array.from({ length: 200 }, (_, i) => 'zip entry ' + i).join('\\n'));
+        closedLog.show(Array.from({ length: 220 }, (_, i) => 'zip entry ' + i).join('\\n'));
+      })()`);
+      await sleep(100);
+      await evaluate(`document.querySelector('#hidden-console').hidden = false`); await sleep(200);
+      const v: any = await evaluate(`(() => { const p = document.querySelector('#closed-job pre'), j = p.parentElement.querySelector('.xrb-log-jump'); return { atEnd: p.scrollTop > 0 && p.scrollHeight - p.clientHeight - p.scrollTop <= 8, jump: !j.hidden }; })()`);
+      assert.equal(v.atEnd, true, 'opening the console shows the latest output');
+      assert.equal(v.jump, false, 'with no arrow, since it follows');
+    });
+  } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});

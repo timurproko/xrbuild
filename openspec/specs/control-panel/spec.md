@@ -1583,3 +1583,8 @@ A job log in a progress dialog or the console SHALL show every line it holds, fo
 - **GIVEN** a build is writing its log
 - **WHEN** the person scrolls the log up
 - **THEN** it stays where they scrolled while lines arrive, an arrow shows at its bottom, and pressing it jumps to the latest line and following resumes
+
+#### Scenario: Opening a running job
+- **GIVEN** a build wrote its log while the console was closed
+- **WHEN** the person opens Jobs
+- **THEN** the job's log shows its latest output, without an arrow, and keeps following new lines
