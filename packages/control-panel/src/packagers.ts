@@ -24,6 +24,8 @@ export interface IdentityField {
   hidden?: boolean;
   /** Optional title-to-ID rule supplied by the packager, not the panel. */
   deriveStyle?: 'filename' | 'package';
+  /** Derive the ID from the package title at every build instead of keeping an ID saved earlier. */
+  followsTitle?: boolean;
   prefix?: string;
   hint?: string;
 }

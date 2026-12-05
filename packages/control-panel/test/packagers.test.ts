@@ -220,6 +220,20 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.deepEqual(m.plugins.fake, { code: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'version raised after the package');
 });
 
+test('an ID that follows the title is derived from the package title at every build, not kept from an earlier one', async () => {
+  const { repo, panel, projects } = await fixture(true);
+  const built: Array<Record<string, string>> = [];
+  const fake = panel.packagers.found.find((f) => f.packager.name === 'fake')!, original = fake.packager.build;
+  fake.packager = { ...fake.packager, identityFields: [{ key: 'id', label: 'ID', kind: 'text', required: true, hidden: true, deriveStyle: 'filename', followsTitle: true }, { key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
+    validate: () => [], build: async (o: any) => { built.push({ ...o.identity }); return original(o); } };
+  const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');
+  const manifest = { ...JSON.parse(await fs.readFile(file, 'utf8')), plugins: { fake: { id: 'Demo', title: 'Demo Tour', version: '1.0.0', lastPackaged: '0.9.0' } } };
+  await fs.writeFile(file, JSON.stringify(manifest)); project.manifest = manifest as any;
+  const done = await finished(panel, (await panel.packageBuild(project, {})).id);
+  assert.equal(done.state, 'done', done.error ?? '');
+  assert.equal(built[0]?.id, 'Demo Tour', 'the saved ID gives way to the package title');
+});
+
 test('a version set by hand is built, also below an earlier deleted build, counting continues from it, and other platforms keep theirs', async () => {
   const { repo, panel, projects } = await fixture(true);
   const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');

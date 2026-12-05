@@ -158,7 +158,7 @@ function packageIdentityOf(m: Manifest, platform: string, fields: readonly Ident
   if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
   if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = version ?? '0.1.0';
   const idField = fields.find((field) => field.key === 'id' && field.deriveStyle);
-  if (idField && !identity.id) {
+  if (idField && (!identity.id || idField.followsTitle)) {
     const title = identity.title ?? m.name;
     if (idField.deriveStyle === 'filename') identity.id = `${idField.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
     else {
