@@ -9,7 +9,7 @@ import { digest, plainPath } from './package-content.ts';
 // Audited core bytes, not a plugin declaration or path-prefix waiver. Marker occurrences are internal selectors/classes/events only.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['78a6c538aa751a46941e05318b367e4f0755208ef2d384862cc21443a2ae83ae', 59, 'c6aefc152810c895096d6dc9cdb44c00eed0588541713f7c77dd6082a7498b18'],
-  'design-system.css': ['4bb5864858718622bb0d60a904c2906490cf3036ee18ff6ce7aac656f006f397', 910, 'c7892084f31179dc5720a4cbd139f94b9623cab9ce9f1af404f176003f76c186'],
+  'design-system.css': ['73cb3a5f558ee9252aae4dc0e7906cd7bb9fd9e9dc9c137d6b3fdcf35cce4c5b', 911, '8a728da5f06f2c10cc641d90dda2b8feec3c6deaf9bf7d33fa9eb0f4af64a611'],
   'style.css': ['a2a3b7c86e5c1576b300b1d99cf47f3cb84654d64292ad21507823b35ecca377', 43, 'b8001a9470f20b47537a7bc43578190bf39aab0fdcd83653b6bdb47d3258ef08'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

@@ -205,10 +205,15 @@ While Publish and Build are locked until a rebuild, the status bar SHALL show Re
 - **THEN** the rebuild finishes and the panel shows Restarting and restarts by itself, without a Restart needed failure
 
 ### Requirement: The chosen platform answers hover
-The chosen platform segment SHALL answer hover with the same lighter fill as the selected app in the list, keeping its accent edge.
+The chosen platform segment and a checked toggle pill such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
 
 #### Scenario: Hovering the chosen platform
 - **GIVEN** Desktop is the chosen platform
+- **WHEN** the pointer moves over it
+- **THEN** it takes the selected app's hover fill
+
+#### Scenario: Hovering a checked toggle pill
+- **GIVEN** Embedded is checked
 - **WHEN** the pointer moves over it
 - **THEN** it takes the selected app's hover fill
 

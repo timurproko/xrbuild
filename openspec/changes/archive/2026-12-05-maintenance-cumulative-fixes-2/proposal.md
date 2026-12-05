@@ -46,7 +46,7 @@ nothing in the panel ever made one, even though every input was on the machine.
   version is saved for its platform, so a redraw never puts the stored one back.
 - While Publish and Build are locked until a rebuild, the status bar shows Rebuild, so closing the toast keeps it at hand;
   when plugin code changed, Rebuild finishes and restarts the panel by itself instead of failing with Restart needed.
-- The chosen platform segment answers hover with the selected app's hover fill.
+- The chosen platform segment and a checked toggle pill such as Embedded answer hover with the selected app's hover fill.
 - The Build Embed toggle reads Embedded.
 - Job logs show every line, follow only at their end, and offer an arrow back to the latest output when scrolled up.
 

@@ -59,6 +59,11 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       const selectedHover = await fill(project);
       await hover(chosen); await sleep(200);
       assert.equal(await fill(chosen), selectedHover, 'it takes the hover fill of the selected app');
+      // A checked toggle pill (Embedded) takes the same hover fill.
+      const embedded = '#detail label:has(> #act-embed:checked)';
+      await until(`!!document.querySelector(${JSON.stringify(embedded)})`, 'Embedded is shown checked');
+      await hover(embedded); await sleep(200);
+      assert.equal(await fill(embedded), selectedHover, 'a hovered checked Embedded takes the hover fill of the selected app');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });
