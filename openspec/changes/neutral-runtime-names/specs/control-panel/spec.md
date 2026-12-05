@@ -15,3 +15,39 @@ While the explicit development command prepares its snapshot, the panel address 
 #### Scenario: Preparation fails
 - **WHEN** preparation stops with an error while the page is open
 - **THEN** the page shows Preparation failed and one line with that error and the advice to fix it and run the command again, in place of the progress, and stops waiting
+
+### Requirement: Isolated development workspace launch
+
+An explicit development command SHALL run this core with an independent copy of workspace plugins, settings, built native assets, prepared runtime generations of the regular user root and projects, stored outside any Git checkout by default. It SHALL preserve source files, Git state and existing panels, refuse Update in snapshot mode, and keep development settings and generated state local without automatic write-back.
+
+#### Scenario: Existing workspace with installed integrations
+- **WHEN** an isolated development panel is launched using an existing workspace
+- **THEN** copied plugin/project entries and compatible installed assets are discoverable, and settings writes affect only the snapshot
+
+#### Scenario: Prepared runtimes match a regular launch
+- **WHEN** the regular user root holds prepared runtime generations, such as a hand-processing runtime or a tracker payload
+- **THEN** the snapshot holds the same generations with only their receipt source bound to the copied plugin, and Run and Build verify them as a regular launch does, failing alike for a stale one
+
+#### Scenario: Unsafe destination or links
+- **WHEN** the destination overlaps its source or preparation encounters outside/cyclic filesystem links
+- **THEN** preparation refuses without changing the source or replacing an existing snapshot
+
+#### Scenario: Another panel is running
+- **WHEN** the selected port is occupied
+- **THEN** the development command refuses without stopping, switching or opening that panel
+
+#### Scenario: Update requested
+- **WHEN** Update is requested from a snapshot panel
+- **THEN** it refuses before fetching, pulling or rebuilding either repository and directs the developer to explicit snapshot refresh
+
+#### Scenario: Default snapshot location
+- **WHEN** the development command runs without a snapshot location
+- **THEN** it uses one snapshot per checkout under the user's home, outside Git, so plugins that refuse runtimes inside a repository run normally
+
+#### Scenario: Snapshot inside a checkout
+- **WHEN** an explicit snapshot location lies inside a Git checkout
+- **THEN** the command still runs and warns that such plugins will not run there, naming the default location
+
+#### Scenario: Native build the core cannot use
+- **WHEN** a workspace plugin's native build was made by a core with another plugin SDK, or is failed or incomplete
+- **THEN** preparation finishes with a warning naming the plugin, and the snapshot holds that plugin without its binaries so it is built in the panel, leaving the source unchanged

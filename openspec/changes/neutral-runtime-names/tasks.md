@@ -29,3 +29,7 @@
 ## 6. Preparing page wording
 
 - [x] 6.1 Title the development Preparing page Preparing your workspace, show one line with the file count or step, and show a failure as the title plus one line with the reason and what to do.
+
+## 7. Snapshot preparation after an SDK change
+
+- [x] 7.1 Prepare a development snapshot when a workspace plugin's native build is from another SDK, failed or incomplete: warn, leave its binaries out so it is built in the panel, with a test.
