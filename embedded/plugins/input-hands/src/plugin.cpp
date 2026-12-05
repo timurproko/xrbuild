@@ -96,7 +96,7 @@ void XRB_CALL destroy(void* self) { delete static_cast<Input*>(self); }
 const XrbInputApi kApi{sizeof(XrbInputApi), lastError, start, stop, destroy};
 }
 
-extern "C" XRB_EXPORT int32_t XRB_CALL xrb_plugin_query(XrbPluginInfo* info) {
+extern "C" XRB_EXPORT int32_t XRB_CALL app_plugin_query(XrbPluginInfo* info) {
   if (!info || info->size < offsetof(XrbPluginInfo, name)) return 1;
   XrbPluginInfo value{};
   value.size = info->size;
@@ -110,7 +110,7 @@ extern "C" XRB_EXPORT int32_t XRB_CALL xrb_plugin_query(XrbPluginInfo* info) {
   return 0;
 }
 
-extern "C" XRB_EXPORT void* XRB_CALL xrb_input_create(const XrbHost* host, const char* config, const XrbInputApi** api) {
+extern "C" XRB_EXPORT void* XRB_CALL app_input_create(const XrbHost* host, const char* config, const XrbInputApi** api) {
   if (!api) return nullptr;
   *api = nullptr;
   if (!host || host->size < offsetof(XrbHost, publish_image) || !host->now_ms || !host->publish_hands || !host->set_input_status) return nullptr;

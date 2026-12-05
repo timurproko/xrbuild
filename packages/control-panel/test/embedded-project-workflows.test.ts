@@ -381,7 +381,7 @@ test('project operation admission does not canonicalize a just-released lock lea
 test('a running project is not refreshed under it and follows once it is idle', async t => {
   const f = await fixture(t);
   await f.write(path.join(f.source, 'xrb-project.json'), { name: 'Native sample', kind: 'app', entry: 'dist' });
-  await f.write(path.join(f.core, 'native/host/build/Release/xrb-host.exe'), 'synthetic host; launch is intercepted');
+  await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'synthetic host; launch is intercepted');
   const runner = f.server.panel.runner;
   runner.start = async request => {
     Object.defineProperty(runner, 'busy', { configurable: true, value: true });
@@ -486,7 +486,7 @@ test('refresh refuses interrupted or foreign generation markers and changed isol
 test('icon jobs and independent copies consume newly installed source rather than old working files', async t => {
   const f = await fixture(t);
   await prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled());
-  await f.write(path.join(f.core, 'native/host/build/Release/xrb-host.exe'), 'synthetic host; rendering is intercepted');
+  await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'synthetic host; rendering is intercepted');
   await f.write(path.join(f.source, 'dist/index.html'), '<html><head></head><body>current icon input</body></html>');
   let rendered = false;
   const start = f.server.panel.jobs.start.bind(f.server.panel.jobs);
@@ -585,7 +585,7 @@ test('embedded publication and web packaging refresh installed sources and use n
 test('native runs use immutable effective output and retain their project operation lease until idle', async t => {
   const f = await fixture(t);
   await f.write(path.join(f.source, 'xrb-project.json'), { name: 'Native sample', kind: 'app', entry: 'dist', host: { args: ['--fixture-option=on'] } });
-  await f.write(path.join(f.core, 'native/host/build/Release/xrb-host.exe'), 'synthetic host; launch is intercepted');
+  await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'synthetic host; launch is intercepted');
   const before = (await buildInventory(f.core)).fingerprint;
   let launched: any;
   const runner = f.server.panel.runner;

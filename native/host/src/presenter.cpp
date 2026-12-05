@@ -118,7 +118,7 @@ void Presenter::createWindow(const RECT& rect, bool fullscreen, const wchar_t* t
   WNDCLASSW wc{};
   wc.lpfnWndProc = wndProc;
   wc.hInstance = GetModuleHandleW(nullptr);
-  wc.lpszClassName = L"XRBuildHost";
+  wc.lpszClassName = L"XRHostWindow";
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   RegisterClassW(&wc);
   int w = rect.right - rect.left, h = rect.bottom - rect.top;

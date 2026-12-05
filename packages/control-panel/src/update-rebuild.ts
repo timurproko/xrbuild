@@ -28,7 +28,7 @@ export async function rebuildForUpdate(core: string, workspace: string, ctx: Job
   ctx.line(`Native rebuild: ${pluginsOnly ? 'plugins only (host current)' : 'host and plugins'}; CMake configure/build Release, desktop-validated tools.`);
   const after = await rebuildHost(core, workspace, ctx, { pluginsOnly, cmake: tools.cmake, generator: tools.generator, pluginOrigin });
   if (!after.exists || after.outdated) throw new Error(after.hostProblem ?? 'Native output remains missing or outdated');
-  return [...(pluginsOnly ? [] : ['xrb-host']), ...rebuiltPluginNames(after.plugins)];
+  return [...(pluginsOnly ? [] : ['app-host']), ...rebuiltPluginNames(after.plugins)];
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

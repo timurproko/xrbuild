@@ -24,7 +24,7 @@ async function fixture(t: TestContext) {
   const checked = () => resolveMeshRuntime(owner, { verify: true, userRoot: path.join(root, 'user') });
   const read = async (value: any = payload, proof?: object) => readPluginPayload(runtime, value, context, runtime, { verifiedRuntime: proof ?? (await checked()).verification });
   const selection = { input: 'simulated', display: 'desktop', platform: '' };
-  await write('app/index.html', '<html>CPU runtime</html>'); await write('host/xrb-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
+  await write('app/index.html', '<html>CPU runtime</html>'); await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
   const options = { mesh: { catalog: { selected: [{ key: owner.owner, ...context, meta: { handMesh: declaration } }] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.owner, id: declaration.id }, settings: {} } },
     app: path.join(root, 'app'), runtimeDir: path.join(root, 'host'), plugins: [], selection, handPolicy: 'native' as const, config: { ...selection, plugins: {} }, projectName: 'CPU', identity: {}, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
   return { root, runtime, sourceRoot, context, write, receipt, checked, read, payload, options };

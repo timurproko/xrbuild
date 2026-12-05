@@ -22,7 +22,7 @@ No post-build byte replacement or author-built-binary exception is allowed.
 
 ## Cache migration
 
-Managed rebuilds use receipt version 2 with `portablePolicy: 1` and a fresh `b-p1` compiler
+Managed rebuilds use receipt version 2 with `portablePolicy: 2` and a fresh `b-p2` compiler
 tree. The earlier `b` folder and immutable runtime generations are retained, not repaired or
 silently removed. A complete legacy receipt, missing/older policy, changed source, changed native
 dependency pins or changed shared CMake policy requires **Rebuild** before reuse. Confirmation of

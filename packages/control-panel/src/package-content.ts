@@ -13,7 +13,7 @@ import { PANEL_DIR } from './env.ts';
 import { machineLocalValue, permitsTargetMachinePath } from './target-machine-paths.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
-const HOST_FILES = new Set(['xrb-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
+const HOST_FILES = new Set(['app-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
 const BAD_SEGMENT = /^(?:\..*|node_modules|src|source|sources|third_party|recordings|logs|coverage|testpages|test-plugins|tests?|builds?|config|credentials?|secrets?|private|id_rsa|id_ed25519)$/i;
 const BAD_FILE = /(?:\.(?:pem|key|pfx|p12|jks|keystore|pdb|lib|exp|map|log|ts|tsx|cpp|c|h|hpp|ps1|bat|cmd)$|(?:^|[-_.])(?:secret|credentials?|password|signing)(?:[-_.]|$)|^(?:app\.json|package(?:-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|xrb-(?:project|plugins|panel|app)\.json|run\.json|(?:vite|webpack|rollup|tsconfig|jsconfig)[.-].*|build\.(?:js|mjs|cjs))$)/i;
 const APP_EXTENSIONS = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.wasm', '.bin', '.dat', '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg', '.ico', '.mp3', '.mp4', '.ogg', '.wav', '.webm', '.glb', '.gltf', '.ktx', '.ktx2', '.basis', '.hdr', '.exr', '.woff', '.woff2', '.ttf', '.otf', '.txt', '.xml', '.webmanifest', '.pdf', '.usdz']);
@@ -92,7 +92,7 @@ export async function hostContent(root: string): Promise<ContentPlan> {
       files.push(...notices);
     }
   }
-  if (!files.includes('xrb-host.exe')) throw new Error('the host runtime has no xrb-host.exe');
+  if (!files.includes('app-host.exe')) throw new Error('the host runtime has no app-host.exe');
   return plan(root, files);
 }
 export interface PluginPayloadContext { sourceRoot: string; dependencyRoot: string }

@@ -17,7 +17,7 @@ export async function prerequisitePackageFixture(t: TestContext) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const write = async (name: string, value: any) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); return file; };
   await write('app/index.html', '<!doctype html><title>Surface</title>Surface');
-  await write('host/xrb-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
+  await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
   await write('layer/xrb-mesh-payload.json', { version: 2, notices: ['LICENSE.txt'], files: [{ from: 'runtime', include: ['engine/tool.exe', 'LICENSE.txt'], redistributable: true }] });
   await write('user/plugins/surface/g1/engine/tool.exe', 'NEUTRAL ENGINE AND CONVERTER');
   await write('user/plugins/surface/g1/LICENSE.txt', 'Component notices');

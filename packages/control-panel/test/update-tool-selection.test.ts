@@ -68,17 +68,17 @@ test('Update host and plugin builds reuse the checked bundled CMake despite comp
       await fs.mkdir(build, { recursive: true }); await fs.writeFile(path.join(build, 'CMakeCache.txt'), `CMAKE_HOME_DIRECTORY:INTERNAL=${args[1]}\n`);
     } else if (args[0] === '--build') {
       const output = outputs.get(args[1]!)!; await fs.mkdir(output, { recursive: true });
-      await fs.writeFile(path.join(output, output.endsWith('Release') ? 'xrb-host.exe' : 'xrb_fixture.dll'), 'synthetic binary');
+      await fs.writeFile(path.join(output, output.endsWith('Release') ? 'app-host.exe' : 'xrb_fixture.dll'), 'synthetic binary');
     }
   } };
-  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx), ['xrb-host', 'fixture']);
+  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx), ['app-host', 'fixture']);
   assert.ok(calls.some(call => call.args.includes(path.join(core, 'native/host'))));
   assert.ok(calls.some(call => call.args.includes(path.join(workspace, 'plugins/fixture'))));
   assert.equal(await updatedOutputsReady(core, `${workspace}/.`, 'all'), true, 'canonical aliases select the same verified outputs');
   const workspaceB = path.join(root, 'user-b'); await fs.mkdir(workspaceB);
   assert.equal(await updatedOutputsReady(core, workspaceB, 'core'), false, 'A cannot prove B has a host');
   calls.length = 0;
-  assert.deepEqual(await rebuildForUpdate(core, workspaceB, ctx, 'workspace'), ['xrb-host'], 'even a scoped retry repairs a missing host');
+  assert.deepEqual(await rebuildForUpdate(core, workspaceB, ctx, 'workspace'), ['app-host'], 'even a scoped retry repairs a missing host');
   assert.ok(calls.some(call => call.args.includes(path.join(core, 'native/host'))));
   assert.equal(await updatedOutputsReady(core, workspaceB, 'core'), true);
   await fs.unlink((await resolvedHostFreshness(core, workspaceB, true)).exe);

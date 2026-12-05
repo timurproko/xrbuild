@@ -20,7 +20,7 @@ async function fixture(t: TestContext) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const write = async (file: string, value: any) => { const target = path.join(root, file); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' ? value : JSON.stringify(value)); return target; };
   await write('app/index.html', '<html>Hand app</html>');
-  await write('host/xrb-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'CONTAINMENT');
+  await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'CONTAINMENT');
   const sourceRoot = path.join(root, 'layer'), runtime = path.join(root, 'user/plugins/surface/g1');
   await write('layer/xrb-mesh-payload.json', { version: 2, notices: ['LICENSE.txt'], files: [{ from: 'runtime', include: ['worker.exe', 'models/*.bin', 'LICENSE.txt'], redistributable: true }] });
   await write('user/plugins/surface/g1/LICENSE.txt', 'TERMS'); await write('user/plugins/surface/g1/worker.exe', 'WORKER'); await write('user/plugins/surface/g1/models/weights.bin', 'WEIGHTS');

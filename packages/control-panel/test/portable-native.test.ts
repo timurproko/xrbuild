@@ -84,11 +84,11 @@ test('real built host and supervisor pass the unchanged delivery gate; all nativ
         tail = Buffer.from(bytes.subarray(-16384));
       }
     } finally { await handle.close(); }
-    if (/^(xrb-host|mesh-supervisor)\.exe$/.test(file.relative)) assert.equal(result.author, false, `${file.relative}: absolute native path`);
+    if (/^(app-host|mesh-supervisor)\.exe$/.test(file.relative)) assert.equal(result.author, false, `${file.relative}: absolute native path`);
     t.diagnostic(`${file.relative}: ${file.hash}`);
   }
   // The host's pre-existing branding exception is not a path exception.
-  await fs.appendFile(path.join(staged, 'xrb-host.exe'), '\0C:\\Users\\fixture-author\\checkout\\source.cpp\0');
-  declared['runtime/xrb-host.exe'] = await digest(path.join(staged, 'xrb-host.exe'));
-  await assert.rejects(verifyDelivery(root, declared), /xrb-host.exe: absolute author path/);
+  await fs.appendFile(path.join(staged, 'app-host.exe'), '\0C:\\Users\\fixture-author\\checkout\\source.cpp\0');
+  declared['runtime/app-host.exe'] = await digest(path.join(staged, 'app-host.exe'));
+  await assert.rejects(verifyDelivery(root, declared), /app-host.exe: absolute author path/);
 });

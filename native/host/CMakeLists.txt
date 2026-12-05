@@ -49,26 +49,26 @@ set(HOST_SOURCES
   src/host_config.cpp
   src/hand_recording.cpp
 )
-add_executable(xrb-host ${HOST_SOURCES} src/host.manifest src/app.rc)
-SET_EXECUTABLE_TARGET_PROPERTIES(xrb-host)
-target_compile_features(xrb-host PRIVATE cxx_std_20)
-target_compile_definitions(xrb-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
+add_executable(app-host ${HOST_SOURCES} src/host.manifest src/app.rc)
+SET_EXECUTABLE_TARGET_PROPERTIES(app-host)
+target_compile_features(app-host PRIVATE cxx_std_20)
+target_compile_definitions(app-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00
   JSON_DIAGNOSTICS=1)  # own nlohmann namespace: see src/json_util.h
-target_include_directories(xrb-host PRIVATE src "${XRB_PLUGIN_SDK}/include" "${THIRD_PARTY}/nlohmann")
-add_dependencies(xrb-host libcef_dll_wrapper)
-target_link_libraries(xrb-host PRIVATE
+target_include_directories(app-host PRIVATE src "${XRB_PLUGIN_SDK}/include" "${THIRD_PARTY}/nlohmann")
+add_dependencies(app-host libcef_dll_wrapper)
+target_link_libraries(app-host PRIVATE
   libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS}
   d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh userenv comdlg32)
-add_dependencies(xrb-host xrb-acquisition xrb-provider-session xrb-provider-supervisor xrb-mesh-supervisor mesh-supervisor)
+add_dependencies(app-host xrb-acquisition xrb-provider-session xrb-provider-supervisor xrb-mesh-supervisor mesh-supervisor)
 # GUI subsystem (entry still main()): a console exe opens a terminal window for itself and for
 # every CEF sub-process (same exe) when a station agent starts it. Logs go to the log file.
-set_target_properties(xrb-host PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
+set_target_properties(app-host PROPERTIES LINK_FLAGS "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
 # Symbols and a map file in Release too: crash offsets in field logs can be resolved.
-target_compile_options(xrb-host PRIVATE /Zi)
-target_link_options(xrb-host PRIVATE /DEBUG /OPT:REF /OPT:ICF /MAP /PDBALTPATH:xrb-host.pdb)
+target_compile_options(app-host PRIVATE /Zi)
+target_link_options(app-host PRIVATE /DEBUG /OPT:REF /OPT:ICF /MAP /PDBALTPATH:app-host.pdb)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/PortableArtifacts.cmake")
 if(XRB_PORTABLE_PATHS)
-  foreach(portable_target xrb-host libcef_dll_wrapper)
+  foreach(portable_target app-host libcef_dll_wrapper)
     xrb_portable_artifact(${portable_target})
   endforeach()
 else()
@@ -77,17 +77,17 @@ get_filename_component(PORTABLE_CORE_ROOT "${XRB_ROOT}" ABSOLUTE)
 get_filename_component(PORTABLE_DEPS_ROOT "${THIRD_PARTY}" ABSOLUTE)
 file(TO_NATIVE_PATH "${PORTABLE_CORE_ROOT}" PORTABLE_CORE_ROOT)
 file(TO_NATIVE_PATH "${PORTABLE_DEPS_ROOT}" PORTABLE_DEPS_ROOT)
-foreach(portable_target xrb-host libcef_dll_wrapper)
+foreach(portable_target app-host libcef_dll_wrapper)
   target_compile_options(${portable_target} PRIVATE /experimental:deterministic
     "/pathmap:${PORTABLE_CORE_ROOT}=runtime-src"
     "/pathmap:${PORTABLE_DEPS_ROOT}=runtime-deps")
 endforeach()
 endif()
 
-set(HOST_OUT "$<TARGET_FILE_DIR:xrb-host>")
-COPY_FILES(xrb-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
-COPY_FILES(xrb-host "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${HOST_OUT}")
-add_custom_command(TARGET xrb-host POST_BUILD
+set(HOST_OUT "$<TARGET_FILE_DIR:app-host>")
+COPY_FILES(app-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
+COPY_FILES(app-host "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${HOST_OUT}")
+add_custom_command(TARGET app-host POST_BUILD
   # The host's own default page; the test pages live in tests/<name>/ as projects.
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           "${CMAKE_CURRENT_SOURCE_DIR}/testpages/sbs.html" "${HOST_OUT}/testpages/sbs.html"
@@ -106,7 +106,7 @@ target_include_directories(host-tests PRIVATE src "${XRB_PLUGIN_SDK}/include" "$
 add_dependencies(host-tests libcef_dll_wrapper)
 target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32 advapi32)
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
-add_dependencies(host-tests xrb-host)  # runs from the same folder as libcef.dll
+add_dependencies(host-tests app-host)  # runs from the same folder as libcef.dll
 
 add_executable(mesh-admission-tests ../mesh-admission-tests/main.cpp)
 target_compile_features(mesh-admission-tests PRIVATE cxx_std_20)
@@ -120,7 +120,7 @@ target_compile_features(mesh-page-tests PRIVATE cxx_std_20)
 target_compile_definitions(mesh-page-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN JSON_DIAGNOSTICS=1)
 target_include_directories(mesh-page-tests PRIVATE src "${THIRD_PARTY}/nlohmann" "${XRB_PLUGIN_SDK}/include")
 target_link_libraries(mesh-page-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt ole32 comdlg32 userenv advapi32)
-add_dependencies(mesh-page-tests xrb-host)
+add_dependencies(mesh-page-tests app-host)
 set_target_properties(mesh-page-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_executable(mesh-prerequisite-tests ../mesh-admission-tests/gate_main.cpp
   src/prerequisite_contract.cpp src/prerequisite_lifecycle.cpp src/prerequisite_runner.cpp src/prerequisite_store.cpp)
@@ -136,7 +136,7 @@ target_compile_features(prerequisite-dialog-tests PRIVATE cxx_std_20)
 target_compile_definitions(prerequisite-dialog-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 JSON_DIAGNOSTICS=1 PREREQUISITE_TESTING)
 target_include_directories(prerequisite-dialog-tests PRIVATE src "${THIRD_PARTY}/nlohmann")
 target_link_libraries(prerequisite-dialog-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} bcrypt ole32 comdlg32 userenv advapi32)
-add_dependencies(prerequisite-dialog-tests xrb-host)
+add_dependencies(prerequisite-dialog-tests app-host)
 
 # Focused package-owned mesh lifecycle checks, also invoked by the real package fixture.
 add_executable(packaged-mesh-tests ../packaged-mesh-tests/main.cpp src/packaged_mesh.cpp)
@@ -159,13 +159,13 @@ set_target_properties(xrb_test_legacy PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEAS
   RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/test-plugins/legacy")
 add_dependencies(host-tests xrb_test_legacy)
 
-# Test plugins (C, DLL CRT): <out>\test-plugins\<name>\xrb_test_<name>.dll, found by host-tests.
+# Test plugins (C, DLL CRT): <out>\test-plugins\<name>\app_test_<name>.dll, found by host-tests.
 foreach(tp "input;1;tinput;1" "display;2;tdisplay;1" "platform;3;tplatform;1" "oldabi;1;oldabi;99")
   list(GET tp 0 tp_id)
   list(GET tp 1 tp_role)
   list(GET tp 2 tp_name)
   list(GET tp 3 tp_major)
-  set(tp_target xrb_test_${tp_id})
+  set(tp_target app_test_${tp_id})
   add_library(${tp_target} SHARED "${XRB_PLUGIN_SDK}/tests/test_plugin.c")
   target_include_directories(${tp_target} PRIVATE "${XRB_PLUGIN_SDK}/include")
   target_compile_definitions(${tp_target} PRIVATE TP_ROLE=${tp_role} TP_NAME="${tp_name}" TP_ABI_MAJOR=${tp_major} _CRT_SECURE_NO_WARNINGS)

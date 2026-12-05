@@ -25,7 +25,7 @@ test('freshness: missing, outdated, up to date, and a build that did not relink'
   assert.equal(hostFreshness(repo, ws).exists, false);
   assert.equal(hostFreshness(repo, ws).outdated, true);
 
-  await w('native/host/build/Release/xrb-host.exe', 'exe', t + 10_000);
+  await w('native/host/build/Release/app-host.exe', 'exe', t + 10_000);
   assert.equal(hostFreshness(repo, ws).outdated, false);
 
   await w('native/host/src/main.cpp', 'y', t + 20_000);
@@ -34,13 +34,13 @@ test('freshness: missing, outdated, up to date, and a build that did not relink'
   assert.equal(f.newestSource, path.join('native', 'host', 'src', 'main.cpp'));
 
   // The build ran after the change but left the exe as it was.
-  await w('native/host/build/xrb-host.dir/Release/xrb-host.tlog/xrb-host.lastbuildstate', 'stamp', t + 30_000);
+  await w('native/host/build/app-host.dir/Release/app-host.tlog/app-host.lastbuildstate', 'stamp', t + 30_000);
   assert.equal(hostFreshness(repo, ws).outdated, false);
 
   // A later build failed (link refused while the host ran): its stamp does not count.
   await w('native/host/src/main.cpp', 'z', t + 40_000);
-  await w('native/host/build/xrb-host.dir/Release/xrb-host.tlog/xrb-host.lastbuildstate', 'stamp', t + 50_000);
-  await w('native/host/build/xrb-host.dir/Release/xrb-host.tlog/unsuccessfulbuild', '', t + 50_000);
+  await w('native/host/build/app-host.dir/Release/app-host.tlog/app-host.lastbuildstate', 'stamp', t + 50_000);
+  await w('native/host/build/app-host.dir/Release/app-host.tlog/unsuccessfulbuild', '', t + 50_000);
   assert.equal(hostFreshness(repo, ws).outdated, true, 'the exe is still older than main.cpp');
 });
 
@@ -48,7 +48,7 @@ test('freshness: a workspace plugin without a build, or with newer sources, make
   const { repo, ws, w } = await layout();
   const t = Date.now() - 100_000;
   await w('native/host/src/main.cpp', 'x', t);
-  await w('native/host/build/Release/xrb-host.exe', 'exe', t + 10_000);
+  await w('native/host/build/Release/app-host.exe', 'exe', t + 10_000);
   await w('ws:plugins/input-test/xrb-plugin.json', '{}', t);
   await w('ws:plugins/input-test/CMakeLists.txt', 'x', t);
   await w('ws:plugins/input-test/src/plugin.cpp', 'x', t);
@@ -85,7 +85,7 @@ test('plugins left next to the host by an older build make it outdated', async (
   const { repo, ws, w } = await layout();
   const t = Date.now() - 100_000;
   await w('native/host/src/main.cpp', 'x', t);
-  await w('native/host/build/Release/xrb-host.exe', 'exe', t + 10_000);
+  await w('native/host/build/Release/app-host.exe', 'exe', t + 10_000);
   assert.equal(hostFreshness(repo, ws).outdated, false);
   await w('native/host/build/Release/plugins/tracker/xrb_input_tracker.dll', 'dll', t + 10_000);
   const f = hostFreshness(repo, ws);

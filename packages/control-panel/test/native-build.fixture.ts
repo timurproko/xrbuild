@@ -36,8 +36,8 @@ set_target_properties(xrb_fixture PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "\
   }
   await write(path.join(core, 'native/host/CMakeLists.txt'), `cmake_minimum_required(VERSION 3.20)
 project(host_fixture LANGUAGES CXX)
-add_executable(xrb-host src/host.cpp)
-target_include_directories(xrb-host PRIVATE "\${XRB_ROOT}/native/plugin-sdk/include" "\${XRB_ROOT}/third_party")
+add_executable(app-host src/host.cpp)
+target_include_directories(app-host PRIVATE "\${XRB_ROOT}/native/plugin-sdk/include" "\${XRB_ROOT}/third_party")
 `);
   await write(path.join(core, 'native/host/src/host.cpp'), String.raw`#include "fixture-sdk.h"
 #include "fixture-core.h"

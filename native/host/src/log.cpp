@@ -32,11 +32,26 @@ std::string narrow(const std::wstring& w) {
 namespace logx {
 
 std::wstring dataDir() {
-  wchar_t* base = nullptr;
+  // The panel passes its own folder; a packaged app keeps its logs and cache in a folder named after its exe.
+  wchar_t given[MAX_PATH] = {};
+  const DWORD n = GetEnvironmentVariableW(L"APP_HOST_DATA_DIR", given, MAX_PATH);
   std::wstring dir = L".";
-  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base))) {
-    dir = std::wstring(base) + L"\\XRBuild";
-    CoTaskMemFree(base);
+  if (n > 0 && n < MAX_PATH) dir = given;
+  else {
+    wchar_t exe[MAX_PATH] = {};
+    std::wstring stem = L"app-host";
+    if (GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
+      std::wstring path = exe;
+      const size_t slash = path.find_last_of(L"\\/"), dot = path.find_last_of(L'.');
+      std::wstring name = path.substr(slash == std::wstring::npos ? 0 : slash + 1);
+      if (dot != std::wstring::npos && dot > slash) name = name.substr(0, name.size() - (path.size() - dot));
+      if (!name.empty()) stem = name;
+    }
+    wchar_t* base = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &base))) {
+      dir = std::wstring(base) + L"\\" + stem;
+      CoTaskMemFree(base);
+    }
   }
   SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
   return dir;
@@ -46,7 +61,7 @@ void open(const std::wstring& dir) {
   QueryPerformanceFrequency(&g_freq);
   QueryPerformanceCounter(&g_start);
   SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
-  std::wstring path = dir + L"\\xrb-host.log";
+  std::wstring path = dir + L"\\host.log";
   MoveFileExW(path.c_str(), (path + L".prev").c_str(), MOVEFILE_REPLACE_EXISTING);
   _wfopen_s(&g_file, path.c_str(), L"wb");
 }

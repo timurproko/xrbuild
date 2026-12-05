@@ -135,7 +135,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
                                CefProcessId source, CefRefPtr<CefProcessMessage> message) override {
     if (meshPage && meshPage->message(browser, frame, source, message)) return true;
     const std::string name = message->GetName().ToString();
-    if (name != "xrb-shell-register" && name != "xrb-shell-close" && name != "xrb-shell-cursor") return false;
+    if (name != "app-shell-register" && name != "app-shell-close" && name != "app-shell-cursor") return false;
     if (source != PID_RENDERER || !browser_ || browser->GetIdentifier() != browser_->GetIdentifier()
         || !frame || !frame->IsMain() || !browser->GetMainFrame()
         || frame->GetIdentifier() != browser->GetMainFrame()->GetIdentifier()) return true;
@@ -143,9 +143,9 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (values->GetSize() < 2 || values->GetType(0) != VTYPE_STRING || values->GetType(1) != VTYPE_STRING) return true;
     const std::string url = values->GetString(0).ToString(), nonce = values->GetString(1).ToString();
     const std::string current = browser->GetMainFrame()->GetURL().ToString();
-    if (name == "xrb-shell-register") { shell_.registerPage(current, url, nonce); return true; }
+    if (name == "app-shell-register") { shell_.registerPage(current, url, nonce); return true; }
     if (!shell_.accepts(current, url, nonce)) return true;
-    if (name == "xrb-shell-close") {
+    if (name == "app-shell-close") {
       if (shell_.mayClose(fullscreen, current, url, nonce) && onShellClose) onShellClose();
     } else if (values->GetSize() == 3 && values->GetType(2) == VTYPE_STRING) {
       const std::string style = values->GetString(2).ToString();

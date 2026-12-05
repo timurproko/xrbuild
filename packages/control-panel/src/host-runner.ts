@@ -1,4 +1,4 @@
-// Runs xrb-host for a project (design D4): built mode (--app-dir=<entry>) or dev mode (the
+// Runs app-host for a project (design D4): built mode (--app-dir=<entry>) or dev mode (the
 // project's dev server with live reload, --url=http://127.0.0.1:<port>/). Reads the host's
 // stdout: "@channel <url>" once, "@status {json}" every second, everything else is the log.
 // Stop is always the host's clean exit (taskkill without /F = WM_CLOSE: the display plugin ends its
@@ -12,6 +12,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { LineSplitter, stripAnsi } from './jobs.ts';
+import { dataDir } from './env.ts';
 import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
 import type { CursorStyle } from '../../runtime/src/cursor-style.ts';
@@ -489,8 +490,9 @@ export class HostRunner extends EventEmitter {
       }
       current();
       this.addLog(`[panel] ${path.basename(req.hostExe)} ${args.join(' ')}`);
-      const { XRB_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = process.env;
-      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, ...(reservation ? { XRB_HAND_LEASE_TICKET: reservation.ticket } : {}) } });
+      const { APP_HAND_LEASE_TICKET: _ambientTicket, ...hostEnvironment } = process.env;
+      // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
+      host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...hostEnvironment, APP_HOST_DATA_DIR: dataDir(), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}) } });
       this.host = host;
       const out = new LineSplitter((l) => this.onHostLine(l));
       host.stdout!.setEncoding('utf8').on('data', (d: string) => out.push(d));

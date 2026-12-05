@@ -1023,7 +1023,7 @@ test('a run is refused while a selected plugin is not built in the workspace', a
   await write('projects/Tests/needs-plugin/index.html', 'x');
   const p = (await import('../src/projects.ts')).discoverProjects(repo).then((ps) => ps.find((x) => x.id === 'needs-plugin')!);
   const fake = Object.create(panel.panel, { repo: { value: repo } });  // a "core" with a built host exe
-  await write('native/host/build/Release/xrb-host.exe', 'exe');
+  await write('native/host/build/Release/app-host.exe', 'exe');
   const { readHandsState, saveHandsState } = await import('../src/hands-state.ts');
   const profile = path.join(repo, 'config/hands/profile.json');
   const before = await fs.readFile(profile).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
@@ -1259,7 +1259,7 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
   const runner = panel.panel.runner;
   const originalStart = runner.start;
   const originalCore = panel.panel.repo;
-  await write('native/host/build/Release/xrb-host.exe', 'fixture; never executed');
+  await write('native/host/build/Release/app-host.exe', 'fixture; never executed');
   panel.panel.repo = repo; // use the scratch core so the Node-only CI lane does not need a host build
   runner.start = async (options) => { started = options; };  // no physical host launched in CI
   try {
@@ -1267,7 +1267,7 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     assert.equal(native.status, 200, native.body);
     assert.equal(started?.projectId, 'native-run');
     assert.equal(started?.mode, 'built');
-    assert.ok(started?.hostExe.endsWith('xrb-host.exe'));
+    assert.ok(started?.hostExe.endsWith('app-host.exe'));
     assert.ok(started?.hostArgs.includes('--title=native-run'));
     assert.match(started?.handProfileRunId, /^[a-zA-Z0-9-]{16,80}$/);
     const built = new URL(started!.builtUrl!);

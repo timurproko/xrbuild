@@ -127,6 +127,12 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
       }
       running = false; cancelling = false;
       if (!hidden) { cancel.disabled = false; cancel.hidden = true; if (!done) fileReady(); }
+      // Success ends with one clear action: a primary Close in the bottom row.
+      if (!hidden && done) {
+        const row = dialog.querySelector('.ask-buttons');
+        row.hidden = false; row.append(cancel); install.hidden = true;
+        cancel.textContent = 'Close'; cancel.classList.add('primary'); cancel.hidden = false; cancel.focus();
+      }
     };
     install.addEventListener('click', run);
     dialog.showModal();

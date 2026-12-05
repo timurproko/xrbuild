@@ -34,12 +34,12 @@ test('native producer checks full encoded roots across chunks without treating r
 
 test('native producer scans package selection, not development/test output, with no authored-path exception', async t => {
   const root = await scratch(); t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
-  await fs.writeFile(path.join(root, 'xrb-host.exe'), 'retained development identity XR Build');
+  await fs.writeFile(path.join(root, 'app-host.exe'), 'retained development identity XR Build');
   await fs.writeFile(path.join(root, 'host-tests.exe'), 'C:\\Users\\build-author\\tests\\source.cpp');
   await verifyPortableNativeRuntime(root, [REPO]);
   await fs.writeFile(path.join(root, 'mesh-supervisor.exe'), 'D:\\absolute-source\\wrapper.cc');
   await assert.rejects(verifyPortableNativeRuntime(root, []), /mesh-supervisor.exe: absolute author\/build path/);
   await fs.writeFile(path.join(root, 'mesh-supervisor.exe'), 'clean helper');
-  await fs.writeFile(path.join(root, 'xrb-host.exe'), Buffer.from('C:\\Users\\build-author\\static-library\\assert.cc', 'utf16le'));
-  await assert.rejects(verifyPortableNativeRuntime(root, []), /xrb-host.exe: absolute author\/build path/);
+  await fs.writeFile(path.join(root, 'app-host.exe'), Buffer.from('C:\\Users\\build-author\\static-library\\assert.cc', 'utf16le'));
+  await assert.rejects(verifyPortableNativeRuntime(root, []), /app-host.exe: absolute author\/build path/);
 });
