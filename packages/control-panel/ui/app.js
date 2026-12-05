@@ -2444,7 +2444,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embed</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset

@@ -30,7 +30,7 @@ New online mesh builds also freeze `handMeshAdmission` version 1 with mode `publ
 
 Portable correction snapshots are not supported. An enabled correction does not block Build: one isolated policy logs that correction is not carried into the package and the packaged app runs without it. The portable closure report records this omission and no live correction descriptor/credentials are included.
 
-No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embed checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.
+No-Hand builds ignore unused hand choices. Disabled layers are not active. Web preview/publication exclusions are unchanged. Desktop-native source resolution is an embedded context independent of the saved package Embedded checkbox. Rebuildable source still has its documented development tool requirements; an offline built-app native export launcher is a separate consumer step.
 
 The staged host `config.json` is the authoritative portable snapshot. Targets copy its checked bytes, not a reconstruction of provider role names: selected provider settings, skeleton profile, mesh descriptor and auxiliary configuration remain coupled to the same inventoried payloads. Both target signatures receive its deeply frozen metadata counterpart.
 

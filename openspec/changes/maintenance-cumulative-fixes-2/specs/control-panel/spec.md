@@ -58,6 +58,15 @@ Ordinary development launches SHALL reuse snapshot files and settings without re
 - **WHEN** the development panel restarts in place
 - **THEN** the launcher retains the snapshot lease and restarts the child with the same copied workspace and isolated home, without refreshing assets or settings
 
+### Requirement: Embed stays usable during a platform save
+
+The Build Embed toggle, labelled Embedded, SHALL stay enabled while a platform choice for the same app is being saved. A choice made during that save SHALL be shown immediately and SHALL be written only after the platform save completes, onto the saved manifest, so neither write undoes the other.
+
+#### Scenario: Toggling during the save
+
+- **WHEN** a platform save is pending and the person changes Embedded
+- **THEN** the toggle shows the new value, no second manifest write starts until the platform save completes, and both the platform and the Embed value are then saved
+
 ## ADDED Requirements
 
 ### Requirement: Floating lists inside modal dialogs
