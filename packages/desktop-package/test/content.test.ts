@@ -40,13 +40,13 @@ async function files(root: string, relative = ''): Promise<string[]> {
 
 test('desktop runtime allowlist excludes source/history/tests/credentials and undeclared plugin assets', async t => {
   const f = await fixture(t); await stageDesktopPackage(f.options, f.stage);
-  assert.deepEqual(await files(f.stage), ['LICENSE.txt', 'README.txt', 'app/assets/app.js', 'app/index.html', 'closure-summary.json', 'libEGL.dll', 'libcef.dll', 'locales/en-US.pak', 'package.json', 'plugins/tracker/LICENSE.txt', 'plugins/tracker/dependency.dll', 'plugins/tracker/tracker.dll', 'app.exe', 'app.json', 'resources.pak'].sort());
+  assert.deepEqual(await files(f.stage), ['LICENSE.txt', 'README.txt', 'app/assets/app.js', 'app/index.html', 'closure-summary.json', 'libEGL.dll', 'libcef.dll', 'locales/en-US.pak', 'package.json', 'plugins/tracker/LICENSE.txt', 'plugins/tracker/dependency.dll', 'plugins/tracker/tracker.dll', 'app.json', 'portable-demo.exe', 'resources.pak'].sort());
   const summary = JSON.parse(await fs.readFile(path.join(f.stage, 'closure-summary.json'), 'utf8'));
   assert.equal(summary.version, 1); assert.equal(summary.totals.excludesSummary, true);
   assert.equal(JSON.stringify(summary).includes(f.root), false, 'the declared portable report contains no author paths');
   const config = JSON.parse(await fs.readFile(path.join(f.stage, 'app.json'), 'utf8'));
   assert.deepEqual(config.plugins, { tracker: { quality: 'high' } });
-  assert.ok((await fs.stat(path.join(f.stage, 'app.exe'))).nlink === 1);
+  assert.ok((await fs.stat(path.join(f.stage, 'portable-demo.exe'))).nlink === 1);
 });
 
 test('explicit bounded plugin inventories permit audited non-DLL assets but never paths/state/secrets', async t => {
@@ -143,7 +143,7 @@ test('actual desktop ZIP has only distributable entries and existing versions ar
   const inspect = `Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead(${quote(result.file)}); try { @($z.Entries | ForEach-Object { $_.FullName.Replace('\\','/') }) | ConvertTo-Json -Compress } finally { $z.Dispose() }`;
   const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', inspect], { windowsHide: true });
   const entries: string[] = JSON.parse(stdout), content = entries.join('\n');
-  assert.ok(entries.includes('app.exe') && !entries.some(e => /xrb/i.test(e))); assert.ok(entries.includes('plugins/tracker/tracker.dll'));
+  assert.ok(entries.includes('portable-demo.exe') && !entries.some(e => /xrb/i.test(e))); assert.ok(entries.includes('plugins/tracker/tracker.dll'));
   assert.doesNotMatch(content, /testpages|test-plugins|host-tests|\.git|\.env|secret|credential|source\.cpp|\.pdb|\.map|unused|xrb-runtime/);
   const hash = createHash('sha256').update(await fs.readFile(result.file)).digest('hex');
   await assert.rejects(packager.build(f.options), /EEXIST/);

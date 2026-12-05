@@ -1780,10 +1780,15 @@ export class Panel {
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     const confirm = new Set(body.confirm ?? []);
-    const zipVersion = str('id') ? await this.packages.versionOf(str('id')!, packaging.channel) : null;
-    const last = [str('lastPackaged'), zipVersion ?? undefined].filter((v): v is string => !!v).sort(compareVersions).pop();
-    if (last && compareVersions(version, last) <= 0 && !confirm.has('version'))
-      throw new HttpError(409, `version ${version} is not higher than ${last}, which was already packaged: a station may reject a version that exists. Use ${nextVersion(last)}?`, { needsConfirm: 'version', suggested: nextVersion(last) });
+    // The version the person set is the one built, also below an earlier build they deleted: only a package of that exact
+    // version still in the list stops it (it would be overwritten), with the next free version offered.
+    const existing = str('id') ? await this.packages.versionsOf(str('id')!, packaging.channel) : [];
+    const taken = (v: string) => existing.some((e) => compareVersions(e, v) === 0);
+    if (taken(version)) {
+      let suggested = nextVersion(version);
+      while (taken(suggested)) suggested = nextVersion(suggested);
+      throw new HttpError(409, `version ${version} is already packaged: delete that package first, or use ${suggested}?`, { needsConfirm: 'version', suggested });
+    }
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
     let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];

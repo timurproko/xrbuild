@@ -71,7 +71,7 @@ test('real Desktop package renders from a relocated read-only install without au
   await fs.rename(authorRuntime, authorRuntime + '.unavailable'); hiddenApp = true;
   await exec(icacls, [install, '/deny', `*${sid}:(OI)(CI)(WD,AD,WEA,WA)`]); denied = true;
   await assert.rejects(fs.writeFile(path.join(install, 'must-not-write.txt'), 'no'), /EACCES|EPERM/);
-  const { stdout, stderr } = await exec(path.join(install, 'app.exe'), [
+  const { stdout, stderr } = await exec(path.join(install, 'portable-smoke.exe'), [
     '--exit-after=6', '--capture-after=3', `--capture=${capture}`, '--gpu=0', '--window=640x480',
   ], { cwd: install, env: { ...process.env, PATH: `${system}\\System32;${system}`, XRB_HOME: path.join(root, 'unavailable-workspace'), XRB_CORE: '', NODE_PATH: '', PYTHONPATH: '', PYTHONHOME: '' }, timeout: 45000, maxBuffer: 8 * 1024 * 1024 });
   t.diagnostic(stdout); if (stderr) t.diagnostic(stderr);

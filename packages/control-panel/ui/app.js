@@ -3251,10 +3251,11 @@ const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progr
 
 /**
  * When each list (app and channel) first showed each package file, so only a build that just finished animates in.
- * A redraw during the animation resumes it where it was instead of restarting or cutting it.
+ * A redraw during the animation resumes it where it was instead of restarting or cutting it. A deleted package leaves the
+ * same way in reverse, and stays out of sight until the list no longer holds it.
  */
-const shownPackages = new Map();
-const PACKAGE_IN_MS = 400;
+const shownPackages = new Map(), leavingPackages = new Map();
+const PACKAGE_IN_MS = 400, PACKAGE_OUT_MS = 320;
 function renderPackages() {
   const packages = $('#packages');
   if (!packages) return;
@@ -3272,10 +3273,12 @@ ${packageId}`, now = performance.now();
   for (const k of visible) if (!shown.has(k.file)) shown.set(k.file, first ? -Infinity : now);
   shownPackages.set(listKey, shown);
   const arriving = (k) => now - shown.get(k.file) < PACKAGE_IN_MS;
+  const leaving = (k) => leavingPackages.get(`${listKey}
+${k.file}`);
   packages.innerHTML = visible.map((k) => item({
     tone: k.error ? 'err' : 'accent',
-    className: arriving(k) ? 'package-new' : '',
-    animationElapsed: arriving(k) ? Math.round(now - shown.get(k.file)) : null,
+    className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
+    animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(k.file)) : null,
     title: `${esc(k.file)} · ${gb(k.sizeBytes)}`,
     detail: k.error ? esc(k.error) : '',
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
@@ -3284,8 +3287,15 @@ ${packageId}`, now = performance.now();
   for (const button of packages.querySelectorAll('.package-delete')) button.addEventListener('click', action(async () => {
     const file = button.dataset.file;
     if (!(await ask({ title: 'Delete package?', message: `${file} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
-    await api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${encodeURIComponent(file)}`);
+    const key = `${listKey}
+${file}`;
+    leavingPackages.set(key, performance.now()); renderPackages();
+    try {
+      await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
+    } catch (error) { leavingPackages.delete(key); renderPackages(); throw error; }
     await loadPackages();
+    // A package built again under the same name arrives like any new build.
+    leavingPackages.delete(key); shown.delete(file); renderPackages();
   }));
 }
 

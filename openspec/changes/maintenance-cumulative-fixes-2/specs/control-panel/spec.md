@@ -124,19 +124,23 @@ Opening a folder or file in the shell from the panel SHALL NOT wait for plugin d
 - **THEN** Opening appears left of the icon at once, and the panel asks the shell to open it without first scanning plugin sources, and the pill appears without a fade-in and stays steady about three seconds, through any redraw, before it fades out
 
 ### Requirement: Package list rows
-Each row of an app's package list SHALL show the package file name and its size on one plain line without repeating the app title, and a package that appears after the list was first shown SHALL animate into the list once.
+Each row of an app's package list SHALL show the package file name and its size on one plain line without repeating the app title, a package that appears after the list was first shown SHALL animate into the list once, and a deleted package SHALL slide out the same way in reverse.
 
 #### Scenario: A build finishes
 - **GIVEN** the Build tab lists an earlier package
 - **WHEN** a new package of that app appears
 - **THEN** it slides into the list showing its file name and size, the earlier row does not animate, and a later redraw does not replay it
 
+#### Scenario: A package is deleted
+- **WHEN** the person confirms deleting a package
+- **THEN** its row slides out, the other rows stay, and the row is gone once the package is deleted
+
 ### Requirement: Packages carry the app's names
-A Desktop package SHALL name its host app.exe and its frozen configuration app.json, so no file at the package root carries the tool's name, and the host SHALL read app.json beside it, falling back to xrb-app.json for packages built earlier.
+A Desktop package SHALL name its host after its package ID (<id>.exe), as a Station package does, and its frozen configuration app.json, so no file at the package root carries the tool's name, and the host SHALL read app.json beside it, falling back to xrb-app.json for packages built earlier.
 
 #### Scenario: Extracting a Desktop package
 - **WHEN** a person extracts a Desktop package
-- **THEN** its root holds app.exe and app.json, package.json and README.txt name app.exe, and running app.exe starts with the frozen configuration
+- **THEN** its root holds <id>.exe and app.json, package.json and README.txt name <id>.exe, and running it starts with the frozen configuration
 
 ### Requirement: A focused field shows one ring
 A focused text field and an open or focused dropdown SHALL show only their accent selection ring; hovering them SHALL NOT add the hover border or a second outline.
@@ -145,3 +149,16 @@ A focused text field and an open or focused dropdown SHALL show only their accen
 - **GIVEN** the Package version field is focused, or the Preset dropdown is open
 - **WHEN** the pointer moves over it
 - **THEN** it keeps one accent ring and shows no hover border or outer outline
+
+### Requirement: A package version set by hand is kept
+Build SHALL package the version the person set, also when it is lower than an earlier build that was deleted, and the next suggested version SHALL count on from it; only a version that a package still in the list carries SHALL be refused, offering the next free version.
+
+#### Scenario: Building again after deleting a wrong build
+- **GIVEN** 1.0.5 was built and deleted, and the person set the version to 1.0.0
+- **WHEN** they press Build
+- **THEN** 1.0.0 is packaged and the version becomes 1.0.1
+
+#### Scenario: The version is still in the list
+- **GIVEN** packages 1.0.1 and 1.0.2 are in the list
+- **WHEN** the person builds 1.0.1
+- **THEN** the build is refused, offering 1.0.3, and confirming does not overwrite 1.0.1

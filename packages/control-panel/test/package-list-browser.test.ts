@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('a package row is one plain line of file and size (no repeated app title), and only a package built later animates in', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('a package row is one plain line of file and size (no repeated app title), only a package built later animates in, and a deleted one slides out', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'package-list-browser-'));
@@ -27,9 +27,17 @@ test('a package row is one plain line of file and size (no repeated app title), 
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
         window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.0.zip', sizeBytes: 1.75e9 }];
-        window.fetch = async (...args) => String(args[0]).endsWith('/api/packages') && (args[1]?.method ?? 'GET') === 'GET'
-          ? new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } })
-          : originalFetch(...args);
+        window.fetch = async (...args) => {
+          const url = String(args[0]), method = args[1]?.method ?? 'GET';
+          if (url.endsWith('/api/packages') && method === 'GET') return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
+          if (url.includes('/api/packages/desktop/') && method === 'DELETE') {
+            await new Promise(r => setTimeout(r, 50));
+            const file = decodeURIComponent(url.split('/').pop());
+            window.__packages = window.__packages.filter(p => p.file !== file);
+            return new Response('{}', { headers: { 'content-type': 'application/json' } });
+          }
+          return originalFetch(...args);
+        };
       ` });
       const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
@@ -48,6 +56,14 @@ test('a package row is one plain line of file and size (no repeated app title), 
       server.panel.hub.send('projects-changed', {});
       await sleep(400);
       assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'a later redraw does not animate it again');
+      await evaluate(`document.querySelector('#packages .item .package-delete').click()`);
+      await until(`document.querySelector('#ask')?.open`, 'deleting asks first');
+      await evaluate(`document.querySelector('#ask-ok').click()`);
+      await until(`!!document.querySelector('#packages .package-out')`, 'the deleted row starts leaving');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-out'), getComputedStyle(i).animationName])`),
+        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-out'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'the deleted row slides out; the other stays');
+      await until(`document.querySelectorAll('#packages .item').length === 1`, 'the deleted row is gone after it slid out');
+      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'DemoList-0.1.0.zip · 1.75 GB');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

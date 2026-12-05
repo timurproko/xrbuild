@@ -159,7 +159,7 @@ test('real built Desktop and station packages provision once, activate and recov
     localClosures.push(JSON.stringify(closure));
     async function launch() {
       const port = await freePort(), connections: Awaited<ReturnType<typeof cdp>>[] = [];
-      const proc = spawn(path.join(installedRoot,'app.exe'), [`--remote-debugging-port=${port}`,`--ignore-certificate-errors-spki-list=${spki}`,'--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--status=stdout','--gpu=0'], { cwd: installedRoot, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
+      const proc = spawn(path.join(installedRoot,`${id}.exe`), [`--remote-debugging-port=${port}`,`--ignore-certificate-errors-spki-list=${spki}`,'--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--status=stdout','--gpu=0'], { cwd: installedRoot, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
       let output = ''; proc.stdout.on('data',b=>output+=b);proc.stderr.on('data',b=>output+=b);proc.on('error',e=>output+=String(e));
       const ended = new Promise<void>(r=>proc.once('close',()=>r()));
       const targets = async () => { assert.equal(proc.exitCode,null,output); return await (await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(1000)})).json() as {url:string;webSocketDebuggerUrl:string}[]; };

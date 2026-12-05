@@ -29,24 +29,26 @@ function stagedContent(o: PackagerBuildOptions, prefix: string): ContentPlan {
     .map(([file, hash]) => ({ relative: file.slice(prefix.length + 1), hash })) };
 }
 
-/** A package carries the app's own names, not the tool's: the host runs as app.exe and reads app.json beside it. */
-const BUILT_HOST = 'xrb-host.exe', PACKAGED_HOST = 'app.exe', PACKAGED_CONFIG = 'app.json';
-const packagedName = (name: string) => name === 'config.json' ? PACKAGED_CONFIG : name === `runtime/${BUILT_HOST}` ? PACKAGED_HOST : name.replace(/^runtime\//, '');
+/** A package carries the app's own names, not the tool's: the host runs as <package id>.exe, as on a station, and reads app.json beside it. */
+const BUILT_HOST = 'xrb-host.exe', PACKAGED_CONFIG = 'app.json';
+const packagedHost = (o: Pick<PackagerBuildOptions, 'identity' | 'projectName'>) => `${metadata(o).id}.exe`;
+const packagedName = (name: string, host: string) => name === 'config.json' ? PACKAGED_CONFIG : name === `runtime/${BUILT_HOST}` ? host : name.replace(/^runtime\//, '');
 function metadata(o: Pick<PackagerBuildOptions, 'identity' | 'projectName'>) {
   const title = o.identity.title || o.projectName, id = o.identity.id || safeName(title), version = o.identity.version || '0.1.0';
   if (!/^\d+(\.\d+){1,3}$/.test(version)) throw new Error('Package version must be dotted numbers');
+  if (!id.trim() || /[\\/:*?"<>|\x00-\x1f]/.test(id) || /[. ]$/.test(id)) throw new Error('Package ID must be a valid file name');
   return { id, title, version };
 }
 function wrapperFiles(o: Pick<PackagerBuildOptions, 'identity' | 'projectName'>) {
   const { id, title, version } = metadata(o);
-  return { 'package.json': JSON.stringify({ id, title, version, executable: PACKAGED_HOST }, null, 2) + '\n',
-    'README.txt': `${title} ${version}\r\n\r\nExtract the whole folder, then run ${PACKAGED_HOST}.\r\n` };
+  return { 'package.json': JSON.stringify({ id, title, version, executable: packagedHost(o) }, null, 2) + '\n',
+    'README.txt': `${title} ${version}\r\n\r\nExtract the whole folder, then run ${packagedHost(o)}.\r\n` };
 }
 export const desktopArtifact: HostedArtifactAdapter = {
   plan(input) {
     return { version: 1, paths: Object.fromEntries(Object.keys(input.built.files)
       .filter(name => input.project.embed !== false || !name.startsWith('app/'))
-      .map(name => [name, packagedName(name)])), generated: wrapperFiles(input.project) };
+      .map(name => [name, packagedName(name, packagedHost(input.project))])), generated: wrapperFiles(input.project) };
   }, inspect: inspectZip,
 };
 
@@ -74,7 +76,7 @@ export async function stageDesktopPackage(o: PackagerBuildOptions, folder: strin
   await copyContent(runtime, folder);
   if (embed) await copyContent(app, path.join(folder, 'app'));
   for (const plugin of plugins) await copyContent(plugin.content, path.join(folder, 'plugins', plugin.name));
-  await fs.rename(path.join(folder, BUILT_HOST), path.join(folder, PACKAGED_HOST));
+  await fs.rename(path.join(folder, BUILT_HOST), path.join(folder, packagedHost(o)));
   await fs.writeFile(path.join(folder, PACKAGED_CONFIG), configBytes, { flag: 'wx' });
   await fs.writeFile(path.join(folder, 'package.json'), wrapperFiles(o)['package.json'], { flag: 'wx' });
   if (o.icon) {

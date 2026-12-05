@@ -95,4 +95,9 @@ export class PackageList {
   async versionOf(id: string, channel?: string): Promise<string | null> {
     return (await this.list()).find((p) => p.id === id && (channel === undefined || p.channel === channel))?.version ?? null;
   }
+
+  /** Every version of this identity still in the selected channel (a deleted package no longer counts). */
+  async versionsOf(id: string, channel?: string): Promise<string[]> {
+    return (await this.list()).filter((p) => p.id === id && (channel === undefined || p.channel === channel) && p.version).map((p) => p.version!);
+  }
 }
