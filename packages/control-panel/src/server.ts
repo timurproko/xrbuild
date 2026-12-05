@@ -11,7 +11,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaultIcon } from '../../app-icon/src/icon.ts';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
-import { checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic } from './http.ts';
+import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
   defaultEntry,
@@ -101,6 +101,8 @@ export interface ServerOptions {
   autoRoute?: AutoRouteOptions;
   /** override for tests: the panel's services */
   panel?: Panel;
+  /** override for tests: the folder the panel's browser assets are served from and, in developer mode, watched */
+  uiDir?: string;
 }
 
 export interface PanelServer {
@@ -110,6 +112,8 @@ export interface PanelServer {
   hub: EventHub;
   port: number;
   url: string;
+  /** the developer-mode watcher of the panel's browser assets; null in an ordinary launch */
+  assetWatcher: AssetWatcher | null;
   close(): Promise<void>;
 }
 
@@ -304,7 +308,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const { prerequisiteSetupFixture } = await import('../ui/design-system/prerequisite-setup-fixture.js');
     return { ...prerequisiteSetupFixture.helpLink };
   } : undefined;
-  const uiDir = path.join(PANEL_DIR, 'ui');
+  const uiDir = opts.uiDir ?? path.join(PANEL_DIR, 'ui');
+  // Development reload: only the development panel watches its own browser assets and tells open pages what changed.
+  let assetWatcher: AssetWatcher | null = null;
+  if (opts.developerMode === true) {
+    try {
+      assetWatcher = watchAssets(uiDir, paths => hub.send('assets-changed', { paths }), { log });
+    } catch (e) {
+      log(`[panel] development reload unavailable: ${(e as Error).message}`);
+    }
+  }
   let server: http.Server;
   let closing = false, activeMutations = 0;
   panel.restartWorkPending = () => activeMutations > 0 || managedTools.pendingWork();
@@ -564,6 +577,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
+    // The development reload client asks whether assets are watched, and whether a job is active before refreshing by itself.
+    if (is('GET', 'panel-assets')) return sendJson(res, 200, { watching: assetWatcher !== null, activeJobs: panel.jobs.active().length });
     // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery. Neither does opening a
     // folder or file in the shell: it uses no plugin service, and the forced discovery scan made it wait about a second.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
@@ -878,6 +893,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   function closeServer(): Promise<void> {
     return closeWork ??= (async () => {
       closing = true;
+      assetWatcher?.close();
       // Stop accepting reconnects BEFORE draining event streams and tool startup.
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       hub.closeAll();
@@ -891,7 +907,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await closed;
     })();
   }
-  return { server, panel, managedTools, hub, port, url, close: closeServer };
+  return { server, panel, managedTools, hub, port, url, assetWatcher, close: closeServer };
 }
 
 interface ProbeResult {
