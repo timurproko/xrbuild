@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('a package row is one plain line of file and size (no repeated app title), only a package built later animates in, and a deleted one slides out', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('a package row is one plain line of file and size (no repeated app title), only a package built later animates in, and a deleted one slides out, also when removed outside the panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'package-list-browser-'));
@@ -71,6 +71,11 @@ test('a package row is one plain line of file and size (no repeated app title), 
         [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-out'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'the deleted row slides out; the other stays');
       await until(`document.querySelectorAll('#packages .item').length === 1`, 'the deleted row is gone after it slid out');
       assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'DemoList-0.1.0.zip · 1.75 GB');
+      // A package removed outside the panel (Explorer) slides out too, once the folder watch reports it.
+      await evaluate(`window.__packages = []`);
+      server.panel.hub.send('packages-changed', {});
+      await until(`!!document.querySelector('#packages .package-out')`, 'a package removed outside the panel slides out');
+      await until(`document.querySelectorAll('#packages .item').length === 0 && document.querySelector('.package-history').hidden`, 'then it is gone and the empty list hides');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

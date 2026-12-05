@@ -378,6 +378,7 @@ export class Panel {
   private liveHands: LiveHands | null = null;
   private correctionArtifacts = new HandCorrectionArtifacts();
   private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
+  private stopPackageWatch: () => void = () => {};
   private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; monitor: number; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr' } | null = null;
 
   constructor(repo: string, workspace: string, hub: EventHub, projects = workspace, bootstrapPackageLock = false) {
@@ -3008,10 +3009,17 @@ export class Panel {
     return false;
   }
 
+  /** While the panel serves pages, a package added or removed outside it (Explorer) updates their lists too. */
+  watchPackages(): void {
+    this.stopPackageWatch();
+    this.stopPackageWatch = this.packages.watch(() => this.hub.send('packages-changed', {}));
+  }
+
   async dispose(): Promise<void> {
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
+    this.stopPackageWatch();
     if (this.runner.busy) await this.runner.stop();
     await this.remoteUpdates.close();
     await Promise.all([hands, mesh]);

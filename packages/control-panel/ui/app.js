@@ -3252,9 +3252,11 @@ const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progr
 /**
  * When each list (app and channel) first showed each package file, so only a build that just finished animates in.
  * A redraw during the animation resumes it where it was instead of restarting or cutting it. A deleted package leaves the
- * same way in reverse, and stays out of sight until the list no longer holds it.
+ * same way in reverse, and stays out of sight until the list no longer holds it; a package that goes some other way
+ * (deleted in Explorer) slides out from where it was.
  */
-const shownPackages = new Map(), leavingPackages = new Map();
+const shownPackages = new Map(), leavingPackages = new Map(), renderedPackages = new Map();
+let packageDepartureTimer = 0;
 const PACKAGE_IN_MS = 400, PACKAGE_OUT_MS = 320;
 function renderPackages() {
   const packages = $('#packages');
@@ -3264,7 +3266,6 @@ function renderPackages() {
   const channel = project?.packaging?.available ? project.packaging.channel : '';
   const packageId = platform ? project.manifest?.plugins?.[platform]?.id : null;
   const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && pkg.id === packageId) : [];
-  packages.closest('.package-history').hidden = visible.length === 0;
   // Every row is this app's package, so the app title would repeat: one plain line holds the file and its size.
   const listKey = `${channel}
 ${packageId}`, now = performance.now();
@@ -3275,7 +3276,22 @@ ${packageId}`, now = performance.now();
   const arriving = (k) => now - shown.get(k.file) < PACKAGE_IN_MS;
   const leaving = (k) => leavingPackages.get(`${listKey}
 ${k.file}`);
-  packages.innerHTML = visible.map((k) => item({
+  // Rows shown last time that the list no longer holds slide out where they were, then go.
+  const rows = [...visible];
+  (renderedPackages.get(listKey) ?? []).forEach((k, index) => {
+    if (visible.some((v) => v.file === k.file)) return;
+    const key = `${listKey}
+${k.file}`;
+    if (!leavingPackages.has(key)) leavingPackages.set(key, now);
+    if (now - leavingPackages.get(key) < PACKAGE_OUT_MS) rows.splice(Math.min(index, rows.length), 0, k);
+    else { leavingPackages.delete(key); shown.delete(k.file); }
+  });
+  renderedPackages.set(listKey, rows);
+  const departing = rows.filter((k) => !visible.includes(k));
+  clearTimeout(packageDepartureTimer);
+  if (departing.length) packageDepartureTimer = setTimeout(renderPackages, Math.max(...departing.map((k) => PACKAGE_OUT_MS - (now - leaving(k)))) + 20);
+  packages.closest('.package-history').hidden = rows.length === 0;
+  packages.innerHTML = rows.map((k) => item({
     tone: k.error ? 'err' : 'accent',
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
     animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(k.file)) : null,
@@ -3294,8 +3310,6 @@ ${file}`;
       await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
     } catch (error) { leavingPackages.delete(key); renderPackages(); throw error; }
     await loadPackages();
-    // A package built again under the same name arrives like any new build.
-    leavingPackages.delete(key); shown.delete(file); renderPackages();
   }));
 }
 
@@ -4366,6 +4380,7 @@ function connect() {
   });
   es.addEventListener('job', () => renderJobsSoon());
   es.addEventListener('job-line', () => renderJobsSoon());
+  on('packages-changed', () => loadPackages().catch(report));
   on('projects-changed', () => {
     loadProjects().catch(report);
     loadPackages().catch(report);

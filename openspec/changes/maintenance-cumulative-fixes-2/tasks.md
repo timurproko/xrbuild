@@ -54,6 +54,7 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 9.2 Add a browser test for the row text, the arrival animation and a redraw that does not replay it.
 - [x] 9.3 Slide a deleted package out in reverse, kept out of sight until the list drops it, with the browser test extended.
 - [x] 9.4 Show a row's delete icon only while the row is hovered or focused (always without hover), with the browser test extended.
+- [x] 9.5 Watch the builds folder while the panel serves pages so a package removed or added outside the panel updates the list, a row that goes any way sliding out, with a watch test and the browser test extended.
 
 ## 10. Packages carry the app's names, not the tool's
 

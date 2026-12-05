@@ -1,6 +1,7 @@
 // Built packages in builds/ (design D8). The identity is read from each zip's package.json with
 // Windows' own tar (bsdtar): .NET's ZipArchive rejects the DotNetZip zips, bsdtar reads them.
 import { execFile } from 'node:child_process';
+import { watch, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -94,6 +95,28 @@ export class PackageList {
   /** Version of a package with this identity in the selected channel, if one exists. */
   async versionOf(id: string, channel?: string): Promise<string | null> {
     return (await this.list()).find((p) => p.id === id && (channel === undefined || p.channel === channel))?.version ?? null;
+  }
+
+  /**
+   * Calls `changed` shortly after a package file appears or goes in the builds folder, also when that happens outside
+   * the panel (deleted in Explorer). The folder is created to be watched; a lost watch is re-armed. Returns the stop.
+   */
+  watch(changed: () => void): () => void {
+    let watcher: FSWatcher | null = null, debounce: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined, stopped = false;
+    const notify = () => { clearTimeout(debounce); debounce = setTimeout(changed, 200); debounce.unref?.(); };
+    const arm = async () => {
+      if (stopped) return;
+      try {
+        await fs.mkdir(this.outDir, { recursive: true });
+        if (stopped) return;
+        watcher = watch(this.outDir, { recursive: true }, notify);
+        watcher.unref();
+        watcher.on('error', () => { watcher?.close(); watcher = null; notify(); again(); });
+      } catch { again(); }
+    };
+    const again = () => { clearTimeout(retry); retry = setTimeout(() => void arm(), 2000); retry.unref?.(); };
+    void arm();
+    return () => { stopped = true; clearTimeout(debounce); clearTimeout(retry); watcher?.close(); watcher = null; };
   }
 
   /** Every version of this identity still in the selected channel (a deleted package no longer counts). */

@@ -135,6 +135,10 @@ Each row of an app's package list SHALL show the package file name and its size 
 - **WHEN** the person confirms deleting a package
 - **THEN** its row slides out, the other rows stay, and the row is gone once the package is deleted
 
+#### Scenario: A package is removed outside the panel
+- **WHEN** a package file is deleted from the builds folder in Explorer while the panel is open
+- **THEN** its row slides out of the list without a reload
+
 ### Requirement: Packages carry the app's names
 A Desktop package SHALL name its host after its package ID (<id>.exe), as a Station package does, and its frozen configuration app.json, so no file at the package root carries the tool's name, and the host SHALL read app.json beside it, falling back to xrb-app.json for packages built earlier.
 
