@@ -33,6 +33,8 @@ nothing in the panel ever made one, even though every input was on the machine.
   author fingerprints, which refused every reviewed supplier library that names its own build folders.
 - Opening a folder or file from the panel no longer waits for the plugin discovery scan that other writes start with,
   and its icon says Opening… at once, as the copy icon says Copied.
+- A package row shows its file name and size, without repeating the app title, and a package that was just built
+  slides into the list.
 
 ## Impact
 

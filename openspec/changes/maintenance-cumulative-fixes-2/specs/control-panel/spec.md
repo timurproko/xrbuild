@@ -122,3 +122,11 @@ Opening a folder or file in the shell from the panel SHALL NOT wait for plugin d
 #### Scenario: Open package folder
 - **WHEN** the person presses Open package folder
 - **THEN** Opening… appears left of the icon at once, and the panel asks the shell to open it without first scanning plugin sources
+
+### Requirement: Package list rows
+Each row of an app's package list SHALL show the package file name and its size without repeating the app title, and a package that appears after the list was first shown SHALL animate into the list once.
+
+#### Scenario: A build finishes
+- **GIVEN** the Build tab lists an earlier package
+- **WHEN** a new package of that app appears
+- **THEN** it slides into the list showing its file name and size, the earlier row does not animate, and a later redraw does not replay it

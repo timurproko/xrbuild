@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { packager } from '../../desktop-package/src/packager.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+test('a package row shows its file once (no repeated app title), and only a package built later animates in', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(scratch, 'package-list-browser-'));
+  const project = path.join(workspace, 'projects/Apps/demo-list');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Demo list', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { 'desktop-package': { id: 'DemoList' } } }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Demo list</title>');
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  server.panel.packagers = { found: [{ dir: repo, packager }], problems: [] };
+  server.panel.publishers = { found: [], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      // The package list comes from the page itself, so the test decides when a new build appears.
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const originalFetch = window.fetch;
+        window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.0.zip', sizeBytes: 1.75e9 }];
+        window.fetch = async (...args) => String(args[0]).endsWith('/api/packages') && (args[1]?.method ?? 'GET') === 'GET'
+          ? new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } })
+          : originalFetch(...args);
+      ` });
+      const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
+      await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Demo list').click()`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(`document.querySelectorAll('#packages .item').length === 1`, 'the existing package is listed');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.querySelector('.detail').textContent])`),
+        [['DemoList-0.1.0.zip', '1.75 GB']], 'the file is the title and the size the detail; the app title is not repeated');
+      assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'packages already there do not animate');
+      await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.1.zip', sizeBytes: 1.75e9 }, ...window.__packages]`);
+      server.panel.hub.send('projects-changed', {});
+      await until(`document.querySelectorAll('#packages .item').length === 2`, 'the new build is listed');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-new'), getComputedStyle(i).animationName])`),
+        [['DemoList-0.1.1.zip', true, 'package-in'], ['DemoList-0.1.0.zip', false, 'none']], 'only the new build animates in');
+      await sleep(600);
+      server.panel.hub.send('projects-changed', {});
+      await sleep(400);
+      assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'a later redraw does not animate it again');
+    });
+  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});

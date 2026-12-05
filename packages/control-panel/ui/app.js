@@ -3226,6 +3226,12 @@ function item({ tone = 'accent', className = '', animationElapsed = null, title,
 let progressFrame = 0;
 const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); syncBuildButton(); }); };
 
+/**
+ * When each list (app and channel) first showed each package file, so only a build that just finished animates in.
+ * A redraw during the animation resumes it where it was instead of restarting or cutting it.
+ */
+const shownPackages = new Map();
+const PACKAGE_IN_MS = 400;
 function renderPackages() {
   const packages = $('#packages');
   if (!packages) return;
@@ -3235,12 +3241,23 @@ function renderPackages() {
   const packageId = platform ? project.manifest?.plugins?.[platform]?.id : null;
   const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && pkg.id === packageId) : [];
   packages.closest('.package-history').hidden = visible.length === 0;
+  // Every row is this app's package, so its title would repeat the file name: the file is the title, its size the detail.
+  const listKey = `${channel}
+${packageId}`, now = performance.now();
+  const first = !shownPackages.has(listKey), shown = shownPackages.get(listKey) ?? new Map();
+  // Packages present when the list first appears are not new: only later arrivals animate.
+  for (const k of visible) if (!shown.has(k.file)) shown.set(k.file, first ? -Infinity : now);
+  shownPackages.set(listKey, shown);
+  const arriving = (k) => now - shown.get(k.file) < PACKAGE_IN_MS;
   packages.innerHTML = visible.map((k) => item({
     tone: k.error ? 'err' : 'accent',
-    title: esc(k.id ?? k.file),
-    detail: `${esc(k.file)} · ${gb(k.sizeBytes)}${k.error ? ` · ${esc(k.error)}` : ''}`,
+    className: arriving(k) ? 'package-new' : '',
+    animationElapsed: arriving(k) ? Math.round(now - shown.get(k.file)) : null,
+    title: esc(k.file),
+    detail: `${gb(k.sizeBytes)}${k.error ? ` · ${esc(k.error)}` : ''}`,
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
+  resumeAnimations(packages);
   for (const button of packages.querySelectorAll('.package-delete')) button.addEventListener('click', action(async () => {
     const file = button.dataset.file;
     if (!(await ask({ title: 'Delete package?', message: `${file} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;

@@ -47,3 +47,8 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 8.1 Treat build-configuration and output folder names as generic in the author-root backstop, with a test on supplier-style paths.
 - [x] 8.2 Skip the plugin discovery scan for requests that only open a folder or file, with a test that other writes still scan.
 - [x] 8.3 Show an Opening… status pill left of every open-folder icon at the press, with a browser test, and re-audit the packaged stylesheet.
+
+## 9. Package rows show the file once and new builds slide in
+
+- [x] 9.1 Use the package file as the row title and its size as the detail, animate only packages that arrive after the list first showed, resume that animation across redraws, and re-audit the packaged stylesheet.
+- [x] 9.2 Add a browser test for the row text, the arrival animation and a redraw that does not replay it.
