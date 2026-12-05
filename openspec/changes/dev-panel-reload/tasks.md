@@ -1,7 +1,7 @@
 ## 1. Developer-mode asset watcher
 
-- [ ] 1.1 Watch the panel's browser asset folder in developer mode, debounce and coalesce changes, and send an `assets-changed` event with the changed relative paths.
-- [ ] 1.2 Close the watcher with the server and keep the panel running after a watcher error, with tests that an ordinary launch creates no watcher and sends no event.
+- [x] 1.1 Watch the panel's browser asset folder in developer mode, debounce and coalesce changes, and send an `assets-changed` event with the changed relative paths.
+- [x] 1.2 Close the watcher with the server and keep the panel running after a watcher error, with tests that an ordinary launch creates no watcher and sends no event.
 
 ## 2. Stylesheet swap
 

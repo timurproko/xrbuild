@@ -132,3 +132,30 @@ export class EventHub {
     this.clients.clear();
   }
 }
+
+export interface AssetWatcher { close(): void }
+
+/**
+ * Development reload: watches `root` (the panel's browser assets) and reports the changed files, as paths relative
+ * to `root` with forward slashes, once a burst of saves has settled. A watcher error is logged once and watching
+ * stops; the panel keeps running.
+ */
+export function watchAssets(root: string, onChange: (paths: string[]) => void, o: { debounceMs?: number; log?: (line: string) => void; watch?: typeof fs.watch } = {}): AssetWatcher {
+  const pending = new Set<string>();
+  let timer: NodeJS.Timeout | null = null, closed = false;
+  const flush = () => {
+    timer = null;
+    // A folder entry adds nothing when a file under it is reported too (Windows reports the parent folder as well).
+    const all = [...pending].sort(); pending.clear();
+    const paths = all.filter(p => !all.some(other => other.startsWith(`${p}/`)));
+    if (!closed && paths.length) onChange(paths);
+  };
+  const close = () => { if (closed) return; closed = true; if (timer) clearTimeout(timer); timer = null; watcher.close(); };
+  const watcher = (o.watch ?? fs.watch)(root, { recursive: true }, (_event, name) => {
+    if (closed || !name) return;
+    pending.add(name.toString().split(path.sep).join('/'));
+    timer ??= setTimeout(flush, o.debounceMs ?? 100);
+  });
+  watcher.on('error', e => { if (closed) return; o.log?.(`[panel] development reload stopped: ${e.message}`); close(); });
+  return { close };
+}
