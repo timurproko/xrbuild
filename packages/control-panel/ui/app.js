@@ -2463,6 +2463,9 @@ function renderDetail(force = false) {
     // The progress dialog opens at once; the server's checks before the job starts can take a few seconds.
     showProgressDialog('package', null);
     try {
+      // A title typed just before Build saves on its blur: the package is built with it, not the one saved before.
+      while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
+      if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
       const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim(), debugPreset: resolvedDebug(p)?.id ?? 'none' });
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
@@ -2813,6 +2816,17 @@ async function rebasePublicationSettings(p, desired, confirm = []) {
   throw conflict;
 }
 
+// A field that saves on blur blurs on the press of the next control, such as Build. Redrawing the panel then would
+// replace that control between press and release, and the browser would drop its click: the redraw waits for the
+// release, and runs after the click it ends.
+let pointerPressed = false;
+for (const type of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(type, () => { pointerPressed = type === 'pointerdown'; }, true);
+function renderDetailAfterPress(force) {
+  if (!pointerPressed) { renderDetail(force); return; }
+  const release = () => { document.removeEventListener('pointerup', release, true); document.removeEventListener('pointercancel', release, true); setTimeout(() => renderDetail(force)); };
+  document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true);
+}
+
 async function saveSettings(p, form, changedName) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
@@ -2896,7 +2910,7 @@ async function saveSettings(p, form, changedName) {
     p.manifest = settingsWriter.overlay(p.id, previousManifest);
     state.dirty = false;
     // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
-    renderDetail(true);
+    renderDetailAfterPress(true);
     // A save that takes noticeable time shows the shared spinner on the changed dropdown until the saved state lands.
     const busy = setTimeout(() => document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(changedName ?? '')}"])`)?.setAttribute('aria-busy', 'true'), 150);
     try { await saving; } finally { clearTimeout(busy); }
