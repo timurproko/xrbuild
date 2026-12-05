@@ -1395,6 +1395,16 @@ The Build Embed toggle, labelled Embedded, SHALL stay enabled while a platform c
 - **WHEN** a platform save is pending and the person changes Embedded
 - **THEN** the toggle shows the new value, no second manifest write starts until the platform save completes, and both the platform and the Embed value are then saved
 
+### Requirement: Embedded answers one press at a time
+
+While its own choice is being saved, the Embedded toggle SHALL show a spinner in place of its box and SHALL take no further press, so each press saves exactly once and a quick second press never flips the choice back.
+
+#### Scenario: Pressing again during the save
+
+- **GIVEN** the person unchecked Embedded and its save is still in progress
+- **WHEN** they press it again
+- **THEN** the toggle keeps spinning and shows unchecked, and after the save it stays unchecked with one manifest write made
+
 ### Requirement: Hands tabs make room for a late tab action
 
 The Hands side panel tab bar SHALL choose between labelled tabs, icon tabs and the overflow menu again whenever a tab action is added, removed or changes size, so an action that appears after the page loaded stays inside the panel.
