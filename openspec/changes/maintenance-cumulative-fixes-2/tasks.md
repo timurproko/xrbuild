@@ -1,0 +1,34 @@
+# Tasks
+
+These groups match the draft PR's Implementation outcomes in order.
+
+## 1. The Preparing page shows one short sentence per stage
+
+- [x] 1.1 Map launcher lines that start a stage to fixed sentences and keep other lines, warnings included, in the terminal only.
+- [x] 1.2 Update the Preparing unit and browser tests for the sentences, a warning and the reuse stage.
+
+## 2. Dropdown lists show above the modal dialog holding them
+
+- [x] 2.1 Attach floating lists and popovers to the nearest modal dialog before the fullscreen element and the body.
+- [x] 2.2 Add a unit test for the dialog, page and fullscreen cases.
+
+## 3. A progress dialog's subtitle is one line
+
+- [x] 3.1 Clamp the progress dialog subtitle to one line, keeping two lines on loading cards and four for Update results.
+- [x] 3.2 Add a stylesheet test for the three clamps.
+
+## 4. Build starts on the first press after editing the package title
+
+- [x] 4.1 Defer the settings redraw while a pointer is pressed until after its click, and wait for pending settings writes before requesting the package.
+- [x] 4.2 Add a browser test with a typed title and one real press on Build.
+
+## 5. Installing a plugin's dependencies asks for a restart
+
+- [x] 5.1 Record each plugin package's installed direct dependencies in the discovery snapshot and its code entries.
+- [x] 5.2 Add discovery and panel tests for a packager whose dependency is installed after loading.
+
+## 6. The development snapshot mirrors every prepared runtime generation
+
+- [x] 6.1 Mirror prepared generations of the regular user root at preparation and on reuse, rebinding only receipt sources and replacing changed generations.
+- [x] 6.2 Add a snapshot test for a delivery runtime, skipped caches, a generation without a receipt, re-preparation and unchanged reuse.
+- [x] 6.3 Describe the mirror in the development guide.

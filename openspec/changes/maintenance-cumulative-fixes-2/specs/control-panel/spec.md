@@ -1,0 +1,89 @@
+# Control panel delta
+
+## MODIFIED Requirements
+
+### Requirement: Isolated development workspace launch
+
+An explicit development command SHALL run this core with an independent copy of workspace plugins, settings, built native assets, prepared runtime generations of the regular user root and projects, stored outside any Git checkout by default. It SHALL preserve source files, Git state and existing panels, refuse Update in snapshot mode, and keep development settings and generated state local without automatic write-back.
+
+#### Scenario: Existing workspace with installed integrations
+- **WHEN** an isolated development panel is launched using an existing workspace
+- **THEN** copied plugin/project entries and compatible installed assets are discoverable, and settings writes affect only the snapshot
+
+#### Scenario: Prepared runtimes match a regular launch
+- **WHEN** the regular user root holds prepared runtime generations, such as a hand-processing runtime or a tracker payload
+- **THEN** the snapshot holds the same generations with only their receipt source bound to the copied plugin, and Run and Build verify them as a regular launch does, failing alike for a stale one
+
+#### Scenario: Unsafe destination or links
+- **WHEN** the destination overlaps its source or preparation encounters outside/cyclic filesystem links
+- **THEN** preparation refuses without changing the source or replacing an existing snapshot
+
+#### Scenario: Another panel is running
+- **WHEN** the selected port is occupied
+- **THEN** the development command refuses without stopping, switching or opening that panel
+
+#### Scenario: Update requested
+- **WHEN** Update is requested from a snapshot panel
+- **THEN** it refuses before fetching, pulling or rebuilding either repository and directs the developer to explicit snapshot refresh
+
+#### Scenario: Default snapshot location
+- **WHEN** the development command runs without a snapshot location
+- **THEN** it uses one snapshot per checkout under the user's home, outside Git, so plugins that refuse runtimes inside a repository run normally
+
+#### Scenario: Snapshot inside a checkout
+- **WHEN** an explicit snapshot location lies inside a Git checkout
+- **THEN** the command still runs and warns that such plugins will not run there, naming the default location
+
+### Requirement: Development snapshot freshness and reuse
+
+Ordinary development launches SHALL reuse snapshot files and settings without recopying workspace assets and warn when source plugins differ; they SHALL copy only prepared runtime generations that are new or re-prepared in the regular user root. Explicit refresh SHALL prepare current source content and retain the prior snapshot as a reported backup. Preparation and running launches SHALL exclude concurrent refresh, including through an in-panel restart.
+
+#### Scenario: Relaunch unchanged snapshot
+- **WHEN** a prepared snapshot launches without refresh
+- **THEN** settings and asset files remain unchanged and no workspace or runtime payload is recopied
+
+#### Scenario: Runtime prepared after the snapshot
+- **WHEN** a runtime generation is prepared or re-prepared in the regular user root and the snapshot launches without refresh
+- **THEN** that generation is copied into the snapshot and development settings stay unchanged
+
+#### Scenario: Source plugin changes
+- **WHEN** source plugin files are added, removed or changed
+- **THEN** the command warns that the snapshot is stale and names the refresh flag without replacing development edits
+
+#### Scenario: Explicit refresh
+- **WHEN** explicit refresh is requested while the snapshot is idle
+- **THEN** current source content is prepared, the old snapshot remains at a reported backup path and the refreshed copy starts
+
+#### Scenario: Restart keeps the snapshot
+- **WHEN** the development panel restarts in place
+- **THEN** the launcher retains the snapshot lease and restarts the child with the same copied workspace and isolated home, without refreshing assets or settings
+
+## ADDED Requirements
+
+### Requirement: Floating lists inside modal dialogs
+A dropdown list or popover opened from a control inside a modal dialog SHALL show above that dialog and stay usable, as it does on the page.
+
+#### Scenario: Add layer in the Hands dialog
+- **WHEN** Add layer is opened in the Apps page's Hands dialog
+- **THEN** its list of layers shows above the dialog and a layer can be chosen
+
+### Requirement: One press starts Build
+A single press on Build SHALL start the build also right after a field that saves on blur was edited, and the build SHALL use the value just entered.
+
+#### Scenario: Package title typed before Build
+- **WHEN** a package title is typed and Build is pressed once
+- **THEN** the build dialog opens and the new title is saved before the package is requested
+
+### Requirement: Progress dialog subtitle
+A progress dialog's subtitle SHALL be one line cut with an ellipsis, with its full text as the tooltip and in the job log; Update results MAY keep one line per repository.
+
+#### Scenario: Long failure reason
+- **WHEN** a build fails with a reason longer than one line
+- **THEN** the dialog subtitle shows its first line with an ellipsis and the log below shows the whole reason
+
+### Requirement: Plugin dependency installs need a restart
+When a loaded plugin package's installed dependencies change, the panel SHALL report that a restart is needed and offer it, so a packager or publisher that failed for a missing dependency loads.
+
+#### Scenario: Missing dependency installed later
+- **WHEN** a platform's packager failed to load for a missing dependency and the dependency is then installed
+- **THEN** the panel asks for a restart, after which the platform is offered for Build
