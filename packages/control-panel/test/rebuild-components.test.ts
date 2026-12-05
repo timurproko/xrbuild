@@ -264,7 +264,18 @@ test('Rebuild installs workspace packages that no longer match the lockfile, the
   f.server.panel.rebuildDeps.installWorkspace = async ctx => { workspaceInstalls++; ctx.line('installed'); };
   await fs.writeFile(path.join(f.user, 'package.json'), JSON.stringify({ private: true }));
   await fs.writeFile(path.join(f.user, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\nimporters:\n  .: {}\n");
-  assert.equal((await f.request('/api/host', 'GET')).body.componentsNeedRebuild, true, 'stale workspace packages ask for Rebuild');
+  const host = (await f.request('/api/host', 'GET')).body;
+  assert.equal(host.componentsNeedRebuild, true, 'stale workspace packages ask for Rebuild');
+  assert.deepEqual(host.rebuildReasons, ['workspace packages'], 'the notice names the one entry that is not ready');
+  // Build needs the packages its packager loads but cannot install them itself: it refuses before any job starts.
+  const project = path.join(f.user, 'projects/unsorted/demo');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', target: 'webxr' }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
+  const refused = await f.request('/api/projects/demo/package', 'POST', {});
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.match(refused.body.error, /workspace packages.*Press Rebuild/);
+  assert.equal(f.server.panel.jobs.list().length, 0, 'no package job starts');
   const started = await f.request('/api/host/rebuild');
   const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(started.body.id)!);
   assert.equal(done.state, 'done', done.lines.join('\n'));
