@@ -68,11 +68,16 @@ A dropdown list or popover opened from a control inside a modal dialog SHALL sho
 - **THEN** its list of layers shows above the dialog and a layer can be chosen
 
 ### Requirement: One press starts Build
-A single press on Build SHALL start the build also right after a field that saves on blur was edited, and the build SHALL use the value just entered.
+A single press on Build SHALL disable Build and open the build dialog at once, also right after a field that saves on blur was edited or while a packager last known ready is checked again; the build SHALL wait for those and use the value just entered.
 
 #### Scenario: Package title typed before Build
 - **WHEN** a package title is typed and Build is pressed once
 - **THEN** the build dialog opens and the new title is saved before the package is requested
+
+#### Scenario: Build pressed while the packager is checked again
+- **GIVEN** the packager answered ready before and its status is being checked again
+- **WHEN** Build is pressed once
+- **THEN** Build disables and the build dialog opens at once, and the package is requested only after the check answers ready
 
 ### Requirement: Progress dialog subtitle
 A progress dialog's subtitle SHALL be one line cut with an ellipsis, with its full text as the tooltip and in the job log; Update results MAY keep one line per repository.

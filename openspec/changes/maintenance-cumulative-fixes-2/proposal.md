@@ -8,7 +8,8 @@ prepared tracker payloads (and stale hand runtimes) were missing and Build faile
 for a regular launch.
 
 Several panel controls also misbehaved: a dropdown inside a modal dialog (Add layer in the Apps page's Hands dialog)
-opened behind the dialog; Build needed a second press after editing the package title; a failed job's subtitle took
+opened behind the dialog; Build needed a second press after editing the package title or while its packager was
+checked again; a failed job's subtitle took
 two lines; and a platform whose packager failed for a missing dependency disappeared from Build with no way back but
 a manual restart nobody asked for.
 
@@ -17,7 +18,8 @@ a manual restart nobody asked for.
 - The development Preparing page shows one short sentence per stage; warnings and details stay in the terminal.
 - Dropdown lists and popovers attach to the modal dialog holding their control, so they show above it.
 - A progress dialog's subtitle is one line cut with an ellipsis; the full text stays its tooltip and in the log.
-- One press on Build right after typing a package title builds, with that title saved first.
+- One press on Build always answers: Build disables and the build dialog opens at once, also while the packager is
+  checked again or a title was just typed; the build waits for those.
 - Installing a plugin's dependencies after the panel loaded it asks for a restart, so its packager loads.
 - The development snapshot mirrors every prepared runtime generation of the regular user root on every launch,
   rebinding only receipt sources, so Run and Build find and verify the same runtimes as a regular launch.

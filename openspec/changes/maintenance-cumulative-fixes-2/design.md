@@ -19,6 +19,12 @@ replacing the Build button between press and release, so the browser dispatched 
 the redraw now waits for its release and runs after the click it ends. Build also waits for pending settings writes
 before requesting the package, so the package uses the title just typed.
 
+Build was also disabled, still reading "Build", while the packager status was checked again (after every load, platform
+switch or plugin change, about two seconds), so a press there did nothing. A packager last known ready now keeps Build
+pressable during that check. The press disables Build and opens the dialog at once; the build then waits for a platform
+save, pending settings writes and the check, and closes the dialog to show Setup if the check finds tools missing.
+Build stays disabled while this app's own build is queued or running.
+
 ## Plugin dependencies in discovery
 
 Discovery skipped `node_modules`, so installing a plugin's dependencies did not change its snapshot. Each plugin

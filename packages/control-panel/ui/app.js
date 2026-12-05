@@ -2118,6 +2118,15 @@ function packageSetupStatus(p) {
   if (!state.packageSetup.has(key)) void refreshPackageSetup(p).catch(report);
   return state.packageSetup.get(key);
 }
+/** Puts Build's enabled state back in step with the app (its own build ended, a check answered), without a redraw. */
+function syncBuildButton() {
+  const p = selected(), button = document.querySelector('#act-package');
+  if (!p || !button) return;
+  const disabled = /\sdisabled[\s>]/.test(packageAction(p).button);
+  if (button.disabled !== disabled) button.disabled = disabled;
+}
+/** This app's package build is queued or running (Build stays disabled until it ends). */
+const packageBuildActive = (projectId) => [...state.jobs.values()].some((j) => j.kind === 'package' && j.projectId === projectId && (j.state === 'queued' || j.state === 'running'));
 function packageAction(p) {
   const pk = p.packaging;
   // A pending component rebuild locks Build; the notice above the content offers the rebuild itself.
@@ -2137,7 +2146,10 @@ function packageAction(p) {
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');
-  const disabled = busy || setup.state === 'checking' || (!setupNeeded && !!pk.errors.length);
+  // A packager last known ready stays pressable while it is checked again (after a platform switch or plugin change):
+  // the press opens the build dialog at once and the build waits for that check. Only this app's own build disables it.
+  const recheckingReady = setup.state === 'checking' && packageSetupSettled.get(p.packaging.platform) === 'ready';
+  const disabled = busy || packageBuildActive(p.id) || (setup.state === 'checking' && !recheckingReady) || (!setupNeeded && !!pk.errors.length);
   const errors = pk.errors.map((e) => `<span class="field-error">${esc(e.message)}</span>`).join('');
   // A setup step the user can take is advice on the Setup button, not an error; only an unavailable packager shows red.
   const reason = setup.reason && setup.state !== 'setup-required' ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
@@ -2459,14 +2471,22 @@ function renderDetail(force = false) {
   }));
   wireVersionMenu($('#act-version'), 'input');
   renderPackages();
-  $('#act-package')?.addEventListener('click', action(async () => {
-    // The progress dialog opens at once; the server's checks before the job starts can take a few seconds.
+  $('#act-package')?.addEventListener('click', action(async (event) => {
+    // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
+    // (a platform save, a typed title, the packager check) happens behind it.
+    event.currentTarget.disabled = true;
+    const version = $('#act-version')?.value.trim();
     showProgressDialog('package', null);
     try {
+      while (state.savingPlatform === p.id) await state.platformSaveDone;
       // A title typed just before Build saves on its blur: the package is built with it, not the one saved before.
       while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim(), debugPreset: resolvedDebug(p)?.id ?? 'none' });
+      const current = allProjects().find((project) => project.id === p.id) ?? p;
+      for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
+      const setup = packageSetupStatus(current);
+      if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none' });
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
@@ -2475,7 +2495,7 @@ function renderDetail(force = false) {
       // Shown in the open dialog (with Retry), not as a second popup.
       if ($('#job-progress').open && progressJobId === null) { progressError = error.message; renderProgressDialog(); return; }
       throw error;
-    }
+    } finally { syncBuildButton(); }
   }));
   $('#act-package-setup')?.addEventListener('click', action(async () => {
     // The checklist opens at once from the last known status and re-checks inside; only a first check waits.
@@ -3174,7 +3194,7 @@ function item({ tone = 'accent', className = '', animationElapsed = null, title,
 
 // Jobs show in the console (console.js), which shares state.jobs. After changing a job here, repaint both.
 let progressFrame = 0;
-const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); }); };
+const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); syncBuildButton(); }); };
 
 function renderPackages() {
   const packages = $('#packages');

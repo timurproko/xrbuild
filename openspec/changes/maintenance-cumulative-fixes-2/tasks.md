@@ -17,10 +17,12 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 3.1 Clamp the progress dialog subtitle to one line, keeping two lines on loading cards and four for Update results.
 - [x] 3.2 Add a stylesheet test for the three clamps.
 
-## 4. Build starts on the first press after editing the package title
+## 4. Build answers the first press
 
 - [x] 4.1 Defer the settings redraw while a pointer is pressed until after its click, and wait for pending settings writes before requesting the package.
 - [x] 4.2 Add a browser test with a typed title and one real press on Build.
+- [x] 4.3 Disable Build and open its dialog on the press, keep a packager last known ready pressable while it is checked again, and let the build wait for that check and any platform save.
+- [x] 4.4 Add a browser test pressing Build while the packager status is held.
 
 ## 5. Installing a plugin's dependencies asks for a restart
 
