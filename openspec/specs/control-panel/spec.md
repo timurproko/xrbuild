@@ -1504,6 +1504,11 @@ A Desktop package SHALL name its host after its package ID (<id>.exe), as a Stat
 - **WHEN** it is built for Desktop, or for Station
 - **THEN** its archive is Demo Tour-0.1.1.zip on Desktop and Demo Tour.zip on Station, and the Station row reads Demo Tour.zip · 0.1.1 · its size
 
+#### Scenario: Renaming a Station app
+- **GIVEN** a Station package was built with the title Demo and the title is now Demo Tour
+- **WHEN** it is built again
+- **THEN** its package ID, and the app the station manager files it under, is Demo Tour, not the ID saved by the earlier build
+
 ### Requirement: A focused field shows one ring
 A focused text field and an open or focused dropdown SHALL show only their accent selection ring; hovering them SHALL NOT add the hover border or a second outline.
 

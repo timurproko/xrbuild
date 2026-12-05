@@ -34,7 +34,7 @@ Every package platform SHALL offer an Embed setting, checked by default. When ch
 #### Scenario: Unembedded package of an unpublished app
 
 - **WHEN** Embed is unchecked and the app has no published address
-- **THEN** the Build tab says "Publish the app first" and Build is disabled
+- **THEN** Build is disabled and its tooltip says to publish the app first or check Embedded, with no error shown
 
 ### Requirement: Hosted hand targets expose reconstructable output
 
