@@ -2469,7 +2469,7 @@ function renderDetail(force = false) {
   const packageFields = surface === 'build' && p.packaging?.available ? `<div class="package-inline">
     ${identityFields(p, true)}
     <div class="version-field"><label>Package version
-      <input class="version" id="act-version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version">
+      <input class="version" id="act-version" name="plugins.${esc(p.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
   </div><div class="package-extra-fields">${identityFields(p)}</div>${packageControl.details ?? ''}` : '';
   const publication = publicationControl.fields ?? '';
@@ -2526,7 +2526,8 @@ function renderDetail(force = false) {
     e.preventDefault();
     await openWithStatus(e.currentTarget, () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }));
   }));
-  wireVersionMenu($('#act-version'), 'input');
+  // Patch, Minor or Major saves the version as typing does.
+  wireVersionMenu($('#act-version'), 'change');
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async (event) => {
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
@@ -2715,6 +2716,9 @@ function renderDetail(force = false) {
       if (event.target.disabled) { renderDetail(false); return; }
       if (event.target.name?.endsWith('.title') && !event.target.value.trim())
         return showFieldErrors({ [event.target.name]: 'package title is required' });
+      // A version set by hand is saved, so no redraw puts the stored one back; a malformed one is not saved.
+      if (event.target.id === 'act-version' && !/^\d+(\.\d+){1,3}$/.test(event.target.value.trim()))
+        return showFieldErrors({ [event.target.name]: 'version must be dotted numbers, e.g. 1.0.0' });
       await saveSettings(p, new FormData(form), event.target.name);
     }));
   }

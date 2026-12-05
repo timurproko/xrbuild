@@ -72,6 +72,7 @@ These groups match the draft PR's Implementation outcomes in order.
 ## 12. A package version set by hand is kept
 
 - [x] 12.1 Refuse only a version that a package still in the list carries, offering the next free version, so a version set by hand is built and the next counts from it, with a panel test that another platform keeps its own version.
+- [x] 12.2 Save a version set by hand for its platform on Enter or blur (and from Patch, Minor or Major), so no redraw puts the stored version back, refusing a malformed one, with a browser test.
 
 ## 13. Rebuild stays at hand and the chosen platform answers hover
 

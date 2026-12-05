@@ -167,6 +167,11 @@ Build SHALL package the version the person set, also when it is lower than an ea
 - **WHEN** they press Build
 - **THEN** 1.0.0 is packaged and the version becomes 1.0.1, while another platform's version stays as it was
 
+#### Scenario: Typing a version
+- **GIVEN** the Package version shows 0.1.3
+- **WHEN** the person types 0.1.0 and the page redraws before they leave the field
+- **THEN** the field keeps 0.1.0, and leaving it saves 0.1.0 for that platform
+
 #### Scenario: The version is still in the list
 - **GIVEN** packages 1.0.1 and 1.0.2 are in the list
 - **WHEN** the person builds 1.0.1
