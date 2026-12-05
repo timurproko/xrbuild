@@ -2491,7 +2491,9 @@ function renderDetail(force = false) {
   const lockedByRun = busy && (publishSurface || surface === 'build');
   // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
   const lockedByRebuild = !lockedByRun && !!componentsPending(p) && (publishSurface || surface === 'build');
-  if (lockedByRebuild && !state.rebuildToastShown) {
+  // A rebuild or update in progress already answers the notice: it stays hidden until that job ends.
+  if (lockedByRebuild && maintenanceRunning()) { if (state.rebuildToastShown) closeToast('components-rebuild'); state.rebuildToastShown = false; }
+  else if (lockedByRebuild && !state.rebuildToastShown) {
     state.rebuildToastShown = true;
     toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
   } else if (!componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
@@ -4380,7 +4382,13 @@ activity.onRunLog((text) => {
   // An app error before the first frame shows a note in Debug that opens Logs (null: the retained log has loaded).
   if (text === null || /\[page\]\s+Uncaught\b/.test(text) && state.status?.pageFps == null) renderRun();
 });
+/** A host rebuild or update is queued or running. */
+function maintenanceRunning() {
+  return [...state.jobs.values()].some(job => (job.kind === 'host-rebuild' || job.kind === 'update') && (job.state === 'queued' || job.state === 'running'));
+}
 activity.onJob((j, prev) => {
+  // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
+  if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
     const p = allProjects().find((project) => project.id === j.projectId);
     const active = p ? activePublicationJob(p.id) : null;
@@ -4405,7 +4413,7 @@ activity.onJob((j, prev) => {
       void finishPackageSetup(j).catch(report);
     }
   }
-  if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => renderDetail()).catch(report);
+  if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }).catch(report);
 });
 
 let panelEvents = null;
@@ -4504,7 +4512,7 @@ if(navigationRequest.job){await jobsReady;await openJobInActivity(navigationRequ
  * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears.
  */
 function syncPluginServicesToast(problem) {
-  if (!problem) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
+  if (!problem || maintenanceRunning()) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
   const restart = /restart/i.test(problem) && !/rebuild/i.test(problem);

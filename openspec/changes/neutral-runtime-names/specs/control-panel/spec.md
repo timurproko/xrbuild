@@ -51,3 +51,16 @@ An explicit development command SHALL run this core with an independent copy of 
 #### Scenario: Native build the core cannot use
 - **WHEN** a workspace plugin's native build was made by a core with another plugin SDK, or is failed or incomplete
 - **THEN** preparation finishes with a warning naming the plugin, and the snapshot holds that plugin without its binaries so it is built in the panel, leaving the source unchanged
+
+### Requirement: Locked surfaces while components are pending
+
+While application components need a rebuild, Publish and Build SHALL stay visible and show "Locked until rebuild." in place of their content, with a Rebuild toast, instead of an error message. While a rebuild or update is queued or running, the Rebuild needed toasts SHALL stay hidden and return when it ends only if a rebuild is still needed.
+
+#### Scenario: Plugin changed
+
+- **WHEN** application components need a rebuild and Build is selected
+- **THEN** Build shows "Locked until rebuild." and a toast offers Rebuild
+
+#### Scenario: Rebuild already running
+- **WHEN** a rebuild starts while Build shows "Locked until rebuild."
+- **THEN** the Rebuild needed toast closes and does not reappear while the rebuild runs, and returns after it ends only if components still need a rebuild

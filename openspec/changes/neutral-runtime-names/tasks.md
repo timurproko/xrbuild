@@ -33,3 +33,7 @@
 ## 7. Snapshot preparation after an SDK change
 
 - [x] 7.1 Prepare a development snapshot when a workspace plugin's native build is from another SDK, failed or incomplete: warn, leave its binaries out so it is built in the panel, with a test.
+
+## 8. Rebuild notice during a rebuild
+
+- [x] 8.1 Hide the Rebuild needed toasts while a rebuild or update runs and raise them again after it only if still needed, with a browser test.

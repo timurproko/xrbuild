@@ -34,6 +34,18 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Pending').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`!!document.querySelector('[data-locked-by-rebuild]')`, 'Build is locked until rebuild');
+      // A rebuild in progress already answers the notice: it hides while the job runs and returns if still needed.
+      const toastShown = `!!document.querySelector('[data-toast-id="components-rebuild"]')`;
+      await until(toastShown, 'the notice shows on the locked surface');
+      let finish!: () => void;
+      const rebuild = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise<void>(r => { finish = r; }));
+      await until(`!${toastShown}`, 'the notice hides while the rebuild runs');
+      await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await sleep(300);
+      assert.equal(await evaluate(toastShown), false, 'and stays hidden when the surface renders again');
+      finish(); await server.panel.jobs.wait(rebuild);
+      await until(toastShown, 'the notice returns when the rebuild ends and the rebuild is still needed');
       // Closing the toast leaves the status bar's Rebuild to start it.
       await evaluate(`document.querySelector('[data-toast-id="components-rebuild"] .xrb-toast-close, [data-toast-id="components-rebuild"] button[aria-label="Close"], [data-toast-id="components-rebuild"] button[aria-label="Dismiss"]')?.click()`);
       await until(`(() => { const b = document.querySelector('[data-status-item="rebuild"]'); return !!b && !b.hidden && b.dataset.needed === 'true'; })()`, 'the status bar shows Rebuild');
