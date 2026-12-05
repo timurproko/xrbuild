@@ -14,7 +14,7 @@ const AUDITED_HOSTS: ReadonlySet<string> = new Set();
 export function prerequisiteHostMetadata(value: unknown, artifacts: Readonly<Record<string, string>>, resources: Readonly<Record<string, string>>) {
   prerequisiteKeys(value, ['version', 'capabilities', 'files', 'resources', 'producer']);
   if (value.version !== 1 || JSON.stringify(value.capabilities) !== JSON.stringify([PREREQUISITE_CAPABILITY])
-    || JSON.stringify(Object.keys(artifacts).sort()) !== JSON.stringify(['mesh-supervisor.exe', 'xrb-host.exe'])) throw new Error(PREREQUISITE_UPDATE);
+    || JSON.stringify(Object.keys(artifacts).sort()) !== JSON.stringify(['app-host.exe', 'mesh-supervisor.exe'])) throw new Error(PREREQUISITE_UPDATE);
   if (value.producer !== undefined && (typeof value.producer !== 'string' || !/^[a-f0-9]{64}$/.test(value.producer))) throw new Error(PREREQUISITE_UPDATE);
   for (const [field, expected] of [['files', artifacts], ['resources', resources]] as const) {
     prerequisiteKeys(value[field], Object.keys(expected));
@@ -35,7 +35,7 @@ export async function assertPrerequisiteHost(runtimeDir: string, resources: Read
       if (size > 16384 || (await handle.stat()).nlink !== 1) throw new Error(PREREQUISITE_UPDATE);
       value = JSON.parse(buffer.subarray(0, size).toString('utf8'));
     } finally { await handle.close(); }
-    const artifacts = { 'xrb-host.exe': await digest(path.join(runtimeDir, 'xrb-host.exe')), 'mesh-supervisor.exe': await digest(path.join(runtimeDir, 'mesh-supervisor.exe')) };
+    const artifacts = { 'app-host.exe': await digest(path.join(runtimeDir, 'app-host.exe')), 'mesh-supervisor.exe': await digest(path.join(runtimeDir, 'mesh-supervisor.exe')) };
     prerequisiteHostMetadata(value, artifacts, resources);
     if (!AUDITED_HOSTS.has(resourceHash(JSON.stringify({ artifacts, resources }))))
       await assertManagedPrerequisiteProducer(REPO, runtimeDir, (value as Record<string, unknown>).producer);

@@ -56,7 +56,7 @@ test('parses host stdout: channel, status, log', () => {
   assert.deepEqual(parseHostLine('    1.000 [host] start'), { kind: 'log', text: '    1.000 [host] start' });
 });
 
-/** A fake host: a Node script that prints like xrb-host and exits on its own or when "closed". */
+/** A fake host: a Node script that prints like app-host and exits on its own or when "closed". */
 async function fakeHost(script: string): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'panel-host-'));
   const file = path.join(dir, 'fake-host.mjs');

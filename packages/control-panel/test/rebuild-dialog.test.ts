@@ -7,7 +7,7 @@ import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,rebuildPresentation
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
   assert.deepEqual(rebuildPresentation(null),{
-    state:'running',title:'Rebuilding',message:'Build xrb-host…',output:'Waiting for build output…',running:true,succeeded:false,
+    state:'running',title:'Rebuilding',message:'Build app-host…',output:'Waiting for build output…',running:true,succeeded:false,
   });
   const lines=Array.from({length:25},(_,index)=>index===22?'plugin stereo-panel':`line ${index}`);
   const running=rebuildPresentation({id:4,state:'running',lines});

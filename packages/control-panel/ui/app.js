@@ -1337,7 +1337,7 @@ function startProjectRun(p) {
 const isHeadset = (m) => m?.target === 'webxr';
 /**
  * A role selector: the providers the built host offers for the role (built-ins and plugins, from
- * `xrb-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
+ * `app-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
 const SETTINGS_COLLAPSED_KEY = 'panel.appSettingsCollapsed';

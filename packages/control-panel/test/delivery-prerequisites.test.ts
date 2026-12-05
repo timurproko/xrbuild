@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
   for (const [id, file, content] of [['notices', 'LICENSE.txt', 'TERMS'], ['library', 'tracker.dll', peFixture()], ['models', 'models/current.bin', 'MODEL'], ['configuration', 'pipeline.json', '{}'], ['calibration', 'rig.json', '{}']] as const) {
     await write(`bin/${file}`, content); await write(`plugin/${id}.json`, { version: 2, files: [{ from: 'bin', include: [file], redistributable: true }] });
   }
-  await write('app/index.html', '<html>Hand fixture</html>'); await write('host/xrb-host.exe', 'HOST');
+  await write('app/index.html', '<html>Hand fixture</html>'); await write('host/app-host.exe', 'HOST');
   const selection = { input: 'tracker', inputs: ['tracker'], display: 'desktop', platform: '' };
   const options = { app: path.join(root, 'app'), runtimeDir: path.join(root, 'host'), pluginDirs: { tracker: owner.bin }, pluginPayloads: { tracker: { ...owner, owner: owner.key } }, plugins: ['tracker'], selection,
     handPolicy: 'native' as const, config: { ...selection, plugins: { tracker: owner.settings } }, projectName: 'Hand', identity: {}, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };

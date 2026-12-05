@@ -13,7 +13,7 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 
 ## Layout
 
-- `native/host` - `xrb-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);
+- `native/host` - `app-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);
   eye poses, hand stream and display info go to the page over a loopback WebSocket ("host channel").
   Display, input and platform are providers: built in (`desktop`; `none`/`replay`/`simulated`) or plugin DLLs
   found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\app.json` names the providers a
@@ -214,7 +214,7 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `<exe>\app.json` (packages have one; older ones `xrb-app.json`), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
-Logs: `%LOCALAPPDATA%\XRBuild\logs` (`xrb-host.log`).
+Logs: `%LOCALAPPDATA%\XRBuild\logs` (`app-host.log`).
 
 ## Hard-won facts (keep)
 
@@ -245,7 +245,7 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs` (`xrb-host.log`).
 - App icon: one PNG per app (`icon.png` in the app's folder) is the package thumbnail (the packager decides its
   format) and the window icon (`app-icon.png` next to the exe, or `--icon=`); the built-in default is
   `native/host/src/app.ico` (`app-icon default-ico`). The app renders its own icon: `app-icon render --app <dist>
-  --out <png>` runs `xrb-host --render-icon=` (hidden square view, `?xrb-icon=<size>`, transparent); the app shows
+  --out <png>` runs `app-host --render-icon=` (hidden square view, `?xrb-icon=<size>`, transparent); the app shows
   only its subject and calls the SDK's `iconReady()`. The panel renders it when `icon.png` is missing (Render icon).
 - `pnpm` on PATH needs corepack shims: `corepack enable pnpm --install-directory "$APPDATA/npm"` (no admin; plain
   `corepack enable` writes them into the Node install folder, which needs admin and a Node update deletes). The panel
@@ -258,7 +258,7 @@ Logs: `%LOCALAPPDATA%\XRBuild\logs` (`xrb-host.log`).
 - Windows file times move in ~16 ms ticks: a test that writes a file and checks its mtime changed must date it back first.
 - Windows may hand out 8.3 short paths (`USERNA~1`) for the same folder as the long one: compare paths only after
   `realpathSync.native` (the name guard's hook does).
-- Build target: a project's `target` is `host` (unset; xrb-host on a display with providers) or `webxr` (a standalone
+- Build target: a project's `target` is `host` (unset; app-host on a display with providers) or `webxr` (a standalone
   headset runs the app in its browser engine, no host, no providers). A packager declares `target` (default `host`);
   a `webxr` packager gets the web app, icon and identity only (`runtimeDir` "", no plugins). The headset's packager
   is a workspace plugin. Apps drive frames with `xrb.setAnimationLoop`: `requestAnimationFrame` stops in a session.

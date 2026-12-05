@@ -167,7 +167,7 @@ See [embedded extension contracts](docs/embedded-extensions.md) for commands, co
 
 ## Build
 
-The control panel rebuilds `xrb-host.exe` and the workspace plugins itself when their sources are newer
+The control panel rebuilds `app-host.exe` and the workspace plugins itself when their sources are newer
 than their builds ("Rebuild host"). By hand:
 
 ```text
@@ -262,13 +262,13 @@ run that worktree's `start-repo.vbs` or `pnpm panel:repo` directly. The existing
 Run the host directly in a window, with no device (options are `--name=value` only):
 
 ```text
-native/host/build/Release/xrb-host.exe --app-dir=<built app folder> --display=desktop --input=simulated
+native/host/build/Release/app-host.exe --app-dir=<built app folder> --display=desktop --input=simulated
 ```
 
 List the built-in providers and the plugins the host finds (plus the workspace's):
 
 ```text
-native/host/build/Release/xrb-host.exe --list-plugins --plugin-dir=%USERPROFILE%\.xrbuild\plugins\<p>\bin
+native/host/build/Release/app-host.exe --list-plugins --plugin-dir=%USERPROFILE%\.xrbuild\plugins\<p>\bin
 ```
 
 Common host options: `--url=`, `--app-dir=`, `--display=`, `--input=`, `--platform=`, `--plugin-dir=`,
@@ -295,7 +295,7 @@ build-tool leaks stop delivery before output. App branding is blocking too; the 
 Pinned third-party files can declare [exact reviewed upstream-path exceptions](docs/vendor-path-reviews.md), shared by Build and native-source Export; author paths, credentials and prohibited branding remain blocking.
 Desktop uses the built-in portable Windows packager;
 other targets use the packager of the project's platform plugin. [Platform targets](docs/packager-setup.md#pipeline-target-contract) receive only verified read-only trees and one output folder; a target may request the same staged source as Export. The headset target embeds that source before signing, using an explicitly provisioned toolchain and existing identity through its reviewed tool operation. A host package holds the built app,
-the host (`xrb-host.exe`, renamed `<package ID>.exe` in Desktop and Station packages), the selected plugins (from their `bin/`) and `app.json` with the providers and settings
+the host (`app-host.exe`, renamed `<package ID>.exe` in Desktop and Station packages), the selected plugins (from their `bin/`) and `app.json` with the providers and settings
 it starts with. Extract a Desktop package and run `<package ID>.exe` (for example `Demo App.exe`). A declared optional [user-supplied prerequisite](docs/user-prerequisites.md) uses the same local setup in Desktop and supported station-style packages, in both Embed modes. Its centred dialog has an opaque full-window background while the app/input keep running; compatible data is validated and reused across apps for that Windows user. It requires a reviewed current host build and target; native source export remains unsupported pending separate neutral-host work. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.
 
 The project header's **gear → Export…** creates a [source ZIP](docs/source-export.md) in `builds/source/` and opens that folder after a successful job. It includes the app's frozen dependency closure, vendored neutral runtime and root `start.cmd`/`start.sh` launchers. Native input/display exports also include their checked runtime payloads under neutral filenames; any remaining build-tool marker blocks the ZIP, including markers inside binaries. **Open JSON** remains in the same menu.
@@ -314,7 +314,7 @@ Layout:
 
 | Path | What |
 |---|---|
-| `native/host` | `xrb-host.exe`: CEF off-screen browser → frame on the display; providers for display, input and platform; host channel WebSocket to the page |
+| `native/host` | `app-host.exe`: CEF off-screen browser → frame on the display; providers for display, input and platform; host channel WebSocket to the page |
 | `native/plugin-sdk` | `xrb_plugin.h`: the C ABI between the host and its plugins |
 | [`packages/runtime`](packages/runtime/README.md) | `@app/runtime`: standalone stereo rig, hand input, React bindings and 3D controls |
 | [`packages/react`](packages/react/README.md) | Deprecated core React alias; React 19 / Fiber 9 through the runtime; [apps run and export reusable components](docs/app-components.md) |

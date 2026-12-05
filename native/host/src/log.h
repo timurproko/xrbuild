@@ -2,12 +2,12 @@
 #include <string>
 
 // One log for the whole process: every line goes to stdout and to
-// %LOCALAPPDATA%\XRBuild\logs\xrb-host.log (previous run kept as .prev).
+// <data dir>\logs\host.log (previous run kept as .prev).
 namespace logx {
 void open(const std::wstring& dir);
 void close();
 void line(const char* fmt, ...);
-std::wstring dataDir();   // %LOCALAPPDATA%\XRBuild
+std::wstring dataDir();   // APP_HOST_DATA_DIR (the panel's folder), else %LOCALAPPDATA%\<exe name>
 }  // namespace logx
 
 #define LOGI(...) ::logx::line(__VA_ARGS__)

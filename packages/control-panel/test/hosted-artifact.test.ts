@@ -15,7 +15,7 @@ async function fixture(t: TestContext) {
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hosted-artifact-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(path.join(root, 'app')); await fs.mkdir(path.join(root, 'runtime'));
-  await fs.writeFile(path.join(root, 'app/index.html'), 'APP'); await fs.writeFile(path.join(root, 'runtime/xrb-host.exe'), 'HOST');
+  await fs.writeFile(path.join(root, 'app/index.html'), 'APP'); await fs.writeFile(path.join(root, 'runtime/app-host.exe'), 'HOST');
   const selection = { input: 'simulated', inputs: ['simulated'], display: 'desktop', platform: '' };
   const options: PackagerBuildOptions = { app: path.join(root, 'app'), runtimeDir: path.join(root, 'runtime'), plugins: [], selection,
     handPolicy: 'native', config: { ...selection, plugins: { simulated: { mode: 'precise' } } }, projectName: 'Sample', identity: {}, out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
@@ -34,7 +34,7 @@ test('artifact mapping covers every closure file, keeps hashes immutable and all
     assert.throws(() => artifactInventory(f.input, { ...plan, paths: { ...plan.paths, 'config.json': dest } }), /Unsafe/);
   }
   assert.throws(() => artifactInventory(f.input, { ...plan, generated: { 'config.json': 'ROLES ONLY' } }), /Conflicting/);
-  assert.throws(() => artifactInventory(f.input, { ...plan, generated: { 'runtime/XRB-HOST.EXE': 'DUPLICATE' } }), /Conflicting/);
+  assert.throws(() => artifactInventory(f.input, { ...plan, generated: { 'runtime/APP-HOST.EXE': 'DUPLICATE' } }), /Conflicting/);
   const online = { ...f.input, project: { ...f.input.project, embed: false } };
   assert.throws(() => artifactInventory(online, plan), /omit local app/);
   const paths = { ...plan.paths }; delete paths['app/index.html'];

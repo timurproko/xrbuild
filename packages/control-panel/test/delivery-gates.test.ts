@@ -106,13 +106,13 @@ test('provider PE export-directory module names are reviewed ABI metadata, not a
 
 test('reviewed host branding and ABI exceptions never exempt author paths or other libraries', async t => {
   const f = await fixture(t);
-  await f.write('runtime/xrb-host.exe', 'XR Build host');
+  await f.write('runtime/app-host.exe', 'XR Build host');
   const provider = peFixture(); provider.write('xrb_plugin_query\0xrb_input_create', 3000);
   await f.write('plugins/tracker/xrb_input_tracker.dll', provider);
   await verifyDelivery(f.root, f.declared);
   await f.write('runtime/other.dll', 'XRBuild');
-  await f.write('runtime/xrb-host.exe', 'C:\\Users\\author\\host.cpp');
+  await f.write('runtime/app-host.exe', 'C:\\Users\\author\\host.cpp');
   const findings = await deliveryFindings(f.root, f.declared);
   assert.ok(findings.some(f => f.path === 'runtime/other.dll' && /marker/.test(f.reason)));
-  assert.ok(findings.some(f => f.path === 'runtime/xrb-host.exe' && /author path/.test(f.reason)));
+  assert.ok(findings.some(f => f.path === 'runtime/app-host.exe' && /author path/.test(f.reason)));
 });

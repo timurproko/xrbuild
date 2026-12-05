@@ -1,15 +1,15 @@
-// xrb-host: the XR Build host. Shows a web app on a display (3D or a window) with hand input, each
+// app-host: the XR Build host. Shows a web app on a display (3D or a window) with hand input, each
 // provided by a plugin or a built-in provider (see providers.h, plugins.h).
 //
-//   xrb-host.exe --url=<url>             show a page
-//   xrb-host.exe --app-dir=<folder>      show <folder>/index.html (served as https://app.local/)
-//   xrb-host.exe --title=<app name>      set the native window title (default: App)
-//   xrb-host.exe --display=<name>        desktop (built in) or a display plugin; --input=, --platform= likewise
-//   xrb-host.exe --plugin.<name>.<key>=<value>   configuration for one provider
-//   xrb-host.exe --view=2d               start a stereo display in 2D (mono page); the view can be
+//   app-host.exe --url=<url>             show a page
+//   app-host.exe --app-dir=<folder>      show <folder>/index.html (served as https://app.local/)
+//   app-host.exe --title=<app name>      set the native window title (default: App)
+//   app-host.exe --display=<name>        desktop (built in) or a display plugin; --input=, --platform= likewise
+//   app-host.exe --plugin.<name>.<key>=<value>   configuration for one provider
+//   app-host.exe --view=2d               start a stereo display in 2D (mono page); the view can be
 //                                        switched between 2D and 3D while the app runs (channel kSetView)
-//   xrb-host.exe --camera-projection=orthographic  start the managed app camera in Orthographic mode
-//   xrb-host.exe --list-plugins          print the available providers ("@plugins {json}") and exit
+//   app-host.exe --camera-projection=orthographic  start the managed app camera in Orthographic mode
+//   app-host.exe --list-plugins          print the available providers ("@plugins {json}") and exit
 //
 // Frame: Chromium renders the page (2 x eye width side by side for a stereo display) into a shared
 // D3D11 texture -> Presenter copies it and draws it on the display's monitor -> on a 3D display its
@@ -134,14 +134,14 @@ int main() {
 
   // One host per machine: a second copy would fight over the display, the cameras and
   // Chromium's cache, so it leaves immediately without touching any of them.
-  HANDLE instance = CreateMutexW(nullptr, TRUE, L"Local\\XRBuildHost");
+  HANDLE instance = CreateMutexW(nullptr, TRUE, L"Local\\XRHostRuntime");
   if (instance && GetLastError() == ERROR_ALREADY_EXISTS) {
-    fprintf(stderr, "xrb-host is already running\n");
+    fprintf(stderr, "app-host is already running\n");
     TerminateProcess(GetCurrentProcess(), 3);
   }
 
   // Capability marker distinguishes an updated input-free host from legacy hosts that cannot arbitrate cameras.
-  HANDLE handsLeaseCapability = CreateEventW(nullptr, TRUE, TRUE, L"Local\\XRBuildHostHandsLeaseV1");
+  HANDLE handsLeaseCapability = CreateEventW(nullptr, TRUE, TRUE, L"Local\\XRHostRuntimeHandsLeaseV1");
   (void)handsLeaseCapability;  // Intentionally held until host process exit, like the full-host singleton.
   acquisition::Lease handAcquisition;
   const std::wstring dataDir = logx::dataDir();
@@ -149,7 +149,7 @@ int main() {
   SetUnhandledExceptionFilter(logCrash);
   const HostArgs args = parseArgs(argc, argv);
   const std::wstring dir = exeDir();
-  LOGI("[host] xrb-host start, exe dir %s", narrow(dir).c_str());
+  LOGI("[host] app-host start, exe dir %s", narrow(dir).c_str());
   plugins::Catalog catalog;
   catalog.scan(pluginRoots(dir, args));
 
@@ -272,8 +272,8 @@ int main() {
       std::string reason;
       if (!handAcquisition.open(&reason)) throw std::runtime_error(reason);
       wchar_t ticket[65]{};
-      const DWORD ticketSize = GetEnvironmentVariableW(L"XRB_HAND_LEASE_TICKET", ticket, 65);
-      SetEnvironmentVariableW(L"XRB_HAND_LEASE_TICKET", nullptr);
+      const DWORD ticketSize = GetEnvironmentVariableW(L"APP_HAND_LEASE_TICKET", ticket, 65);
+      SetEnvironmentVariableW(L"APP_HAND_LEASE_TICKET", nullptr);
       const std::string owner = "App " + narrow(args.title);
       const bool acquired = ticketSize > 0 && ticketSize < 65
         ? acquisition::acceptHandoff(handAcquisition, ticket, owner, &reason)

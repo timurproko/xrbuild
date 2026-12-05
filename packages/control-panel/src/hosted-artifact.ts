@@ -33,7 +33,7 @@ export function artifactInventory(input: TargetBuildOptions, plan: HostedArtifac
     names.add(name.toLowerCase()); expected[name] = hash;
   };
   if (input.project.config?.handMesh?.prerequisite) {
-    const host = plan.paths['runtime/xrb-host.exe'];
+    const host = plan.paths['runtime/app-host.exe'];
     if (!host) throw new Error('Prerequisite artifact drops its host');
     const base = path.posix.dirname(installedPath(host));
     for (const source of Object.keys(input.built.files).filter(p => /^runtime\/(?:hand-mesh\/|prerequisites\/|mesh-supervisor\.exe$)/.test(p))) {

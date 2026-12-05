@@ -74,7 +74,7 @@ import { compareVersions as compareReleaseVersions, highestVersion, publicationC
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 
-/** Providers compiled into xrb-host: never shipped as plugin folders. */
+/** Providers compiled into app-host: never shipped as plugin folders. */
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
@@ -994,7 +994,7 @@ export class Panel {
   }
 
   /**
-   * xrb-host options from the manifest: the providers and their plugin sections as a config file
+   * app-host options from the manifest: the providers and their plugin sections as a config file
    * (--config; the host reads `{ input, display, platform, plugins }`), the host section and the icon.
    */
   async hostArgs(p: Project, m: Manifest, desktop?: { fullscreen: boolean; monitor: number }, effective?: RoleSelection): Promise<string[]> {
@@ -1196,7 +1196,7 @@ export class Panel {
     if (done.state === 'failed') throw new Error(done.error ?? 'Workspace tool setup failed');
   }
 
-  /** Built plugins by the name they report (`xrb-host --list-plugins`) -> the folder holding their files. */
+  /** Built plugins by the name they report (`app-host --list-plugins`) -> the folder holding their files. */
   async pluginDirs(): Promise<Record<string, string>> {
     const list = await this.nativeProviders(this.repo, this.workspace, false);
     if (list.unsafe) throw new HttpError(409, list.error ?? 'Native provider discovery is unsafe');
@@ -1809,7 +1809,7 @@ export class Panel {
     const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
     if (!headset) {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
+      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
       if (fresh.outdated && !confirm.has('host'))
         throw new HttpError(409, `Host sources or plugins changed (${fresh.newestSource ?? 'source membership'}): the package would ship outdated artifacts. Rebuild the host first?`, { needsConfirm: 'host' });
       runtimeDir = fresh.runtimeDir;
@@ -1886,7 +1886,7 @@ export class Panel {
       assertWritablePath(this.repo, this.writableRoot(p), output);
       if (p.workingRoot) await this.ensureBrowserBuild(p, m, ctx);
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
+      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
       assertWritablePath(this.repo, this.writableRoot(p), output);
       await ctx.run(process.execPath, [APP_ICON, 'render', '--app', entry, '--out', output, '--runtime', fresh.runtimeDir], { cwd: this.repo });
       if (!m.icon) await this.updateManifest(p.id, (cur) => ({ ...cur, icon: rel }));
@@ -2117,7 +2117,7 @@ export class Panel {
     if (!p.readOnly && mode === 'dev') this.editableManifest(p);
     if (buildTargetOf(m) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
     const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-    if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
+    if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
     if (this.runner.busy) throw new HttpError(409, `${this.runner.projectId} is running: stop it first`);
     const selection = await this.effectiveSelection(m, 'native');
     const debug = await this.debugTools.nativeConfig(debugPreset, this.panelUrl ?? 'http://127.0.0.1:5180/');
@@ -2853,7 +2853,7 @@ export class Panel {
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before rebuilding');
         if (this.handSessions.busy || this.preparingNativeRun || this.runner.busy) throw new HttpError(409, 'stop Hands and the running or starting host first: its exe must not overlap a rebuild');
         if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before rebuilding');
-        sendJson(res, 202, jobSummary(this.startJob('host-rebuild', null, 'rebuild xrb-host', async ctx => {
+        sendJson(res, 202, jobSummary(this.startJob('host-rebuild', null, 'rebuild app-host', async ctx => {
           ctx.line('Rebuild complete.');
           return resolvedHostFreshness(this.repo, this.workspace);
         })));

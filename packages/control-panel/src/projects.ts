@@ -39,9 +39,9 @@ export interface Manifest extends ComponentMetadata {
   /** colour and silhouette of the generated default icon while there is no `icon` */
   iconColor?: IconColor;
   iconShape?: IconShape;
-  /** what the app is built for: `host` (unset; xrb-host on a display) or `webxr` (a standalone headset, no host or providers) */
+  /** what the app is built for: `host` (unset; app-host on a display) or `webxr` (a standalone headset, no host or providers) */
   target?: BuildTarget;
-  /** providers per role, built in or plugin names (`xrb-host --list-plugins`); unset: none, desktop, standalone */
+  /** providers per role, built in or plugin names (`app-host --list-plugins`); unset: none, desktop, standalone */
   /** Logical methods: mouse, keyboard, hand. Historical provider names are read as hand. */
   inputs?: string[];
   /** Legacy single host input (read when inputs is absent). */
@@ -57,7 +57,7 @@ export interface Manifest extends ComponentMetadata {
    * package identity: the fields its packager declares, plus `version` (raised after each package) and `lastPackaged`.
    */
   plugins?: Record<string, PluginConfig>;
-  /** xrb-host options for runs from the panel */
+  /** app-host options for runs from the panel */
   host?: { recordHands?: string; args?: string[] };
   /** each platform tab's own Display and Input ("host:", "host:<platform>"), restored when the tab is chosen again */
   platformSettings?: Record<string, { display?: string; input?: string; inputs?: string[]; monitor?: number }>;

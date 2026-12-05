@@ -23,7 +23,7 @@ test('managed mesh gateway survives dev startup, follows None and keeps missing 
   const root = await fs.mkdtemp(path.join(parent, 'mesh-api-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const dir = path.join(workspace, 'projects/unsorted/example');
-  await write(path.join(core, 'native/host/build/Release/xrb-host.exe'), 'fake host; run intercepted');
+  await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'fake host; run intercepted');
   await write(path.join(dir, 'xrb-project.json'), { name: 'Example', kind: 'app', inputs: ['hand'], entry: 'dist', scripts: { dev: 'vite' } }); await write(path.join(dir, 'dist/index.html'), '<html>example</html>');
   const plugin = path.join(workspace, 'plugins/example');
   await write(path.join(plugin, 'xrb-plugin.json'), { title: 'Example', type: 'plugin', version: '1.0.0', handMesh: { version: 1, id: 'surface', label: 'Example surface', program: 'missing-runtime.exe', args: [], settingsVersion: 1,

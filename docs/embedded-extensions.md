@@ -601,7 +601,7 @@ DLL. Imports must resolve beside that DLL, in `runtime/`, or in the bounded Wind
 redistributables are not assumed installed. The leak gate checks names and streamed text/UTF-16/binary strings for
 build-tool markers and absolute author paths, plus exact declared membership and content hashes. Findings name the
 staged path and reason; no target/output write occurs on gate failure. The temporary reviewed branding exception is
-`runtime/xrb-host.exe`; provider `xrb_*.dll` filenames, their identical PE export-directory module name and the four C ABI
+`runtime/app-host.exe`; provider `xrb_*.dll` filenames, their identical PE export-directory module name and the four C ABI
 exports are narrowly retained for current host compatibility. Author-path detection uses printable binary-string context,
 not incidental drive-prefix bytes or bare `file://` protocol constants; named pipes are operating-system endpoints, not
 machine-local source files. The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES`

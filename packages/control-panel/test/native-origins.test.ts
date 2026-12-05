@@ -48,7 +48,7 @@ async function fixture(t: TestContext) {
       const build = args[1], config = configured.get(build)!;
       const output = config.output ?? path.join(build, 'Release');
       await fs.mkdir(output, { recursive: true });
-      await fs.writeFile(path.join(output, config.output ? `xrb_${path.basename(config.source)}.dll` : 'xrb-host.exe'), fail ? 'partial' : 'complete');
+      await fs.writeFile(path.join(output, config.output ? `xrb_${path.basename(config.source)}.dll` : 'app-host.exe'), fail ? 'partial' : 'complete');
       if (fail) throw new Error('fixture compile failed');
     }
   } };
@@ -111,7 +111,7 @@ for (const origin of ['bundled', 'workspace'] as const) test(`scoped ${origin} r
 
 test('host rebuilds publish core-scoped immutable runtimes without changing installed sources', async t => {
   const f = await fixture(t);
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'packaged');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'packaged');
   await f.write(f.core, 'native/host/src/older.cpp', '// old');
   const newer = await f.write(f.core, 'native/host/src/newer.cpp', '// new');
   await fs.utimes(newer, Date.now() / 1000, Date.now() / 1000);
@@ -145,7 +145,7 @@ test('successful contaminated compiles, copy replacement and verification cancel
   const f = await fixture(t), options = { coreOnly: true, cmake: 'fixture', generator: 'fixture' };
   const good = await rebuildHost(f.core, f.workspace, f.ctx, options), hp = hostCachePaths(f.core, f.workspace);
   for (const [member, bytes] of [
-    ['xrb-host.exe', Buffer.from('assert: C:\\Users\\build-author\\wrapper\\source.cc')],
+    ['app-host.exe', Buffer.from('assert: C:\\Users\\build-author\\wrapper\\source.cc')],
     ['mesh-supervisor.exe', Buffer.from(`assert: ${path.join(f.workspace, 'generated-source.cpp')}`, 'utf16le')],
   ] as const) {
     await assert.rejects(rebuildHost(f.core, f.workspace, { ...f.ctx, async run(cmd, args) {
@@ -160,7 +160,7 @@ test('successful contaminated compiles, copy replacement and verification cancel
   try {
     fs.cp = async (...args: Parameters<typeof fs.cp>) => {
       await original(...args);
-      if (String(args[1]).endsWith('xrb-host.exe')) await fs.writeFile(args[1], 'copy was replaced');
+      if (String(args[1]).endsWith('app-host.exe')) await fs.writeFile(args[1], 'copy was replaced');
     };
     await assert.rejects(rebuildHost(f.core, f.workspace, f.ctx, options), /output changed during rebuild/);
   } finally { fs.cp = original; }
@@ -180,7 +180,7 @@ test('successful contaminated compiles, copy replacement and verification cancel
 
 test('portable recipe migration refuses old caches without fallback, mutation or timestamp bypass', async t => {
   const f = await fixture(t), options = { coreOnly: true, cmake: 'fixture', generator: 'fixture' };
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'development fallback');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'development fallback');
   const hp = hostCachePaths(f.core, f.workspace);
   await f.write(hp.stateRoot, 'b/old-wrapper.obj', 'retain old compiler objects');
   const good = await rebuildHost(f.core, f.workspace, f.ctx, options);
@@ -189,7 +189,7 @@ test('portable recipe migration refuses old caches without fallback, mutation or
   const receiptFile = path.join(hp.stateRoot, HOST_RECEIPT);
   const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8'));
   assert.equal(receipt.version, 2); assert.equal(receipt.portablePolicy, HOST_PORTABLE_POLICY);
-  for (const bad of [{ ...receipt, version: 1 }, { ...receipt, portablePolicy: undefined }, { ...receipt, portablePolicy: 0 }]) {
+  for (const bad of [{ ...receipt, version: 1 }, { ...receipt, portablePolicy: undefined }, { ...receipt, portablePolicy: 0 }, { ...receipt, portablePolicy: HOST_PORTABLE_POLICY - 1 }]) {
     await fs.writeFile(receiptFile, JSON.stringify(bad));
     const before = nativeBinaryFingerprint(f.workspace), calls = f.calls.length;
     assert.match((await resolvedHostPaths(f.core, f.workspace)).problem!, /recipe.*rebuild/i);
@@ -223,7 +223,7 @@ test('portable recipe migration refuses old caches without fallback, mutation or
 
 test('failed, foreign, malformed and changed host state never falls back to the installed executable', async t => {
   const f = await fixture(t);
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'packaged');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'packaged');
   const options = { coreOnly: true, cmake: 'fixture', generator: 'fixture' };
   const good = await rebuildHost(f.core, f.workspace, f.ctx, options);
   f.fail(true); await assert.rejects(rebuildHost(f.core, f.workspace, f.ctx, options), /compile failed/);
@@ -308,7 +308,7 @@ test('independent host builders serialize before invoking their toolchains', asy
         const build = args[0] === '-S' ? args[args.indexOf('-B') + 1] : args[1];
         await fs.mkdir(path.join(build, 'Release'), {recursive:true});
         await new Promise(r => setTimeout(r, 300));
-        if (args[0] === '--build') await fs.writeFile(path.join(build, 'Release/xrb-host.exe'), 'complete');
+        if (args[0] === '--build') await fs.writeFile(path.join(build, 'Release/app-host.exe'), 'complete');
       } }, {coreOnly:true, cmake:'fixture', generator:'fixture'}); console.log('built');
     } catch(error) { if (!/lock exists/.test(error.message)) throw error; console.log('locked'); }`;
   const results = await Promise.all([1, 2, 3].map(id => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, f.core, f.workspace, ready, String(id)], { timeout: 15000 })));
@@ -341,13 +341,13 @@ test('native run, package and icon jobs use the same published host runtime', as
     packaged = input.runtimeDir;
     // A separate CLI builder cannot mutate the runtime already handed to this consumer.
     startBuild(); await concurrentBuild;
-    assert.equal(await fs.readFile(path.join(input.runtimeDir, 'xrb-host.exe'), 'utf8'), 'complete');
+    assert.equal(await fs.readFile(path.join(input.runtimeDir, 'app-host.exe'), 'utf8'), 'complete');
     return { file: 'fixture.zip', sizeBytes: 0 };
   } } }] };
   const job = await panel.packageBuild(p, {}); await panel.jobs.wait(job);
   assert.equal(job.state, 'done', job.error ?? '');
   assert.notEqual(packaged, fresh.runtimeDir); assert.match(packaged, /package-inputs/);
-  assert.equal(await fs.readFile(path.join(packaged, 'xrb-host.exe'), 'utf8'), await fs.readFile(fresh.exe, 'utf8'));
+  assert.equal(await fs.readFile(path.join(packaged, 'app-host.exe'), 'utf8'), await fs.readFile(fresh.exe, 'utf8'));
   assert.notEqual((await resolvedHostPaths(f.core, f.workspace)).releaseDir, packaged);
   const receiptFile = path.join(hostCachePaths(f.core, f.workspace).stateRoot, HOST_RECEIPT);
   const obsolete = JSON.parse(await fs.readFile(receiptFile, 'utf8')); delete obsolete.portablePolicy;
@@ -469,7 +469,7 @@ test('native output junctions and existing build locks refuse commands without t
 test('isolated native queries detect duplicate claims and keep only safe roots for launch and packaging', async t => {
   const f = await fixture(t), one = await f.plugin(f.embedded, 'one'), two = await f.plugin(f.workspace, 'two');
   const a = await f.write(one, 'bin/xrb_one.dll', 'a'), b = await f.write(two, 'bin/xrb_two.dll', 'b');
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'query fixture');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'query fixture');
   const probes: string[][] = [];
   const query = async (_exe: string, bins: string[]) => { probes.push(bins); return bins.length ? list(provider(bins[0] === path.dirname(a) ? a : b)) : base; };
   let result = await listProviders(f.core, f.workspace, false, query);
@@ -531,7 +531,7 @@ test('native run preparation and rebuild jobs exclude each other before native e
   const f = await fixture(t), panel = new Panel(f.core, f.workspace, new EventHub());
   const project: Project = { id: 'demo', dir: path.join(f.workspace, 'projects/unsorted/demo'), section: 'unsorted', manifest: { name: 'Demo', kind: 'app', entry: '.' }, errors: [], manifestMtimeMs: 0 };
   await f.write(project.dir, 'index.html', 'fixture');
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'not an executable');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'not an executable');
   let release!: () => void;
   let gate = new Promise<void>(resolve => { release = resolve; });
   const rebuild = panel.jobs.start('host-rebuild', null, 'fixture rebuild', () => gate);
@@ -550,7 +550,7 @@ test('native run preparation and rebuild jobs exclude each other before native e
 
 test('host-local plugins are blocked before any query and malformed native records are refused', async t => {
   const f = await fixture(t);
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'query fixture');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'query fixture');
   await f.write(f.core, 'native/host/build/Release/plugins/xrb_old.dll', 'old');
   let queried = false;
   const result = await listProviders(f.core, f.workspace, false, async () => { queried = true; return base; });

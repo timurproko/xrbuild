@@ -14,7 +14,7 @@ test('native launch sequence-zero acknowledgement updates Hands without Apply an
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hands-native-ack-'));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'projects/unsorted/fake');
   await fs.mkdir(path.join(core, 'native/host/build/Release'), { recursive: true }); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
-  await fs.writeFile(path.join(core, 'native/host/build/Release/xrb-host.exe'), 'inert fixture; never executed');
+  await fs.writeFile(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture; never executed');
   await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: 'Fake', kind: 'app', entry: 'dist', inputs: ['hand'] }));
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<h1>fake</h1>');
   await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);

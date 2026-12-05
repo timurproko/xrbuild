@@ -116,7 +116,7 @@ test('bundled cached builds isolate installation, publish only output and pin pr
   assert.equal((await f.request('GET', `${route}package.json`)).status, 404);
   const info = (await f.request('GET', '/api/projects/bundled%3Ademo')).json;
   assert.equal(info.build.canRebuild, true); assert.equal(info.build.origin, 'cache'); assert.equal(info.entryExists, true);
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'fake executable');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'fake executable');
   let native: any; f.panel.runner.start = async request => { native = request; };
   await f.panel.run(f.p, 'built'); assert.equal(native.entryDir, output.entry);
   const old = await snapshot(output.entry!);
@@ -361,7 +361,7 @@ test('packaged browser preview and icons are read-only, skip scripts/finalizatio
 test('native bundled run uses packaged entry and user-owned scoped config, icons and recordings', async t => {
   const f = await fixture(t);
   const dir = await f.project(f.embedded, 'core', 'demo', { iconColor: 'red', host: { recordHands: 'recordings/hands.jsonl' } });
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'not an executable');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'not an executable');
   const before = await snapshot(f.core);
   let run: any;
   f.panel.runner.start = async options => { run = options; };
@@ -592,7 +592,7 @@ test('unsupported overrides, malformed/oversized/linked state and foreign locks 
 
 test('native and browser launches consume saved settings while per-run options remain temporary', async t => {
   const f = await fixture(t); await f.project(f.embedded, 'core', 'native'); await f.project(f.embedded, 'core', 'web', { target: 'webxr' });
-  await f.write(f.core, 'native/host/build/Release/xrb-host.exe', 'not executable');
+  await f.write(f.core, 'native/host/build/Release/app-host.exe', 'not executable');
   const before = await snapshot(f.core);
   for (const id of ['native', 'web']) {
     const p = await f.bundled(id), current = await readProjectRunSettings(f.core, f.workspace, p);

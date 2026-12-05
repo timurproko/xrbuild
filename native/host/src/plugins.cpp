@@ -84,7 +84,7 @@ void Catalog::tryDll(const std::wstring& path) {
   auto query = (XrbPluginQueryFn)GetProcAddress(m, "app_plugin_query");
   if (!query) {
     query = (XrbPluginQueryFn)GetProcAddress(m, "xrb_plugin_query");
-    if (query) LOGI("[plugins] %s uses the deprecated xrb_ names; rebuild it with app_ names", narrow(path).c_str());
+    if (query) LOGI("[plugins] %s uses deprecated plugin names; rebuild it", narrow(path).c_str());
   }
   if (!query) {
     FreeLibrary(m);

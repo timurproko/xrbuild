@@ -113,7 +113,7 @@ test('reviewed binaries still reject secrets, private keys, branding and unresol
 });
 
 test('supplier reviews cannot borrow temporary host or ABI branding exemptions', async t => {
-  for (const target of ['runtime/xrb-host.exe', 'plugins/device/xrb_library.dll']) {
+  for (const target of ['runtime/app-host.exe', 'plugins/device/xrb_library.dll']) {
     const bytes = supplierPE(); bytes.write('XRBuild tooling\0', 3300);
     const f = await admitted(t, bytes, target);
     await assert.rejects(verifyDelivery(f.root, f.declared, () => {}, 'package', undefined, f.token), /marker/);

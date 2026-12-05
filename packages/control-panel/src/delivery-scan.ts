@@ -5,7 +5,7 @@ import { authorRootBackstop } from './author-root-backstop.ts';
 
 const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
 // Temporary, reviewed branding exception: only the host image, never app/dependency files.
-export const HOST_BRANDING_EXCEPTIONS = Object.freeze(['runtime/xrb-host.exe']);
+export const HOST_BRANDING_EXCEPTIONS = Object.freeze(['runtime/app-host.exe']);
 function markerText(text: string, relative: string) {
   if (HOST_BRANDING_EXCEPTIONS.includes(relative)) return false;
   if (/^plugins\/[^/]+\/xrb_[a-z0-9_]+\.dll$/i.test(relative)) {

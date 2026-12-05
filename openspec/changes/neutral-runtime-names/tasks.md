@@ -6,14 +6,14 @@
 
 ## 2. Neutral host image
 
-- [ ] 2.1 Build the host as `app-host.exe` with neutral PDB name, mutex, event, pipe, window class, lease env var and page messages, in the host and helpers together.
-- [ ] 2.2 Give a packaged host its own data folder and log name, keeping the development panel's folder.
-- [ ] 2.3 Keep older-SDK aliases only in development host builds.
-- [ ] 2.4 Update panel host artifacts, packaging, Desktop packager, app-icon renderer, hand-session helpers, CI paths and tests.
+- [x] 2.1 Build the host as `app-host.exe` with neutral PDB name, mutex, event, pipe, window class, lease env var and page messages, in the host and helpers together.
+- [x] 2.2 Give a packaged host its own data folder and log name, keeping the development panel's folder.
+- [x] 2.3 Keep older-SDK aliases only in development host builds.
+- [x] 2.4 Update panel host artifacts, packaging, Desktop packager, app-icon renderer, hand-session helpers, CI paths and tests.
 
 ## 3. Pins and rebuild
 
-- [ ] 3.1 Rename the prerequisites artifact key, bump the host runtime version and re-pin the reviewed producer, with a test that an old receipt asks for Rebuild.
+- [x] 3.1 Rename the prerequisites artifact key, bump the host runtime version and re-pin the reviewed producer, with a test that an old receipt asks for Rebuild.
 
 ## 4. Leak gate
 

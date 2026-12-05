@@ -65,7 +65,7 @@ async function selectFixtureMesh(f: Awaited<ReturnType<typeof fixture>>) {
   return { get, put, retry };
 }
 async function prepareManagedFixture(f: Awaited<ReturnType<typeof fixture>>) {
-  const exe = path.join(f.core, 'native/host/build/Release/xrb-host.exe'), dir = path.join(f.workspace, 'projects/unsorted/example');
+  const exe = path.join(f.core, 'native/host/build/Release/app-host.exe'), dir = path.join(f.workspace, 'projects/unsorted/example');
   await fs.mkdir(path.dirname(exe), { recursive: true }); await fs.writeFile(exe, 'inert host; launch intercepted');
   await fs.mkdir(path.join(dir, 'dist'), { recursive: true }); await fs.writeFile(path.join(dir, 'dist/index.html'), '<html>fixture</html>');
   await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: 'Example', kind: 'app', inputs: ['hand'], entry: 'dist' }));

@@ -17,7 +17,7 @@ async function fixture(t: TestContext) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'closure-report-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
   const write = async (name: string, value: unknown) => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return file; };
-  await write('app/index.html', '<html>CPU fixture</html>'); await write('host/xrb-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
+  await write('app/index.html', '<html>CPU fixture</html>'); await write('host/app-host.exe', 'HOST'); await write('host/mesh-supervisor.exe', 'SUPERVISOR');
   await write('bin/tracker/tracker.dll', peFixture()); await write('bin/tracker/models.bin', 'MODELS'); await write('bin/tracker/LICENSE.txt', 'TERMS');
   const nodes = [
     { id: 'terms', label: 'Provider terms', kind: 'notice', payload: 'terms.json', redistributable: true },

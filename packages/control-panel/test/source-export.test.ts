@@ -246,7 +246,7 @@ test('entry completeness is rechecked when an omitted wildcard target appears du
 test('source producer includes only selected native payloads and refuses binary branding', async t => {
   const f = await sourceFixture(t), runtimeDir = path.join(f.root, 'runtime'), plugin = path.join(f.root, 'provider');
   await fs.mkdir(runtimeDir); await fs.mkdir(plugin);
-  await fs.writeFile(path.join(runtimeDir, 'xrb-host.exe'), peFixture());
+  await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), peFixture());
   await fs.writeFile(path.join(runtimeDir, 'host.pdb'), 'not a payload');
   await fs.writeFile(path.join(plugin, 'app_tracker.dll'), peFixture(['KERNEL32.dll']));
   await fs.writeFile(path.join(plugin, 'xrb-runtime.json'), JSON.stringify({ version: 1, files: ['app_tracker.dll'] }));
@@ -257,9 +257,9 @@ test('source producer includes only selected native payloads and refuses binary 
   const tree = await prepareSourceDelivery({ ...f.options, native }, f.folder);
   assert.ok(tree.files['native/app-host.exe']); assert.ok(tree.files['native/plugins/tracker/app_tracker.dll']);
   assert.ok(!Object.keys(tree.files).some(name => /pdb|runtime.json|^app\//.test(name)));
-  await fs.writeFile(path.join(runtimeDir, 'xrb-host.exe'), Buffer.from('binary containing xrb-marker', 'utf16le'));
+  await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), Buffer.from('binary containing xrb-marker', 'utf16le'));
   await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected')), /native\/app-host.exe: build-tool marker/);
-  await fs.writeFile(path.join(runtimeDir, 'xrb-host.exe'), peFixture());
+  await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), peFixture());
   await fs.writeFile(path.join(plugin, 'xrb_tracker.dll'), peFixture([], [], 'xrb_tracker.dll'));
   await fs.writeFile(path.join(plugin, 'xrb-runtime.json'), JSON.stringify({ version: 1, files: ['xrb_tracker.dll'] }));
   await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected-plugin')), /native\/plugins\/tracker\/app_tracker.dll: build-tool marker/);
