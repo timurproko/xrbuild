@@ -22,6 +22,7 @@ import { metadataText } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
 import { deliveryOwners, packagerHandUse, stagePackagerInputs } from './package-staging.ts';
 import { prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
+import { prepareDeliveryDependencies } from './delivery-dependency-setup.ts';
 import { buildDelivery } from './build-pipeline.ts';
 import { exportSource } from './source-export.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness } from './service-artifacts.ts';
@@ -1764,7 +1765,11 @@ export class Panel {
         const inputRoot = path.join(this.workspace, 'build', 'source-inputs');
         assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
         const generation = await fs.mkdtemp(path.join(inputRoot, 's-'));
-        if (native) await prepareDeliveryRuntimes(deliveryOwners(native), packagerHandUse(native), { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal });
+        if (native) {
+          const context = { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal };
+          await prepareDeliveryRuntimes(deliveryOwners(native), packagerHandUse(native), context);
+          await prepareDeliveryDependencies(deliveryOwners(native), packagerHandUse(native), context);
+        }
         const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
@@ -1898,7 +1903,12 @@ export class Panel {
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
         handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: options.log };
       // A runtime the package needs that was never prepared on this machine is prepared now, by its plugin.
-      if (!headset) await prepareDeliveryRuntimes(deliveryOwners(options), packagerHandUse(options), { core: this.repo, workspace: this.workspace, log: options.log, signal: ctx.signal });
+      if (!headset) {
+        const context = { core: this.repo, workspace: this.workspace, log: options.log, signal: ctx.signal };
+        await prepareDeliveryRuntimes(deliveryOwners(options), packagerHandUse(options), context);
+        // A declared plugin dependency the package projects is checked against its pins, and prepared by its plugin.
+        await prepareDeliveryDependencies(deliveryOwners(options), packagerHandUse(options), context);
+      }
       const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);

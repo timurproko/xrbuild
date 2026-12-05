@@ -1,7 +1,7 @@
 ## 1. Check declared dependencies before resolving
 
-- [ ] 1.1 List the declared dependencies projected by payload entries of the plugins an app uses.
-- [ ] 1.2 Check each against its pins before resolution and refuse a missing one without a declared preparation, naming dependency, plugin and next step, with tests.
+- [x] 1.1 List the declared dependencies projected by payload entries of the plugins an app uses.
+- [x] 1.2 Check each against its pins before resolution and refuse a missing one without a declared preparation, naming dependency, plugin and next step, with tests.
 
 ## 2. Prepare them through the plugin
 
