@@ -95,5 +95,5 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
   }
   t.diagnostic(`All ${nativeMembers} native package artifacts passed the full author-root scan`);
   const providers = await fs.readdir(path.join(staged, 'plugins', runtimeName));
-  assert.ok(providers.some(file => /^xrb_.*\.dll$/.test(file)));
+  assert.ok(providers.some(file => /^app_.*\.dll$/.test(file)));
 });

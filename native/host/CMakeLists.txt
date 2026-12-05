@@ -159,13 +159,13 @@ set_target_properties(xrb_test_legacy PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEAS
   RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/test-plugins/legacy")
 add_dependencies(host-tests xrb_test_legacy)
 
-# Test plugins (C, DLL CRT): <out>\test-plugins\<name>\xrb_test_<name>.dll, found by host-tests.
+# Test plugins (C, DLL CRT): <out>\test-plugins\<name>\app_test_<name>.dll, found by host-tests.
 foreach(tp "input;1;tinput;1" "display;2;tdisplay;1" "platform;3;tplatform;1" "oldabi;1;oldabi;99")
   list(GET tp 0 tp_id)
   list(GET tp 1 tp_role)
   list(GET tp 2 tp_name)
   list(GET tp 3 tp_major)
-  set(tp_target xrb_test_${tp_id})
+  set(tp_target app_test_${tp_id})
   add_library(${tp_target} SHARED "${XRB_PLUGIN_SDK}/tests/test_plugin.c")
   target_include_directories(${tp_target} PRIVATE "${XRB_PLUGIN_SDK}/include")
   target_compile_definitions(${tp_target} PRIVATE TP_ROLE=${tp_role} TP_NAME="${tp_name}" TP_ABI_MAJOR=${tp_major} _CRT_SECURE_NO_WARNINGS)

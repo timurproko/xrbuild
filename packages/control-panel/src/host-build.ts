@@ -242,7 +242,7 @@ export async function resolvedHostFreshness(repo: string, workspace: string, cor
       const bins = await nativeBinaries([plugin], workspace);
       if (bins.problems.length) throw new Error(bins.problems.join('; '));
       const bin = bins.bins[0];
-      const dlls = bin ? (await fs.readdir(bin)).filter(file => /^xrb_.*\.dll$/i.test(file)) : [];
+      const dlls = bin ? (await fs.readdir(bin)).filter(file => /^(?:app|xrb)_.*\.dll$/i.test(file)) : [];
       const output = dlls.length ? newestOf(dlls.map(file => path.join(bin, file))) : null;
       const stamp = statSync(path.join(plugin.nativeStateRoot, NATIVE_RECEIPT), { throwIfNoEntry: false });
       const legacy = statSync(path.join(project.buildDir, PLUGIN_BUILD_SUCCESS), { throwIfNoEntry: false });
@@ -273,7 +273,7 @@ export function staleHostPluginDirs(repo: string, hp = hostPaths(repo)): string[
   const stat = lstatSync(dir, { throwIfNoEntry: false });
   if (!stat) return [];
   if (stat.isSymbolicLink() || !stat.isDirectory()) return ['(unsafe plugins root)'];
-  return readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() || e.isSymbolicLink() || /^xrb_.*\.dll$/i.test(e.name)).map(e => e.name).sort();
+  return readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() || e.isSymbolicLink() || /^(?:app|xrb)_.*\.dll$/i.test(e.name)).map(e => e.name).sort();
 }
 
 /** One provider as `xrb-host --list-plugins` reports it. */
@@ -510,7 +510,7 @@ export async function rebuildNativePlugins(repo: string, workspace: string, ctx:
         await recordPluginBuildSuccess(project.buildDir);
       }
       await plainNativeTree(projects[0].outputDir);
-      if (!(await fs.readdir(projects[0].outputDir)).some(file => /^xrb_.*\.dll$/i.test(file))) throw new Error(`${plugin.key}: build installed no native plugin DLL`);
+      if (!(await fs.readdir(projects[0].outputDir)).some(file => /^(?:app|xrb)_.*\.dll$/i.test(file))) throw new Error(`${plugin.key}: build installed no native plugin DLL`);
       await writeNativeReceipt(repo, workspace, plugin.sourceRoot, plugin.nativeStateRoot, 'complete');
     } catch (error) {
       if (started) await writeNativeReceipt(repo, workspace, plugin.sourceRoot, plugin.nativeStateRoot, 'failed');

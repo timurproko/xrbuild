@@ -61,8 +61,9 @@ void Catalog::scan(const std::vector<std::wstring>& roots) {
 }
 
 void Catalog::scanDir(const std::wstring& dir) {
-  // Keep legacy-first discovery deterministic when both conventions name the same provider.
-  for (const wchar_t* pattern : {L"\\xrb_*.dll", L"\\app_*.dll"}) {
+  // Neutral names first: when both conventions name the same provider, the app_ build wins and the deprecated
+  // xrb_ copy is rejected as a duplicate.
+  for (const wchar_t* pattern : {L"\\app_*.dll", L"\\xrb_*.dll"}) {
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + pattern).c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) continue;
@@ -81,7 +82,10 @@ void Catalog::tryDll(const std::wstring& path) {
   HMODULE m = loadWithOwnDir(path);
   if (!m) return reject("cannot load: " + lastErrorText());
   auto query = (XrbPluginQueryFn)GetProcAddress(m, "app_plugin_query");
-  if (!query) query = (XrbPluginQueryFn)GetProcAddress(m, "xrb_plugin_query");
+  if (!query) {
+    query = (XrbPluginQueryFn)GetProcAddress(m, "xrb_plugin_query");
+    if (query) LOGI("[plugins] %s uses the deprecated xrb_ names; rebuild it with app_ names", narrow(path).c_str());
+  }
   if (!query) {
     FreeLibrary(m);
     return reject("no app_plugin_query or legacy query export");

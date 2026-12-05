@@ -1,8 +1,8 @@
 ## 1. Core plugins build neutral names
 
-- [ ] 1.1 Build the embedded input-hands plugin and SDK test plugins as `app_*.dll` exporting `app_plugin_query` and `app_*_create`.
-- [ ] 1.2 Load `app_*` first in the host and provider-session worker, keep `xrb_*` as the deprecated fallback, and update the SDK header documentation.
-- [ ] 1.3 Update host-build discovery, native tests and panel tests for the new plugin names.
+- [x] 1.1 Build the embedded input-hands plugin and SDK test plugins as `app_*.dll` exporting `app_plugin_query` and `app_*_create`.
+- [x] 1.2 Load `app_*` first in the host and provider-session worker, keep `xrb_*` as the deprecated fallback, and update the SDK header documentation.
+- [x] 1.3 Update host-build discovery, native tests and panel tests for the new plugin names.
 
 ## 2. Neutral host image
 
