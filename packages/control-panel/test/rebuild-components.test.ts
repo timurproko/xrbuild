@@ -257,3 +257,22 @@ test('Update refreshes services after its pull and retries failed preparation at
   assert.equal((await embeddedServiceReadiness(f.core, f.user)).needsBuild, false);
   assert.match(result.lastLine, /Restart required/);
 });
+
+test('Rebuild installs workspace packages that no longer match the lockfile, then restarts to load plugin packagers', async t => {
+  const f = await components(t);
+  let workspaceInstalls = 0;
+  f.server.panel.rebuildDeps.installWorkspace = async ctx => { workspaceInstalls++; ctx.line('installed'); };
+  await fs.writeFile(path.join(f.user, 'package.json'), JSON.stringify({ private: true }));
+  await fs.writeFile(path.join(f.user, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\nimporters:\n  .: {}\n");
+  assert.equal((await f.request('/api/host', 'GET')).body.componentsNeedRebuild, true, 'stale workspace packages ask for Rebuild');
+  const started = await f.request('/api/host/rebuild');
+  const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(started.body.id)!);
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal(workspaceInstalls, 1);
+  assert.ok(done.lines.some(line => /install workspace packages/.test(line)), done.lines.join('\n'));
+  assert.equal((done.result as { restartRequired?: boolean }).restartRequired, true, 'a restart loads packagers whose import failed before the install');
+  await fs.rm(path.join(f.user, 'package.json'));
+  const again = await f.request('/api/host/rebuild');
+  assert.equal((await f.server.panel.jobs.wait(f.server.panel.jobs.get(again.body.id)!)).state, 'done');
+  assert.equal(workspaceInstalls, 1, 'a workspace without packages installs nothing');
+});

@@ -17,8 +17,8 @@ async function fixture(t: TestContext) {
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const write = async (relative: string, data: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data)); return file; };
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'app'), plugin = path.join(root, 'tracker'), stage = path.join(root, 'stage');
-  for (const file of ['xrb-host.exe', 'libcef.dll', 'libEGL.dll', 'resources.pak', 'locales/en-US.pak', 'LICENSE.txt']) await write(`runtime/${file}`, file);
-  for (const file of ['host-tests.exe', 'xrb-host.pdb', 'xrb-host.map', 'testpages/index.html', 'test-plugins/test.dll', '.git/config', '.env', 'xrb-app.json', 'plugin-secret.key', 'plugins/unused/unused.dll', 'build/CMakeCache.txt']) await write(`runtime/${file}`, 'DO NOT SHIP');
+  for (const file of ['app-host.exe', 'libcef.dll', 'libEGL.dll', 'resources.pak', 'locales/en-US.pak', 'LICENSE.txt']) await write(`runtime/${file}`, file);
+  for (const file of ['host-tests.exe', 'app-host.pdb', 'app-host.map', 'testpages/index.html', 'test-plugins/test.dll', '.git/config', '.env', 'xrb-app.json', 'plugin-secret.key', 'plugins/unused/unused.dll', 'build/CMakeCache.txt']) await write(`runtime/${file}`, 'DO NOT SHIP');
   await write('app/index.html', '<html>Public app</html>'); await write('app/assets/app.js', 'console.log("public app")');
   await write('tracker/tracker.dll', peFixture(['dependency.dll'])); await write('tracker/dependency.dll', peFixture()); await write('tracker/LICENSE.txt', 'license');
   await write('tracker/model/data.bin', 'model'); await write('tracker/source.cpp', 'private source'); await write('tracker/credentials.json', 'private settings');
@@ -57,7 +57,7 @@ test('explicit bounded plugin inventories permit audited non-DLL assets but neve
   await stageDesktopPackage(f.options, f.stage);
   assert.equal(await fs.readFile(path.join(f.stage, 'plugins/tracker/model/data.bin'), 'utf8'), 'model');
   assert.ok(!(await files(f.stage)).some(file => file.endsWith(RUNTIME_MANIFEST)));
-  for (const names of [['../runtime/xrb-host.exe'], ['/outside'], ['model\\data.bin'], ['tracker.dll', 'TRACKER.dll'], ['tracker.dll', 'credentials.json'], ['tracker.dll', '.git/config'], ['tracker.dll', 'source.cpp'], ['tracker.dll', 'model/missing.bin']]) {
+  for (const names of [['../runtime/app-host.exe'], ['/outside'], ['model\\data.bin'], ['tracker.dll', 'TRACKER.dll'], ['tracker.dll', 'credentials.json'], ['tracker.dll', '.git/config'], ['tracker.dll', 'source.cpp'], ['tracker.dll', 'model/missing.bin']]) {
     await fs.writeFile(declaration, JSON.stringify({ ...allowed, files: names }));
     await assert.rejects(stageDesktopPackage(f.options, `${f.stage}-invalid`));
     await assert.rejects(fs.access(`${f.stage}-invalid`));

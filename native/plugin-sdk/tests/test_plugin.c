@@ -26,7 +26,7 @@ typedef struct TestPlugin {
   HANDLE thread;
 } TestPlugin;
 
-XRB_EXPORT int32_t XRB_CALL xrb_plugin_query(XrbPluginInfo* info) {
+XRB_EXPORT int32_t XRB_CALL app_plugin_query(XrbPluginInfo* info) {
   info->abi_major = TP_ABI_MAJOR;
   info->abi_minor = XRB_ABI_MINOR;
   info->role = TP_ROLE;
@@ -117,7 +117,7 @@ static int32_t XRB_CALL input_start(void* self) {
   return 0;
 }
 static const XrbInputApi kInput = {sizeof(XrbInputApi), last_error, input_start, stop, destroy};
-XRB_EXPORT void* XRB_CALL xrb_input_create(const XrbHost* host, const char* config, const XrbInputApi** api) {
+XRB_EXPORT void* XRB_CALL app_input_create(const XrbHost* host, const char* config, const XrbInputApi** api) {
   *api = &kInput;
   return make(host, config);
 }
@@ -157,7 +157,7 @@ static uint32_t XRB_CALL display_begin_exit(void* self) { (void)self; return 3; 
 static uint32_t XRB_CALL display_end(void* self) { (void)self; return 0; }
 static const XrbDisplayApi kDisplay = {sizeof(XrbDisplayApi), last_error, display_open, display_start, display_poll,
                                        display_set_stereo, display_begin_exit, display_end, destroy};
-XRB_EXPORT void* XRB_CALL xrb_display_create(const XrbHost* host, const char* config, const XrbDisplayApi** api) {
+XRB_EXPORT void* XRB_CALL app_display_create(const XrbHost* host, const char* config, const XrbDisplayApi** api) {
   *api = &kDisplay;
   return make(host, config);
 }
@@ -171,7 +171,7 @@ static int32_t XRB_CALL platform_start(void* self) {
   return 0;
 }
 static const XrbPlatformApi kPlatform = {sizeof(XrbPlatformApi), last_error, platform_start, stop, destroy};
-XRB_EXPORT void* XRB_CALL xrb_platform_create(const XrbHost* host, const char* config, const XrbPlatformApi** api) {
+XRB_EXPORT void* XRB_CALL app_platform_create(const XrbHost* host, const char* config, const XrbPlatformApi** api) {
   *api = &kPlatform;
   return make(host, config);
 }

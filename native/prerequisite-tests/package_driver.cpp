@@ -12,7 +12,7 @@ BOOL CALLBACK find(HWND window, LPARAM value) {
   auto& search = *reinterpret_cast<Search*>(value); DWORD pid = 0; GetWindowThreadProcessId(window, &pid);
   if (pid != search.pid || !IsWindowVisible(window)) return TRUE;
   wchar_t name[128]{}; GetClassNameW(window, name, 128);
-  if (search.picker ? std::wstring(name) == L"#32770" : std::wstring(name) == L"XRBuildHost") { search.window = window; return FALSE; }
+  if (search.picker ? std::wstring(name) == L"#32770" : std::wstring(name) == L"XRHostWindow") { search.window = window; return FALSE; }
   return TRUE;
 }
 int wmain(int argc, wchar_t** argv) {

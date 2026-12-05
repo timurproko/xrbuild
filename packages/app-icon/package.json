@@ -2,7 +2,7 @@
   "name": "@xr-build/app-icon",
   "version": "0.1.0",
   "private": true,
-  "description": "App icons for XR Build: the default icon and its colours, .ico output, and rendering an app's own icon with xrb-host",
+  "description": "App icons for XR Build: the default icon and its colours, .ico output, and rendering an app's own icon with app-host",
   "type": "module",
   "bin": {
     "app-icon": "./src/cli.ts"

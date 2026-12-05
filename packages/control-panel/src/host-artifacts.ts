@@ -6,17 +6,17 @@ import path from 'node:path';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { portableNativeFingerprint } from './portable-native.ts';
 
-export const HOST_RECEIPT = '.xrb-host-build.json';
-export const HOST_LOCK = '.xrb-host-build.lock';
+export const HOST_RECEIPT = '.app-host-build.json';
+export const HOST_LOCK = '.app-host-build.lock';
 // Keep in step with native/cmake/PortableArtifacts.cmake. A new policy gets a
 // fresh compiler tree, never the old cache's path-bearing wrapper objects.
-export const HOST_PORTABLE_POLICY = 1;
+export const HOST_PORTABLE_POLICY = 2;
 const MAX_RECEIPT = 16384;
 
 /** Legacy/source-development layout, also the packaged runtime before a local rebuild exists. */
 export function hostPaths(repo: string) {
   const hostDir = path.join(repo, 'native', 'host'), buildDir = path.join(hostDir, 'build');
-  return { hostDir, buildDir, releaseDir: path.join(buildDir, 'Release'), exe: path.join(buildDir, 'Release', 'xrb-host.exe'),
+  return { hostDir, buildDir, releaseDir: path.join(buildDir, 'Release'), exe: path.join(buildDir, 'Release', 'app-host.exe'),
     sources: ['src', 'CMakeLists.txt', 'tests', 'testpages'].map(name => path.join(hostDir, name)).concat([
       ...['main.cpp', 'CMakeLists.txt'].map(name => path.join(repo, 'native/mesh-supervisor', name)),
       path.join(repo, 'native/plugin-sdk/include'), path.join(repo, 'native/plugin-sdk/tests'), path.join(repo, 'tools/fetch-deps/deps.lock.json'),
@@ -28,7 +28,7 @@ export function hostCachePaths(repo: string, workspace: string) {
   const core = canonicalFuturePath(repo), user = canonicalFuturePath(workspace);
   const key = createHash('sha256').update(process.platform === 'win32' ? core.toLowerCase() : core).digest('hex').slice(0, 20);
   const stateRoot = path.join(user, 'build', 'native', `h-${key}`), buildDir = path.join(stateRoot, `b-p${HOST_PORTABLE_POLICY}`);
-  return { ...hostPaths(core), stateRoot, buildDir, releaseDir: path.join(buildDir, 'Release'), exe: path.join(buildDir, 'Release', 'xrb-host.exe') };
+  return { ...hostPaths(core), stateRoot, buildDir, releaseDir: path.join(buildDir, 'Release'), exe: path.join(buildDir, 'Release', 'app-host.exe') };
 }
 export function hostSourceFingerprint(repo: string): string {
   const hash = createHash('sha256').update(`portable-policy:${HOST_PORTABLE_POLICY}\0`);
@@ -116,7 +116,7 @@ export async function resolvedHostPaths(repo: string, workspace: string): Promis
       throw new Error('Host portable build recipe is obsolete or missing; rebuild the host');
     if (typeof receipt.inputs !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.inputs) || typeof receipt.runtime !== 'string' || !/^r-[a-zA-Z0-9]{6}$/.test(receipt.runtime)) throw new Error('Invalid host runtime receipt');
     if (receipt.inputs !== hostSourceFingerprint(repo)) throw new Error('Host source, dependency pins or portable recipe changed; rebuild the host');
-    const releaseDir = path.join(hp.stateRoot, receipt.runtime), exe = path.join(releaseDir, 'xrb-host.exe');
+    const releaseDir = path.join(hp.stateRoot, receipt.runtime), exe = path.join(releaseDir, 'app-host.exe');
     await nativeDirectory(workspace, releaseDir);
     if (!(await fs.lstat(exe)).isFile() || nativeBinaryFingerprint(releaseDir) !== receipt.output
       || typeof receipt.portableOutput !== 'string' || await portableNativeFingerprint(releaseDir) !== receipt.portableOutput) throw new Error('Host runtime output is missing, changed or unsafe; rebuild the host');

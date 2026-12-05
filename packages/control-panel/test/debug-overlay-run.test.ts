@@ -15,7 +15,7 @@ test('Run carries debugPreset through launch preparation into host config and th
   const parent = debugScratchRoot(); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'overlay-run-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, data: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); };
-  await write(path.join(core, 'native/host/build/Release/xrb-host.exe'), 'inert fixture');
+  await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture');
   await fs.cp(path.join(REPO, 'embedded/plugins/debug'), path.join(core, 'embedded/plugins/debug'), { recursive: true });
   await write(path.join(workspace, 'projects/unsorted/example/xrb-project.json'), JSON.stringify({ name: 'Example', kind: 'app', entry: 'dist', inputs: [], scripts: { dev: 'dev' } }));
   await write(path.join(workspace, 'projects/unsorted/example/dist/index.html'), '<html><head></head><body>Example</body></html>');

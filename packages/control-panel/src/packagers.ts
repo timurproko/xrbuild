@@ -37,7 +37,7 @@ export interface IdentityError {
 }
 
 /**
- * What a project is built for: `host` = xrb-host on a display, with display, input and platform providers;
+ * What a project is built for: `host` = app-host on a display, with display, input and platform providers;
  * `webxr` = a standalone headset running the app in its browser engine through WebXR (no host, no providers).
  */
 export type BuildTarget = 'host' | 'webxr';
@@ -104,7 +104,7 @@ export interface PackagerBuildOptions {
   stagedTree?: Readonly<{ root: string; fingerprint: string; files: Readonly<Record<string, string>> }>;
   /** built web app (index.html at its root) */
   app: string;
-  /** xrb-host build output: the exe and CEF ("" for a `webxr` packager: a headset package carries no host) */
+  /** app-host build output: the exe and CEF ("" for a `webxr` packager: a headset package carries no host) */
   runtimeDir: string;
   /**
    * Where each selected plugin's built files are: plugin name -> folder (a workspace plugin's bin/).
@@ -208,7 +208,7 @@ export interface PackagerMetadata {
   name: string;
   /** Optional display-only plugin label; never persisted as a project/platform identity. */
   label?: string;
-  /** the target its packages run on; unset: `host` (it ships xrb-host and the selected plugins) */
+  /** the target its packages run on; unset: `host` (it ships app-host and the selected plugins) */
   target?: BuildTarget;
   /** Packages the target's standalone choice without adding another Platform option. */
   standalone?: boolean;

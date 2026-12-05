@@ -1,10 +1,11 @@
-/* XR Build plugin ABI: the whole contract between the core host and its plugins.
+/* Plugin ABI: the whole contract between the core host and its plugins.
  *
- * A plugin is a DLL in <host>\plugins\<name>\ named xrb_*.dll. It exports
- *   xrb_plugin_query               always: ABI version, role, name
- *   xrb_input_create               role XRB_ROLE_INPUT    (hands)
- *   xrb_display_create             role XRB_ROLE_DISPLAY  (3D output, eye poses)
- *   xrb_platform_create            role XRB_ROLE_PLATFORM (station runtime)
+ * A plugin is a DLL in <host>\plugins\<name>\ named app_*.dll. It exports
+ *   app_plugin_query               always: ABI version, role, name
+ *   app_input_create               role XRB_ROLE_INPUT    (hands)
+ *   app_display_create             role XRB_ROLE_DISPLAY  (3D output, eye poses)
+ *   app_platform_create            role XRB_ROLE_PLATFORM (station runtime)
+ * The host still loads a plugin built with the deprecated xrb_ file prefix and export names, and reports it.
  *
  * Rules (the host and a plugin may use different CRTs and compilers):
  *   - plain C, __cdecl, POD structs only; no C++ object, std::string or allocation crosses the boundary
@@ -243,7 +244,7 @@ typedef void*(XRB_CALL* XrbDisplayCreateFn)(const XrbHost* host, const char* con
 typedef void*(XRB_CALL* XrbPlatformCreateFn)(const XrbHost* host, const char* config_json, const XrbPlatformApi** api);
 
 #ifdef XRB_PLUGIN_BUILD
-XRB_EXPORT int32_t XRB_CALL xrb_plugin_query(XrbPluginInfo* info);
+XRB_EXPORT int32_t XRB_CALL app_plugin_query(XrbPluginInfo* info);
 #endif
 
 #ifdef __cplusplus

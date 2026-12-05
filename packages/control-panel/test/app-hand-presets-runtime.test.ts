@@ -15,7 +15,7 @@ async function fixture(t: test.TestContext) {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'preset-runtime-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
-  await write(path.join(core, 'native/host/build/Release/xrb-host.exe'), 'inert host; start intercepted');
+  await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert host; start intercepted');
   const port = await freePort(), app = createServer({ repo: core, workspace, port }), panel = app.panel as any;
   app.panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'inert' }], rejected: [], error: null });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');

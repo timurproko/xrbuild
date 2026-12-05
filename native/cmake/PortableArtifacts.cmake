@@ -1,7 +1,7 @@
 include_guard(GLOBAL)
 
 # Bump alongside HOST_PORTABLE_POLICY when changing the portable build contract.
-set(XRB_PORTABLE_POLICY_VERSION 1)
+set(XRB_PORTABLE_POLICY_VERSION 2)
 option(XRB_PORTABLE_PATHS "Compile managed/package native artifacts without build-machine paths" OFF)
 
 function(xrb_portable_artifact target)

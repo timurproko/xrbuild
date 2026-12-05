@@ -2,7 +2,7 @@
 
 three.js on 3D displays with hand input.
 
-Inside `xrb-host` on a stereo display your page is shown in 3D: the SDK renders an off-axis
+Inside `app-host` on a stereo display your page is shown in 3D: the SDK renders an off-axis
 view per eye from the viewer's tracked eye positions, and hands arrive from the host's input
 provider. On a 2D display, and in an ordinary browser, the same code renders one view from a
 nominal viewer position, so you can develop without the rig. Displays and inputs are host
@@ -361,7 +361,7 @@ unavailable until that app publishes them again. Browser-only apps have the same
 Contract: every app answers the icon view. With `?runtime-icon=<size>` in the URL the app shows
 only its icon subject, square, on a transparent background. That one PNG becomes the package
 thumbnail and the window/taskbar icon (`icon.png`, saved by the control panel's icon studio,
-`xrb-host --render-icon=<out.png>` or `app-icon render`).
+`app-host --render-icon=<out.png>` or `app-icon render`).
 
 Apps built on `createRuntime()` follow it with no code: in icon mode `runtime.render(scene, camera)`
 draws a square frame without the scene background, fog and hands, `runtime.viewSize()` is the

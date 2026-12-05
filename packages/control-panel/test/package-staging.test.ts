@@ -16,7 +16,7 @@ async function fixture(t: TestContext) {
   const root = await fs.mkdtemp(path.join(scratch, 'adapter-staging-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const write = async (file: string, value: unknown) => { const target = path.join(root, file); await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)); return target; };
-  for (const file of ['xrb-host.exe', 'libcef.dll', 'testpages/test.html', 'test-plugins/test.dll', 'host-tests.exe', '.env', '.git/config', 'plugins/unused/unused.dll']) await write(`runtime/${file}`, file);
+  for (const file of ['app-host.exe', 'libcef.dll', 'testpages/test.html', 'test-plugins/test.dll', 'host-tests.exe', '.env', '.git/config', 'plugins/unused/unused.dll']) await write(`runtime/${file}`, file);
   await write('app/index.html', '<html>Public app</html>');
   await write('plugin/tracker.dll', peFixture()); await write('plugin/data/model.bin', 'MODEL'); await write('plugin/secret.key', 'DO NOT SHIP');
   await write('plugin/xrb-runtime.json', { version: 1, files: ['tracker.dll', 'data/model.bin'] });
@@ -30,7 +30,7 @@ test('every adapter receives checked selected inputs, and desktop restaging reta
   const f = await fixture(t), staged = await stagePackagerInputs({ ...f.options, originalSource: 'DO NOT FORWARD' } as any, path.join(f.root, 'staged'));
   assert.notEqual(staged.app, f.options.app); assert.notEqual(staged.runtimeDir, f.options.runtimeDir);
   assert.equal((staged as any).originalSource, undefined);
-  assert.deepEqual((await fs.readdir(staged.runtimeDir)).sort(), ['libcef.dll', 'xrb-host.exe']);
+  assert.deepEqual((await fs.readdir(staged.runtimeDir)).sort(), ['app-host.exe', 'libcef.dll']);
   assert.equal(await fs.readFile(path.join(staged.pluginDirs!.tracker, 'data/model.bin'), 'utf8'), 'MODEL');
   await assert.rejects(fs.access(path.join(staged.pluginDirs!.tracker, 'secret.key')));
   const out = path.join(f.root, 'desktop'); await stageDesktopPackage(staged, out);

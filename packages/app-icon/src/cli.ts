@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// app-icon render --app <dist> --out <icon.png> [--size 512] [--runtime <xrb-host Release dir>]
-//   The app renders its own icon (SDK iconRender/iconReady) in xrb-host's hidden icon view.
+// app-icon render --app <dist> --out <icon.png> [--size 512] [--runtime <app-host Release dir>]
+//   The app renders its own icon (SDK iconRender/iconReady) in app-host's hidden icon view.
 // app-icon default-ico <out.ico>
-//   The default icon as .ico, embedded in xrb-host.exe (native/host/src/app.ico). Regenerate it when
+//   The default icon as .ico, embedded in app-host.exe (native/host/src/app.ico). Regenerate it when
 //   the default icon changes.
 import fs from 'node:fs/promises';
 import path from 'node:path';

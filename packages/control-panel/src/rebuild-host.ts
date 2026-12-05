@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rebuild host from a terminal: the control panel's "Rebuild host" (xrb-host, then the workspace's native
+// Rebuild host from a terminal: the control panel's "Rebuild host" (app-host, then the workspace's native
 // plugins) without the panel. It finds CMake (on PATH, else the one bundled with any installed Visual Studio)
 // and the newest Visual Studio generator by itself. `pnpm host` (XRB_HOME, else ~/.xrbuild) or `pnpm host:repo`
 // (this checkout's .xrbuild). Host output is user-cached; --core-only skips plugins; --plugins-only skips the host;

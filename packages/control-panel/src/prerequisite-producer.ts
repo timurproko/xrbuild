@@ -7,7 +7,7 @@ import { hostPaths, resolvedHostPaths } from './host-artifacts.ts';
 import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 
 // Deliberate source/recipe review pin. Do not refresh it at build time.
-export const REVIEWED_PREREQUISITE_PRODUCER = '928e00feccc74587dc02a252b8613ce8c67b64f26de3a7a1af4505cd7d73951a';
+export const REVIEWED_PREREQUISITE_PRODUCER = '56fa56888a1236f49b971eb04320efe32341ebb5c062c942a0c86204dc3e3ea0';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
@@ -36,7 +36,7 @@ export async function writePrerequisiteHostMetadata(repo: string, runtime: strin
   const file = path.join(runtime, 'host-prerequisites.json');
   if (producer !== REVIEWED_PREREQUISITE_PRODUCER) { await fs.rm(file, { force: true }); return; }
   const resources = (await buildPrerequisiteResources()).hashes;
-  const files = { 'xrb-host.exe': await digest(path.join(runtime, 'xrb-host.exe')), 'mesh-supervisor.exe': await digest(path.join(runtime, 'mesh-supervisor.exe')) };
+  const files = { 'app-host.exe': await digest(path.join(runtime, 'app-host.exe')), 'mesh-supervisor.exe': await digest(path.join(runtime, 'mesh-supervisor.exe')) };
   await fs.writeFile(file, JSON.stringify({ version: 1, capabilities: ['user-prerequisite-v1'], producer, files, resources }) + '\n');
 }
 

@@ -12,10 +12,10 @@ bool line(json* out) {
 }
 void event(const json& data) { std::cout << "@acquisition " << data.dump(-1, ' ', false, json::error_handler_t::replace) << std::endl; }
 bool legacyHost(const std::wstring& testScope) {
-  HANDLE host = OpenMutexW(SYNCHRONIZE, FALSE, (L"Local\\XRBuildHost" + testScope).c_str());
+  HANDLE host = OpenMutexW(SYNCHRONIZE, FALSE, (L"Local\\XRHostRuntime" + testScope).c_str());
   if (!host) return false;
   CloseHandle(host);
-  HANDLE capable = OpenEventW(SYNCHRONIZE, FALSE, (L"Local\\XRBuildHostHandsLeaseV1" + testScope).c_str());
+  HANDLE capable = OpenEventW(SYNCHRONIZE, FALSE, (L"Local\\XRHostRuntimeHandsLeaseV1" + testScope).c_str());
   if (capable) CloseHandle(capable);
   return !capable;
 }
@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
   const std::string ticket = bootstrap["ticket"].get<std::string>();
   if (ticket.size() != 64 || ticket.find_first_not_of("0123456789abcdef") != std::string::npos) return 2;
   acquisition::Security security;
-  const std::wstring name = L"\\\\.\\pipe\\xrb-hands-" + std::wstring(ticket.begin(), ticket.end());
+  const std::wstring name = L"\\\\.\\pipe\\xrhost-hands-" + std::wstring(ticket.begin(), ticket.end());
   HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
     PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 128, 128, 5000, &security.attributes);
   if (pipe == INVALID_HANDLE_VALUE) { event({{"phase", "failed"}, {"reason", "Cannot create acquisition handoff"}}); return 4; }

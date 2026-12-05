@@ -72,6 +72,8 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       assert.match(await evaluate(`document.querySelector('h3').textContent`), /42%/);
       await evaluate(`finishInstall({state:'available'});await waitFor(()=>document.querySelector('.xrb-progress-status-icon').dataset.state==='done')`);
       assert.equal(await evaluate(`document.querySelector('[data-setup-file]').hidden`), true);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog button.action-button')].filter(b=>b.checkVisibility()).map(b=>({text:b.textContent,primary:b.classList.contains('primary')}))`), [{ text: 'Close', primary: true }], 'success ends with one primary Close');
+      assert.equal(await evaluate(`document.activeElement.hasAttribute('data-setup-cancel')`), true, 'focus moves to Close');
       await evaluate(`document.querySelector('[data-setup-copy]').click();await waitFor(()=>!!window.copied)`);
       assert.match(await evaluate('window.copied'), /Installing prerequisites/);
       assert.equal(await evaluate(`document.querySelector('.xrb-copy-pill').textContent`), 'Copied');

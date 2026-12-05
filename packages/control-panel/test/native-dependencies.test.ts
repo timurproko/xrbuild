@@ -95,7 +95,7 @@ test('managed core builds receive cached native inputs and never configure produ
   const before = nativeBinaryFingerprint(f.core), commands: string[][] = [];
   await rebuildHost(f.core, f.workspace, { line() {}, async run(_command, args) {
     commands.push(args);
-    if (args[0] === '--build') await f.write(path.join(args[1], 'Release/xrb-host.exe'), 'synthetic immutable host');
+    if (args[0] === '--build') await f.write(path.join(args[1], 'Release/app-host.exe'), 'synthetic immutable host');
   } }, { cmake: 'synthetic-cmake', generator: 'synthetic-generator', coreOnly: true });
   const configure = commands.find(args => args.includes('-S'))!;
   assert.ok(configure.includes(`-DXRB_THIRD_PARTY=${f.generation().split(path.sep).join('/')}`));

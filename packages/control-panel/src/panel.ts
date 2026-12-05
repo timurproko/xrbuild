@@ -74,7 +74,7 @@ import { compareVersions as compareReleaseVersions, highestVersion, publicationC
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
 
-/** Providers compiled into xrb-host: never shipped as plugin folders. */
+/** Providers compiled into app-host: never shipped as plugin folders. */
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
@@ -210,9 +210,22 @@ async function packageGraphFingerprint(root: string, files?: string[]): Promise<
   for (const file of files) hash.update(file.split(path.sep).join('/')).update('\0').update(await fs.readFile(path.join(root, file))).update('\0');
   return hash.digest('hex');
 }
-async function packageLinksReady(root: string, files: string[]): Promise<boolean> {
+/** The package folders a pnpm lockfile installs (its importers), as relative paths with forward slashes. */
+export function lockImporters(lock: string): Set<string> {
+  const importers = new Set<string>();
+  let inside = false;
+  for (const line of lock.split(/\r?\n/)) {
+    if (/^\S/.test(line)) { inside = line.trim() === 'importers:'; continue; }
+    const match = inside ? /^ {2}(\S[^:]*):/.exec(line) : null;
+    if (match) importers.add(match[1].replace(/^['"]|['"]$/g, ''));
+  }
+  return importers;
+}
+/** Installed package folders keep their dependency links; with a lockfile only the folders it installs are checked. */
+async function packageLinksReady(root: string, files: string[], importers?: Set<string>): Promise<boolean> {
   for (const file of files) {
     if (path.basename(file) !== 'package.json' || path.dirname(file) === '.') continue;
+    if (importers && !importers.has(path.dirname(file).split(path.sep).join('/'))) continue;
     const manifest = JSON.parse(await fs.readFile(path.join(root, file), 'utf8')) as Record<string, unknown>;
     const needsLinks = ['dependencies', 'devDependencies', 'optionalDependencies'].some((key) => Object.keys(manifest[key] as Record<string, unknown> ?? {}).length > 0);
     if (needsLinks && !await fs.access(path.join(root, path.dirname(file), 'node_modules')).then(() => true, () => false)) return false;
@@ -233,7 +246,7 @@ export async function packageGraphReady(root: string): Promise<boolean> {
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   const files = await packageGraphFiles(root);
-  return stamp?.trim() === await packageGraphFingerprint(root, files) && await packageLinksReady(root, files);
+  return stamp?.trim() === await packageGraphFingerprint(root, files) && await packageLinksReady(root, files, lock === null ? undefined : lockImporters(lock));
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
@@ -514,7 +527,14 @@ export class Panel {
   }
 
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
-  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHost };
+  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHost,
+    installWorkspace: (ctx: Pick<JobContext, 'run' | 'line'>) => this.ensurePackageRoot(this.workspace, ctx) };
+
+  /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
+  private async workspacePackagesStale(): Promise<boolean> {
+    if (!await fs.access(path.join(this.workspace, 'package.json')).then(() => true, () => false)) return false;
+    try { return !await packageGraphReady(this.workspace); } catch { return true; }
+  }
   private preparingRebuild = false;
   /** Why an existing embedded working copy is still behind its installed source, by stable project key. */
   private workingCopyRefresh = new Map<string, string>();
@@ -524,6 +544,7 @@ export class Panel {
   private async preparationNeeded(native = false): Promise<boolean> {
     try { if ((await embeddedServiceReadiness(this.repo, this.workspace)).needsBuild) return true; }
     catch { return true; } // Unsafe state is diagnosed in a logged job, never silently repaired.
+    if (await this.workspacePackagesStale()) return true;
     return native && this.nativeRebuildNeeded();
   }
 
@@ -543,12 +564,21 @@ export class Panel {
     const services = await embeddedServiceReadiness(this.repo, this.workspace);
     const buildNative = native && (force || await this.nativeRebuildNeeded());
     const prepareServices = services.needsBuild || force && !services.installed && await fs.access(path.join(this.repo, 'embedded/package.json')).then(() => true, () => false);
-    if (!prepareServices && !buildNative && !this.servicesPending) return false;
+    // Only an explicit Rebuild installs the workspace's packages; a failed packager import stays cached until a restart.
+    const installPackages = force && await this.workspacePackagesStale();
+    if (!prepareServices && !buildNative && !installPackages && !this.servicesPending) return false;
     let restart = false;
     if (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1)
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
     this.preparingRebuild = true;
     try {
+      if (installPackages) {
+        ctx.line('Rebuild: install workspace packages…');
+        await this.rebuildDeps.installWorkspace(ctx);
+        throwIfJobCancelled(ctx);
+        restart = true;
+        ctx.line('Workspace packages changed: the panel restarts after the rebuild to load plugins that use them.');
+      }
       if (prepareServices || this.servicesPending) {
         ctx.line('Rebuild: prepare application components…');
         this.changingPlugins = true;
@@ -994,7 +1024,7 @@ export class Panel {
   }
 
   /**
-   * xrb-host options from the manifest: the providers and their plugin sections as a config file
+   * app-host options from the manifest: the providers and their plugin sections as a config file
    * (--config; the host reads `{ input, display, platform, plugins }`), the host section and the icon.
    */
   async hostArgs(p: Project, m: Manifest, desktop?: { fullscreen: boolean; monitor: number }, effective?: RoleSelection): Promise<string[]> {
@@ -1196,7 +1226,7 @@ export class Panel {
     if (done.state === 'failed') throw new Error(done.error ?? 'Workspace tool setup failed');
   }
 
-  /** Built plugins by the name they report (`xrb-host --list-plugins`) -> the folder holding their files. */
+  /** Built plugins by the name they report (`app-host --list-plugins`) -> the folder holding their files. */
   async pluginDirs(): Promise<Record<string, string>> {
     const list = await this.nativeProviders(this.repo, this.workspace, false);
     if (list.unsafe) throw new HttpError(409, list.error ?? 'Native provider discovery is unsafe');
@@ -1809,7 +1839,7 @@ export class Panel {
     const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
     if (!headset) {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
+      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
       if (fresh.outdated && !confirm.has('host'))
         throw new HttpError(409, `Host sources or plugins changed (${fresh.newestSource ?? 'source membership'}): the package would ship outdated artifacts. Rebuild the host first?`, { needsConfirm: 'host' });
       runtimeDir = fresh.runtimeDir;
@@ -1886,7 +1916,7 @@ export class Panel {
       assertWritablePath(this.repo, this.writableRoot(p), output);
       if (p.workingRoot) await this.ensureBrowserBuild(p, m, ctx);
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
+      if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
       assertWritablePath(this.repo, this.writableRoot(p), output);
       await ctx.run(process.execPath, [APP_ICON, 'render', '--app', entry, '--out', output, '--runtime', fresh.runtimeDir], { cwd: this.repo });
       if (!m.icon) await this.updateManifest(p.id, (cur) => ({ ...cur, icon: rel }));
@@ -2117,7 +2147,7 @@ export class Panel {
     if (!p.readOnly && mode === 'dev') this.editableManifest(p);
     if (buildTargetOf(m) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
     const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-    if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'xrb-host.exe is not built: rebuild the host first');
+    if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
     if (this.runner.busy) throw new HttpError(409, `${this.runner.projectId} is running: stop it first`);
     const selection = await this.effectiveSelection(m, 'native');
     const debug = await this.debugTools.nativeConfig(debugPreset, this.panelUrl ?? 'http://127.0.0.1:5180/');
@@ -2853,7 +2883,7 @@ export class Panel {
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before rebuilding');
         if (this.handSessions.busy || this.preparingNativeRun || this.runner.busy) throw new HttpError(409, 'stop Hands and the running or starting host first: its exe must not overlap a rebuild');
         if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before rebuilding');
-        sendJson(res, 202, jobSummary(this.startJob('host-rebuild', null, 'rebuild xrb-host', async ctx => {
+        sendJson(res, 202, jobSummary(this.startJob('host-rebuild', null, 'rebuild app-host', async ctx => {
           ctx.line('Rebuild complete.');
           return resolvedHostFreshness(this.repo, this.workspace);
         })));

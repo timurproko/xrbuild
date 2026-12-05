@@ -31,7 +31,7 @@ async function fixture(t: TestContext) {
   const sourceRoot = path.dirname(metadata), bin = path.join(sourceRoot, 'bin');
   await put('author-workspace/plugins/input-tracker/bin/tracker.dll', peFixture());
   await put('author-workspace/plugins/input-tracker/bin/xrb-runtime.json', { version: 1, files: ['tracker.dll'] });
-  await put('host-runtime/xrb-host.exe', 'host'); await put('host-runtime/libcef.dll', 'browser');
+  await put('host-runtime/app-host.exe', 'host'); await put('host-runtime/libcef.dll', 'browser');
   await put('web-app/index.html', '<html>Portable app</html>');
   await fs.mkdir(path.join(root, 'author-workspace/third_party'));
   const selection = { input: 'tracker', inputs: ['tracker'], display: 'desktop', platform: '' };

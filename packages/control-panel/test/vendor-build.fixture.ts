@@ -23,7 +23,7 @@ export async function vendorBuildFixture(t: TestContext, sidecar = false) {
   };
   await save();
   await f.write('built/index.html', '<html>Portable application</html>');
-  await f.write('host/xrb-host.exe', 'neutral host');
+  await f.write('host/app-host.exe', 'neutral host');
   await f.write('host/mesh-supervisor.exe', 'neutral supervisor');
   await f.write('projects/package.json', { private: true, packageManager: 'pnpm@9.15.9' });
   await f.write('projects/app/package.json', { name: 'sample', type: 'module', scripts: { dev: 'node main.js', build: 'node main.js' }, dependencies: { '@app/runtime': 'file:./runtime' } });

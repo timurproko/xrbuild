@@ -42,7 +42,7 @@ static int g_failures = 0;
 static bool approx(float a, float b, float eps = 1e-4f) { return std::fabs(a - b) < eps; }
 
 static void testArgs() {
-  wchar_t exe[] = L"xrb-host.exe";
+  wchar_t exe[] = L"app-host.exe";
   wchar_t perspective[] = L"--camera-projection=perspective";
   wchar_t orthographic[] = L"--camera-projection=orthographic";
   wchar_t invalid[] = L"--camera-projection=parallel";
@@ -403,7 +403,7 @@ static void testRecordReplay() {
   std::string err;
   wchar_t tmp[MAX_PATH];
   GetTempPathW(MAX_PATH, tmp);
-  const std::wstring file = std::wstring(tmp) + L"xrb-host-tests.hands";
+  const std::wstring file = std::wstring(tmp) + L"app-host-tests.hands";
 
   Seen live;
   channel::Server chan;

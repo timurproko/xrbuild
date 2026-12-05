@@ -6,7 +6,8 @@ import { scanDeliveryFile, containsDeliveryPath } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
 import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path-reviews.ts';
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
-export { HOST_BRANDING_EXCEPTIONS } from './delivery-scan.ts';
+export { HOST_IMAGE } from './delivery-scan.ts';
+import { deprecatedPluginName } from './delivery-scan.ts';
 
 export interface DeliveryFinding { path: string; reason: string; severity?: 'warning' }
 export class DeliveryGateError extends Error {
@@ -46,7 +47,8 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
         if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
         if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
         if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
-        if (leaks.marker && !resources.has(relative)) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside reviewed host/ABI exceptions' });
+        if (leaks.marker && !resources.has(relative)) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside the reviewed compatibility names' });
+        else if (profile === 'package' && deprecatedPluginName(relative)) findings.push({ path: relative, reason: 'deprecated plugin name: rebuild this plugin with app_ names', severity: 'warning' });
         let reviewed = false;
         if (review) {
           consumed.add(relative.toLowerCase());
@@ -80,5 +82,7 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
 }
 export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object) {
   const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext);
-  if (findings.length) throw new DeliveryGateError(findings);
+  for (const warning of findings.filter(finding => finding.severity === 'warning')) log(`warning: ${warning.path}: ${warning.reason}`);
+  const blocking = findings.filter(finding => finding.severity !== 'warning');
+  if (blocking.length) throw new DeliveryGateError(blocking);
 }

@@ -28,7 +28,7 @@ test('Hands overrides target the running app, deliver generic mesh settings and 
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
   const root = await fs.mkdtemp(path.join(parent, 'hands-runtime-')), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
-  await write(path.join(core, 'native/host/build/Release/xrb-host.exe'), 'inert fixture; launch intercepted');
+  await write(path.join(core, 'native/host/build/Release/app-host.exe'), 'inert fixture; launch intercepted');
   const dir = path.join(workspace, 'projects/unsorted/example'), manifest = path.join(dir, 'xrb-project.json');
   await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
   let presets = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'App hands', revision: (await readHandPresetsState(core, workspace)).revision });

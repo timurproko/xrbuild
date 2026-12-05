@@ -30,7 +30,7 @@ const simulated = { name: 'simulated', role: 'input' as const, builtin: true, pa
 test('native Launcher destinations and returns reuse native hands, not browser resolution or a newly selected provider', async () => {
   const f = await fixture();
   try {
-    await f.write(path.join(f.core, 'native/host/build/Release/xrb-host.exe'), 'fake; start is intercepted');
+    await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'fake; start is intercepted');
     const project = async (id: string, inputs: string[]) => {
       const dir = path.join(f.workspace, 'projects/unsorted', id);
       await f.write(path.join(dir, 'xrb-project.json'), { name: id, kind: 'app', entry: 'dist', inputs });
@@ -83,7 +83,7 @@ test('native Launcher destinations and returns reuse native hands, not browser r
 test('disabled duplicate runtime names affect presentation only, never usable discovery, dropdowns, schemas or launch', async () => {
   const f = await fixture();
   try {
-    await f.write(path.join(f.core, 'native/host/build/Release/xrb-host.exe'), 'fake; queries are intercepted');
+    await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'fake; queries are intercepted');
     for (const id of ['a', 'b']) {
       await f.write(path.join(f.workspace, 'plugins', id, 'xrb-plugin.json'), { title: id, type: 'input', version: '1.0.0',
         settings: [{ key: 'gain', type: 'number', label: 'Gain', default: 1 }],

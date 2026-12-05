@@ -526,7 +526,7 @@ export async function runUpdate(workspace: string, ctx: JobContext, deps: Update
       if (deps.rebuild) {
         const pluginsOnly = await deps.coreHostCurrent?.() ?? (scope === 'workspace' && await deps.outputsReady?.('core')) ?? false;
         ctx.line(`Native rebuild (${scope}): ${pluginsOnly ? 'plugins only (host current)' : 'host and plugins'}.`);
-        return [...(pluginsOnly ? [] : ['xrb-host']), ...await deps.rebuild(pluginsOnly, ctx, scope)];
+        return [...(pluginsOnly ? [] : ['app-host']), ...await deps.rebuild(pluginsOnly, ctx, scope)];
       }
       if (!deps.core) throw new Error('Core checkout required for native rebuild');
       return rebuildUpdatedSources(deps.core, workspace, ctx, undefined, scope);

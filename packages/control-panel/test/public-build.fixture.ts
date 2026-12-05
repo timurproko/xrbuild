@@ -45,7 +45,7 @@ async function fixtureNative(root: string, app: string, log: (line: string) => v
   const runtimeDir = path.join(root, 'runtime'), plugin = path.join(root, 'tracker');
   await fs.mkdir(runtimeDir, { recursive: true }); await fs.mkdir(path.join(plugin, 'data'), { recursive: true });
   // Non-executable bytes deliberately isolate delivery gates from the nightly real-host acceptance lane.
-  await fs.writeFile(path.join(runtimeDir, 'xrb-host.exe'), peFixture(['kernel32.dll']));
+  await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), peFixture(['kernel32.dll']));
   await fs.writeFile(path.join(plugin, 'tracker.dll'), peFixture(['helper.dll', 'kernel32.dll']));
   await fs.writeFile(path.join(plugin, 'helper.dll'), peFixture(['kernel32.dll']));
   await fs.writeFile(path.join(plugin, 'data/model.bin'), 'fixture model');

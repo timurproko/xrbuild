@@ -20,9 +20,9 @@ test('stages a runnable host, app, config, icon and only selected plugins', asyn
   await fs.mkdir(path.join(runtime, 'plugins', 'old'), { recursive: true });
   await fs.mkdir(app, { recursive: true });
   await fs.mkdir(plugin, { recursive: true });
-  await fs.writeFile(path.join(runtime, 'xrb-host.exe'), 'host');
+  await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host');
   await fs.writeFile(path.join(runtime, 'libcef.dll'), 'cef');
-  await fs.writeFile(path.join(runtime, 'xrb-host.pdb'), 'symbols');
+  await fs.writeFile(path.join(runtime, 'app-host.pdb'), 'symbols');
   await fs.writeFile(path.join(runtime, 'plugins', 'old', 'old.dll'), 'old');
   await fs.writeFile(path.join(app, 'index.html'), 'app');
   await fs.writeFile(path.join(plugin, 'tracker.dll'), peFixture());
@@ -41,7 +41,7 @@ test('stages a runnable host, app, config, icon and only selected plugins', asyn
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(out, 'app.json'), 'utf8')), config);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(out, 'package.json'), 'utf8')), { id: 'Demo App', title: 'Demo App', version: '0.1.0', executable: 'Demo App.exe' });
   await assert.rejects(fs.access(path.join(out, 'plugins', 'old', 'old.dll')));
-  await assert.rejects(fs.access(path.join(out, 'xrb-host.pdb')));
+  await assert.rejects(fs.access(path.join(out, 'app-host.pdb')));
 });
 
 test('online desktop keeps the runtime and URL but leaves out the built app', async t => {
@@ -49,7 +49,7 @@ test('online desktop keeps the runtime and URL but leaves out the built app', as
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'dist');
   await fs.mkdir(runtime); await fs.mkdir(app);
-  await fs.writeFile(path.join(runtime, 'xrb-host.exe'), 'host');
+  await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host');
   await fs.writeFile(path.join(app, 'index.html'), 'local app must not ship');
   const options = { app, runtimeDir: runtime, embed: false, launchUrl: 'https://example.test/apps/sample/',
     plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' },
@@ -68,7 +68,7 @@ test('build creates a ZIP named after the package title and version', { skip: pr
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'app');
   await fs.mkdir(runtime, { recursive: true }); await fs.mkdir(app, { recursive: true });
-  await fs.writeFile(path.join(runtime, 'xrb-host.exe'), 'host'); await fs.writeFile(path.join(app, 'index.html'), 'app');
+  await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host'); await fs.writeFile(path.join(app, 'index.html'), 'app');
   const result = await packager.build({
     app, runtimeDir: runtime, plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' },
     projectName: 'Archive Demo', identity: { id: 'ArchiveDemo', title: 'Archive Demo', version: '1.2.3' },

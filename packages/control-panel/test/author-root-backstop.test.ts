@@ -94,6 +94,6 @@ test('a build-configuration or output folder name is not an author fingerprint; 
   // Supplier binaries name their own build configuration and output folders everywhere.
   const supplier = Buffer.from('E:\\_work\\onnxruntime\\build\\Windows\\Release\\Release\\onnxruntime.pdb\0D:\\a\\opencv\\dist\\x64\\vc17\0', 'latin1');
   assert.equal(authorRootBackstop([host, app]).test(supplier), false);
-  assert.equal(authorRootBackstop([host, app]).test(Buffer.from('C:\\x\\h-1234abcd\\b-p1\\Release\\xrb-host.pdb', 'latin1')), true);
+  assert.equal(authorRootBackstop([host, app]).test(Buffer.from('C:\\x\\h-1234abcd\\b-p1\\Release\\app-host.pdb', 'latin1')), true);
   assert.equal(authorRootBackstop([host, app]).test(Buffer.from('/srv/demo-app/index.html', 'latin1')), true);
 });

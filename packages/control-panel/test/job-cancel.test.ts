@@ -8,7 +8,7 @@ import { cancellableJob } from '../ui/rebuild-dialog.js';
 test('a running host rebuild can be cancelled: its process tree stops and the job becomes cancelled', async () => {
   const jobs = new JobRunner();
   const started = Date.now();
-  const job = jobs.start('host-rebuild', null, 'rebuild xrb-host', async ctx => {
+  const job = jobs.start('host-rebuild', null, 'rebuild app-host', async ctx => {
     // A child that would run for a minute, standing in for cmake and its MSBuild/compiler children.
     await ctx.run(process.execPath, ['-e', 'setTimeout(()=>{}, 60000)']);
     await ctx.run(process.execPath, ['-e', '0']);  // never reached after Cancel

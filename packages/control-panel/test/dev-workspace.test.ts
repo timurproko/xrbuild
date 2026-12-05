@@ -158,6 +158,18 @@ test('validated native build and installed mesh runtime are rebound only in copi
   await assert.rejects(resolveMeshRuntime({ ...owner, sourceRoot: path.join(snapshot.workspace, 'plugins/surface') }, { userRoot, verify: true }), /changed/);
 });
 
+test('a native build from an incompatible core is left out of the snapshot as not built, with a warning', async t => {
+  const f = await fixture(t), other = path.join(f.base, 'other-core'), sdk = (core: string, text: string) => fs.mkdir(path.join(core, 'native/plugin-sdk/include'), { recursive: true })
+    .then(() => fs.writeFile(path.join(core, 'native/plugin-sdk/include/xrb_plugin.h'), text));
+  await sdk(f.core, 'new sdk'); await sdk(other, 'old sdk');
+  const tracker = path.join(f.source, 'plugins/tracker'), sourceNative = await nativeArtifacts(other, f.source, tracker, 'workspace');
+  await writeNativeReceipt(other, f.source, tracker, sourceNative.nativeStateRoot, 'complete');
+  const lines: string[] = [], snapshot = await prepareDevSnapshot({ ...f.options, log: (line: string) => lines.push(line) });
+  assert.ok(lines.some(line => /WARNING: tracker needs a native build in the panel \(native build is incomplete, failed or belongs to another source\)/.test(line)), lines.join('\n'));
+  await assert.rejects(fs.access(path.join(snapshot.workspace, 'plugins/tracker/bin')), 'the incompatible binaries are not copied as built');
+  assert.equal(await fs.readFile(path.join(tracker, 'bin/provider.dll'), 'utf8'), 'fixture, never executed', 'the source is untouched');
+});
+
 test('isolated child environment redirects plugin home/runtime state and ignores ambient core/project selection', async t => {
   const f = await fixture(t), snapshot = await prepareDevSnapshot(f.options);
   const env = devSnapshotEnv(snapshot, { XRB_HOME: f.source, XRB_PROJECTS_HOME: f.source, XRB_CORE: f.source, LOCALAPPDATA: f.source });

@@ -17,7 +17,7 @@ test('native reservation excludes cross-process contenders, hands off once and r
   let child: ReturnType<typeof spawn> | undefined;
   try {
     await assert.rejects(reserve('other source/app'), /Hands in another panel.*stop it first/);
-    child = spawn(nativeChild!, ['--handoff', `-test-${testScope}`], { windowsHide: true, env: { ...process.env, XRB_HAND_LEASE_TICKET: first.ticket }, stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn(nativeChild!, ['--handoff', `-test-${testScope}`], { windowsHide: true, env: { ...process.env, APP_HAND_LEASE_TICKET: first.ticket }, stdio: ['pipe', 'pipe', 'pipe'] });
     await first.handoff(child.pid!);
     await assert.rejects(reserve('Hands'), /App designated test child.*stop it first/);
     const closed = once(child, 'close'); child.stdin!.end('stop\n');
@@ -57,7 +57,7 @@ test('missing native helper fails with Rebuild guidance rather than unprotected 
 test('managed Hand reservation is acquired before starting dev/display, keeps ticket out of logs and closes on rejection', async () => {
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'hand-lease-runner-'));
   const script = path.join(root, 'fake.mjs'); await fs.writeFile(path.join(root, 'index.html'), 'test');
-  await fs.writeFile(script, `if(process.env.XRB_HAND_LEASE_TICKET!=='secret-ticket')process.exitCode=9;`);
+  await fs.writeFile(script, `if(process.env.APP_HAND_LEASE_TICKET!=='secret-ticket')process.exitCode=9;`);
   const runner = new HostRunner(async () => [], async () => {});
   runner.checkAcquisitionHost = async () => {};
   let held = false, transferred = 0, closed = 0;

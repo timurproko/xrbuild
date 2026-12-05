@@ -20,6 +20,21 @@ This repository is public. The private workspace (`.xrbuild/`) is not. These rul
   (`--plugin.<name>.<key>=`), a capability or a new neutral ABI call, never a plugin branch in the core.
 - Docs and specs describe roles ("a display plugin", "a station platform"), not plugins.
 
+## No build-tool name in what ships
+
+A package is the customer's app, so nothing it ships names the build tool (`xrb`, `xr-build`, `XR Build`, any case).
+
+- Use the neutral `app` names for everything that reaches a package: `app-host.exe`, plugin DLLs `app_<name>.dll`
+  exporting `app_plugin_query` and `app_<role>_create`, and `app`/`APP_` for string literals compiled into the host
+  or a plugin: process, mutex, event and pipe names, window classes, environment variables, log and data folder
+  names, HTTP headers, page globals and messages.
+- Source-only identifiers never reach a package and may keep the old prefix: `Xrb*` types, `XRB_*` macros and enum
+  values, CMake variables, and workspace manifest names such as `xrb-plugin.json`.
+- The only exceptions are the exact reviewed compatibility names in `packages/control-panel/src/delivery-scan.ts`
+  (the deprecated `xrb_` plugin lookup and older-SDK aliases). They are temporary; never add one to pass a check.
+- Two checks enforce this. `test/native-literal-names.test.ts` checks the string literals of the shipped native
+  sources on every pull request, without a native build. The package leak gate checks the built files.
+
 ## What belongs where
 
 - Generic engine code and approved public modules under `embedded/` belong to this repository. `embedded/` is

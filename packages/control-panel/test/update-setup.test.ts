@@ -87,7 +87,7 @@ test('build failure resumes for core-only and workspace-only changes without unn
     assert.match(f.lines.at(-1)!, /Restart required/); assert.equal(result.repositories.find(repo => repo.role === role)!.pending, true);
     fail = false;
     const retry = await runUpdate(f.workspace.checkout, f.ctx, deps);
-    assert.equal(retry.state, 'updated'); assert.deepEqual(retry.rebuilt, ['xrb-host', 'tracker']); assert.equal(builds, 2);
+    assert.equal(retry.state, 'updated'); assert.deepEqual(retry.rebuilt, ['app-host', 'tracker']); assert.equal(builds, 2);
     assert.equal((await runUpdate(f.workspace.checkout, f.ctx, deps)).state, 'up-to-date'); assert.equal(builds, 2);
   });
 });
@@ -157,9 +157,9 @@ test('fresh installer and native rebuild entry points use the fetched core paths
   assert.match(lines[0]!, /--frozen-lockfile --ignore-scripts --ignore-pnpmfile/);
   const rebuilt = await rebuildUpdatedSources(core, workspace, ctx, async (cmd, args, onLine, opts) => {
     assert.equal(cmd, process.execPath); assert.deepEqual(args, [path.join(core, 'packages/control-panel/src/update-rebuild.ts'), `--workspace=${workspace}`]);
-    assert.equal(opts?.cwd, core); onLine('CMake build output'); onLine('XRB_UPDATE_REBUILD_RESULT ["xrb-host","tracker"]'); return 0;
+    assert.equal(opts?.cwd, core); onLine('CMake build output'); onLine('XRB_UPDATE_REBUILD_RESULT ["app-host","tracker"]'); return 0;
   });
-  assert.deepEqual(rebuilt, ['xrb-host', 'tracker']); assert.ok(lines.includes('CMake build output'));
+  assert.deepEqual(rebuilt, ['app-host', 'tracker']); assert.ok(lines.includes('CMake build output'));
   await assert.rejects(rebuildUpdatedSources(core, workspace, ctx, async () => 1), /exited with 1/);
   await assert.rejects(rebuildUpdatedSources(core, workspace, ctx, async () => 0), /valid completion/);
   await assert.rejects(rebuildUpdatedSources(core, workspace, ctx, async (_cmd, _args, onLine) => { onLine('XRB_UPDATE_REBUILD_RESULT bad'); return 0; }), /valid completion/);

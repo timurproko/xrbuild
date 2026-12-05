@@ -16,7 +16,7 @@ async function fixture(t: TestContext) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const write = async (file: string, data: string | Buffer) => { await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true }); await fs.writeFile(path.join(root, file), data); };
   await write('app/index.html', '<html>App</html>');
-  await write('runtime/xrb-host.exe', 'host');
+  await write('runtime/app-host.exe', 'host');
   await write('plugin/tracker.dll', peFixture(['kernel32.dll']));
   const selection = { input: 'tracker', inputs: ['tracker'], display: 'desktop', platform: '' };
   const log: string[] = [];

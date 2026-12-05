@@ -79,7 +79,7 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
   }
   if (process.env.XRB_TEST_PACKAGE_ARTIFACT) await fs.copyFile(result.file, process.env.XRB_TEST_PACKAGE_ARTIFACT);
   t.diagnostic(`Desktop ZIP: ${path.basename(result.file)} (${result.sizeBytes} bytes)`);
-  for (const relative of ['runtime/xrb-host.exe', 'runtime/libcef.dll', 'runtime/chrome_elf.dll', 'runtime/resources.pak']) assert.ok((await fs.stat(path.join(staged, relative))).size > 0);
+  for (const relative of ['runtime/app-host.exe', 'runtime/libcef.dll', 'runtime/chrome_elf.dll', 'runtime/resources.pak']) assert.ok((await fs.stat(path.join(staged, relative))).size > 0);
   const config = JSON.parse(await fs.readFile(path.join(staged, 'config.json'), 'utf8'));
   assert.deepEqual(config.handMesh, { version: 1, manifest: 'hand-mesh/mesh.json' });
   for (const file of ['runtime/mesh-supervisor.exe', 'runtime/hand-mesh/worker.exe', 'runtime/hand-mesh/mesh.json']) assert.ok((await fs.stat(path.join(staged, file))).size > 0);
@@ -95,5 +95,5 @@ test('real compiled host, CEF resources and a bundled provider pass the desktop 
   }
   t.diagnostic(`All ${nativeMembers} native package artifacts passed the full author-root scan`);
   const providers = await fs.readdir(path.join(staged, 'plugins', runtimeName));
-  assert.ok(providers.some(file => /^xrb_.*\.dll$/.test(file)));
+  assert.ok(providers.some(file => /^app_.*\.dll$/.test(file)));
 });
