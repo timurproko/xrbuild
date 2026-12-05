@@ -2764,7 +2764,8 @@ export class Panel {
         return true;
       }
       case 'GET host':
-        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: await this.preparationNeeded(), workspace: this.workspace });
+        // Plugin services left pending also lock Publish and Build until a rebuild: the status bar's Rebuild says so too.
+        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: this.servicesPending || await this.preparationNeeded(), workspace: this.workspace });
         return true;
       case 'GET panel':
         sendJson(res, 200, this.panelFreshness());

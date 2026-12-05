@@ -420,6 +420,8 @@ async function loadProjects() {
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
   renderRun();
+  // Projects carry whether components are pending: the status bar's Rebuild follows them.
+  renderHost();
   syncEmptyProjectUi();
   $('#dashboard').removeAttribute('data-loading');
 }
@@ -2088,7 +2090,7 @@ async function refreshPackageSetup(p) {
       if (transient && attempt < 60 && state.packageSetupChecks.get(key) === request) { await new Promise(resolve => setTimeout(resolve, 1000)); continue; }
       // A pending component rebuild is not an error of the package tools: Build shows "Locked until rebuild" with the
       // Rebuild toast instead. Any other failed check keeps the last known answer rather than a red message.
-      if (e?.data?.details?.needsRebuild) { state.host = { ...state.host, componentsNeedRebuild: true }; renderDetail(); }
+      if (e?.data?.details?.needsRebuild) { state.host = { ...state.host, componentsNeedRebuild: true }; renderDetail(); renderHost(); }
       status = packageSetupSettledStatus.get(key) ?? { state: 'checking' };
       // Never leave Setup/Build waiting on a failed check: ask again shortly.
       setTimeout(() => { if (state.packageSetupChecks.get(key) === request) { state.packageSetup.delete(key); renderDetail(); } }, 2000);
@@ -3107,7 +3109,9 @@ function renderHost() {
   const h = state.host;
   if (!h) return;
   const staleNeighbours = h.exists && h.staleHostPlugins?.length ? 'Old plugins next to the host' : '';
-  statusBar.set('rebuild', { needed: rebuildNeeded(h), reason: rebuildReason(h) || staleNeighbours });
+  // A pending component rebuild learnt from a project or a refused check shows here too, so closing its toast keeps Rebuild at hand.
+  const host = servicesPending() && !h.componentsNeedRebuild ? { ...h, componentsNeedRebuild: true } : h;
+  statusBar.set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) || staleNeighbours });
 }
 
 /** Local eligibility stays separate from the cached passive remote indication. */

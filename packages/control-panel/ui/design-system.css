@@ -264,7 +264,8 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-segmented > button:last-child { border-radius: 0 6px 6px 0; }
 .xrb-segmented > button:only-child { border-radius: 6px; }
 .xrb-segmented > button[aria-pressed="true"] { position: relative; z-index: 1; background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+/* The chosen segment answers hover as the selected app in the list does: a lighter fill, its accent edge kept. */
+.xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); }
 .xrb-segmented > button:hover:not(:disabled), .xrb-segmented > button:focus-visible { position: relative; z-index: 2; }
 .xrb-segmented > button:not([aria-pressed="true"]):hover:not(:disabled) { background: var(--surface-2); border-color: var(--field-hover-line); }
 .xrb-segmented > button:focus-visible { outline-offset: -2px; }

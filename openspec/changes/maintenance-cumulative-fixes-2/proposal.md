@@ -42,6 +42,8 @@ nothing in the panel ever made one, even though every input was on the machine.
 - A deleted package slides out of the list, the reverse of a new one sliding in, and a row shows its delete icon only on hover.
 - A package version set by hand is built as set, also below an earlier build that was deleted, and the next version
   counts on from it; only a version still in the package list is refused, with the next free version offered.
+- While Publish and Build are locked until a rebuild, the status bar shows Rebuild, so closing the toast keeps it at hand.
+- The chosen platform segment answers hover with the selected app's hover fill.
 
 ## Impact
 

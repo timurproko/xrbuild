@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('a focused field and an open dropdown keep one selection ring while hovered', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('a focused field and an open dropdown keep one selection ring while hovered, and a chosen platform answers hover', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'focus-ring-browser-'));
@@ -44,6 +44,21 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       await hover('#ring-dropdown .dropdown-btn');
       assert.equal(await evaluate(`document.querySelector('#ring-dropdown .dropdown-btn').matches(':hover')`), true);
       assert.equal(await ring('#ring-dropdown .dropdown-btn'), `none ${accent} true`, 'an open, hovered dropdown shows only its selection ring');
+      // The chosen platform answers hover with a lighter fill, as the selected app in the list does.
+      const chosen = '#detail .xrb-segmented > button[aria-pressed="true"]', fill = (selector: string) => evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).backgroundColor`);
+      await until(`!!document.querySelector(${JSON.stringify(chosen)})`, 'a platform is chosen');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }); await sleep(200);
+      const resting = await fill(chosen);
+      await hover(chosen); await sleep(200);
+      assert.equal(await evaluate(`document.querySelector(${JSON.stringify(chosen)}).matches(':hover')`), true);
+      assert.notEqual(await fill(chosen), resting, 'a hovered chosen platform changes its fill');
+      const project = '#projects .proj.selected';
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }); await sleep(200);
+      await hover(project); await sleep(200);
+      assert.equal(await fill(chosen), resting);
+      const selectedHover = await fill(project);
+      await hover(chosen); await sleep(200);
+      assert.equal(await fill(chosen), selectedHover, 'it takes the hover fill of the selected app');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

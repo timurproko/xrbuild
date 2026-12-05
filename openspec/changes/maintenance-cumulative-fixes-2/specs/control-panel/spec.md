@@ -171,3 +171,19 @@ Build SHALL package the version the person set, also when it is lower than an ea
 - **GIVEN** packages 1.0.1 and 1.0.2 are in the list
 - **WHEN** the person builds 1.0.1
 - **THEN** the build is refused, offering 1.0.3, and confirming does not overwrite 1.0.1
+
+### Requirement: Rebuild stays in the status bar
+While Publish and Build are locked until a rebuild, the status bar SHALL show Rebuild, so it stays available after the Rebuild toast is closed.
+
+#### Scenario: Closing the Rebuild toast
+- **GIVEN** plugin services changed and Build shows Locked until rebuild
+- **WHEN** the person closes the Rebuild toast
+- **THEN** the status bar still shows Rebuild, and pressing it starts the rebuild
+
+### Requirement: The chosen platform answers hover
+The chosen platform segment SHALL answer hover with the same lighter fill as the selected app in the list, keeping its accent edge.
+
+#### Scenario: Hovering the chosen platform
+- **GIVEN** Desktop is the chosen platform
+- **WHEN** the pointer moves over it
+- **THEN** it takes the selected app's hover fill
