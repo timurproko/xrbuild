@@ -30,7 +30,7 @@ test('the preparing page answers every document path, its own assets and the pro
   assert.equal(await shown(), 'Copying your workspace.', 'one short sentence per stage; paths and details stay in the terminal');
   page.step('[dev-panel] WARNING: omitted dangling package-manager link: C:\\Users\\someone\\node_modules\\x');
   assert.equal(await shown(), 'Copying your workspace.', 'warnings stay in the terminal and keep the current stage');
-  page.step('[dev-panel] Checking installed runtime for some-plugin…');
+  page.step('[dev-panel] Copying prepared runtime tracker-payload/rnd4-v2…');
   assert.equal(await shown(), 'Copying plugins.');
   page.step('[dev-panel] Snapshot ready: C:\\Users\\someone\\.dev\\snapshot. Settings are isolated; nothing syncs back.'); page.files(12);
   assert.deepEqual(await (await get(page.port, '/api/preparing')).json(), { preparing: true, step: 'Starting the panel.', files: 12, failed: null });

@@ -134,19 +134,22 @@ The first launch copies plugins (including `bin/`), dependencies, project source
 configuration into the snapshot's `workspace` folder. The snapshot lives outside Git, in
 `~/.xrbuild-dev/<checkout-folder>-<hash>` (one per checkout; `--help` prints this checkout's path), because
 plugins may refuse runtime files inside a checkout: MANO keeps its licensed models out of Git and will not run
-from a snapshot inside one. Declared installed hand-processing runtimes are verified,
-copied from `~/.xrbuild`, and bound to the copied source without bypassing content checks. Companion installed
-device generations in the same runtime namespace are copied too, without download/build caches; their own
-plugin-owned installation checks still apply. A separate local
+from a snapshot inside one. **Prepared runtimes behave as in a regular launch:** every generation under
+`~/.xrbuild/plugins/<runtime>/<generation>` (hand-processing runtimes, tracker payloads and any other prepared
+prerequisite) is mirrored into the snapshot home, without download/build caches, and only its receipt's source is
+rebound to the copied plugin. Nothing is verified or repaired while copying: Run and Build verify a copy exactly as
+they verify the original, so a stale or incomplete generation fails the same way in both. A separate local
 home under the snapshot's `home` folder isolates runtime/setup state and logs, including plugin code that uses
 `os.homedir()`. Use `--source-user-root=<path>` only when the installed runtime home differs from `~/.xrbuild`.
-Missing, stale or invalid runtimes are reported rather than installed/downloaded or silently accepted.
+Missing, stale or invalid runtimes are reported by their consumer rather than installed/downloaded or silently
+accepted. Every launch, also an ordinary relaunch, copies generations prepared or re-prepared in `~/.xrbuild` since
+the last one; unchanged generations are not copied again.
 The current core still needs its own host build when running native apps; workspace plugin binaries are reused
 only with valid existing ownership/compatibility. Rebuilds run against the copied workspace, never the source.
 
 **Settings are isolated copies**, including `xrb-plugins.json`, panel/Hands configuration and project settings.
 Development changes survive relaunch; there is no automatic write-back. Ordinary relaunch does **not recopy**
-workspace/runtime payloads. It checks source plugin file stamps (including native binaries and plugin preferences)
+workspace payloads (prepared runtimes follow `~/.xrbuild` as described above). It checks source plugin file stamps (including native binaries and plugin preferences)
 and prints a warning with `--refresh` if the snapshot is older/different. Edits made while the panel is already
 running are checked at the next launch, not synchronized live.
 

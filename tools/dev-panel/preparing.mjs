@@ -12,7 +12,7 @@ const WATCHING_MS = 2500;
 /** The short sentence the page shows for each stage; the launcher's own lines, warnings included, stay in the terminal. */
 const STAGES = [
   [/^Copying workspace\b/i, 'Copying your workspace.'],
-  [/^(?:Checking installed runtime|Copying verified installed runtime|Copying companion runtime)\b/i, 'Copying plugins.'],
+  [/^Copying prepared runtime\b/i, 'Copying plugins.'],
   [/^(?:Reusing|Isolating)\b/i, 'Opening your workspace.'],
   [/^Snapshot ready\b/i, 'Starting the panel.'],
 ];
