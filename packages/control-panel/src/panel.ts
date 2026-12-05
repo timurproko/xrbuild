@@ -583,98 +583,101 @@ export class Panel {
   /**
    * Everything the panel prepares, in order: workspace packages, application components (services), the native host
    * and selected plugins, then the runtimes and declared plugin dependencies a package needs. Rebuild, the Rebuild needed notice and the checks before
-   * Run, browser actions and Build use only this list. Steps go through `rebuildDeps`, the test seam.
+   * Run, browser actions and Build use only this list. Steps go through `rebuildDeps`, the test seam. Built per read,
+   * so its entries see the panel that asks (its core, workspace and seams), never one captured at construction.
    */
-  readonly preparations = new PreparationList<JobContext, DeliveryNeeds>([
-    {
-      id: 'workspace-packages', label: 'workspace packages', exclusive: true,
-      check: async request => ['notice', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
-        ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
-      // Only an explicit Rebuild installs them; a failed packager import stays cached until a restart.
-      preparedBy: request => request.action === 'rebuild',
-      prepare: async (_request, ctx) => {
-        ctx.line('Rebuild: install workspace packages…');
-        await this.rebuildDeps.installWorkspace(ctx);
-        throwIfJobCancelled(ctx);
-        ctx.line('Workspace packages changed: the panel restarts after the rebuild to load plugins that use them.');
-        return { restart: true };
-      },
-    },
-    {
-      id: 'services', label: 'application components', exclusive: true,
-      check: async request => {
-        // Unsafe state is diagnosed in a logged job, never silently repaired.
-        const services = await embeddedServiceReadiness(this.repo, this.workspace).catch((error: Error) => error);
-        if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
-        if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
-        if (request.force && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
-        // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
-        if ((request.action === 'notice' || request.action === 'rebuild') && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
-        return READY;
-      },
-      preparedBy: request => request.action !== 'notice',
-      prepare: async (request, ctx) => {
-        const services = await embeddedServiceReadiness(this.repo, this.workspace);
-        const build = services.needsBuild || !!request.force && !services.installed && await this.embeddedServicesDeclared();
-        ctx.line('Rebuild: prepare application components…');
-        this.changingPlugins = true;
-        try {
-          if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
+  get preparations(): PreparationList<JobContext, DeliveryNeeds> {
+    return new PreparationList<JobContext, DeliveryNeeds>([
+      {
+        id: 'workspace-packages', label: 'workspace packages', exclusive: true,
+        check: async request => ['notice', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
+          ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
+        // Only an explicit Rebuild installs them; a failed packager import stays cached until a restart.
+        preparedBy: request => request.action === 'rebuild',
+        prepare: async (_request, ctx) => {
+          ctx.line('Rebuild: install workspace packages…');
+          await this.rebuildDeps.installWorkspace(ctx);
           throwIfJobCancelled(ctx);
-          // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
-          await this.refreshPluginServices().catch((error: unknown) => { if (!(request.force && this.servicesPending && this.servicesNeedRestart)) throw error; });
-          this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
-        } finally { this.changingPlugins = false; }
-        ctx.line('Application components are ready.');
-        if (!this.servicesPending) return {};
-        // Rebuild does what it can and then restarts by itself to load changed plugin code, instead of failing with Restart.
-        if (!(request.force && this.servicesNeedRestart)) throw this.servicesRefusal();
-        ctx.line('Plugin code changed since the panel started: the panel restarts after the rebuild to load it.');
-        return { restart: true };
+          ctx.line('Workspace packages changed: the panel restarts after the rebuild to load plugins that use them.');
+          return { restart: true };
+        },
       },
-    },
-    {
-      id: 'native', label: 'host and plugins', exclusive: true,
-      check: async request => !request.native || request.action === 'notice' ? READY
-        : request.force ? { ready: false, reason: 'Rebuild compiles the host and selected plugins.' }
-        : await this.nativeRebuildNeeded() ? { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' } : READY,
-      preparedBy: request => request.action !== 'notice',
-      prepare: async (_request, ctx) => {
-        ctx.line('Rebuild: compile the host and selected plugins…');
-        const tools = await this.desktopSetup.deps.tools();
-        throwIfJobCancelled(ctx);
-        if (!tools.cmake) throw new HttpError(409, 'Desktop prerequisites are missing; open Rebuild to complete Desktop setup.', { needsRebuild: true });
-        await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator });
+      {
+        id: 'services', label: 'application components', exclusive: true,
+        check: async request => {
+          // Unsafe state is diagnosed in a logged job, never silently repaired.
+          const services = await embeddedServiceReadiness(this.repo, this.workspace).catch((error: Error) => error);
+          if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
+          if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
+          if (request.force && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
+          // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
+          if ((request.action === 'notice' || request.action === 'rebuild') && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
+          return READY;
+        },
+        preparedBy: request => request.action !== 'notice',
+        prepare: async (request, ctx) => {
+          const services = await embeddedServiceReadiness(this.repo, this.workspace);
+          const build = services.needsBuild || !!request.force && !services.installed && await this.embeddedServicesDeclared();
+          ctx.line('Rebuild: prepare application components…');
+          this.changingPlugins = true;
+          try {
+            if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
+            throwIfJobCancelled(ctx);
+            // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
+            await this.refreshPluginServices().catch((error: unknown) => { if (!(request.force && this.servicesPending && this.servicesNeedRestart)) throw error; });
+            this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
+          } finally { this.changingPlugins = false; }
+          ctx.line('Application components are ready.');
+          if (!this.servicesPending) return {};
+          // Rebuild does what it can and then restarts by itself to load changed plugin code, instead of failing with Restart.
+          if (!(request.force && this.servicesNeedRestart)) throw this.servicesRefusal();
+          ctx.line('Plugin code changed since the panel started: the panel restarts after the rebuild to load it.');
+          return { restart: true };
+        },
       },
-    },
-    {
-      // A runtime the package needs that was never prepared on this machine is prepared now, by its plugin. Only a
-      // Build knows which runtimes its package needs; one without a plugin preparation stays blocked in resolution.
-      id: 'delivery-runtimes', label: 'prepared runtimes',
-      check: async request => {
-        if (!request.delivery) return READY;
-        const missing = await pendingDeliveryRuntimes(request.delivery.owners, request.delivery.use, { core: this.repo, workspace: this.workspace });
-        return missing.length ? { ready: false, reason: `Not prepared on this machine: ${missing.join(', ')}.` } : READY;
+      {
+        id: 'native', label: 'host and plugins', exclusive: true,
+        check: async request => !request.native || request.action === 'notice' ? READY
+          : request.force ? { ready: false, reason: 'Rebuild compiles the host and selected plugins.' }
+          : await this.nativeRebuildNeeded() ? { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' } : READY,
+        preparedBy: request => request.action !== 'notice',
+        prepare: async (_request, ctx) => {
+          ctx.line('Rebuild: compile the host and selected plugins…');
+          const tools = await this.desktopSetup.deps.tools();
+          throwIfJobCancelled(ctx);
+          if (!tools.cmake) throw new HttpError(409, 'Desktop prerequisites are missing; open Rebuild to complete Desktop setup.', { needsRebuild: true });
+          await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator });
+        },
       },
-      preparedBy: request => request.action === 'package',
-      prepare: async (request, ctx) => prepareDeliveryRuntimes(request.delivery!.owners, request.delivery!.use, { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal }),
-    },
-    {
-      // A declared dependency a used plugin's payload projects must match its pins. The declaring plugin prepares a
-      // missing one in the Build job; without its preparation the step names the dependency and stops the Build.
-      id: 'plugin-dependencies', label: 'plugin dependencies',
-      check: async request => {
-        if (!request.delivery) return READY;
-        for (const { owner, dependency } of await usedPluginDependencies(request.delivery.owners, request.delivery.use)) {
-          const check = await checkPluginDependency(owner, dependency.id);
-          if (!check.ready) return { ready: false, reason: `${owner.key}: dependency ${dependency.id} is not prepared (${check.reason}).` };
-        }
-        return READY;
+      {
+        // A runtime the package needs that was never prepared on this machine is prepared now, by its plugin. Only a
+        // Build knows which runtimes its package needs; one without a plugin preparation stays blocked in resolution.
+        id: 'delivery-runtimes', label: 'prepared runtimes',
+        check: async request => {
+          if (!request.delivery) return READY;
+          const missing = await pendingDeliveryRuntimes(request.delivery.owners, request.delivery.use, { core: this.repo, workspace: this.workspace });
+          return missing.length ? { ready: false, reason: `Not prepared on this machine: ${missing.join(', ')}.` } : READY;
+        },
+        preparedBy: request => request.action === 'package',
+        prepare: async (request, ctx) => prepareDeliveryRuntimes(request.delivery!.owners, request.delivery!.use, { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal }),
       },
-      preparedBy: request => request.action === 'package',
-      prepare: async (request, ctx) => prepareDeliveryDependencies(request.delivery!.owners, request.delivery!.use, { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal }),
-    },
-  ]);
+      {
+        // A declared dependency a used plugin's payload projects must match its pins. The declaring plugin prepares a
+        // missing one in the Build job; without its preparation the step names the dependency and stops the Build.
+        id: 'plugin-dependencies', label: 'plugin dependencies',
+        check: async request => {
+          if (!request.delivery) return READY;
+          for (const { owner, dependency } of await usedPluginDependencies(request.delivery.owners, request.delivery.use)) {
+            const check = await checkPluginDependency(owner, dependency.id);
+            if (!check.ready) return { ready: false, reason: `${owner.key}: dependency ${dependency.id} is not prepared (${check.reason}).` };
+          }
+          return READY;
+        },
+        preparedBy: request => request.action === 'package',
+        prepare: async (request, ctx) => prepareDeliveryDependencies(request.delivery!.owners, request.delivery!.use, { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal }),
+      },
+    ]);
+  }
 
   private embeddedServicesDeclared(): Promise<boolean> {
     return fs.access(path.join(this.repo, 'embedded/package.json')).then(() => true, () => false);
