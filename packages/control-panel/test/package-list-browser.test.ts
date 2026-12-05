@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('builds list below the Build button; a package row is one plain line of file and size (no repeated app title), only a package built later animates in, and a deleted one slides out, also when removed outside the panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('builds list below the Build button; a package row is one plain line of file, version when the name lacks it, and size (no repeated app title), only a package built later animates in, and a deleted one slides out, also when removed outside the panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'package-list-browser-'));
@@ -26,7 +26,7 @@ test('builds list below the Build button; a package row is one plain line of fil
       // The package list comes from the page itself, so the test decides when a new build appears.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
-        window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.0.zip', sizeBytes: 1.75e9 }];
+        window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.0.zip', version: '0.1.0', sizeBytes: 1.75e9 }];
         window.fetch = async (...args) => {
           const url = String(args[0]), method = args[1]?.method ?? 'GET';
           if (url.endsWith('/api/packages') && method === 'GET') return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
@@ -80,6 +80,11 @@ test('builds list below the Build button; a package row is one plain line of fil
       server.panel.hub.send('packages-changed', {});
       await until(`!!document.querySelector('#packages .package-out')`, 'a package removed outside the panel slides out');
       await until(`document.querySelectorAll('#packages .item').length === 0 && document.querySelector('.package-history').hidden`, 'then it is gone and the empty list hides');
+      // A file named without its version (a Station archive) shows the version it carries after the name.
+      await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'Demo List.zip', version: '0.2.0', sizeBytes: 1.75e9 }]`);
+      server.panel.hub.send('packages-changed', {});
+      await until(`document.querySelectorAll('#packages .item').length === 1`, 'the versionless file is listed');
+      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'Demo List.zip · 0.2.0 · 1.75 GB');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

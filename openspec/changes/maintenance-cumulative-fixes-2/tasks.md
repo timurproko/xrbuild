@@ -62,7 +62,8 @@ These groups match the draft PR's Implementation outcomes in order.
 - [x] 10.1 Name the Desktop package's host after its package ID, as Station does, and its configuration app.json, with package.json and README.txt naming that program.
 - [x] 10.2 Make the host read app.json beside it, falling back to xrb-app.json for older packages, and recognise both in running-host detection.
 - [x] 10.3 Update package tests, fixtures and docs to the new names.
-- [x] 10.4 Name the Desktop and Station archives after the package title and version (<title>-<version>.zip), as the station's own packer does, with tests where title and ID differ.
+- [x] 10.4 Name the Desktop archive after the package title and version (<title>-<version>.zip) and the Station archive after the title alone (<title>.zip), with tests where title and ID differ.
+- [x] 10.5 Show a package's version after its file name in the list when the name does not carry it, with a browser test.
 
 ## 11. A focused field shows one ring
 

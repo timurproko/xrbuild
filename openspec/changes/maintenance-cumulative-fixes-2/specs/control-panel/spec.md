@@ -148,8 +148,8 @@ A Desktop package SHALL name its host after its package ID (<id>.exe), as a Stat
 
 #### Scenario: Naming the archive
 - **GIVEN** a package whose title is Demo Tour, version 0.1.1 and fixed ID Demo
-- **WHEN** it is built for Desktop or Station
-- **THEN** its archive is Demo Tour-0.1.1.zip
+- **WHEN** it is built for Desktop, or for Station
+- **THEN** its archive is Demo Tour-0.1.1.zip on Desktop and Demo Tour.zip on Station, and the Station row reads Demo Tour.zip · 0.1.1 · its size
 
 ### Requirement: A focused field shows one ring
 A focused text field and an open or focused dropdown SHALL show only their accent selection ring; hovering them SHALL NOT add the hover border or a second outline.

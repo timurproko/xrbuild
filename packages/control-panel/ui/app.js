@@ -3301,7 +3301,8 @@ ${k.file}`;
     tone: k.error ? 'err' : 'accent',
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
     animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(k.file)) : null,
-    title: `${esc(k.file)} · ${gb(k.sizeBytes)}`,
+    // A file named without its version (a Station archive: Title.zip) shows the version it carries after the name.
+    title: `${esc(k.file)}${k.version && !k.file.includes(k.version) ? ` · ${esc(k.version)}` : ''} · ${gb(k.sizeBytes)}`,
     detail: k.error ? esc(k.error) : '',
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
