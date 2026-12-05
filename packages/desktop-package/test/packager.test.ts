@@ -63,7 +63,7 @@ test('online desktop keeps the runtime and URL but leaves out the built app', as
   await assert.rejects(stageDesktopPackage({ ...options, launchUrl: undefined, out: path.join(root, 'missing') }, path.join(root, 'missing')), /Publish the app first/);
 });
 
-test('build creates a versioned ZIP', { skip: process.platform !== 'win32' }, async t => {
+test('build creates a ZIP named after the package title and version', { skip: process.platform !== 'win32' }, async t => {
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'desktop-archive-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'app');
@@ -71,10 +71,10 @@ test('build creates a versioned ZIP', { skip: process.platform !== 'win32' }, as
   await fs.writeFile(path.join(runtime, 'xrb-host.exe'), 'host'); await fs.writeFile(path.join(app, 'index.html'), 'app');
   const result = await packager.build({
     app, runtimeDir: runtime, plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' },
-    projectName: 'Archive Demo', identity: { id: 'Archive Demo', title: 'Archive Demo', version: '1.2.3' },
+    projectName: 'Archive Demo', identity: { id: 'ArchiveDemo', title: 'Archive Demo', version: '1.2.3' },
     config: { input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} },
     out: path.join(root, 'builds', 'desktop'), workDir: path.join(root, 'build', 'desktop'), log() {},
   });
-  assert.equal(path.basename(result.file), 'Archive Demo-1.2.3.zip');
+  assert.equal(path.basename(result.file), 'Archive Demo-1.2.3.zip', 'named after the package title, not its fixed ID');
   assert.ok(result.sizeBytes > 0);
 });

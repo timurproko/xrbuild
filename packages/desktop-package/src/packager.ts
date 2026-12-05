@@ -121,7 +121,7 @@ export const packager = {
     const generation = await fs.mkdtemp(path.join(o.workDir, 'desktop-')), stage = path.join(generation, 'payload');
     const metadata = await stageDesktopPackage(o, stage);
     await plainPath(o.out, true); await fs.mkdir(o.out, { recursive: true });
-    const file = path.join(o.out, `${safeName(metadata.id)}-${metadata.version}.zip`), temporary = path.join(generation, 'package.zip');
+    const file = path.join(o.out, `${safeName(metadata.title)}-${metadata.version}.zip`), temporary = path.join(generation, 'package.zip');
     await plainPath(file, true);
     o.log(`desktop folder: ${stage}`);
     const staged = await stagedContentFingerprint(stage);

@@ -37,6 +37,7 @@ nothing in the panel ever made one, even though every input was on the machine.
   slides into the list.
 - A Desktop package names its host after the package ID (`Demo App.exe`), as a Station package does, and its configuration `app.json`, instead of the tool's names; the host
   reads `app.json`, falling back to `xrb-app.json` for older packages, and the Station packager writes `app.json` too.
+- Desktop and Station archives are named after the package title and version (`<title>-<version>.zip`).
 - A focused text field or an open dropdown keeps one accent ring while hovered, without a second outline.
 - A deleted package slides out of the list, the reverse of a new one sliding in, and a row shows its delete icon only on hover.
 - A package version set by hand is built as set, also below an earlier build that was deleted, and the next version

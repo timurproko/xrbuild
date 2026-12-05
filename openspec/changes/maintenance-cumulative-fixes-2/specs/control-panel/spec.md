@@ -146,6 +146,11 @@ A Desktop package SHALL name its host after its package ID (<id>.exe), as a Stat
 - **WHEN** a person extracts a Desktop package
 - **THEN** its root holds <id>.exe and app.json, package.json and README.txt name <id>.exe, and running it starts with the frozen configuration
 
+#### Scenario: Naming the archive
+- **GIVEN** a package whose title is Demo Tour, version 0.1.1 and fixed ID Demo
+- **WHEN** it is built for Desktop or Station
+- **THEN** its archive is Demo Tour-0.1.1.zip
+
 ### Requirement: A focused field shows one ring
 A focused text field and an open or focused dropdown SHALL show only their accent selection ring; hovering them SHALL NOT add the hover border or a second outline.
 
