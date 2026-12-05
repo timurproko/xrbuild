@@ -35,6 +35,9 @@ nothing in the panel ever made one, even though every input was on the machine.
   and its icon says Opening at once, as the copy icon says Copied.
 - A package row shows its file name and size, without repeating the app title, and a package that was just built
   slides into the list.
+- A Desktop package names its host `host.exe` and its configuration `app.json` instead of the tool's names; the host
+  reads `app.json`, falling back to `xrb-app.json` for older packages, and the Station packager writes `app.json` too.
+- A focused text field or an open dropdown keeps one accent ring while hovered, without a second outline.
 
 ## Impact
 
@@ -45,4 +48,5 @@ nothing in the panel ever made one, even though every input was on the machine.
 - `packages/control-panel/src/dev-workspace.ts`, its test and `docs/development.md`.
 - `packages/control-panel/src/delivery-runtime-setup.ts` (new), `package-staging.ts`, `delivery-prerequisites.ts`,
   `panel.ts`, a new test and `docs/delivery-prerequisites.md`. The tracker plugin's preparation itself ships in the workspace repository.
+- `packages/desktop-package`, `native/host/src/main.cpp`, `host-runner.ts`, package tests and docs, for the package names.
 - `control-panel` spec: the development workspace launch and reuse requirements, and new requirements for the fixes.

@@ -52,3 +52,13 @@ These groups match the draft PR's Implementation outcomes in order.
 
 - [x] 9.1 Show each package as one plain (not bold) line of file name and size, animate only packages that arrive after the list first showed, resume that animation across redraws, and re-audit the packaged stylesheet.
 - [x] 9.2 Add a browser test for the row text, the arrival animation and a redraw that does not replay it.
+
+## 10. Packages carry the app's names, not the tool's
+
+- [x] 10.1 Name the Desktop package's host host.exe and its configuration app.json, with package.json and README.txt naming host.exe.
+- [x] 10.2 Make the host read app.json beside it, falling back to xrb-app.json for older packages, and recognise both in running-host detection.
+- [x] 10.3 Update package tests, fixtures and docs to the new names.
+
+## 11. A focused field shows one ring
+
+- [x] 11.1 Give a focused text field the dropdown's single accent ring, keep an open or focused dropdown's ring while hovered, re-audit the packaged stylesheet, and add a browser test.

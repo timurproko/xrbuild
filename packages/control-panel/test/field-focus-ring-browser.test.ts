@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { packager } from '../../desktop-package/src/packager.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+test('a focused field and an open dropdown keep one selection ring while hovered', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(scratch, 'focus-ring-browser-'));
+  const project = path.join(workspace, 'projects/Apps/focus-ring');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Focus ring', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { 'desktop-package': { id: 'FocusRing' } } }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Focus ring</title>');
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  server.panel.packagers = { found: [{ dir: repo, packager }], problems: [] };
+  server.panel.publishers = { found: [], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
+      await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Focus ring').click()`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(`!!document.querySelector('#detail input[type="text"], #detail input:not([type])')`, 'the Build tab shows the package fields');
+      // A dropdown in its open state, styled by the panel's own rules.
+      await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div class="dropdown" id="ring-dropdown" style="position:fixed;left:20px;bottom:20px;width:200px"><button type="button" class="dropdown-btn" aria-expanded="true">Option</button></div>')`);
+      const hover = async (selector: string) => {
+        const { x, y }: any = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); await sleep(100);
+      };
+      const ring = (selector: string) => evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return [s.outlineStyle, s.borderTopColor, s.boxShadow !== 'none'].join(' '); })()`);
+      const accent: string = await evaluate(`(() => { const p = document.createElement('i'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
+      const field = '#detail input:is([type="text"], :not([type]))';
+      await evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`);
+      await hover(field);
+      assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).matches(':hover:focus')`), true, 'the field is focused and hovered');
+      assert.equal(await ring(field), `none ${accent} true`, 'a focused, hovered field shows only its selection ring');
+      await hover('#ring-dropdown .dropdown-btn');
+      assert.equal(await evaluate(`document.querySelector('#ring-dropdown .dropdown-btn').matches(':hover')`), true);
+      assert.equal(await ring('#ring-dropdown .dropdown-btn'), `none ${accent} true`, 'an open, hovered dropdown shows only its selection ring');
+    });
+  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});

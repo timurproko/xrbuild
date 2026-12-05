@@ -130,3 +130,18 @@ Each row of an app's package list SHALL show the package file name and its size 
 - **GIVEN** the Build tab lists an earlier package
 - **WHEN** a new package of that app appears
 - **THEN** it slides into the list showing its file name and size, the earlier row does not animate, and a later redraw does not replay it
+
+### Requirement: Packages carry the app's names
+A Desktop package SHALL name its host host.exe and its frozen configuration app.json, so no file at the package root carries the tool's name, and the host SHALL read app.json beside it, falling back to xrb-app.json for packages built earlier.
+
+#### Scenario: Extracting a Desktop package
+- **WHEN** a person extracts a Desktop package
+- **THEN** its root holds host.exe and app.json, package.json and README.txt name host.exe, and running host.exe starts with the frozen configuration
+
+### Requirement: A focused field shows one ring
+A focused text field and an open or focused dropdown SHALL show only their accent selection ring; hovering them SHALL NOT add the hover border or a second outline.
+
+#### Scenario: Hovering a focused field
+- **GIVEN** the Package version field is focused, or the Preset dropdown is open
+- **WHEN** the pointer moves over it
+- **THEN** it keeps one accent ring and shows no hover border or outer outline
