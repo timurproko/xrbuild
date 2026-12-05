@@ -1107,7 +1107,8 @@ function syncPackageId(m, previous, packaging) {
   const platform = packaging?.platform ?? m.platform;
   const rule = packaging?.fields?.find((f) => f.key === 'id' && f.deriveStyle);
   const id = m.plugins?.[platform];
-  if (!rule || !id || id.lastPackaged || !id.title?.trim()) return;
+  // An ID that follows the title (Station's, which the station manager knows the app by) changes with it also after a build.
+  if (!rule || !id || (id.lastPackaged && !rule.followsTitle) || !id.title?.trim()) return;
   if (id.id && id.title === previous?.plugins?.[platform]?.title) return;
   if (rule.deriveStyle === 'filename')
     id.id = `${rule.prefix ?? ''}${id.title.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
@@ -2181,6 +2182,7 @@ function syncBuildButton() {
   if (button.disabled !== disabled) button.disabled = disabled;
 }
 /** This app's package build is queued or running (Build stays disabled until it ends). */
+const PUBLICATION_NEEDED = 'Publish the app first, or check Embedded to include it in the package.';
 const packageBuildActive = (projectId) => [...state.jobs.values()].some((j) => j.kind === 'package' && j.projectId === projectId && (j.state === 'queued' || j.state === 'running'));
 function packageAction(p) {
   const pk = p.packaging;
@@ -2194,9 +2196,9 @@ function packageAction(p) {
   if (handReason) return {
     button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
   };
+  // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
   if (!packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
-    button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>',
-    details: '<span class="field-error" data-package-publication>Publish the app first</span>',
+    button: `<span data-package-publication data-tooltip="${esc(PUBLICATION_NEEDED)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${PUBLICATION_NEEDED}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${PUBLICATION_NEEDED}`)}">Build</button></span>`, details: '',
   };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
