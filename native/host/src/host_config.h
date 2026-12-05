@@ -2,7 +2,7 @@
 // Which provider runs each role and what configuration each gets (design D7).
 //
 // Sources, strongest first: the command line (--input= ..., --plugin.<name>.<key>=<value>), the
-// config file (--config=, else <exe>\xrb-app.json written by a packager; a project manifest has
+// config file (--config=, else <exe>\app.json written by a packager; a project manifest has
 // the same shape), then the defaults (no input providers, display desktop, no platform).
 // `inputs` selects multiple providers and gates browser Mouse/Keyboard; legacy `input` still works.
 #include <string>

@@ -5,10 +5,10 @@ import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
 import { mountNameEditor } from './name-editor.js';
-import {installJobLogCopy, readJobLog, copyWithStatus} from './job-log.js';
+import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
-import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { packageEmbedded, withPackageEmbed, packageFullscreen, withPackageFullscreen, packagePublicationReady } from './package-embed.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -71,6 +71,8 @@ const state = {
   savingPlatformChoice: null,
   queuedPlatform: null,
   queuedEmbed: null,
+  /** The Embed choice being saved ({ projectId, platform }): its pill spins and takes no other press until it is saved. */
+  embedSaving: null,
   platformSaveDone: null,
 };
 
@@ -420,6 +422,8 @@ async function loadProjects() {
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
   renderRun();
+  // Projects carry whether components are pending: the status bar's Rebuild follows them.
+  renderHost();
   syncEmptyProjectUi();
   $('#dashboard').removeAttribute('data-loading');
 }
@@ -1105,7 +1109,8 @@ function syncPackageId(m, previous, packaging) {
   const platform = packaging?.platform ?? m.platform;
   const rule = packaging?.fields?.find((f) => f.key === 'id' && f.deriveStyle);
   const id = m.plugins?.[platform];
-  if (!rule || !id || id.lastPackaged || !id.title?.trim()) return;
+  // An ID that follows the title (Station's, which the station manager knows the app by) changes with it also after a build.
+  if (!rule || !id || (id.lastPackaged && !rule.followsTitle) || !id.title?.trim()) return;
   if (id.id && id.title === previous?.plugins?.[platform]?.title) return;
   if (rule.deriveStyle === 'filename')
     id.id = `${rule.prefix ?? ''}${id.title.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
@@ -1187,6 +1192,8 @@ document.addEventListener('click', (event) => {
 // Shared design-system dropdown behavior is state-model agnostic; this panel only supplies values.
 installIcons(document);
 installDropdowns(document);
+// Every log in a copy block, in any dialog or page section, follows its output the same way.
+installLogFollowing(document);
 installNumberSteppers(document); installRanges(document);
 installTooltips(document);
 installTabs(document);
@@ -2088,7 +2095,7 @@ async function refreshPackageSetup(p) {
       if (transient && attempt < 60 && state.packageSetupChecks.get(key) === request) { await new Promise(resolve => setTimeout(resolve, 1000)); continue; }
       // A pending component rebuild is not an error of the package tools: Build shows "Locked until rebuild" with the
       // Rebuild toast instead. Any other failed check keeps the last known answer rather than a red message.
-      if (e?.data?.details?.needsRebuild) { state.host = { ...state.host, componentsNeedRebuild: true }; renderDetail(); }
+      if (e?.data?.details?.needsRebuild) { state.host = { ...state.host, componentsNeedRebuild: true }; renderDetail(); renderHost(); }
       status = packageSetupSettledStatus.get(key) ?? { state: 'checking' };
       // Never leave Setup/Build waiting on a failed check: ask again shortly.
       setTimeout(() => { if (state.packageSetupChecks.get(key) === request) { state.packageSetup.delete(key); renderDetail(); } }, 2000);
@@ -2118,6 +2125,69 @@ function packageSetupStatus(p) {
   if (!state.packageSetup.has(key)) void refreshPackageSetup(p).catch(report);
   return state.packageSetup.get(key);
 }
+/**
+ * The copy blocks' status pill for an icon button whose work happens outside the page: "Opening" appears at once, left
+ * of the icon, and fades shortly after the shell was asked; "Could not open" in the error tone.
+ */
+const actionPillTimers = new WeakMap();
+/** Pills still showing, by button id, so a redraw that replaces the button keeps its pill until it was due to fade. */
+const actionPills = new Map();
+let actionPillObserver = null;
+function restoreActionPills() {
+  const now = performance.now();
+  for (const [id, pill] of actionPills) {
+    if (pill.until && now >= pill.until) { actionPills.delete(id); continue; }
+    const button = document.getElementById(id);
+    if (button?.parentElement && !button.parentElement.querySelector(':scope > .xrb-action-pill.is-shown')) showActionStatus(button, pill.text, pill.ok, pill.until ? Math.max(1, pill.until - now) : 0);
+  }
+  if (!actionPills.size) { actionPillObserver?.disconnect(); actionPillObserver = null; }
+}
+function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
+  const host = button.parentElement;
+  if (!host) return;
+  host.classList.add('xrb-action-pill-host');
+  let pill = host.querySelector(':scope > .xrb-action-pill');
+  if (!pill) {
+    pill = document.createElement('span');
+    pill.className = 'state neutral xrb-action-pill';
+    pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
+    host.append(pill);
+  }
+  const box = button.getBoundingClientRect(), hostBox = host.getBoundingClientRect();
+  pill.style.left = `${box.left - hostBox.left - 6}px`; pill.style.top = `${box.top - hostBox.top + box.height / 2}px`;
+  pill.textContent = text;
+  pill.classList.toggle('neutral', ok); pill.classList.toggle('err', !ok);
+  pill.classList.add('is-shown');
+  clearTimeout(actionPillTimers.get(host));
+  const entry = { text, ok, until: hideAfterMs ? performance.now() + hideAfterMs : 0 };
+  if (button.id) {
+    actionPills.set(button.id, entry);
+    if (!actionPillObserver) (actionPillObserver = new MutationObserver(restoreActionPills)).observe(document.body, { childList: true, subtree: true });
+  }
+  if (hideAfterMs) actionPillTimers.set(host, setTimeout(() => {
+    pill.classList.remove('is-shown');
+    if (actionPills.get(button.id) === entry) actionPills.delete(button.id);
+  }, hideAfterMs));
+}
+/** How long "Opening" stays after the press: the new window takes focus, so the label outlasts it before fading. */
+const OPENING_HOLD_MS = 3000;
+/** Asks the panel to open a folder or file in the shell, confirming the press with "Opening". */
+async function openWithStatus(button, request) {
+  const pressed = performance.now();
+  showActionStatus(button, 'Opening');
+  try { await request(); showActionStatus(button, 'Opening', true, Math.max(1, OPENING_HOLD_MS - (performance.now() - pressed))); }
+  catch (error) { showActionStatus(button, 'Could not open', false, 2500); throw error; }
+}
+/** Puts Build's enabled state back in step with the app (its own build ended, a check answered), without a redraw. */
+function syncBuildButton() {
+  const p = selected(), button = document.querySelector('#act-package');
+  if (!p || !button) return;
+  const disabled = /\sdisabled[\s>]/.test(packageAction(p).button);
+  if (button.disabled !== disabled) button.disabled = disabled;
+}
+/** This app's package build is queued or running (Build stays disabled until it ends). */
+const PUBLICATION_NEEDED = 'Publish the app first, or check Embedded to include it in the package.';
+const packageBuildActive = (projectId) => [...state.jobs.values()].some((j) => j.kind === 'package' && j.projectId === projectId && (j.state === 'queued' || j.state === 'running'));
 function packageAction(p) {
   const pk = p.packaging;
   // A pending component rebuild locks Build; the notice above the content offers the rebuild itself.
@@ -2130,14 +2200,17 @@ function packageAction(p) {
   if (handReason) return {
     button: `<span data-build-hand-guard data-tooltip="${esc(handReason)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${handReason}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${handReason}`)}">Build</button></span>`, details: '',
   };
+  // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
   if (!packageEmbedded(p.manifest, pk.platform) && !packagePublicationReady(p)) return {
-    button: '<button type="button" id="act-package" class="action-button" disabled>Build</button>',
-    details: '<span class="field-error" data-package-publication>Publish the app first</span>',
+    button: `<span data-package-publication data-tooltip="${esc(PUBLICATION_NEEDED)}" role="group" tabindex="0" aria-label="${esc(`Build unavailable: ${PUBLICATION_NEEDED}`)}"><button type="button" id="act-package" class="action-button" disabled aria-label="${esc(`Build: ${PUBLICATION_NEEDED}`)}">Build</button></span>`, details: '',
   };
   const setup = packageSetupStatus(p);
   const setupNeeded = setup.state === 'setup-required' || setup.state === 'unavailable';
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');
-  const disabled = busy || setup.state === 'checking' || (!setupNeeded && !!pk.errors.length);
+  // A packager last known ready stays pressable while it is checked again (after a platform switch or plugin change):
+  // the press opens the build dialog at once and the build waits for that check. Only this app's own build disables it.
+  const recheckingReady = setup.state === 'checking' && packageSetupSettled.get(p.packaging.platform) === 'ready';
+  const disabled = busy || packageBuildActive(p.id) || (setup.state === 'checking' && !recheckingReady) || (!setupNeeded && !!pk.errors.length);
   const errors = pk.errors.map((e) => `<span class="field-error">${esc(e.message)}</span>`).join('');
   // A setup step the user can take is advice on the Setup button, not an error; only an unavailable packager shows red.
   const reason = setup.reason && setup.state !== 'setup-required' ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
@@ -2356,7 +2429,7 @@ function renderDetail(force = false) {
   const actionRow = heroButton ? `<div class="project-actions">${heroButton}</div>` : '';
   if (!m) {
     el.innerHTML = `<div class="card hero project-hero">${top}</div>` + '<p class="empty">Fix the manifest file, then it reloads here.</p>';
-    $('#open-dir').addEventListener('click', action(() => api('POST', `${projectUrl(p.id)}/open-folder`)));
+    $('#open-dir').addEventListener('click', action((e) => openWithStatus(e.currentTarget, () => api('POST', `${projectUrl(p.id)}/open-folder`))));
     syncRunDock(p);
     return;
   }
@@ -2377,7 +2450,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embed</label>` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${packageFullscreenToggle(p, m)}` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
@@ -2402,7 +2475,7 @@ function renderDetail(force = false) {
   const packageFields = surface === 'build' && p.packaging?.available ? `<div class="package-inline">
     ${identityFields(p, true)}
     <div class="version-field"><label>Package version
-      <input class="version" id="act-version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version">
+      <input class="version" id="act-version" name="plugins.${esc(p.packaging.platform)}.version" value="${esc(pkg?.version ?? '0.1.0')}" aria-label="Package version" autocomplete="off">
     </label></div>
   </div><div class="package-extra-fields">${identityFields(p)}</div>${packageControl.details ?? ''}` : '';
   const publication = publicationControl.fields ?? '';
@@ -2411,7 +2484,9 @@ function renderDetail(force = false) {
         ${packageFields}
         ${publication}
         <span class="field-error"></span>
-      </form>${packageHistory}` : '';
+      </form>` : '';
+  // Builds list under the Build button, so a new or deleted build never moves the button.
+  const builds = buildSettings ? packageHistory : '';
   // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
   const lockedByRun = busy && (publishSurface || surface === 'build');
   // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
@@ -2423,7 +2498,7 @@ function renderDetail(force = false) {
   const lock = lockedByRun ? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';
   // Until the rebuild loads publishers and packagers there is nothing to show: one empty state, like Debug's.
   const surfaceBody = lockedByRebuild ? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild.</p>'
-    : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}</fieldset>` : `${settings}${buildSettings}${actionRow}`;
+    : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
@@ -2446,7 +2521,7 @@ function renderDetail(force = false) {
     toolsButton.focus({ preventScroll: true });
   }
   // The icon itself has no menu: its actions live under Favicon in the project row's right-click menu.
-  $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await api('POST', `${projectUrl(p.id)}/open-folder`); }));
+  $('#open-dir')?.addEventListener('click', action(async (e) => { e.preventDefault(); await openWithStatus(e.currentTarget, () => api('POST', `${projectUrl(p.id)}/open-folder`)); }));
   $('#settings [name="display"]')?.closest('.dropdown')?.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     closeMenu();
@@ -2455,15 +2530,29 @@ function renderDetail(force = false) {
   });
   $('#out-path')?.addEventListener('click', action(async (e) => {
     e.preventDefault();
-    await api('POST', '/api/packages/open-folder', { channel: p.packaging.channel });
+    await openWithStatus(e.currentTarget, () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }));
   }));
-  wireVersionMenu($('#act-version'), 'input');
+  // Patch, Minor or Major saves the version as typing does.
+  wireVersionMenu($('#act-version'), 'change');
+  // Enter saves the version, as leaving the field does (the form has no submit button to do it).
+  $('#act-version')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } });
   renderPackages();
-  $('#act-package')?.addEventListener('click', action(async () => {
-    // The progress dialog opens at once; the server's checks before the job starts can take a few seconds.
+  $('#act-package')?.addEventListener('click', action(async (event) => {
+    // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
+    // (a platform save, a typed title, the packager check) happens behind it.
+    event.currentTarget.disabled = true;
+    const version = $('#act-version')?.value.trim();
     showProgressDialog('package', null);
     try {
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version: $('#act-version')?.value.trim(), debugPreset: resolvedDebug(p)?.id ?? 'none' });
+      while (state.savingPlatform === p.id) await state.platformSaveDone;
+      // A title typed just before Build saves on its blur: the package is built with it, not the one saved before.
+      while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
+      if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
+      const current = allProjects().find((project) => project.id === p.id) ?? p;
+      for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
+      const setup = packageSetupStatus(current);
+      if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none' });
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
@@ -2472,7 +2561,7 @@ function renderDetail(force = false) {
       // Shown in the open dialog (with Retry), not as a second popup.
       if ($('#job-progress').open && progressJobId === null) { progressError = error.message; renderProgressDialog(); return; }
       throw error;
-    }
+    } finally { syncBuildButton(); }
   }));
   $('#act-package-setup')?.addEventListener('click', action(async () => {
     // The checklist opens at once from the last known status and re-checks inside; only a first check waits.
@@ -2560,30 +2649,20 @@ function renderDetail(force = false) {
   }));
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
+  $('#act-package-fullscreen')?.addEventListener('change', action(async (event) => {
+    const platform = p.packaging.platform, checked = event.target.checked;
+    if (state.embedSaving) { event.target.checked = !checked; return; }
+    const busy = state.embedSaving = { projectId: p.id, platform, key: 'fullscreen' };
+    try { await savePackageChoice(p, (manifest) => withPackageFullscreen(manifest, platform, checked)); }
+    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
+  }));
   $('#act-embed')?.addEventListener('change', action(async (event) => {
     const platform = p.packaging.platform, checked = event.target.checked;
-    let project = p;
-    if (state.savingPlatform === p.id) {
-      // A platform save writes the whole manifest. Keep the choice shown, and write it onto the saved result.
-      const queued = state.queuedEmbed = { projectId: p.id, platform, checked };
-      await state.platformSaveDone;
-      if (state.queuedEmbed !== queued) return;
-      project = allProjects().find((candidate) => candidate.id === p.id);
-      if (!project?.manifest || packageEmbedded(project.manifest, platform) === checked) {
-        state.queuedEmbed = null;
-        if (selected()?.id === p.id) renderDetail(true);
-        return;
-      }
-    }
-    const previous = project.manifest;
-    const next = withPackageEmbed(previous, platform, checked);
-    const saving = settingsWriter.enqueue(project.id, previous, next);
-    project.manifest = settingsWriter.overlay(project.id, previous);
-    state.queuedEmbed = null;
-    state.dirty = false;
-    renderDetail(true);
-    await saving;
-    await loadProjects();
+    // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
+    if (state.embedSaving) { event.target.checked = !checked; return; }
+    const busy = state.embedSaving = { projectId: p.id, platform, key: 'embed' };
+    try { await saveEmbed(p, platform, checked); }
+    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
   }));
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
@@ -2635,6 +2714,9 @@ function renderDetail(force = false) {
       if (event.target.disabled) { renderDetail(false); return; }
       if (event.target.name?.endsWith('.title') && !event.target.value.trim())
         return showFieldErrors({ [event.target.name]: 'package title is required' });
+      // A version set by hand is saved, so no redraw puts the stored one back; a malformed one is not saved.
+      if (event.target.id === 'act-version' && !/^\d+(\.\d+){1,3}$/.test(event.target.value.trim()))
+        return showFieldErrors({ [event.target.name]: 'version must be dotted numbers, e.g. 1.0.0' });
       await saveSettings(p, new FormData(form), event.target.name);
     }));
   }
@@ -2708,6 +2790,55 @@ async function rebasePlatformChoice(p, choice) {
 }
 
 /** Embed as shown: a choice made during a platform save wins until it is written after that save. */
+/** Save the Embed choice for a platform, after any platform save of the same app, onto its saved manifest. */
+async function saveEmbed(p, platform, checked) {
+  let project = p;
+  if (state.savingPlatform === p.id) {
+    // A platform save writes the whole manifest. Keep the choice shown, and write it onto the saved result.
+    const queued = state.queuedEmbed = { projectId: p.id, platform, checked };
+    await state.platformSaveDone;
+    if (state.queuedEmbed !== queued) return;
+    project = allProjects().find((candidate) => candidate.id === p.id);
+    if (!project?.manifest || packageEmbedded(project.manifest, platform) === checked) {
+      state.queuedEmbed = null;
+      if (selected()?.id === p.id) renderDetail(true);
+      return;
+    }
+  }
+  const previous = project.manifest;
+  const next = withPackageEmbed(previous, platform, checked);
+  const saving = settingsWriter.enqueue(project.id, previous, next);
+  // Every copy of the project the page holds shows the choice, so no redraw while it saves shows the earlier one.
+  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === project.id) copy.manifest = settingsWriter.overlay(project.id, copy.manifest);
+  project.manifest = settingsWriter.overlay(project.id, previous);
+  state.queuedEmbed = null;
+  state.dirty = false;
+  renderDetail(true);
+  await saving;
+  await loadProjects();
+}
+
+const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform && state.embedSaving.key === key;
+
+/** Fullscreen for the package: the person's choice on Desktop, shown checked and fixed where the platform always runs fullscreen. */
+function packageFullscreenToggle(p, m) {
+  if (isHeadset(m)) return '';
+  if (p.packaging.fullscreen) return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-package-fullscreen-fixed data-tooltip="Packages for this platform always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
+  return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'fullscreen') ? 'aria-busy="true"' : ''} data-tooltip="Open the packaged app fullscreen. Unchecked, it opens in a window."><input type="checkbox" id="act-package-fullscreen" ${packageFullscreen(m, p.packaging.platform) ? 'checked' : ''}> Fullscreen</label>`;
+}
+
+/** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
+async function savePackageChoice(p, change) {
+  if (state.savingPlatform === p.id) await state.platformSaveDone;
+  const project = allProjects().find((candidate) => candidate.id === p.id) ?? p;
+  const previous = project.manifest, next = change(previous);
+  const saving = settingsWriter.enqueue(project.id, previous, next);
+  for (const list of [state.projects, state.archived]) for (const copy of list) if (copy.id === project.id) copy.manifest = settingsWriter.overlay(project.id, copy.manifest);
+  state.dirty = false;
+  renderDetail(true);
+  await saving;
+  await loadProjects();
+}
 const shownPackageEmbed = (p, manifest) => state.queuedEmbed?.projectId === p.id && state.queuedEmbed.platform === p.packaging.platform
   ? state.queuedEmbed.checked : packageEmbedded(manifest, p.packaging.platform);
 
@@ -2813,6 +2944,17 @@ async function rebasePublicationSettings(p, desired, confirm = []) {
   throw conflict;
 }
 
+// A field that saves on blur blurs on the press of the next control, such as Build. Redrawing the panel then would
+// replace that control between press and release, and the browser would drop its click: the redraw waits for the
+// release, and runs after the click it ends.
+let pointerPressed = false;
+for (const type of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(type, () => { pointerPressed = type === 'pointerdown'; }, true);
+function renderDetailAfterPress(force) {
+  if (!pointerPressed) { renderDetail(force); return; }
+  const release = () => { document.removeEventListener('pointerup', release, true); document.removeEventListener('pointercancel', release, true); setTimeout(() => renderDetail(force)); };
+  document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true);
+}
+
 async function saveSettings(p, form, changedName) {
   const get = (k) => String(form.get(k) ?? '').trim();
   const previousManifest = p.manifest;
@@ -2894,13 +3036,17 @@ async function saveSettings(p, form, changedName) {
   if (!changedName?.startsWith('publication.') && changedName !== 'platform-choice') {
     const saving = settingsWriter.enqueue(p.id, previousManifest, m);
     p.manifest = settingsWriter.overlay(p.id, previousManifest);
+    // The page may hold a newer copy of this project than the one this form was drawn from: it shows the value just
+    // set too, or the next redraw would put the earlier one back until the save lands.
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project !== p) project.manifest = settingsWriter.overlay(p.id, project.manifest);
     state.dirty = false;
     // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
-    renderDetail(true);
-    // A save that takes noticeable time shows the shared spinner on the changed dropdown until the saved state lands.
-    const busy = setTimeout(() => document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(changedName ?? '')}"])`)?.setAttribute('aria-busy', 'true'), 150);
-    try { await saving; } finally { clearTimeout(busy); }
-    await loadProjects();
+    renderDetailAfterPress(true);
+    // A save that takes noticeable time shows the shared spinner on the changed dropdown or version field, which keeps
+    // the value just set, until the saved state lands.
+    const owner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
+    const busy = setTimeout(() => owner()?.setAttribute('aria-busy', 'true'), 150);
+    try { await saving; await loadProjects(); } finally { clearTimeout(busy); owner()?.removeAttribute('aria-busy'); }
     renderSettingsStatus();
     return;
   }
@@ -3018,7 +3164,9 @@ function renderHost() {
   const h = state.host;
   if (!h) return;
   const staleNeighbours = h.exists && h.staleHostPlugins?.length ? 'Old plugins next to the host' : '';
-  statusBar.set('rebuild', { needed: rebuildNeeded(h), reason: rebuildReason(h) || staleNeighbours });
+  // A pending component rebuild learnt from a project or a refused check shows here too, so closing its toast keeps Rebuild at hand.
+  const host = servicesPending() && !h.componentsNeedRebuild ? { ...h, componentsNeedRebuild: true } : h;
+  statusBar.set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) || staleNeighbours });
 }
 
 /** Local eligibility stays separate from the cached passive remote indication. */
@@ -3160,8 +3308,17 @@ function item({ tone = 'accent', className = '', animationElapsed = null, title,
 
 // Jobs show in the console (console.js), which shares state.jobs. After changing a job here, repaint both.
 let progressFrame = 0;
-const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); }); };
+const renderJobsSoon = () => { activity.jobsChanged(); if (!progressFrame) progressFrame = requestAnimationFrame(() => { progressFrame = 0; renderProgressDialog(); syncBuildButton(); }); };
 
+/**
+ * When each list (app and channel) first showed each package file, so only a build that just finished animates in.
+ * A redraw during the animation resumes it where it was instead of restarting or cutting it. A deleted package leaves the
+ * same way in reverse, and stays out of sight until the list no longer holds it; a package that goes some other way
+ * (deleted in Explorer) slides out from where it was.
+ */
+const shownPackages = new Map(), leavingPackages = new Map(), renderedPackages = new Map();
+let packageDepartureTimer = 0;
+const PACKAGE_IN_MS = 400, PACKAGE_OUT_MS = 320;
 function renderPackages() {
   const packages = $('#packages');
   if (!packages) return;
@@ -3170,17 +3327,50 @@ function renderPackages() {
   const channel = project?.packaging?.available ? project.packaging.channel : '';
   const packageId = platform ? project.manifest?.plugins?.[platform]?.id : null;
   const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && pkg.id === packageId) : [];
-  packages.closest('.package-history').hidden = visible.length === 0;
-  packages.innerHTML = visible.map((k) => item({
+  // Every row is this app's package, so the app title would repeat: one plain line holds the file and its size.
+  const listKey = `${channel}
+${packageId}`, now = performance.now();
+  const first = !shownPackages.has(listKey), shown = shownPackages.get(listKey) ?? new Map();
+  // Packages present when the list first appears are not new: only later arrivals animate.
+  for (const k of visible) if (!shown.has(k.file)) shown.set(k.file, first ? -Infinity : now);
+  shownPackages.set(listKey, shown);
+  const arriving = (k) => now - shown.get(k.file) < PACKAGE_IN_MS;
+  const leaving = (k) => leavingPackages.get(`${listKey}
+${k.file}`);
+  // Rows shown last time that the list no longer holds slide out where they were, then go.
+  const rows = [...visible];
+  (renderedPackages.get(listKey) ?? []).forEach((k, index) => {
+    if (visible.some((v) => v.file === k.file)) return;
+    const key = `${listKey}
+${k.file}`;
+    if (!leavingPackages.has(key)) leavingPackages.set(key, now);
+    if (now - leavingPackages.get(key) < PACKAGE_OUT_MS) rows.splice(Math.min(index, rows.length), 0, k);
+    else { leavingPackages.delete(key); shown.delete(k.file); }
+  });
+  renderedPackages.set(listKey, rows);
+  const departing = rows.filter((k) => !visible.includes(k));
+  clearTimeout(packageDepartureTimer);
+  if (departing.length) packageDepartureTimer = setTimeout(renderPackages, Math.max(...departing.map((k) => PACKAGE_OUT_MS - (now - leaving(k)))) + 20);
+  packages.closest('.package-history').hidden = rows.length === 0;
+  packages.innerHTML = rows.map((k) => item({
     tone: k.error ? 'err' : 'accent',
-    title: esc(k.id ?? k.file),
-    detail: `${esc(k.file)} · ${gb(k.sizeBytes)}${k.error ? ` · ${esc(k.error)}` : ''}`,
+    className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
+    animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(k.file)) : null,
+    // A file named without its version (a Station archive: Title.zip) shows the version it carries after the name.
+    title: `${esc(k.file)}${k.version && !k.file.includes(k.version) ? ` · ${esc(k.version)}` : ''} · ${gb(k.sizeBytes)}`,
+    detail: k.error ? esc(k.error) : '',
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
+  resumeAnimations(packages);
   for (const button of packages.querySelectorAll('.package-delete')) button.addEventListener('click', action(async () => {
     const file = button.dataset.file;
     if (!(await ask({ title: 'Delete package?', message: `${file} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
-    await api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${encodeURIComponent(file)}`);
+    const key = `${listKey}
+${file}`;
+    leavingPackages.set(key, performance.now()); renderPackages();
+    try {
+      await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
+    } catch (error) { leavingPackages.delete(key); renderPackages(); throw error; }
     await loadPackages();
   }));
 }
@@ -3660,7 +3850,7 @@ function renderManagedPlugins() {
       await Promise.all([loadManagedPlugins(), loadPlugins(), loadNavigation(), loadProjects()]);
     } finally { if (form.isConnected) form.querySelector('button[type="submit"]').disabled = false; }
   }));
-  el.querySelector('#open-plugin-folder').addEventListener('click', action(() => api('POST', `/api/plugins/manage/${encodeURIComponent(p.id)}/open-folder`)));
+  el.querySelector('#open-plugin-folder').addEventListener('click', action((e) => openWithStatus(e.currentTarget, () => api('POST', `/api/plugins/manage/${encodeURIComponent(p.id)}/open-folder`))));
   el.querySelectorAll('[data-import-sample]').forEach((button) => button.addEventListener('click', action(() => {
     const sample = samples.find((item) => item.id === button.dataset.importSample);
     return sample ? importPluginSample(p, sample) : Promise.resolve();
@@ -4109,10 +4299,10 @@ function renderProgressDialog() {
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.
   $('#job-progress-message').title = $('#job-progress-message').textContent;
-  const output = $('#job-progress-output');
-  output.textContent = job?.lines?.length ? job.lines.slice(setup ? -200 : -20).join('\n')
-    : progressError || 'Waiting for output…';
-  output.scrollTop = output.scrollHeight;
+  // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
+  const output = followLog($('#job-progress-output'));
+  if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
+  output.show(job?.lines?.length ? job.lines.join('\n') : progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
@@ -4252,6 +4442,7 @@ function connect() {
   });
   es.addEventListener('job', () => renderJobsSoon());
   es.addEventListener('job-line', () => renderJobsSoon());
+  on('packages-changed', () => loadPackages().catch(report));
   on('projects-changed', () => {
     loadProjects().catch(report);
     loadPackages().catch(report);

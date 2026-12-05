@@ -1,4 +1,59 @@
 // The Jobs list and progress dialogs share one clipboard interaction and log source.
+import { iconSvg } from './design-system.js';
+
+/**
+ * A job log that keeps all its lines and follows new output only while it is scrolled to its end. Scrolled up, an arrow
+ * at its bottom says the log goes on below; pressing it jumps to the latest line and following resumes. One controller
+ * per log element: `show(text)` replaces the text, `toEnd()` jumps to the end (a new job in the same log).
+ */
+export function followLog(pre) {
+  if (pre.xrbFollowLog) return pre.xrbFollowLog;
+  const doc = pre.ownerDocument, host = pre.parentElement;
+  const jump = doc.createElement('button');
+  jump.type = 'button'; jump.className = 'xrb-icon-button xrb-log-jump'; jump.hidden = true;
+  jump.setAttribute('aria-label', 'Jump to the latest output'); jump.dataset.tooltip = 'Latest output';
+  jump.innerHTML = iconSvg('arrow-down');
+  host.append(jump);
+  // Whether the log follows its output is remembered, not measured: a log in a closed card or a hidden console has no
+  // height, and it must still open at its latest line. Only the person scrolling up stops following.
+  let following = true;
+  const shown = () => pre.clientHeight > 0;
+  const atEnd = () => pre.scrollHeight - pre.clientHeight - pre.scrollTop <= 8;
+  const sync = () => { jump.hidden = pre.hidden || !shown() || following; };
+  const follow = () => { if (following && shown()) pre.scrollTop = pre.scrollHeight; sync(); };
+  const toEnd = () => { following = true; follow(); };
+  pre.addEventListener('scroll', () => { if (shown()) following = atEnd(); sync(); }, { passive: true });
+  // Opening the card, the console or the dialog gives the log its height: it shows the latest output then.
+  if (typeof ResizeObserver === 'function') new ResizeObserver(follow).observe(pre);
+  jump.addEventListener('click', () => { toEnd(); pre.focus?.({ preventScroll: true }); });
+  // However its owner writes the text (show() or textContent), new output is followed while the log is at its end.
+  const view = doc.defaultView;
+  if (typeof view?.MutationObserver === 'function') new view.MutationObserver(follow).observe(pre, { childList: true, characterData: true, subtree: true });
+  const show = (text) => {
+    if (pre.textContent !== text) pre.textContent = text;
+    follow();
+  };
+  return (pre.xrbFollowLog = { show, toEnd, sync });
+}
+
+const FOLLOWED_LOG = '.xrb-copy-block > pre.log';
+/**
+ * Every log in a copy block, on the page now or added later, follows its output as one component: it keeps all its
+ * lines, opens at the latest one, and scrolled up offers the arrow back. Returns the stop.
+ */
+export function installLogFollowing(root = globalThis.document) {
+  const attach = (node) => {
+    if (node.nodeType !== 1) return;
+    if (node.matches(FOLLOWED_LOG)) followLog(node);
+    node.querySelectorAll(FOLLOWED_LOG).forEach((pre) => followLog(pre));
+  };
+  attach(root.documentElement ?? root);
+  const view = (root.ownerDocument ?? root).defaultView;
+  if (typeof view?.MutationObserver !== 'function') return () => {};
+  const observer = new view.MutationObserver((records) => { for (const record of records) record.addedNodes.forEach(attach); });
+  observer.observe(root.documentElement ?? root, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
 export async function readJobLog(origin, job, fallback = '') {
   if (!Number.isSafeInteger(job?.id) || job.id < 1) return job?.lines?.length ? job.lines.join('\n') : fallback;
   const response = await fetch(new URL(`/api/jobs/${job.id}`, origin), {cache: 'no-store'});

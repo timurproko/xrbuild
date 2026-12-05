@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { packager } from '../../desktop-package/src/packager.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+test('builds list below the Build button; a package row is one plain line of file, version when the name lacks it, and size (no repeated app title), only a package built later animates in, and a deleted one slides out, also when removed outside the panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(scratch, 'package-list-browser-'));
+  const project = path.join(workspace, 'projects/Apps/demo-list');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Demo list', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { 'desktop-package': { id: 'DemoList' } } }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Demo list</title>');
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  server.panel.packagers = { found: [{ dir: repo, packager }], problems: [] };
+  server.panel.publishers = { found: [], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      // The package list comes from the page itself, so the test decides when a new build appears.
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const originalFetch = window.fetch;
+        window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.0.zip', version: '0.1.0', sizeBytes: 1.75e9 }];
+        window.fetch = async (...args) => {
+          const url = String(args[0]), method = args[1]?.method ?? 'GET';
+          if (url.endsWith('/api/packages') && method === 'GET') return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
+          if (url.includes('/api/packages/desktop/') && method === 'DELETE') {
+            await new Promise(r => setTimeout(r, 50));
+            const file = decodeURIComponent(url.split('/').pop());
+            window.__packages = window.__packages.filter(p => p.file !== file);
+            return new Response('{}', { headers: { 'content-type': 'application/json' } });
+          }
+          return originalFetch(...args);
+        };
+      ` });
+      const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
+      await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Demo list').click()`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(`document.querySelectorAll('#packages .item').length === 1`, 'the existing package is listed');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, !!i.querySelector('.main .detail'), getComputedStyle(i.querySelector('.title')).fontWeight])`),
+        [['DemoList-0.1.0.zip · 1.75 GB', false, '400']], 'one plain line holds the file and its size; the app title is not repeated');
+      assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'packages already there do not animate');
+      const buildTop = () => evaluate(`document.querySelector('#act-package').getBoundingClientRect().top`);
+      const before = await buildTop();
+      assert.ok(await evaluate(`document.querySelector('#packages').getBoundingClientRect().top > document.querySelector('#act-package').getBoundingClientRect().bottom`), 'the builds list sits below the Build button');
+      await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.1.zip', sizeBytes: 1.75e9 }, ...window.__packages]`);
+      server.panel.hub.send('projects-changed', {});
+      await until(`document.querySelectorAll('#packages .item').length === 2`, 'the new build is listed');
+      assert.equal(await buildTop(), before, 'a new build does not move the Build button');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-new'), getComputedStyle(i).animationName])`),
+        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-in'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'only the new build animates in');
+      await sleep(600);
+      server.panel.hub.send('projects-changed', {});
+      await sleep(400);
+      assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'a later redraw does not animate it again');
+      // The delete icon shows only on the hovered row.
+      const opacity = (i: number) => evaluate(`getComputedStyle(document.querySelectorAll('#packages .package-delete')[${i}]).opacity`);
+      const row: any = await evaluate(`(() => { const r = document.querySelector('#packages .item').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }); await sleep(250);
+      assert.deepEqual([await opacity(0), await opacity(1)], ['0', '0'], 'no delete icon until a row is hovered');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y }); await sleep(250);
+      assert.deepEqual([await opacity(0), await opacity(1)], ['1', '0'], 'the hovered row shows its delete icon');
+      await evaluate(`document.querySelector('#packages .item .package-delete').click()`);
+      await until(`document.querySelector('#ask')?.open`, 'deleting asks first');
+      await evaluate(`document.querySelector('#ask-ok').click()`);
+      await until(`!!document.querySelector('#packages .package-out')`, 'the deleted row starts leaving');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-out'), getComputedStyle(i).animationName])`),
+        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-out'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'the deleted row slides out; the other stays');
+      await until(`document.querySelectorAll('#packages .item').length === 1`, 'the deleted row is gone after it slid out');
+      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'DemoList-0.1.0.zip · 1.75 GB');
+      // A package removed outside the panel (Explorer) slides out too, once the folder watch reports it.
+      await evaluate(`window.__packages = []`);
+      server.panel.hub.send('packages-changed', {});
+      await until(`!!document.querySelector('#packages .package-out')`, 'a package removed outside the panel slides out');
+      await until(`document.querySelectorAll('#packages .item').length === 0 && document.querySelector('.package-history').hidden`, 'then it is gone and the empty list hides');
+      // A file named without its version (a Station archive) shows the version it carries after the name.
+      await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'Demo List.zip', version: '0.2.0', sizeBytes: 1.75e9 }]`);
+      server.panel.hub.send('packages-changed', {});
+      await until(`document.querySelectorAll('#packages .item').length === 1`, 'the versionless file is listed');
+      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'Demo List.zip · 0.2.0 · 1.75 GB');
+    });
+  } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});

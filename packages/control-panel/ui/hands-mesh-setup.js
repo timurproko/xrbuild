@@ -55,10 +55,11 @@ export function panelSetupAdapter({ owner, label }) {
       let stepLine = '', stepStarted = Date.now();
       while (job.state === 'running' || job.state === 'queued') {
         await new Promise(r => setTimeout(r, 500));
-        const jobs = (await (await fetch('/api/jobs', { cache: 'no-store' })).json()).jobs ?? [];
-        job = jobs.find(candidate => candidate.id === job.id) ?? job;
+        // The job itself carries every line; the jobs list sends only the last ones.
+        const response = await fetch(`/api/jobs/${job.id}`, { cache: 'no-store' });
+        if (response.ok) job = await response.json();
         // Output keeps updating while cancellation drains, like the existing authoring job dialog.
-        if (job.lines?.length) update({ output: job.lines.slice(-20).join('\n') });
+        if (job.lines?.length) update({ output: job.lines.join('\n') });
         const last = job.lines?.at(-1) ?? '';
         if (last !== stepLine) { stepLine = last; stepStarted = Date.now(); }
         const percent = /\((\d+)%\)/.exec(last)?.[1], step = /^([a-z-]+)(?::|…)/i.exec(last)?.[1];
@@ -78,6 +79,6 @@ export function panelSetupAdapter({ owner, label }) {
   };
 }
 /** Existing public entry and authoring behavior; only the transport is panel-specific. */
-export function openMeshSetup({ owner, label, document: doc = globalThis.document }) {
-  return openSetupView({ adapter: panelSetupAdapter({ owner, label }), document: doc });
+export function openMeshSetup({ owner, label, start = false, document: doc = globalThis.document }) {
+  return openSetupView({ adapter: panelSetupAdapter({ owner, label }), start, document: doc });
 }

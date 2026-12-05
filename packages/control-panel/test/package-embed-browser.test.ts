@@ -68,6 +68,9 @@ test('Build preserves Embed across deliberately overlapping platform/settings wr
       }
       await navigate(server.url, `!!document.querySelector('#act-embed')`);
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false);
+      // Without a publication the disabled Build explains itself in a tooltip; nothing is shown as an error.
+      assert.match(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), /^Publish the app first, or check Embedded/);
+      assert.equal(await evaluate(`!!document.querySelector('#detail .field-error:not(:empty)')`), false);
       const response: any = await evaluate(`fetch('/api/projects/embed-proof/package',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(async r=>({status:r.status,text:await r.text()}))`);
       assert.equal(response.status, 409); assert.match(response.text, /Publish the app first/);
       // Reverse ordering: hold an Embed write, then select Station. The platform request

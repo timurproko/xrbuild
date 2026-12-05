@@ -35,11 +35,11 @@ test('stages a runnable host, app, config, icon and only selected plugins', asyn
     projectName: 'Demo App', identity: { id: 'Demo App', title: 'Demo App', version: '0.1.0' }, config,
     icon, out: path.join(root, 'builds', 'desktop'), workDir: path.join(root, 'build', 'desktop'), log() {},
   }, out);
-  assert.equal(await fs.readFile(path.join(out, 'xrb-host.exe'), 'utf8'), 'host');
+  assert.equal(await fs.readFile(path.join(out, 'Demo App.exe'), 'utf8'), 'host');
   assert.equal(await fs.readFile(path.join(out, 'app', 'index.html'), 'utf8'), 'app');
   assert.deepEqual(await fs.readFile(path.join(out, 'plugins', 'tracker', 'tracker.dll')), peFixture());
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(out, 'xrb-app.json'), 'utf8')), config);
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(out, 'package.json'), 'utf8')), { id: 'Demo App', title: 'Demo App', version: '0.1.0', executable: 'xrb-host.exe' });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(out, 'app.json'), 'utf8')), config);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(out, 'package.json'), 'utf8')), { id: 'Demo App', title: 'Demo App', version: '0.1.0', executable: 'Demo App.exe' });
   await assert.rejects(fs.access(path.join(out, 'plugins', 'old', 'old.dll')));
   await assert.rejects(fs.access(path.join(out, 'xrb-host.pdb')));
 });
@@ -57,13 +57,13 @@ test('online desktop keeps the runtime and URL but leaves out the built app', as
     projectName: 'Sample', identity: { id: 'Sample', title: 'Sample', version: '1.0.0' },
     out: path.join(root, 'out'), workDir: path.join(root, 'work'), log() {} };
   await stageDesktopPackage(options, options.out);
-  assert.equal(await fs.readFile(path.join(options.out, 'xrb-host.exe'), 'utf8'), 'host');
-  assert.equal(JSON.parse(await fs.readFile(path.join(options.out, 'xrb-app.json'), 'utf8')).url, options.launchUrl);
+  assert.equal(await fs.readFile(path.join(options.out, 'Sample.exe'), 'utf8'), 'host');
+  assert.equal(JSON.parse(await fs.readFile(path.join(options.out, 'app.json'), 'utf8')).url, options.launchUrl);
   await assert.rejects(fs.access(path.join(options.out, 'app')));
   await assert.rejects(stageDesktopPackage({ ...options, launchUrl: undefined, out: path.join(root, 'missing') }, path.join(root, 'missing')), /Publish the app first/);
 });
 
-test('build creates a versioned ZIP', { skip: process.platform !== 'win32' }, async t => {
+test('build creates a ZIP named after the package title and version', { skip: process.platform !== 'win32' }, async t => {
   const root = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'desktop-archive-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const runtime = path.join(root, 'runtime'), app = path.join(root, 'app');
@@ -71,10 +71,10 @@ test('build creates a versioned ZIP', { skip: process.platform !== 'win32' }, as
   await fs.writeFile(path.join(runtime, 'xrb-host.exe'), 'host'); await fs.writeFile(path.join(app, 'index.html'), 'app');
   const result = await packager.build({
     app, runtimeDir: runtime, plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' },
-    projectName: 'Archive Demo', identity: { id: 'Archive Demo', title: 'Archive Demo', version: '1.2.3' },
+    projectName: 'Archive Demo', identity: { id: 'ArchiveDemo', title: 'Archive Demo', version: '1.2.3' },
     config: { input: 'none', inputs: [], display: 'desktop', platform: '', plugins: {} },
     out: path.join(root, 'builds', 'desktop'), workDir: path.join(root, 'build', 'desktop'), log() {},
   });
-  assert.equal(path.basename(result.file), 'Archive Demo-1.2.3.zip');
+  assert.equal(path.basename(result.file), 'Archive Demo-1.2.3.zip', 'named after the package title, not its fixed ID');
   assert.ok(result.sizeBytes > 0);
 });

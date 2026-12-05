@@ -7,7 +7,7 @@
 // selected shows everything; selected chips show only their items (OR within a group, AND across groups).
 // The console owns the jobs store; a page (Apps) passes its own Map so both read and write one set of jobs.
 import { iconSvg } from './design-system.js';
-import { installJobLogCopy, readJobLog } from './job-log.js';
+import { followLog, installJobLogCopy, readJobLog } from './job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
 import { applyTabOrder } from './tab-reorder.js';
 
@@ -168,7 +168,7 @@ function patchJobCards(list, markup) {
     const previous = old.get(key(card));
     if (!previous || previous.className !== card.className) {
       wire.push(card);
-      const pre = card.querySelector('pre.log'); if (pre) requestAnimationFrame(() => { pre.scrollTop = pre.scrollHeight; });
+      const pre = card.querySelector('pre.log'); if (pre) requestAnimationFrame(() => followLog(pre).toEnd());
       return card;
     }
     const main = [previous.querySelector('.main'), card.querySelector('.main')];
@@ -184,11 +184,8 @@ function patchJobCards(list, markup) {
       if (note[0] && note[1] && note[0].textContent !== note[1].textContent) note[0].textContent = note[1].textContent;
     }
     const pre = previous.querySelector('pre.log'), text = card.querySelector('pre.log')?.textContent ?? '';
-    if (pre && pre.textContent !== text) {
-      const following = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
-      pre.textContent = text;
-      if (following) pre.scrollTop = pre.scrollHeight;
-    }
+    // New output is followed only while the log is at its end; scrolled up, its arrow jumps back to the latest line.
+    if (pre && pre.textContent !== text) followLog(pre).show(text);
     return previous;
   });
   if (!next.length) { list.innerHTML = markup; return { querySelectorAll: () => [] }; }
@@ -438,7 +435,7 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       note: j.startedMs ? dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)) : '',
       body: `<details ${j.id === openJob ? 'open' : ''} data-job="${j.id}"><summary>output</summary>
         <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action job-copy" aria-label="Copy job log">${iconSvg('copy')}</button>
-        <pre class="log">${esc((j.lines ?? []).slice(-200).join('\n'))}</pre></div></details>`,
+        <pre class="log">${esc((j.lines ?? []).join('\n'))}</pre></div></details>`,
     })).join('') : `<div class="empty-note">${all.length ? 'No jobs match these filters.' : 'No jobs yet.'}</div>`;
     // Update cards in place: output arrives many times a second, and rebuilding every card would reset hovers (the
     // cancel X flickers), tooltips, and each log's scroll position.
@@ -454,7 +451,17 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       try { await post(`/api/jobs/${button.dataset.jobCancel}/cancel`); } catch (error) { report(error); }
     }));
     fresh.querySelectorAll('details').forEach((d) => {
-      d.addEventListener('toggle', () => { if (d.open) openJob = Number(d.dataset.job); });
+      d.addEventListener('toggle', async () => {
+        if (!d.open) return;
+        const id = openJob = Number(d.dataset.job);
+        // The jobs list sends each job's last lines only: an opened card reads its whole log once.
+        const job = jobs.get(id); if (!job || job.fullLog) return;
+        try {
+          const text = await readJobLog(origin, job);
+          const current = jobs.get(id);
+          if (current && text.split('\n').length >= (current.lines?.length ?? 0)) { jobs.set(id, { ...current, lines: text.split('\n'), fullLog: true }); jobsChanged(); }
+        } catch { /* the card keeps the lines it has */ }
+      });
       installJobLogCopy(d.querySelector('.job-copy'), () => readJobLog(origin, jobs.get(Number(d.dataset.job))));
     });
     syncItems();

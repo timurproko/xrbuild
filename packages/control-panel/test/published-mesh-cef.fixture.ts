@@ -241,7 +241,7 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
     const file = path.join(packageRoot, name); await fs.mkdir(path.dirname(file), { recursive: true });
     await pipeline(bytes, createWriteStream(file, { flags: 'wx' }));
   });
-  const installed = JSON.parse(await fs.readFile(path.join(packageRoot, 'xrb-app.json'), 'utf8'));
+  const installed = JSON.parse(await fs.readFile(path.join(packageRoot, 'app.json'), 'utf8'));
   assert.deepEqual(installed.handMeshAdmission, policy); assert.equal(installed.url, policy.url); assert.ok(installed.handMesh);
   assert.equal(JSON.stringify(installed).includes('token'), false);
   await fs.writeFile(policyFile, JSON.stringify(installed.handMeshAdmission));

@@ -248,3 +248,46 @@ test('the default development snapshot lives outside Git, one per checkout', asy
   assert.equal(await containingGitCheckout(path.join(checkout, '.artifacts', 'dev-panel')), checkout, 'a linked worktree counts as Git');
   assert.equal(await containingGitCheckout(path.join(home, '.xrbuild-dev')), null);
 });
+
+test('every prepared runtime generation of the regular user root follows into the snapshot, also on reuse', async t => {
+  const f = await fixture(t);
+  const generation = path.join(f.sourceUserRoot, 'plugins/tracker-payload/rnd4-v2');
+  const prepare = async (inputs: string) => {
+    await fs.mkdir(generation, { recursive: true });
+    await fs.writeFile(path.join(generation, 'model.onnx'), `model ${inputs}`);
+    await fs.writeFile(path.join(generation, MESH_RUNTIME_RECEIPT), JSON.stringify({ version: 1, status: 'complete', owner: 'workspace:tracker', id: 'rnd4-payload', source: await fs.realpath(path.join(f.source, 'plugins/tracker')), inputs }));
+  };
+  await prepare('a'.repeat(64));
+  // Not prepared output: a download cache and a generation still being written by another tool.
+  await fs.mkdir(path.join(f.sourceUserRoot, 'plugins/tracker-payload/cache'), { recursive: true });
+  await fs.writeFile(path.join(f.sourceUserRoot, 'plugins/tracker-payload/cache/part.bin'), 'partial download');
+  await fs.mkdir(path.join(f.sourceUserRoot, 'plugins/tracker-payload/rnd4-v3.preparing-1'), { recursive: true });
+  // A generation without a receipt is copied as it is: its consumer reports it the same way in both launches.
+  await fs.mkdir(path.join(f.sourceUserRoot, 'plugins/other-runtime/gpu-v1'), { recursive: true });
+  await fs.writeFile(path.join(f.sourceUserRoot, 'plugins/other-runtime/gpu-v1/runtime.json'), '{}');
+
+  const snapshot = await prepareDevSnapshot(f.options);
+  const copied = path.join(snapshot.home, '.xrbuild/plugins/tracker-payload/rnd4-v2');
+  const receipt = async () => JSON.parse(await fs.readFile(path.join(copied, MESH_RUNTIME_RECEIPT), 'utf8'));
+  assert.equal((await receipt()).source, path.join(snapshot.workspace, 'plugins/tracker'), 'bound to the copied plugin source');
+  assert.equal((await receipt()).inputs, 'a'.repeat(64), 'fingerprints stay as prepared');
+  assert.equal(await fs.readFile(path.join(copied, 'model.onnx'), 'utf8'), `model ${'a'.repeat(64)}`);
+  assert.ok(await fs.stat(path.join(snapshot.home, '.xrbuild/plugins/other-runtime/gpu-v1/runtime.json')));
+  for (const left of ['tracker-payload/cache', 'tracker-payload/rnd4-v3.preparing-1'])
+    await assert.rejects(fs.lstat(path.join(snapshot.home, '.xrbuild/plugins', left)), { code: 'ENOENT' }, `${left} stays behind`);
+  const original = JSON.parse(await fs.readFile(path.join(generation, MESH_RUNTIME_RECEIPT), 'utf8'));
+  assert.equal(original.source, await fs.realpath(path.join(f.source, 'plugins/tracker')), 'the regular user root is never changed');
+
+  // Prepared again in the regular user root: the next ordinary start picks it up, without --refresh.
+  await fs.rm(generation, { recursive: true }); await prepare('b'.repeat(64));
+  const lines: string[] = [];
+  const reused = await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  assert.equal(reused.reused, true);
+  assert.equal((await receipt()).inputs, 'b'.repeat(64));
+  assert.equal(await fs.readFile(path.join(copied, 'model.onnx'), 'utf8'), `model ${'b'.repeat(64)}`);
+  assert.ok(lines.some(line => /Copying prepared runtime tracker-payload\/rnd4-v2/.test(line)));
+  // Unchanged generations are not copied again.
+  lines.length = 0;
+  await prepareDevSnapshot({ ...f.options, log: line => lines.push(line) });
+  assert.equal(lines.some(line => /Copying prepared runtime tracker-payload\/rnd4-v2/.test(line)), false);
+});

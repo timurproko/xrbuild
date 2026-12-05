@@ -20,7 +20,8 @@ import { prepareEmbeddedProject, refreshEmbeddedProject, embeddedSourcesChanged,
 import { effectiveInputFingerprint, effectiveProjectOutput, publishEffectiveOutput, markEffectiveBuildFailed } from './embedded-project-output.ts';
 import { metadataText } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
-import { stagePackagerInputs } from './package-staging.ts';
+import { deliveryOwners, packagerHandUse, stagePackagerInputs } from './package-staging.ts';
+import { prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { buildDelivery } from './build-pipeline.ts';
 import { exportSource } from './source-export.ts';
 import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness } from './service-artifacts.ts';
@@ -157,7 +158,7 @@ function packageIdentityOf(m: Manifest, platform: string, fields: readonly Ident
   if (fields.some((field) => field.key === 'title') && !identity.title) identity.title = m.name;
   if (fields.some((field) => field.key === 'version') && !identity.version) identity.version = version ?? '0.1.0';
   const idField = fields.find((field) => field.key === 'id' && field.deriveStyle);
-  if (idField && !identity.id) {
+  if (idField && (!identity.id || idField.followsTitle)) {
     const title = identity.title ?? m.name;
     if (idField.deriveStyle === 'filename') identity.id = `${idField.prefix ?? ''}${title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/[. ]+$/g, '')}`;
     else {
@@ -179,6 +180,8 @@ export interface Packaging {
   setupSupported?: boolean;
   /** identity fields the packager declares */
   fields: IdentityField[];
+  /** the platform's packages always run fullscreen (Station); otherwise Fullscreen is the person's choice */
+  fullscreen?: boolean;
   /** the packager's complaints about the project's identity, as manifest fields (package.<key>) */
   errors: FieldError[];
   /** why packaging is unavailable */
@@ -377,6 +380,7 @@ export class Panel {
   private liveHands: LiveHands | null = null;
   private correctionArtifacts = new HandCorrectionArtifacts();
   private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
+  private stopPackageWatch: () => void = () => {};
   private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; monitor: number; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr' } | null = null;
 
   constructor(repo: string, workspace: string, hub: EventHub, projects = workspace, bootstrapPackageLock = false) {
@@ -533,12 +537,14 @@ export class Panel {
     return !fresh.exists || fresh.outdated;
   }
 
-  private async prepareRebuild(ctx: JobContext, native: boolean, force = false): Promise<void> {
+  /** Prepares what a job needs; true when Rebuild (force) found plugin code that only a restart loads, so it restarts after. */
+  private async prepareRebuild(ctx: JobContext, native: boolean, force = false): Promise<boolean> {
     throwIfJobCancelled(ctx);
     const services = await embeddedServiceReadiness(this.repo, this.workspace);
     const buildNative = native && (force || await this.nativeRebuildNeeded());
     const prepareServices = services.needsBuild || force && !services.installed && await fs.access(path.join(this.repo, 'embedded/package.json')).then(() => true, () => false);
-    if (!prepareServices && !buildNative && !this.servicesPending) return;
+    if (!prepareServices && !buildNative && !this.servicesPending) return false;
+    let restart = false;
     if (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1)
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
     this.preparingRebuild = true;
@@ -549,12 +555,18 @@ export class Panel {
         try {
           if (prepareServices) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
           throwIfJobCancelled(ctx);
-          await this.refreshPluginServices();
+          // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
+          await this.refreshPluginServices().catch((error: unknown) => { if (!(force && this.servicesPending && this.servicesNeedRestart)) throw error; });
           this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
         } finally { this.changingPlugins = false; }
         ctx.line('Application components are ready.');
       }
-      if (this.servicesPending) throw this.servicesRefusal();
+      if (this.servicesPending) {
+        // Rebuild does what it can and then restarts by itself to load changed plugin code, instead of failing with Restart.
+        if (!(force && this.servicesNeedRestart)) throw this.servicesRefusal();
+        restart = true;
+        ctx.line('Plugin code changed since the panel started: the panel restarts after the rebuild to load it.');
+      }
       if (buildNative) {
         throwIfJobCancelled(ctx);
         ctx.line('Rebuild: compile the host and selected plugins…');
@@ -569,6 +581,7 @@ export class Panel {
         throw new JobFailure(error.message, error.details, error.message);
       throw error;
     } finally { this.preparingRebuild = false; }
+    return restart;
   }
 
   private async withPluginServices<T>(work: () => Promise<T>): Promise<T> {
@@ -710,10 +723,11 @@ export class Panel {
     const originalWork = args[3];
     const work: typeof originalWork = async ctx => {
       try {
-        if (['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind))
-          await this.prepareRebuild(ctx, kind === 'host-rebuild' || kind === 'run', kind === 'host-rebuild');
+        const restartRequired = ['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind)
+          && await this.prepareRebuild(ctx, kind === 'host-rebuild' || kind === 'run', kind === 'host-rebuild');
         throwIfJobCancelled(ctx);
-        return await originalWork(ctx);
+        const result = await originalWork(ctx);
+        return restartRequired && result && typeof result === 'object' ? { ...result, restartRequired: true } : result;
       } catch (error) {
         if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
           throw new JobFailure(error.message, error.details, error.message);
@@ -1605,7 +1619,7 @@ export class Panel {
     if (targetOf(found.packager) !== target) return none(platform, `the "${platform}" packager builds for the ${TARGET_LABEL[targetOf(found.packager)]} target, the app is set to ${TARGET_LABEL[target]}`);
     const effectiveIdentity = packageIdentityOf(m, platform, found.packager.identityFields);
     const errors = found.packager.validate(effectiveIdentity).map((e) => ({ field: `plugins.${platform}.${e.field}`, message: e.message }));
-    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, errors, reason: null };
+    return { available: true, platform, channel, packager: found.packager.name, setupSupported: !!found.packager.setup, fields: found.packager.identityFields, fullscreen: found.packager.fullscreen === true, errors, reason: null };
   }
 
   packagingChoicesOf(m: Manifest | null): Record<string, Packaging> {
@@ -1720,6 +1734,7 @@ export class Panel {
         const inputRoot = path.join(this.workspace, 'build', 'source-inputs');
         assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
         const generation = await fs.mkdtemp(path.join(inputRoot, 's-'));
+        if (native) await prepareDeliveryRuntimes(deliveryOwners(native), packagerHandUse(native), { core: this.repo, workspace: this.workspace, log: ctx.line, signal: ctx.signal });
         const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
@@ -1778,10 +1793,15 @@ export class Panel {
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     const confirm = new Set(body.confirm ?? []);
-    const zipVersion = str('id') ? await this.packages.versionOf(str('id')!, packaging.channel) : null;
-    const last = [str('lastPackaged'), zipVersion ?? undefined].filter((v): v is string => !!v).sort(compareVersions).pop();
-    if (last && compareVersions(version, last) <= 0 && !confirm.has('version'))
-      throw new HttpError(409, `version ${version} is not higher than ${last}, which was already packaged: a station may reject a version that exists. Use ${nextVersion(last)}?`, { needsConfirm: 'version', suggested: nextVersion(last) });
+    // The version the person set is the one built, also below an earlier build they deleted: only a package of that exact
+    // version still in the list stops it (it would be overwritten), with the next free version offered.
+    const existing = str('id') ? await this.packages.versionsOf(str('id')!, packaging.channel) : [];
+    const taken = (v: string) => existing.some((e) => compareVersions(e, v) === 0);
+    if (taken(version)) {
+      let suggested = nextVersion(version);
+      while (taken(suggested)) suggested = nextVersion(suggested);
+      throw new HttpError(409, `version ${version} is already packaged: delete that package first, or use ${suggested}?`, { needsConfirm: 'version', suggested });
+    }
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
     let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];
@@ -1808,6 +1828,10 @@ export class Panel {
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && packager.standalone) delete config.plugins[packaging.platform];
+    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as chosen for this
+    // platform (Desktop, windowed by default), whatever the author last ran with; its other settings are kept.
+    if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
+      fullscreen: packager.fullscreen === true || (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true' };
     let publication: Awaited<ReturnType<typeof packagePublication>>;
     try { publication = await packagePublication(m, packaging.platform, this.publishers); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
@@ -1843,6 +1867,8 @@ export class Panel {
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
         handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: options.log };
+      // A runtime the package needs that was never prepared on this machine is prepared now, by its plugin.
+      if (!headset) await prepareDeliveryRuntimes(deliveryOwners(options), packagerHandUse(options), { core: this.repo, workspace: this.workspace, log: options.log, signal: ctx.signal });
       const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
@@ -2754,7 +2780,8 @@ export class Panel {
         return true;
       }
       case 'GET host':
-        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: await this.preparationNeeded(), workspace: this.workspace });
+        // Plugin services left pending also lock Publish and Build until a rebuild: the status bar's Rebuild says so too.
+        sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: this.servicesPending || await this.preparationNeeded(), workspace: this.workspace });
         return true;
       case 'GET panel':
         sendJson(res, 200, this.panelFreshness());
@@ -2999,10 +3026,17 @@ export class Panel {
     return false;
   }
 
+  /** While the panel serves pages, a package added or removed outside it (Explorer) updates their lists too. */
+  watchPackages(): void {
+    this.stopPackageWatch();
+    this.stopPackageWatch = this.packages.watch(() => this.hub.send('packages-changed', {}));
+  }
+
   async dispose(): Promise<void> {
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
+    this.stopPackageWatch();
     if (this.runner.busy) await this.runner.stop();
     await this.remoteUpdates.close();
     await Promise.all([hands, mesh]);

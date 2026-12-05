@@ -23,9 +23,9 @@ test('the preparing page shows the step and file count, then loads the panel at 
       assert.deepEqual(card, { centered: true, spinner: 'xrb-spin', bar: 'XR Build' });
       page.step('[dev-panel] Copying workspace…'); page.files(1234);
       const shown = () => browser.evaluate(`[document.getElementById('preparing-step').textContent, document.getElementById('preparing-files').hidden ? '' : document.getElementById('preparing-files').textContent]`);
-      await until(shown, ['Copying workspace…', '1,234 files copied'], 'step and count');
+      await until(shown, ['Copying your workspace.', '1,234 files copied'], 'step and count');
       page.files(5678);
-      await until(shown, ['Copying workspace…', '5,678 files copied'], 'the count grows');
+      await until(shown, ['Copying your workspace.', '5,678 files copied'], 'the count grows');
       // Handoff: the page goes away, the port is briefly free, then the panel answers on it.
       await page.close();
       await sleep(700);

@@ -83,7 +83,7 @@ test('Desktop and neutral station reconstruction keep resources/configuration an
   const input = { built: staged.stagedTree!, project: { ...staged }, out: staged.out, log() {} };
   const plan = await desktopArtifact.plan(input), expected = artifactInventory(input, plan);
   await stageDesktopPackage(staged, path.join(f.root, 'desktop'));
-  assert.deepEqual(await fs.readFile(path.join(f.root, 'desktop/xrb-app.json')), await fs.readFile(path.join(input.built.root, 'config.json')));
+  assert.deepEqual(await fs.readFile(path.join(f.root, 'desktop/app.json')), await fs.readFile(path.join(input.built.root, 'config.json')));
   const stationPlan = { version: 1 as const, paths: Object.fromEntries(Object.entries(plan.paths).map(([from, to]) => [from, `host/${to}`])) };
   const stationExpected = artifactInventory(input, stationPlan);
   assert.ok(stationExpected['host/prerequisites/setup.mjs']);
@@ -99,7 +99,7 @@ test('Desktop and neutral station reconstruction keep resources/configuration an
   }
   const remapped = { ...plan, paths: { ...plan.paths, 'runtime/prerequisites/setup.mjs': 'elsewhere/setup.mjs' } };
   assert.throws(() => artifactInventory(input, remapped), /host-relative path/);
-  for (const name of ['prerequisites/setup.mjs', 'hand-mesh/engine/tool.exe', 'xrb-app.json']) {
+  for (const name of ['prerequisites/setup.mjs', 'hand-mesh/engine/tool.exe', 'app.json']) {
     const file = path.join(f.root, 'desktop', name), before = await fs.readFile(file);
     await fs.writeFile(file, 'changed'); await assert.rejects(reconcileArtifact(path.join(f.root, 'desktop'), expected, inspectInstalledFolder), /mismatch/); await fs.writeFile(file, before);
   }

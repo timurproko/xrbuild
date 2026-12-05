@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { handPackageSupport, portableCorrectionWarning } from './hand-package-support.ts';
-import { deliveryHash, resolvePrerequisites, type DeliveryUse } from './delivery-prerequisites.ts';
+import { deliveryHash, resolvePrerequisites, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { legacyDeliveryDecision, logDeliveryDecisions, portableClosureSummary } from './delivery-report.ts';
 import type { DeliveryDecision } from './delivery-prerequisites.ts';
 import { meshChoice } from './hand-mesh-state.ts';
@@ -40,6 +40,17 @@ export function packagerHandUse(options: PackagerBuildOptions): DeliveryUse {
     if (support.reason) throw new Error(support.reason);
   }
   return use;
+}
+
+/** The plugins whose delivery declarations this package resolves, each with the settings the app runs it with. */
+export function deliveryOwners(options: PackagerBuildOptions): DeliveryOwner[] {
+  return options.plugins.flatMap(name => {
+    const context = options.pluginPayloads?.[name];
+    if (!context) return [];
+    const settings = options.config?.plugins[name];
+    return [{ key: context.owner ?? `workspace:${name}`, ...context, consumer: `provider:${name}`, bin: options.pluginDirs?.[name] ?? path.join(options.runtimeDir!, 'plugins', name),
+      settings: settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {} }];
+  });
 }
 
 /** Legacy publication preparation; publication adapters are not package targets. */
@@ -80,13 +91,7 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   const app = await appContent(options.app, staticProjectRoot), runtime = hosted ? await hostContent(options.runtimeDir) : null;
   if (!libraries) assertDebugAssets(app, config?.debug);
   else if (app.files.some(file => /^(?:xrb|app)-debug\//i.test(file.relative))) throw new Error('App output collides with reserved debug files');
-  const owners = options.plugins.flatMap(name => {
-    const context = options.pluginPayloads?.[name];
-    if (!context) return [];
-    const settings = options.config?.plugins[name];
-    return [{ key: context.owner ?? `workspace:${name}`, ...context, consumer: `provider:${name}`, bin: options.pluginDirs?.[name] ?? path.join(options.runtimeDir, 'plugins', name),
-      settings: settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {} }];
-  });
+  const owners = deliveryOwners(options);
   const mesh = hosted && options.mesh && use.mesh ? await resolveMeshPackage(options.mesh, options.runtimeDir, { owners, use, signal: options.signal }) : null;
   if (mesh?.resources) await assertPrerequisiteHost(options.runtimeDir, mesh.resources.hashes);
   const prerequisites = mesh?.prerequisites ?? await resolvePrerequisites(owners, use, undefined, options.signal);

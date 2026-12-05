@@ -9,10 +9,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 /** How long a failure stays readable for a page that is watching, before the command exits. */
 export const FAILURE_HOLD_MS = 3000;
 const WATCHING_MS = 2500;
+/** The short sentence the page shows for each stage; the launcher's own lines, warnings included, stay in the terminal. */
+const STAGES = [
+  [/^Copying workspace\b/i, 'Copying your workspace.'],
+  [/^Copying prepared runtime\b/i, 'Copying plugins.'],
+  [/^(?:Reusing|Isolating)\b/i, 'Opening your workspace.'],
+  [/^Snapshot ready\b/i, 'Starting the panel.'],
+];
+const FIRST_STAGE = 'Getting the panel ready.';
 
 /** Starts the page on `port`. `ui` is the panel's UI folder (design system). The caller closes it before the panel binds the port. */
 export async function startPreparingPage({ port, ui, host = '127.0.0.1', failureHoldMs = FAILURE_HOLD_MS }) {
-  const state = { preparing: true, step: 'Starting…', files: 0, failed: null };
+  const state = { preparing: true, step: FIRST_STAGE, files: 0, failed: null };
   let lastPoll = 0, failureRead = () => {};
   const routes = new Map([
     ['/preparing.js', [path.join(here, 'ui/preparing.js'), 'text/javascript; charset=utf-8']],
@@ -48,8 +56,8 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
   const close = () => closed ??= new Promise(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
   return {
     port: server.address().port,
-    /** The latest launcher line becomes the step shown; its `[dev-panel]` prefix and folder paths are for the terminal only. */
-    step(line) { state.step = String(line).replace(/^\[dev-panel\]\s*/, '').replace(/(?:\s+(?:to|at))?\s+(?:[A-Za-z]:[\\/]|\/)[^\s;]+/g, ''); },
+    /** A launcher line that starts a stage changes the sentence shown; any other line (a warning, a detail) leaves it as it is. */
+    step(line) { const text = String(line).replace(/^\[dev-panel\]\s*/, ''); const stage = STAGES.find(([pattern]) => pattern.test(text)); if (stage) state.step = stage[1]; },
     files(count) { state.files = count; },
     /** Publishes the failure and keeps it up until a watching page has read it (never longer than the hold). */
     async fail(message) {

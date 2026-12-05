@@ -26,6 +26,7 @@ test('both real adapters align file actions and open only declared help without 
     if (route === '/api/hands/postprocessing/setup') return json({ id: 'one', state: 'running' });
     if (route === '/api/hands/postprocessing/setup/cancel') { state = 'failed'; return json({ cancelled: true }); }
     if (route === '/api/jobs') return json({ jobs: [{ id: 'one', state, lines: ['installing'] }] });
+    if (route === '/api/jobs/one') return json({ id: 'one', state, lines: ['installing'] });
     try {
       const name = route.replace(/^\/bundle\//, '');
       const text = route.startsWith('/bundle/') ? resources.files[name] : await fs.readFile(path.join(ui, route.slice(1)), 'utf8');

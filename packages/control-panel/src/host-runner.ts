@@ -282,14 +282,14 @@ export async function taskkill(pid: number, force: boolean, hidden = false): Pro
 
 /**
  * Hosts running outside the panel: processes whose exe folder holds libcef.dll and a plugins
- * folder or xrb-app.json (repo builds and installed packages). CEF helpers (same exe, child of a
+ * folder or app.json (xrb-app.json before; repo builds and installed packages). CEF helpers (same exe, child of a
  * host) are left out.
  */
 export function findHosts(): Promise<ForeignHost[]> {
   const ps = [
     "$all = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | Where-Object {",
     "  $d = Split-Path $_.ExecutablePath;",
-    "  (Test-Path (Join-Path $d 'libcef.dll')) -and ((Test-Path (Join-Path $d 'plugins')) -or (Test-Path (Join-Path $d 'xrb-app.json'))) };",
+    "  (Test-Path (Join-Path $d 'libcef.dll')) -and ((Test-Path (Join-Path $d 'plugins')) -or (Test-Path (Join-Path $d 'app.json')) -or (Test-Path (Join-Path $d 'xrb-app.json'))) };",
     '$ids = @($all | ForEach-Object { $_.ProcessId });',
     "$all | Where-Object { $ids -notcontains $_.ParentProcessId } | ForEach-Object { \"$($_.ProcessId)`t$($_.ExecutablePath)\" }",
   ].join(' ');

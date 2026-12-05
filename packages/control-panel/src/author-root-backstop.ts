@@ -1,6 +1,7 @@
 // An independent deny filter over raw bytes. This never parses a candidate path or grants relief.
 // Trusted roots supply literal fingerprints; ambiguous hits deliberately fail closed.
-const GENERIC_COMPONENT = /^(?:bin|lib|lib64|include|src|source|third_party|dependencies|plugins?|runtime|workspace|cache|builds?|tests?|tmp|temp|users?|home|projects?)$/i;
+// Build configurations and output folders (Release, x64, dist) are generic too: vendor binaries name them everywhere.
+const GENERIC_COMPONENT = /^(?:bin|lib|lib64|include|src|source|third_party|dependencies|plugins?|runtime|workspace|cache|builds?|tests?|tmp|temp|users?|home|projects?|release|debug|relwithdebinfo|minsizerel|x64|x86|win32|win64|obj|out|output|dist)$/i;
 export interface AuthorRootBackstop { readonly overlap: number; test(bytes: Buffer): boolean }
 const cache = new Map<string, AuthorRootBackstop>();
 const hex = (byte: number) => `\\x${byte.toString(16).padStart(2, '0')}`;

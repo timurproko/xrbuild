@@ -218,7 +218,7 @@ test('unsafe output and active setup lock fail closed in a logged job', async t 
   assert.equal(f.counts().installs, before);
 });
 
-test('active consumers prevent replacement and changed in-place code retains a Restart result', async t => {
+test('active consumers prevent replacement and changed in-place code makes Rebuild ask for a restart', async t => {
   const f = await components(t);
   const plugin = path.join(f.user, 'plugins/local');
   await fs.mkdir(plugin, { recursive: true });
@@ -236,9 +236,10 @@ test('active consumers prevent replacement and changed in-place code retains a R
   await fs.writeFile(path.join(plugin, 'module.mjs'), 'export const value=200;');
   const started = await f.request('/api/host/rebuild');
   const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(started.body.id)!);
-  assert.equal(done.state, 'failed');
-  assert.equal((done.result as { restart: boolean }).restart, true);
-  assert.match(done.lines.at(-1)!, /[Rr]estart/);
+  // Rebuild finishes and asks for the restart (its dialog then restarts the panel by itself) instead of failing.
+  assert.equal(done.state, 'done', done.lines.join('\n'));
+  assert.equal((done.result as { restartRequired: boolean }).restartRequired, true);
+  assert.ok(done.lines.some(line => /restarts after the rebuild/.test(line)));
 });
 
 test('Update refreshes services after its pull and retries failed preparation at unchanged HEAD', async t => {

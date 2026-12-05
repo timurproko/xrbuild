@@ -119,7 +119,7 @@ export async function readDeliveryJson(file: string) {
   return { value, hash };
 }
 
-function exclusion(node: DeliveryNode, settings: Record<string, unknown>[], use: DeliveryUse): string | null {
+export function exclusion(node: DeliveryNode, settings: Record<string, unknown>[], use: DeliveryUse): string | null {
   const w = node.when;
   if (w?.hand !== undefined && w.hand !== use.hand) return use.hand ? 'Hand input selected' : 'No Hand input';
   if (w?.mesh !== undefined && w.mesh !== use.mesh) return use.mesh ? 'Mesh selected' : 'Mesh None or off';

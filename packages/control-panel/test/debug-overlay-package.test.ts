@@ -68,7 +68,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     } }, { ...options, debug }, path.join(root, 'pipeline-inputs'));
     await assert.rejects(fs.access(path.join(root, 'out/app/xrb-debug')), /ENOENT/);
     await stageDesktopPackage(inputs, path.join(root, 'package'));
-    const frozen = JSON.parse(await fs.readFile(path.join(root, 'package/xrb-app.json'), 'utf8'));
+    const frozen = JSON.parse(await fs.readFile(path.join(root, 'package/app.json'), 'utf8'));
     assert.equal(frozen.debug.preset.id, 'cameras'); assert.equal(frozen.debug.preset.name, 'Cameras');
     assert.deepEqual(frozen.debug.preset.cards, CAMERAS_CARDS);
     assert.equal(frozen.debug.shortcut, 'Ctrl+KeyD');
@@ -86,7 +86,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     assert.deepEqual(inputs.config!.debug!.preset.cards, CAMERAS_CARDS, 'later preset edits cannot mutate staged config');
     const none = await stagePackagerInputs({ ...options, debug: await tools.packageSnapshot('none') }, path.join(root, 'none-inputs'));
     await stageDesktopPackage(none, path.join(root, 'none-package'));
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'none-package/xrb-app.json'), 'utf8')).debug, undefined);
+    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'none-package/app.json'), 'utf8')).debug, undefined);
     for (const directory of ['xrb-debug', 'app-debug']) await assert.rejects(fs.stat(path.join(root, 'none-package/app', directory)), /ENOENT/);
     assert.throws(() => portableDebugConfig({ ...frozen.debug, module: 'http://127.0.0.1/cards.mjs' }), /portable/);
     assert.throws(() => portableDebugConfig({ ...frozen.debug, charts: './xrb-debug/charts/index.js' }), /portable/);

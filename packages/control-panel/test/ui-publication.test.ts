@@ -91,7 +91,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /const projectActions =[\s\S]*publishSurface \? ''[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/, 'Folder precedes JSON and Publish omits the folder');
   assert.match(app, /const publicationLink = m \? publicationHeroLink\(p\) : ''[\s\S]*data-surface="publish"[\s\S]*data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/, 'the published URL is rendered once in the workflow tab row, before the Folder/JSON actions');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');
-  assert.match(app, /: `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}`;[\s\S]*<div class=\"project-surface-content\" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>/, 'the primary action sits left-aligned below all surface content');
+  assert.match(app, /: `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;[\s\S]*<div class=\"project-surface-content\" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>/, 'the primary action sits left-aligned below all surface content');
   assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'folder/JSON stay at the identity row\'s right edge');
   assert.match(app, /document\.addEventListener\('contextmenu', \(event\) => event\.preventDefault\(\)\)/, 'the browser context menu is suppressed outside panel-owned actions');
   assert.doesNotMatch(app, /no-package-fields/);
@@ -102,7 +102,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /note: ago\(k\.builtMs\)/);
   assert.doesNotMatch(app, /k\.version \?\? '\?'/);
   assert.match(app, /pkg\.channel === channel && pkg\.id === packageId/, 'package history follows the current package channel and identity');
-  assert.match(app, /packages\.closest\('\.package-history'\)\.hidden = visible\.length === 0/, 'empty package history and its divider are hidden');
+  assert.match(app, /packages\.closest\('\.package-history'\)\.hidden = rows\.length === 0/, 'empty package history and its divider are hidden');
   assert.match(app, /if \(!p\.packaging\?\.setupSupported\) return \{ state: 'ready' \}/, 'legacy packagers keep the normal action');
   assert.match(app, /state\.savingPlatform === p\.id\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
   assert.match(app, /state\.packageSetupChecks\.get\(key\) !== request\) return null/, 'outdated prerequisite responses cannot repaint the selected Platform');

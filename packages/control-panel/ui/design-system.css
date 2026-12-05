@@ -214,6 +214,8 @@ button.action-button { min-width: var(--action-button-w); height: 34px; padding:
 input, select { font: inherit; font-size: .9rem; color: var(--fg); background: var(--surface-2); border: 1px solid transparent; border-radius: 6px; padding: 7px 10px; width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
 input:hover, select:hover, .xrb-number-control:hover input:not(:disabled) { border-color: var(--field-hover-line); }
+/* A focused text field shows one selection ring, as an open dropdown does; hovering it adds no second outline. */
+input:not([type="checkbox"], [type="radio"], .xrb-range, .xrb-search-input, .sec-input, .xrb-number-control input, [aria-invalid="true"]):focus { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 /* One disabled look for every field: text inputs, selects and the panel dropdown fade the same way. */
 input:disabled, select:disabled, textarea:disabled, input:read-only[aria-disabled="true"], .dropdown-btn:disabled { color: var(--fg); -webkit-text-fill-color: var(--fg); opacity: .4; cursor: default; border-color: transparent; }
 /* A locked group disables every control inside without changing layout. */
@@ -262,7 +264,8 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-segmented > button:last-child { border-radius: 0 6px 6px 0; }
 .xrb-segmented > button:only-child { border-radius: 6px; }
 .xrb-segmented > button[aria-pressed="true"] { position: relative; z-index: 1; background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+/* The chosen segment answers hover as the selected app in the list does: a lighter fill, its accent edge kept. */
+.xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); }
 .xrb-segmented > button:hover:not(:disabled), .xrb-segmented > button:focus-visible { position: relative; z-index: 2; }
 .xrb-segmented > button:not([aria-pressed="true"]):hover:not(:disabled) { background: var(--surface-2); border-color: var(--field-hover-line); }
 .xrb-segmented > button:focus-visible { outline-offset: -2px; }
@@ -285,6 +288,12 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .xrb-toggle-pill input[type="checkbox"]:not(:checked) { border-color: transparent; background: var(--surface); }
 .xrb-toggle-pill:has(input:checked) { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 .xrb-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--field-hover-line); }
+/* A pill whose choice is saving spins in place of its box and takes no press until it is saved. */
+.xrb-toggle-pill[aria-busy="true"] { position: relative; pointer-events: none; }
+.xrb-toggle-pill[aria-busy="true"] input { visibility: hidden; }
+.xrb-toggle-pill[aria-busy="true"]::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; margin: auto 0; box-sizing: border-box; width: 13px; height: 13px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
+/* A checked pill answers hover as a chosen platform segment and the selected app do. */
+.xrb-toggle-pill:has(input:checked):hover:not(:has(input:disabled)) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); }
 .xrb-toggle-pill:has(input:disabled) { color: var(--muted); background: var(--surface-2); border-color: var(--line); opacity: .5; cursor: default; }
 input.xrb-range { --range-fill-color: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); min-width: 0; width: 100%; height: 16px; margin: 0; padding: 0; appearance: none; border: 0; background: transparent; }
 input.xrb-range:hover { border-color: transparent; }
@@ -415,8 +424,8 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .dropdown-btn:hover:not(:disabled) { background-color: var(--surface-2); border-color: var(--field-hover-line); }
 .dropdown-btn:hover:not(:disabled)::after { border-color: var(--fg); }
 .dropdown-btn[aria-invalid="true"] { border-color: var(--err); }
-.dropdown-btn[aria-expanded="true"], .dropdown-btn:focus-visible { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.dropdown-btn[aria-expanded="true"]::after { border-color: var(--accent); transform: translateY(-30%) rotate(225deg); }
+.dropdown-btn[aria-expanded="true"], .dropdown-btn:focus-visible, .dropdown-btn:hover:not(:disabled):is([aria-expanded="true"], :focus-visible) { outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dropdown-btn[aria-expanded="true"]::after, .dropdown-btn[aria-expanded="true"]:hover:not(:disabled)::after { border-color: var(--accent); transform: translateY(-30%) rotate(225deg); }
 .dropdown:has(select[aria-busy="true"]) .dropdown-btn, .dropdown[aria-busy="true"] .dropdown-btn { padding-right: 56px; }
 .dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; right: 34px; margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
 @keyframes xrb-spin { to { transform: rotate(360deg); } }
@@ -603,11 +612,21 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 .xrb-copy-block > .log, .xrb-copy-block > .xrb-code-block { padding-right: 44px; }
 .xrb-copy-block.xrb-copy-block-area > .log, .xrb-copy-block.xrb-copy-block-area > .xrb-code-block { height: 128px; max-height: 128px; overflow: auto; }
 .xrb-copy-block > button.xrb-copy-action { position: absolute; z-index: 1; top: 4px; right: 6px; background: transparent; }
+/* A log scrolled up from its end: the arrow at its bottom jumps back to the latest output. */
+.xrb-copy-block > button.xrb-log-jump { position: absolute; z-index: 1; left: 50%; bottom: 10px; transform: translateX(-50%); width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 4px 12px rgb(0 0 0 / .35); }
+.xrb-copy-block > button.xrb-log-jump:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-color: var(--accent); color: var(--fg); }
+.xrb-copy-block > button.xrb-log-jump[hidden] { display: none; }
 .xrb-copy-status { min-height: 1.45em; margin: 4px 2px 0; color: var(--muted); font-size: .71rem; line-height: 1.45; }
 /* Copy confirmation: a small status pill (like Hands' Ready) just before the copy icon, fading in and out. */
 .xrb-copy-block > .xrb-copy-pill { position: absolute; z-index: 1; top: 6px; right: 40px; pointer-events: none; opacity: 0; transform: translateX(4px); transition: opacity .15s, transform .15s; }
 .xrb-copy-block > .xrb-copy-pill.is-shown { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .xrb-copy-block > .xrb-copy-pill { transition: none; } }
+/* The same pill for an icon button whose work happens outside the page (Open folder): it floats just left of the icon,
+   so the row around it never moves. */
+.xrb-action-pill-host { position: relative; }
+.xrb-action-pill { position: absolute; z-index: 2; translate: -100% -50%; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .45s; }
+.xrb-action-pill.is-shown { opacity: 1; transition: none; }
+@media (prefers-reduced-motion: reduce) { .xrb-action-pill { transition: none; } }
 .empty-note { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px 14px; border: 1px dashed var(--line); border-radius: 8px; background: color-mix(in srgb, var(--fg) 2%, transparent); color: color-mix(in srgb, var(--muted) 62%, transparent); font-size: .85rem; line-height: 1.4; text-align: center; }
 .empty-note[hidden] { display: none; }
 .xrb-unsaved-label { margin-left: auto; color: var(--warn); font-size: .74rem; font-weight: 500; letter-spacing: normal; text-transform: none; white-space: nowrap; }
@@ -682,13 +701,14 @@ dialog.xrb-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: 24p
    Parts carry no margins of their own, so no dialog's spacing can drift from the others. */
 dialog.xrb-progress-dialog[open] { display: flex; flex-direction: column; gap: var(--xrb-dialog-gap, 20px); }
 dialog.xrb-progress-dialog > .xrb-stack { gap: var(--xrb-dialog-gap, 20px); }
-/* No dialog ever scrolls sideways: long paths wrap anywhere. The subtitle stays a short summary (two lines at most;
-   the full text is its tooltip and the job log below). */
+/* No dialog ever scrolls sideways: long paths wrap anywhere. A dialog's subtitle stays a one-line summary cut with an
+   ellipsis (the full text is its tooltip and the job log below); a loading card's may take two lines. */
 dialog.xrb-progress-dialog { overflow-x: hidden; }
 dialog.xrb-progress-dialog :is(.xrb-progress-status > div, .xrb-copy-block, .log, .xrb-setup-list) { min-width: 0; }
 .xrb-progress-status p { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+dialog.xrb-progress-dialog .xrb-progress-status p { -webkit-line-clamp: 1; line-clamp: 1; }
 /* Update's result lists one short line per repository plus the next step. */
-.xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
+.xrb-progress-status p[style*="pre-line"], dialog.xrb-progress-dialog .xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
 dialog.xrb-progress-dialog .log { overflow-wrap: anywhere; }
 dialog.xrb-progress-dialog .xrb-dialog-actions { margin-top: 0; }
 dialog.xrb-progress-dialog:focus, dialog.xrb-progress-dialog:focus-visible { outline: none; }

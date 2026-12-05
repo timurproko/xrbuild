@@ -29,7 +29,7 @@ test('one neutral plugin crosses declaration, adapters, checked staging and relo
   await fs.rename(path.join(f.root, 'package'), path.join(f.root, 'relocated'));
   assert.deepEqual(await fs.readFile(path.join(f.root, 'relocated/hand-mesh/mesh.json')), await fs.readFile(path.join(staged.runtimeDir, 'hand-mesh/mesh.json')));
   assert.equal(await fs.readFile(path.join(f.root, 'relocated', resources.module), 'utf8'), await fs.readFile(path.join(staged.runtimeDir, resources.module), 'utf8'));
-  assert.equal(JSON.parse(await fs.readFile(path.join(f.root, 'relocated/xrb-app.json'), 'utf8')).handMesh.prerequisite.view, resources.view);
+  assert.equal(JSON.parse(await fs.readFile(path.join(f.root, 'relocated/app.json'), 'utf8')).handMesh.prerequisite.view, resources.view);
   // No executable, model validator, native picker or real user store was used by this foundation fixture.
 });
 test('no Hand, None, disabled and ordinary packages retain previous behavior despite installed prerequisite metadata', async t => {

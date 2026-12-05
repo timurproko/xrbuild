@@ -6,7 +6,7 @@ import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalFuturePath, nativeArtifacts, writeNativeReceipt } from './plugin-artifacts.ts';
 import { resolvePluginCatalog } from './extension-catalog.ts';
-import { MESH_RUNTIME_RECEIPT, meshUserRoot, resolveMeshRuntime } from './hand-mesh-runtime.ts';
+import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
 
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);
@@ -157,6 +157,49 @@ async function rebasePackageMetadata(physical: string, final: string, source: st
   }
 }
 
+const RUNTIME_NOT_PREPARED = new Set(['cache', '.cache', 'downloads', '.downloads', 'build', 'builds', 'setup-inputs']);
+const absent = (e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; };
+/** A generation's receipt as the snapshot needs it: bound to the copied plugin source instead of the original one. */
+async function reboundReceipt(generation: string, source: string, workspace: string): Promise<string | null> {
+  const raw = await fs.readFile(path.join(generation, MESH_RUNTIME_RECEIPT), 'utf8').catch(absent);
+  if (raw === null) return null;
+  let receipt: { source?: unknown };
+  try { receipt = JSON.parse(raw); } catch { return raw; }  // its normal reader reports a malformed receipt
+  // Only the source binding changes; owner, fingerprints and file hashes stay exactly as prepared.
+  if (typeof receipt.source === 'string' && path.isAbsolute(receipt.source) && inside(source, receipt.source))
+    receipt.source = path.join(workspace, path.relative(source, receipt.source));
+  return JSON.stringify(receipt);
+}
+/**
+ * Mirrors every prepared runtime generation of the regular user root (`plugins/<runtime>/<generation>`), whatever
+ * plugin or prerequisite declares it, so Run and Build find in the snapshot exactly what they find in a regular
+ * launch. Nothing is verified or repaired here: the consumer verifies a copy as it would the original, so a stale or
+ * incomplete generation fails the same way in both. Caches and downloads are not prepared output and stay behind.
+ * A generation whose receipt changed is replaced; an unchanged one is kept.
+ */
+async function mirrorPreparedRuntimes(o: { from: string; to: string; source: string; workspace: string; log: (line: string) => void; copied: () => void }): Promise<void> {
+  const plugins = path.join(o.from, 'plugins');
+  for (const runtime of await fs.readdir(plugins, { withFileTypes: true }).catch(absent) ?? []) {
+    if (!runtime.isDirectory()) continue;
+    for (const generation of await fs.readdir(path.join(plugins, runtime.name), { withFileTypes: true })) {
+      const name = generation.name;
+      if (!generation.isDirectory() || RUNTIME_NOT_PREPARED.has(name.toLowerCase()) || name.endsWith('.lock') || /\.(?:preparing|importing)-/.test(name)) continue;
+      const from = path.join(plugins, runtime.name, name), to = path.join(o.to, 'plugins', runtime.name, name);
+      const wanted = await reboundReceipt(from, o.source, o.workspace);
+      const present = await fs.lstat(to).catch(absent);
+      if (present && (wanted === null || wanted === await fs.readFile(path.join(to, MESH_RUNTIME_RECEIPT), 'utf8').catch(absent))) continue;
+      o.log(`[dev-panel] Copying prepared runtime ${runtime.name}/${name}…`);
+      const temp = `${to}.importing-${randomUUID()}`;
+      try {
+        await copyTree(from, temp, o.from, false, new Set(), undefined, o.copied);
+        if (wanted !== null) await fs.writeFile(path.join(temp, MESH_RUNTIME_RECEIPT), wanted);
+        if (present) await fs.rm(to, { recursive: true, force: true });
+        await fs.rename(temp, to);
+      } finally { await fs.rm(temp, { recursive: true, force: true }); }
+    }
+  }
+}
+
 export interface DevSnapshotOptions {
   core: string;
   source: string;
@@ -213,6 +256,8 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
       const stale = receipt.plugins !== plugins;
       log(stale ? '[dev-panel] WARNING: snapshot is older than/different from the source plugins; rerun with --refresh to adopt them.' : '[dev-panel] Source plugins unchanged.');
       log(`[dev-panel] Reusing ${root}; no asset copies. Development settings kept.`);
+      // Prepared runtimes are not development state: they follow the regular user root on every start.
+      await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(root, 'home', '.xrbuild'), source, workspace: path.join(root, 'workspace'), log, copied });
       return { ...locations(root), stale, reused: true };
     }
   }
@@ -228,33 +273,6 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     for (const plugin of catalog.plugins.filter(p => p.origin === 'workspace')) {
       const relative = path.relative(source, plugin.sourceRoot), copiedSource = path.join(staged.workspace, relative);
       const declaration = plugin.meta.handMesh;
-      if (declaration?.runtime) {
-        const owner = { owner: plugin.key, sourceRoot: plugin.sourceRoot, declaration };
-        let runtime: { program: string; cwd: string };
-        log(`[dev-panel] Checking installed runtime for ${plugin.id}…`);
-        // Missing/stale runtimes remain explicitly unavailable. Corrupt installed payloads never become trusted copies.
-        try { runtime = await resolveMeshRuntime(owner, { userRoot: sourceUserRoot, verify: true }); }
-        catch (error) { log(`[dev-panel] Runtime not imported for ${plugin.id}: ${(error as Error).message}`); continue; }
-        log(`[dev-panel] Copying verified installed runtime for ${plugin.id}…`);
-        const runtimeRelative = path.join('plugins', declaration.runtime.id, declaration.runtime.generation);
-        const copiedRuntime = path.join(staged.home, '.xrbuild', runtimeRelative);
-        await copyTree(runtime.cwd, copiedRuntime, sourceUserRoot, false, new Set(), undefined, copied);
-        const receipt = JSON.parse(await fs.readFile(path.join(copiedRuntime, MESH_RUNTIME_RECEIPT), 'utf8'));
-        // Only the copied source binding changes. The original source/output hashes stay mandatory.
-        receipt.source = await fs.realpath(copiedSource);
-        await fs.writeFile(path.join(copiedRuntime, MESH_RUNTIME_RECEIPT), JSON.stringify(receipt));
-        await resolveMeshRuntime({ ...owner, sourceRoot: copiedSource }, { userRoot: path.join(staged.home, '.xrbuild'), verify: true });
-        receipt.source = path.join(final.workspace, relative);
-        await fs.writeFile(path.join(copiedRuntime, MESH_RUNTIME_RECEIPT), JSON.stringify(receipt));
-        // Plugin-owned optional device generations may be siblings of the declared core runtime.
-        // Copy them without executing setup; their own consumer still validates their installation records.
-        const runtimeHome = path.dirname(runtime.cwd), copiedHome = path.dirname(copiedRuntime);
-        for (const name of await fs.readdir(runtimeHome)) {
-          if (name === declaration.runtime.generation || ['cache', '.cache', 'downloads', '.downloads', 'build', 'builds', 'setup-inputs'].includes(name) || name.endsWith('.lock')) continue;
-          log(`[dev-panel] Copying companion runtime asset ${plugin.id}/${name}…`);
-          await copyTree(path.join(runtimeHome, name), path.join(copiedHome, name), sourceUserRoot, false, new Set(), undefined, copied);
-        }
-      }
       if (!declaration) {
         const native = await nativeArtifacts(core, source, plugin.sourceRoot, 'workspace');
         if (native.nativeProblem) throw new Error(`Native build for ${plugin.id}: ${native.nativeProblem}`);
@@ -272,6 +290,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         }
       }
     }
+    await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(staged.home, '.xrbuild'), source, workspace: final.workspace, log, copied });
     await rebaseSavedPaths(staged.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
     await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');

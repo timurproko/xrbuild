@@ -52,7 +52,7 @@ test('complete config is authoritative, frozen for both target contracts and cop
     config.plugins.tracker.nested.threshold = .8;
     const folder = path.join(f.root, `desktop-${embed}`);
     await stageDesktopPackage(staged, folder);
-    assert.deepEqual(await fs.readFile(path.join(folder, 'xrb-app.json')), original.bytes);
+    assert.deepEqual(await fs.readFile(path.join(folder, 'app.json')), original.bytes);
     await assert.rejects(stagedHostConfig(staged.stagedTree!, { ...staged.selection, plugins: {} }), /disagrees/);
     config.plugins.tracker.nested.threshold = .6;
     for (const modern of [true, false]) {
@@ -74,7 +74,7 @@ test('frozen config metadata uses the exact portable JSON representation, includ
   const checked = await stagedHostConfig(staged.stagedTree!, staged.config!);
   assert.equal(Object.is((checked.config.plugins.tracker as any).gain, -0), false);
   await stageDesktopPackage(staged, path.join(f.root, 'json-package'));
-  assert.deepEqual(await fs.readFile(path.join(f.root, 'json-package/xrb-app.json')), checked.bytes);
+  assert.deepEqual(await fs.readFile(path.join(f.root, 'json-package/app.json')), checked.bytes);
 });
 
 test('WebXR adapters get app-only snapshots and static project metadata is explicitly omitted, not shipped', async t => {

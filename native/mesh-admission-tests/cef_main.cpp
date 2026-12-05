@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
   // Test-only old WebSocket reference. No production host field is added.
   if (cadence) info->SetString("fixtureChannelUrl", channel.url());
   if (!packageRoot.empty()) {
-    nlohmann::json config; std::ifstream configFile(packageRoot / "xrb-app.json"); if (configFile) { configFile >> config; if (config.contains("handProfile")) info->SetString("handProfileJson", config["handProfile"].dump()); }
+    nlohmann::json config; std::ifstream configFile(packageRoot / "app.json"); if (configFile) { configFile >> config; if (config.contains("handProfile")) info->SetString("handProfileJson", config["handProfile"].dump()); }
   }
   auto display = CefDictionaryValue::Create(); display->SetDouble("widthM", .6); display->SetDouble("heightM", .34); display->SetDouble("tiltRad", 0); display->SetInt("pixelsW", 640); display->SetInt("pixelsH", 480); info->SetDictionary("display", display);
   auto eye = CefDictionaryValue::Create(); eye->SetInt("width", 640); eye->SetInt("height", 480); info->SetDictionary("eye", eye);

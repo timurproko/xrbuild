@@ -1,7 +1,7 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
 import {iconSvg, sentenceText, setProgressTitle} from './design-system.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
-import {installJobLogCopy, readJobLog} from './job-log.js';
+import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
@@ -132,7 +132,7 @@ export function rebuildPresentation(job, error = '') {
     return {
       state: running ? 'running' : failed ? 'failed' : 'done',
       ...updatePresentation(job, error, running, failed, phase),
-      output: !running && job.result?.repositories ? '' : job.lines?.length ? job.lines.slice(-20).join('\n') : error ? error : 'Waiting for output…',
+      output: !running && job.result?.repositories ? '' : job.lines?.length ? job.lines.join('\n') : error ? error : 'Waiting for output…',
       outputHidden: !running && !!job.result?.repositories,
       running,
       succeeded: !running && !failed && !job?.result?.restartRequired,
@@ -148,7 +148,7 @@ export function rebuildPresentation(job, error = '') {
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'xrb-host'}…`
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
-    output: job?.lines?.length ? job.lines.slice(-20).join('\n')
+    output: job?.lines?.length ? job.lines.join('\n')
       : error ? error : 'Waiting for build output…',
     running,
     succeeded: !running && !failed && !restart && !panelRestart,
@@ -239,8 +239,9 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       message.style.whiteSpace = job?.kind === 'update' ? 'pre-line' : '';
       copyBlock.hidden = output.hidden = !!presentation.outputHidden;
       message.title = message.textContent;
-      output.textContent = presentation.output;
-      output.scrollTop = output.scrollHeight;
+      // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
+      if (!sameJob) followLog(output).toEnd();
+      followLog(output).show(presentation.output);
       actions.classList.toggle('is-building', presentation.running);
       restartOnClose = !presentation.running && restartsOnClose(job) && !!recovery.restart;
       if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
@@ -262,7 +263,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
     },
     show(job = null, error = '') {
       const presentation = this.render(job, error);
-      if (!presentation.cancelled && !dialog.open) dialog.showModal();
+      // A log drawn before its dialog opened has no height yet: it starts at its latest line once shown.
+      if (!presentation.cancelled && !dialog.open) { dialog.showModal(); followLog(output).toEnd(); }
     },
     /** `restart: false` closes without the close-time restart (the caller restarts the panel itself). */
     close({ restart = true } = {}) { if (!restart && dialog.open) skipCloseRestart = true; if (dialog.open) dialog.close(); },

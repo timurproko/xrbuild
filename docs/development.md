@@ -16,7 +16,7 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 - `native/host` - `xrb-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);
   eye poses, hand stream and display info go to the page over a loopback WebSocket ("host channel").
   Display, input and platform are providers: built in (`desktop`; `none`/`replay`/`simulated`) or plugin DLLs
-  found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\xrb-app.json` names the providers a
+  found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\app.json` names the providers a
   packaged app starts with.
 - `native/plugin-sdk` - the C ABI header plugins build against.
 - `packages/runtime` - `@app/runtime`, standalone neutral SDK, React and UI subpath entries. New apps vendor it as an ordinary local dependency; managed embedded snapshots receive the same checked package. No app source aliases or core path variable are needed. The host exposes `__APP_HOST__` and its deprecated bridge alias.
@@ -134,19 +134,22 @@ The first launch copies plugins (including `bin/`), dependencies, project source
 configuration into the snapshot's `workspace` folder. The snapshot lives outside Git, in
 `~/.xrbuild-dev/<checkout-folder>-<hash>` (one per checkout; `--help` prints this checkout's path), because
 plugins may refuse runtime files inside a checkout: MANO keeps its licensed models out of Git and will not run
-from a snapshot inside one. Declared installed hand-processing runtimes are verified,
-copied from `~/.xrbuild`, and bound to the copied source without bypassing content checks. Companion installed
-device generations in the same runtime namespace are copied too, without download/build caches; their own
-plugin-owned installation checks still apply. A separate local
+from a snapshot inside one. **Prepared runtimes behave as in a regular launch:** every generation under
+`~/.xrbuild/plugins/<runtime>/<generation>` (hand-processing runtimes, tracker payloads and any other prepared
+prerequisite) is mirrored into the snapshot home, without download/build caches, and only its receipt's source is
+rebound to the copied plugin. Nothing is verified or repaired while copying: Run and Build verify a copy exactly as
+they verify the original, so a stale or incomplete generation fails the same way in both. A separate local
 home under the snapshot's `home` folder isolates runtime/setup state and logs, including plugin code that uses
 `os.homedir()`. Use `--source-user-root=<path>` only when the installed runtime home differs from `~/.xrbuild`.
-Missing, stale or invalid runtimes are reported rather than installed/downloaded or silently accepted.
+Missing, stale or invalid runtimes are reported by their consumer rather than installed/downloaded or silently
+accepted. Every launch, also an ordinary relaunch, copies generations prepared or re-prepared in `~/.xrbuild` since
+the last one; unchanged generations are not copied again.
 The current core still needs its own host build when running native apps; workspace plugin binaries are reused
 only with valid existing ownership/compatibility. Rebuilds run against the copied workspace, never the source.
 
 **Settings are isolated copies**, including `xrb-plugins.json`, panel/Hands configuration and project settings.
 Development changes survive relaunch; there is no automatic write-back. Ordinary relaunch does **not recopy**
-workspace/runtime payloads. It checks source plugin file stamps (including native binaries and plugin preferences)
+workspace payloads (prepared runtimes follow `~/.xrbuild` as described above). It checks source plugin file stamps (including native binaries and plugin preferences)
 and prints a warning with `--refresh` if the snapshot is older/different. Edits made while the panel is already
 running are checked at the next launch, not synchronized live.
 
@@ -208,7 +211,7 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `--plugin.<name>.<key>=<value>`, `--plugin-dir=`, `--display-fallback=desktop`, `--config=`, `--list-plugins`,
 `--view=2d` (start a stereo display in 2D), `--camera-projection=perspective|orthographic`, `--record-hands=`, `--camera-view=on`, `--exit-after=`, `--icon=`,
 `--render-icon=`, `--icon-size=`, `--status=stdout`). Without a role option the host reads `--config=`, else
-`<exe>\xrb-app.json` (packages have one), else desktop + none, standalone. The panel runs a project with
+`<exe>\app.json` (packages have one; older ones `xrb-app.json`), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
 Logs: `%LOCALAPPDATA%\XRBuild\logs` (`xrb-host.log`).

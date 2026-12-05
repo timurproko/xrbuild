@@ -126,7 +126,7 @@ page displays readable labels such as **Ctrl+D**, while storing canonical key co
 
 ## Packages
 
-Build package freezes the app's selected preset, its overlay options and the current shortcut into `xrb-app.json`.
+Build package freezes the app's selected preset, its overlay options and the current shortcut into `app.json`.
 Hosted pipeline targets receive checked standalone `app/app-debug/cards.mjs`, `client.mjs`, `dom-controls.mjs`, `topic-sources.mjs`
 and `charts/index.js` files; legacy publication staging retains `app/xrb-debug/` paths. The pipeline declares and hashes all four files and normalizes
 only their generated config paths, without relaxing non-app leak checks or rewriting library source bytes;
