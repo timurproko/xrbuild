@@ -6,6 +6,9 @@ import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import type { DeliveryOwner } from '../src/delivery-prerequisites.ts';
 import { checkPluginDependency, prepareDeliveryDependencies, usedPluginDependencies } from '../src/delivery-dependency-setup.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import type { JobContext } from '../src/jobs.ts';
 
 const core = path.resolve(import.meta.dirname, '../../..');
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -117,4 +120,21 @@ test('concurrent Builds share one preparation of the same dependency, and an unu
   const unused = await fixture(t, { graph: true, exported: true, body: writeModels });
   await run(unused, [], { ...unused.use, hand: false });
   assert.equal((globalThis as any).dependencyPreparations.length, 0);
+});
+
+test('the preparation list reports a missing plugin dependency for Build only, and its entry prepares it through the plugin', async t => {
+  const f = await fixture(t, { exported: true, body: writeModels }), lines: string[] = [];
+  const server = createServer({ repo: core, workspace: f.workspace, port: await freePort() });
+  t.after(() => server.close());
+  const list = server.panel.preparations, build = { action: 'package' as const, delivery: { owners: [f.owner], use: f.use } };
+  const pending = await list.pending(build, ['delivery-runtimes', 'plugin-dependencies']);
+  assert.deepEqual(pending.map(item => [item.entry.id, item.reason]), [['plugin-dependencies', 'workspace:surface: dependency surface-models is not prepared (surface/models/model.bin is missing).']]);
+  assert.equal(list.refusal(pending, build), null, 'Build prepares it in its own job');
+  for (const action of ['notice', 'rebuild', 'run'] as const)
+    assert.ok(!(await list.pending({ action }, ['plugin-dependencies'])).length, `${action} does not know which dependencies a package needs`);
+  const ctx: JobContext = { line: line => lines.push(line), async run() { throw new Error('no process expected'); } };
+  assert.equal(await list.prepare(pending, build, ctx), false);
+  assert.deepEqual((globalThis as any).dependencyPreparations.map((call: { dependency: { id: string } }) => call.dependency.id), ['surface-models']);
+  assert.ok(lines.includes('prepared dependency surface-models of workspace:surface'), lines.join('\n'));
+  assert.deepEqual(await list.pending(build, ['plugin-dependencies']), [], 'a prepared dependency that matches its pins is ready');
 });

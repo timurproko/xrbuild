@@ -32,7 +32,7 @@ export function maintenanceBlockers(activeKinds = [], { appRunning = false } = {
 export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated);
 export function rebuildReason(host) {
   if (!host) return '';
-  if (host.componentsNeedRebuild) return 'Components changed';
+  if (host.componentsNeedRebuild) return host.rebuildReasons?.length ? `Components changed: ${host.rebuildReasons.join(', ')}` : 'Components changed';
   if (!host.exists) return 'Host not built';
   if (host.outdated) return 'Host sources changed';
   return '';

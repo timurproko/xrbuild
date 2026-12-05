@@ -168,6 +168,9 @@ test('panel supplies effective source to a source-requesting platform target wit
   const relative = path.relative(repo, project.dir).split(path.sep).join('/');
   lock.importers = Object.fromEntries(Object.entries(lock.importers).map(([key, value]) => [key === 'app' ? relative : key.startsWith('app/') ? relative + key.slice(3) : key, value]));
   await fs.writeFile(path.join(repo, 'pnpm-lock.yaml'), stringify(lock));
+  // The lockfile only feeds source export here; the fixture never installs it. Build refuses stale workspace packages
+  // (preparation list), so this source-export test treats them as installed, as after Rebuild.
+  (panel as unknown as { workspacePackagesStale: () => Promise<boolean> }).workspacePackagesStale = async () => false;
   const found = panel.packagers.found.find(item => item.packager.name === 'headset')!;
   found.packager = { ...found.packager, needs: { built: true, source: true }, async build(o) {
     assert.equal('sourceDir' in o.source!, false); assert.equal('app' in o, false);

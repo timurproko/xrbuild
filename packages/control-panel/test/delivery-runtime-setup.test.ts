@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvePrerequisites, type DeliveryOwner } from '../src/delivery-prerequisites.ts';
-import { prepareDeliveryRuntimes } from '../src/delivery-runtime-setup.ts';
+import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from '../src/delivery-runtime-setup.ts';
 
 const core = path.resolve(import.meta.dirname, '../../..');
 const runtimeUrl = pathToFileURL(path.join(core, 'packages/control-panel/src/hand-mesh-runtime.ts')).href;
@@ -53,7 +53,9 @@ async function fixture(t: TestContext, body = 'await write(options);', exported 
 test('Build prepares a missing runtime generation through its plugin, once, and the package then resolves it', async t => {
   const f = await fixture(t), lines: string[] = [];
   await assert.rejects(resolvePrerequisites([f.owner], f.use), /current.*blocked/, 'unprepared, the prerequisite is blocked');
+  assert.deepEqual(await pendingDeliveryRuntimes([f.owner], f.use, { core, workspace: f.workspace }), ['Current models (tracker-data/current-v1)'], 'the Build check names the runtime it will prepare');
   await prepareDeliveryRuntimes([f.owner], f.use, { core, workspace: f.workspace, log: line => lines.push(line) });
+  assert.deepEqual(await pendingDeliveryRuntimes([f.owner], f.use, { core, workspace: f.workspace }), []);
   const [call] = (globalThis as any).preparations;
   assert.equal((globalThis as any).preparations.length, 1, 'only the runtime the app selected is prepared');
   assert.deepEqual({ node: call.node, settings: call.settings, owner: call.owner, userRoot: call.userRoot, core: call.core, workspace: call.workspace },
@@ -68,6 +70,7 @@ test('Build prepares a missing runtime generation through its plugin, once, and 
 
 test('a runtime no plugin prepares stays blocked as before, and a preparation that leaves nothing usable fails the build', async t => {
   const without = await fixture(t, 'await write(options);', false);
+  assert.deepEqual(await pendingDeliveryRuntimes([without.owner], without.use, { core, workspace: without.workspace }), [], 'a runtime no plugin prepares is not a preparation');
   await prepareDeliveryRuntimes([without.owner], without.use, { core, workspace: without.workspace, log: () => {} });
   assert.equal((globalThis as any).preparations.length, 0);
   await assert.rejects(resolvePrerequisites([without.owner], without.use), /blocked/);

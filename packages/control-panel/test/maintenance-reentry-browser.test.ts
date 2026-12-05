@@ -36,7 +36,7 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     catch (error) { if (ctx.signal?.aborted) await cleanup.wait; throw error; }
     assert.fail('another build phase ran after Cancel');
   };
-  if (action === 'rebuild') (server.panel as unknown as { prepareRebuild: typeof work }).prepareRebuild = work;
+  if (action === 'rebuild') (server.panel as unknown as { prepareFor: typeof work }).prepareFor = work;
   else server.panel.updateDeps = { git: f.runner, outputsReady: async () => false, setupServices: async (_core, _workspace, ctx) => work(ctx) };
   // Update needs no real Git advance to exercise its explicit start route and held preparation.
   if (action === 'update') {

@@ -1,0 +1,73 @@
+// One ordered list of everything the panel prepares before an app can run or be packaged. The Rebuild needed notice,
+// Rebuild itself and the checks before Run, browser actions and Build all ask this list; no caller keeps its own flags.
+
+/** Who asks: the status notice, an explicit Rebuild, a native Run, a browser action (preview, web build, icon) or Build. */
+export type PreparationAction = 'notice' | 'rebuild' | 'run' | 'browser' | 'package';
+
+export interface PreparationRequest<D = unknown> {
+  action: PreparationAction;
+  /** The action launches or packages native code (the host and selected plugins). */
+  native?: boolean;
+  /** Explicit Rebuild: prepare what it always prepares, even when the inputs look current. */
+  force?: boolean;
+  /** What the package being built needs, when a Build has resolved it. */
+  delivery?: D;
+}
+
+export type PreparationCheck = { ready: true } | { ready: false; reason: string };
+export interface PreparationOutcome { restart?: boolean }
+
+export interface Preparation<C, D = unknown> {
+  id: string;
+  /** Short phrase for the Rebuild needed notice, such as "workspace packages". */
+  label: string;
+  /** Whether this entry is ready for the request; an entry the action does not use answers ready. */
+  check(request: PreparationRequest<D>): Promise<PreparationCheck>;
+  /** Whether the request's own job may prepare it; otherwise the action refuses with the entry's reason. */
+  preparedBy(request: PreparationRequest<D>): boolean;
+  /** Replaces shared workspace state, so apps and other jobs must be stopped first. */
+  exclusive?: boolean;
+  prepare(request: PreparationRequest<D>, ctx: C): Promise<PreparationOutcome | void>;
+}
+
+export interface PendingPreparation<C, D = unknown> { entry: Preparation<C, D>; reason: string }
+
+export class PreparationList<C, D = unknown> {
+  readonly entries: readonly Preparation<C, D>[];
+  constructor(entries: readonly Preparation<C, D>[]) {
+    this.entries = entries;
+    const ids = new Set<string>();
+    for (const entry of entries) {
+      if (ids.has(entry.id)) throw new Error(`duplicate preparation ${entry.id}`);
+      ids.add(entry.id);
+    }
+  }
+
+  /** Every entry not ready for the request, in list order. A check that throws reports its error as the reason. */
+  async pending(request: PreparationRequest<D>, only?: readonly string[]): Promise<PendingPreparation<C, D>[]> {
+    const pending: PendingPreparation<C, D>[] = [];
+    for (const entry of this.entries) {
+      if (only && !only.includes(entry.id)) continue;
+      const result = await entry.check(request).catch((error: unknown): PreparationCheck => ({ ready: false, reason: (error as Error).message || String(error) }));
+      if (!result.ready) pending.push({ entry, reason: result.reason });
+    }
+    return pending;
+  }
+
+  /** The first pending entry the request cannot prepare in its own job, or null. */
+  refusal(pending: readonly PendingPreparation<C, D>[], request: PreparationRequest<D>): PendingPreparation<C, D> | null {
+    return pending.find(item => !item.entry.preparedBy(request)) ?? null;
+  }
+
+  /** Prepares the given pending entries in list order; true when one of them needs a panel restart to take effect. */
+  async prepare(pending: readonly PendingPreparation<C, D>[], request: PreparationRequest<D>, ctx: C, between?: () => void): Promise<boolean> {
+    let restart = false;
+    for (const item of pending) {
+      if (!item.entry.preparedBy(request)) continue;
+      between?.();
+      const outcome = await item.entry.prepare(request, ctx);
+      if (outcome?.restart) restart = true;
+    }
+    return restart;
+  }
+}
