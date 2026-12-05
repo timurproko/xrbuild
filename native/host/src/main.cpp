@@ -250,7 +250,10 @@ int main() {
     // ---- which provider runs each role, and their configuration
     nlohmann::json fileCfg = nlohmann::json::object();
     {
-      const std::wstring cfgPath = !args.configFile.empty() ? args.configFile : dir + L"\\xrb-app.json";
+      // A package names its configuration app.json; packages built before that carry xrb-app.json.
+      std::wstring cfgPath = args.configFile;
+      if (cfgPath.empty()) cfgPath = GetFileAttributesW((dir + L"\\app.json").c_str()) == INVALID_FILE_ATTRIBUTES
+          && GetFileAttributesW((dir + L"\\xrb-app.json").c_str()) != INVALID_FILE_ATTRIBUTES ? dir + L"\\xrb-app.json" : dir + L"\\app.json";
       std::string err;
       if (hostcfg::loadFile(cfgPath, &fileCfg, &err)) LOGI("[host] config %s", narrow(cfgPath).c_str());
       else if (!err.empty()) throw std::runtime_error("config " + narrow(cfgPath) + ": " + err);

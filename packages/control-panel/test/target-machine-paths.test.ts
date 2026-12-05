@@ -54,7 +54,7 @@ test('declared target paths pass real resolve/stage/gate and Desktop unchanged i
       assert.equal(staged.workspace, undefined); assert.equal((staged as any).targetMachinePaths, undefined);
       const folder = path.join(f.root, `desktop-${index}-${embed}`);
       await stageDesktopPackage(staged, folder);
-      const bytes = await fs.readFile(path.join(folder, 'xrb-app.json'));
+      const bytes = await fs.readFile(path.join(folder, 'app.json'));
       assert.deepEqual(bytes, await fs.readFile(path.join(staged.stagedTree!.root, 'config.json')));
       assert.equal(JSON.parse(bytes.toString()).plugins.tracker.calibrationPath, pathValue);
       if (index < 5) {
@@ -233,7 +233,7 @@ test('native-source uses a fresh exact-config permission and retains strict chec
 test('actual Desktop ZIP retains the admitted config through artifact reconciliation', { skip: process.platform !== 'win32' }, async t => {
   const f = await fixture(t);
   const result = await packager.build(f.options);
-  assert.equal(JSON.parse(await readZipEntry(result.file, 'xrb-app.json')).plugins.tracker.calibrationPath, destination);
+  assert.equal(JSON.parse(await readZipEntry(result.file, 'app.json')).plugins.tracker.calibrationPath, destination);
   assert.ok(f.logs.some(line => line.includes('archive reconciled with closure SHA-256')));
   await assert.rejects(packager.build(f.options), /exist|overwrite|EEXIST/);
 });

@@ -102,7 +102,7 @@ one explicitly. Synthetic/replay sources are testing choices, never automatic fa
 read as Hand, and the next settings Save writes the new form without dropping `plugins.<provider>` settings.
 While an app runs, Hands tunes its adjustments, drawing and mesh live with temporary overrides and its preset control locked but still icon-only; Stop discards them without changing presets. Idle Hands still edits presets; provider changes require stopping acquisition.
 A project still picks display/platform in `xrb-project.json`; launches resolve Hand to a concrete provider, and a package
-freezes that provider in `xrb-app.json` next to the exe. Hosted Hand packages also freeze a selected post-processing layer's declared redistributable runtime and settings; the host owns its mesh supervisor offline, using package-relative paths. Browser previews and ordinary published web visits remain skeleton-only; a rebuilt hosted package can admit its exact selected published app to local mesh through a document-bound native bridge. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
+freezes that provider in `app.json` next to the exe. Hosted Hand packages also freeze a selected post-processing layer's declared redistributable runtime and settings; the host owns its mesh supervisor offline, using package-relative paths. Browser previews and ordinary published web visits remain skeleton-only; a rebuilt hosted package can admit its exact selected published app to local mesh through a document-bound native bridge. See [provider contracts](docs/embedded-extensions.md#hand-skeleton-provider-declarations).
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/separator-dark.svg"><img src="docs/assets/readme/separator.svg" alt="" width="280"></picture></p>
 
@@ -274,7 +274,7 @@ native/host/build/Release/xrb-host.exe --list-plugins --plugin-dir=%USERPROFILE%
 Common host options: `--url=`, `--app-dir=`, `--display=`, `--input=`, `--platform=`, `--plugin-dir=`,
 `--plugin.<name>.<key>=<value>`, `--view=2d`, `--camera-projection=perspective|orthographic`, `--record-hands=`, `--camera-view=on`, `--exit-after=`, `--icon=`,
 `--status=stdout`. Without a role option the host reads `--config=<file>` (the panel passes the project's
-providers and plugin settings), else `<exe>\xrb-app.json` (a package has one), else it starts with the
+providers and plugin settings), else `<exe>\app.json` (a package has one; older packages carry `xrb-app.json`), else it starts with the
 desktop display and no input. Stop a running host with `taskkill /PID <pid>` (never `/F`: it skips the
 providers' cleanup, and a 3D display may stay in 3D).
 
@@ -295,8 +295,8 @@ build-tool leaks stop delivery before output. App branding is blocking too; the 
 Pinned third-party files can declare [exact reviewed upstream-path exceptions](docs/vendor-path-reviews.md), shared by Build and native-source Export; author paths, credentials and prohibited branding remain blocking.
 Desktop uses the built-in portable Windows packager;
 other targets use the packager of the project's platform plugin. [Platform targets](docs/packager-setup.md#pipeline-target-contract) receive only verified read-only trees and one output folder; a target may request the same staged source as Export. The headset target embeds that source before signing, using an explicitly provisioned toolchain and existing identity through its reviewed tool operation. A host package holds the built app,
-`xrb-host.exe`, the selected plugins (from their `bin/`) and `xrb-app.json` with the providers and settings
-it starts with. Extract a Desktop package and run `xrb-host.exe`. A declared optional [user-supplied prerequisite](docs/user-prerequisites.md) uses the same local setup in Desktop and supported station-style packages, in both Embed modes. Its centred dialog has an opaque full-window background while the app/input keep running; compatible data is validated and reused across apps for that Windows user. It requires a reviewed current host build and target; native source export remains unsupported pending separate neutral-host work. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.
+the host (`xrb-host.exe`, renamed `host.exe` in a Desktop package and `<id>.exe` in a Station package), the selected plugins (from their `bin/`) and `app.json` with the providers and settings
+it starts with. Extract a Desktop package and run `host.exe`. A declared optional [user-supplied prerequisite](docs/user-prerequisites.md) uses the same local setup in Desktop and supported station-style packages, in both Embed modes. Its centred dialog has an opaque full-window background while the app/input keep running; compatible data is validated and reused across apps for that Windows user. It requires a reviewed current host build and target; native source export remains unsupported pending separate neutral-host work. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.
 
 The project header's **gear → Export…** creates a [source ZIP](docs/source-export.md) in `builds/source/` and opens that folder after a successful job. It includes the app's frozen dependency closure, vendored neutral runtime and root `start.cmd`/`start.sh` launchers. Native input/display exports also include their checked runtime payloads under neutral filenames; any remaining build-tool marker blocks the ZIP, including markers inside binaries. **Open JSON** remains in the same menu.
 

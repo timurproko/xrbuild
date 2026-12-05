@@ -71,7 +71,7 @@ test('selected prepared layer freezes verified runtime and settings, relocates a
   await assert.rejects(fs.access(path.join(staged.runtimeDir, 'hand-mesh', MESH_RUNTIME_RECEIPT)));
   await stageDesktopPackage(staged, path.join(f.root, 'portable'));
   await fs.rename(path.join(f.root, 'portable'), path.join(f.root, 'relocated'));
-  const config = JSON.parse(await fs.readFile(path.join(f.root, 'relocated/xrb-app.json'), 'utf8'));
+  const config = JSON.parse(await fs.readFile(path.join(f.root, 'relocated/app.json'), 'utf8'));
   assert.deepEqual(config.handMesh, { version: 1, manifest: 'hand-mesh/mesh.json' });
   assert.equal(await fs.readFile(path.join(f.root, 'relocated/hand-mesh/models/weights.bin'), 'utf8'), 'WEIGHTS');
 });
@@ -84,7 +84,7 @@ test('both Embed values preserve complete config and identical mesh bytes withou
     const staged = await prepareDelivery({ ...f.options, config, embed, launchUrl: 'https://example.test/apps/hand/' }, path.join(f.root, `frozen-${embed}`));
     const folder = path.join(f.root, `package-${embed}`);
     await stageDesktopPackage(staged, folder);
-    const bytes = await fs.readFile(path.join(folder, 'xrb-app.json'));
+    const bytes = await fs.readFile(path.join(folder, 'app.json'));
     assert.deepEqual(bytes, await fs.readFile(path.join(staged.stagedTree!.root, 'config.json')));
     const installed = JSON.parse(bytes.toString());
     assert.deepEqual(installed.plugins, config.plugins); assert.deepEqual(installed.handProfile, config.handProfile);
@@ -103,8 +103,8 @@ test('online Desktop ZIP retains exact frozen admission config and no local app'
   let config: any;
   await inspectZip(result.file, async (name, bytes) => {
     assert.ok(!name.startsWith('app/'));
-    const chunks: Buffer[] = []; for await (const chunk of bytes) if (name === 'xrb-app.json') chunks.push(Buffer.from(chunk));
-    if (name === 'xrb-app.json') config = JSON.parse(Buffer.concat(chunks).toString());
+    const chunks: Buffer[] = []; for await (const chunk of bytes) if (name === 'app.json') chunks.push(Buffer.from(chunk));
+    if (name === 'app.json') config = JSON.parse(Buffer.concat(chunks).toString());
   });
   assert.deepEqual(config.handMeshAdmission, publishedMeshAdmission(launchUrl, f.options.publication));
   assert.ok(config.handMesh); assert.equal(config.url, launchUrl);

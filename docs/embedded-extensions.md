@@ -220,7 +220,7 @@ entry and produce a visible plugin warning; the plugin's other features remain a
 
 The panel reads declarations without loading a DLL, lists cards under the plugin's title, and passes selected
 providers' declarations in the host config as `debugTopics: { runtimeName: { id, topics } }`. Portable
-`xrb-app.json` carries the same selected snapshot, including when a provider's runtime name differs from its
+`app.json` carries the same selected snapshot, including when a provider's runtime name differs from its
 manifest id. A card distinguishes disabled, not selected and not yet publishing sources. Plugins supply no
 cards, JavaScript or layouts; Debug draws `metrics`, `record` and `images` with its own generic cards.
 

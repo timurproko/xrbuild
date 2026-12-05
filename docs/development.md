@@ -16,7 +16,7 @@ Related: [Confidentiality](confidentiality.md) for what must stay out of this re
 - `native/host` - `xrb-host.exe`: CEF off-screen browser -> frame on the display (side by side for a 3D display);
   eye poses, hand stream and display info go to the page over a loopback WebSocket ("host channel").
   Display, input and platform are providers: built in (`desktop`; `none`/`replay`/`simulated`) or plugin DLLs
-  found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\xrb-app.json` names the providers a
+  found in `<exe>\plugins\<name>\` and every `--plugin-dir=`. `<exe>\app.json` names the providers a
   packaged app starts with.
 - `native/plugin-sdk` - the C ABI header plugins build against.
 - `packages/runtime` - `@app/runtime`, standalone neutral SDK, React and UI subpath entries. New apps vendor it as an ordinary local dependency; managed embedded snapshots receive the same checked package. No app source aliases or core path variable are needed. The host exposes `__APP_HOST__` and its deprecated bridge alias.
@@ -211,7 +211,7 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `--plugin.<name>.<key>=<value>`, `--plugin-dir=`, `--display-fallback=desktop`, `--config=`, `--list-plugins`,
 `--view=2d` (start a stereo display in 2D), `--camera-projection=perspective|orthographic`, `--record-hands=`, `--camera-view=on`, `--exit-after=`, `--icon=`,
 `--render-icon=`, `--icon-size=`, `--status=stdout`). Without a role option the host reads `--config=`, else
-`<exe>\xrb-app.json` (packages have one), else desktop + none, standalone. The panel runs a project with
+`<exe>\app.json` (packages have one; older ones `xrb-app.json`), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
 Logs: `%LOCALAPPDATA%\XRBuild\logs` (`xrb-host.log`).

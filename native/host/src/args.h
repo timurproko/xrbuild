@@ -28,13 +28,13 @@ struct HostArgs {
   // iconReady() (SDK). --icon-size=N (default 512).
   std::wstring renderIcon;
   int iconSize = 512;
-  // Providers, one per role (built in or plugin). Empty: from the config file (--config=, else <exe>\xrb-app.json),
+  // Providers, one per role (built in or plugin). Empty: from the config file (--config=, else <exe>\app.json),
   // else none, desktop and no platform.
   std::string input;            // --input=     hands: none, replay, simulated, or an input plugin
   std::string display;          // --display=   desktop, or a display plugin
   std::string platform;         // --platform=  station runtime plugin (empty/none: standalone)
   std::string displayFallback;  // --display-fallback=desktop  run in the desktop display if the selected one fails
-  std::wstring configFile;      // --config=    {input, display, platform, plugins:{<name>:{...}}} (default <exe>\xrb-app.json)
+  std::wstring configFile;      // --config=    {input, display, platform, plugins:{<name>:{...}}} (default <exe>\app.json)
   struct PluginOption {
     std::string plugin, key, value;
   };
