@@ -84,3 +84,37 @@ test('a missing dependency without a declared preparation stops Build before res
   const unused = await fixture(t, { graph: true });
   await run(unused, [], { ...unused.use, hand: false });
 });
+
+const writeModels = `await fs.mkdir(path.join(dest, 'sub'), { recursive: true }); await fs.writeFile(path.join(dest, 'model.bin'), 'SURFACE MODEL'); await fs.writeFile(path.join(dest, 'sub/table.txt'), 'TABLE');`;
+
+test('Build prepares a missing dependency through its plugin, checks it against its pins and continues', async t => {
+  const f = await fixture(t, { exported: true, body: writeModels }), lines: string[] = [];
+  await run(f, lines);
+  const calls = (globalThis as any).dependencyPreparations;
+  assert.equal(calls.length, 1);
+  assert.deepEqual({ dependency: calls[0].dependency, owner: calls[0].owner, sourceRoot: calls[0].sourceRoot, dependencyRoot: calls[0].dependencyRoot, core: calls[0].core, workspace: calls[0].workspace },
+    { dependency: { id: 'surface-models', kind: 'dir', dest: 'surface/models' }, owner: 'workspace:surface', sourceRoot: f.plugin, dependencyRoot: f.dependencyRoot, core, workspace: f.workspace });
+  assert.deepEqual(lines, ['preparing dependency surface-models of workspace:surface (surface/models/model.bin is missing)', 'downloading 13 B from the supplier archive', 'prepared dependency surface-models of workspace:surface']);
+  assert.deepEqual(await checkPluginDependency(f.owner, 'surface-models'), { ready: true });
+  await run(f);
+  assert.equal(calls.length, 1, 'a dependency that matches its pins is not prepared again');
+  await fs.writeFile(path.join(f.dependencyRoot, 'surface/models/model.bin'), 'STALE');
+  await run(f);
+  assert.equal(calls.length, 2, 'a dependency that differs from its pins is prepared again');
+});
+
+test('a preparation that writes the wrong bytes fails Build naming the first mismatching file', async t => {
+  const wrong = await fixture(t, { exported: true, body: `${writeModels} await fs.writeFile(path.join(dest, 'sub/table.txt'), 'WRONG');` });
+  await assert.rejects(run(wrong), /workspace:surface: dependency surface-models was prepared, but it does not match its pins: surface\/models\/sub\/table\.txt differs from its pin/);
+  const empty = await fixture(t, { exported: true, body: '' });
+  await assert.rejects(run(empty), /was prepared, but it does not match its pins: surface\/models\/model\.bin is missing/);
+});
+
+test('concurrent Builds share one preparation of the same dependency, and an unused dependency is never prepared', async t => {
+  const f = await fixture(t, { exported: true, body: `await new Promise(resolve => setTimeout(resolve, 50)); ${writeModels}` });
+  await Promise.all([run(f), run(f)]);
+  assert.equal((globalThis as any).dependencyPreparations.length, 1);
+  const unused = await fixture(t, { graph: true, exported: true, body: writeModels });
+  await run(unused, [], { ...unused.use, hand: false });
+  assert.equal((globalThis as any).dependencyPreparations.length, 0);
+});

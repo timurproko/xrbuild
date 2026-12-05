@@ -1,11 +1,30 @@
 // Before Build: every declared dependency that a used plugin's payload projects must be present and match its pins.
-// Resolution (plugin-payload.ts) only reads them; this step runs first, in the Build job, so a missing dependency is
-// named with its plugin instead of surfacing as a missing path in the middle of resolution.
+// Resolution (plugin-payload.ts) only reads them; this step runs first, in the Build job: the declaring plugin prepares a
+// missing one through its export, and without that export Build names it instead of failing mid-resolution.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { exclusion, readDeliveryDeclaration, readDeliveryJson, type DeliveryOwner, type DeliveryUse } from './delivery-prerequisites.ts';
 import { dependencyMember, dependencyProjection, type PayloadDependency } from './dependency-payload.ts';
 import { digest, plainPath, RUNTIME_MANIFEST, type PluginPayloadContext } from './package-content.ts';
+import { meshUserRoot } from './hand-mesh-runtime.ts';
+import { resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
+import { resolvePluginModule } from './component-resolver.ts';
+
+/** A plugin exports its dependency preparation under this name (xrb-plugin.json `exports`). */
+export const DELIVERY_DEPENDENCY_SETUP_EXPORT = 'delivery-dependency-setup';
+
+/**
+ * What the plugin's `prepare` receives. It writes `dependencyRoot/<dependency.dest>` so that every pinned file in
+ * `deps.lock.json` matches, logging download size and source before it fetches anything; the panel checks the pins
+ * afterwards. A preparation may download, unlike a runtime preparation, which uses only files on this machine.
+ */
+export interface DeliveryDependencyPreparation {
+  dependency: PayloadDependency;
+  owner: string; sourceRoot: string; dependencyRoot: string; userRoot: string; core: string; workspace: string;
+  log(line: string): void; signal?: AbortSignal;
+}
+interface DependencyPreparationModule { prepare(options: DeliveryDependencyPreparation): Promise<unknown> }
 
 /** The result of checking one declared dependency: ready, or needed with the reason. */
 export type DependencyCheck = { ready: true } | { ready: false; reason: string };
@@ -96,12 +115,38 @@ export async function usedPluginDependencies(owners: DeliveryOwner[], use: Deliv
   return used;
 }
 
-/** Checks every declared dependency of the plugins the app uses and refuses, before resolution, one nobody prepared. */
+/** One preparation per dependency destination at a time: a second Build waits for the first one's result. */
+const running = new Map<string, Promise<void>>();
+
+/**
+ * Checks every declared dependency of the plugins the app uses. A missing or different one is prepared by the plugin
+ * that declares it, through its `delivery-dependency-setup` export, and checked again; without that export Build
+ * stops here, before resolution, naming the dependency, its plugin and the next step.
+ */
 export async function prepareDeliveryDependencies(owners: DeliveryOwner[], use: DeliveryUse, context: { core: string; workspace: string; log(line: string): void; signal?: AbortSignal }) {
+  let catalog: PluginCatalog | undefined;
   for (const { owner, dependency } of await usedPluginDependencies(owners, use, context.signal)) {
     context.signal?.throwIfAborted();
     const check = await checkPluginDependency(owner, dependency.id, context.signal);
     if (check.ready) continue;
-    throw new Error(`${owner.key}: dependency ${dependency.id} is not prepared (${check.reason}); prepare it with the plugin's documented step, then Build again`);
+    catalog ??= await resolvePluginCatalog(context.workspace, context.core, true);
+    const plugin = catalog.selected.find(candidate => candidate.key === owner.key);
+    const declaration = plugin?.meta.exports?.[DELIVERY_DEPENDENCY_SETUP_EXPORT];
+    if (!plugin || !declaration) throw new Error(`${owner.key}: dependency ${dependency.id} is not prepared (${check.reason}); prepare it with the plugin's documented step, then Build again`);
+    const key = `${path.resolve(owner.dependencyRoot)}\0${dependency.dest}`.toLowerCase();
+    const pending = running.get(key) ?? (async () => {
+      context.log(`preparing dependency ${dependency.id} of ${owner.key} (${check.reason})`);
+      const resolved = await resolvePluginModule(plugin, plugin.sourceRoot, declaration, context.workspace, context.core, catalog);
+      const stat = await fs.stat(resolved.file);
+      const module = await import(`${pathToFileURL(resolved.file).href}?delivery-dependency-setup=${stat.mtimeMs}-${stat.size}`) as Partial<DependencyPreparationModule>;
+      if (typeof module.prepare !== 'function') throw new Error(`${owner.key}: the plugin's dependency preparation has no prepare function`);
+      await module.prepare({ dependency: { ...dependency }, owner: owner.key, sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, userRoot: owner.userRoot ?? meshUserRoot(),
+        core: context.core, workspace: context.workspace, log: context.log, signal: context.signal });
+    })().finally(() => running.delete(key));
+    running.set(key, pending);
+    await pending;
+    const after = await checkPluginDependency(owner, dependency.id, context.signal);
+    if (!after.ready) throw new Error(`${owner.key}: dependency ${dependency.id} was prepared, but it does not match its pins: ${after.reason}`);
+    context.log(`prepared dependency ${dependency.id} of ${owner.key}`);
   }
 }

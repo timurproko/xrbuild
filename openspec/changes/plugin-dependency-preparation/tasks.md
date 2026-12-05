@@ -5,6 +5,6 @@
 
 ## 2. Prepare them through the plugin
 
-- [ ] 2.1 Add the `delivery-dependency-setup` export contract and call it in the package job for a missing or mismatched dependency, one preparation per dependency at a time.
-- [ ] 2.2 Re-check the prepared dependency against its pins and fail on the first mismatching file, with tests using a fixture plugin.
-- [ ] 2.3 Document the export in the plugin docs next to the runtime-generation preparation.
+- [x] 2.1 Add the `delivery-dependency-setup` export contract and call it in the package job for a missing or mismatched dependency, one preparation per dependency at a time.
+- [x] 2.2 Re-check the prepared dependency against its pins and fail on the first mismatching file, with tests using a fixture plugin.
+- [x] 2.3 Document the export in the plugin docs next to the runtime-generation preparation.
