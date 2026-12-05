@@ -25,3 +25,7 @@
 
 - [x] 5.1 Document the no-build-tool-name rule for shipped names in docs/confidentiality.md.
 - [x] 5.2 Check the string literals of shipped native sources against the leak-gate pattern and reviewed names on every pull request, with tests.
+
+## 6. Preparing page wording
+
+- [x] 6.1 Title the development Preparing page Preparing your workspace, show one line with the file count or step, and show a failure as the title plus one line with the reason and what to do.
