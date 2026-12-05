@@ -564,8 +564,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
-    // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery.
-    if (!['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0]))) await panel.synchronizePluginServices(method !== 'GET');
+    // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery. Neither does opening a
+    // folder or file in the shell: it uses no plugin service, and the forced discovery scan made it wait about a second.
+    const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
+    if (!['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell) await panel.synchronizePluginServices(method !== 'GET');
     if (is('GET', 'navigation')) {
       const navigation = await managedTools.navigation();
       return sendJson(res, 200, { ...navigation, tools: [...navigation.tools,
