@@ -1,0 +1,22 @@
+## 1. Core plugins build neutral names
+
+- [ ] 1.1 Build the embedded input-hands plugin and SDK test plugins as `app_*.dll` exporting `app_plugin_query` and `app_*_create`.
+- [ ] 1.2 Load `app_*` first in the host and provider-session worker, keep `xrb_*` as the deprecated fallback, and update the SDK header documentation.
+- [ ] 1.3 Update host-build discovery, native tests and panel tests for the new plugin names.
+
+## 2. Neutral host image
+
+- [ ] 2.1 Build the host as `app-host.exe` with neutral PDB name, mutex, event, pipe, window class, lease env var and page messages, in the host and helpers together.
+- [ ] 2.2 Give a packaged host its own data folder and log name, keeping the development panel's folder.
+- [ ] 2.3 Keep older-SDK aliases only in development host builds.
+- [ ] 2.4 Update panel host artifacts, packaging, Desktop packager, app-icon renderer, hand-session helpers, CI paths and tests.
+
+## 3. Pins and rebuild
+
+- [ ] 3.1 Rename the prerequisites artifact key, bump the host runtime version and re-pin the reviewed producer, with a test that an old receipt asks for Rebuild.
+
+## 4. Leak gate
+
+- [ ] 4.1 Remove the host-image exception and report an `xrb_*` plugin DLL as a deprecated name in job output, with gate tests.
+- [ ] 4.2 Scan real Desktop packages under the strict gate and fix any finding at its source.
+- [ ] 4.3 Update docs and specs that name the old files.
