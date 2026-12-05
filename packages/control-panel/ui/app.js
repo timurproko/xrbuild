@@ -3241,7 +3241,7 @@ function renderPackages() {
   const packageId = platform ? project.manifest?.plugins?.[platform]?.id : null;
   const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && pkg.id === packageId) : [];
   packages.closest('.package-history').hidden = visible.length === 0;
-  // Every row is this app's package, so its title would repeat the file name: the file is the title, its size the detail.
+  // Every row is this app's package, so the app title would repeat: one plain line holds the file and its size.
   const listKey = `${channel}
 ${packageId}`, now = performance.now();
   const first = !shownPackages.has(listKey), shown = shownPackages.get(listKey) ?? new Map();
@@ -3253,8 +3253,8 @@ ${packageId}`, now = performance.now();
     tone: k.error ? 'err' : 'accent',
     className: arriving(k) ? 'package-new' : '',
     animationElapsed: arriving(k) ? Math.round(now - shown.get(k.file)) : null,
-    title: esc(k.file),
-    detail: `${gb(k.sizeBytes)}${k.error ? ` · ${esc(k.error)}` : ''}`,
+    title: `${esc(k.file)} · ${gb(k.sizeBytes)}`,
+    detail: k.error ? esc(k.error) : '',
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
   resumeAnimations(packages);

@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('a package row shows its file once (no repeated app title), and only a package built later animates in', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('a package row is one plain line of file and size (no repeated app title), and only a package built later animates in', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'package-list-browser-'));
@@ -36,14 +36,14 @@ test('a package row shows its file once (no repeated app title), and only a pack
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Demo list').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`document.querySelectorAll('#packages .item').length === 1`, 'the existing package is listed');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.querySelector('.detail').textContent])`),
-        [['DemoList-0.1.0.zip', '1.75 GB']], 'the file is the title and the size the detail; the app title is not repeated');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, !!i.querySelector('.main .detail'), getComputedStyle(i.querySelector('.title')).fontWeight])`),
+        [['DemoList-0.1.0.zip · 1.75 GB', false, '400']], 'one plain line holds the file and its size; the app title is not repeated');
       assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'packages already there do not animate');
       await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.1.zip', sizeBytes: 1.75e9 }, ...window.__packages]`);
       server.panel.hub.send('projects-changed', {});
       await until(`document.querySelectorAll('#packages .item').length === 2`, 'the new build is listed');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-new'), getComputedStyle(i).animationName])`),
-        [['DemoList-0.1.1.zip', true, 'package-in'], ['DemoList-0.1.0.zip', false, 'none']], 'only the new build animates in');
+        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-in'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'only the new build animates in');
       await sleep(600);
       server.panel.hub.send('projects-changed', {});
       await sleep(400);

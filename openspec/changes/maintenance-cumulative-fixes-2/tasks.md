@@ -50,5 +50,5 @@ These groups match the draft PR's Implementation outcomes in order.
 
 ## 9. Package rows show the file once and new builds slide in
 
-- [x] 9.1 Use the package file as the row title and its size as the detail, animate only packages that arrive after the list first showed, resume that animation across redraws, and re-audit the packaged stylesheet.
+- [x] 9.1 Show each package as one plain (not bold) line of file name and size, animate only packages that arrive after the list first showed, resume that animation across redraws, and re-audit the packaged stylesheet.
 - [x] 9.2 Add a browser test for the row text, the arrival animation and a redraw that does not replay it.
