@@ -158,6 +158,10 @@ button.publication-hero-menu.disabled .publication-status-dot { background: var(
 .version-field { display: flex; align-items: end; gap: 8px; min-width: 0; }
 .version-field > label { flex: 1; min-width: 0; }
 .version-field .version { width: 100%; }
+/* While a version set by hand saves, the field keeps it and shows the dropdowns' spinner on its right. */
+.version-field[aria-busy="true"] > label { position: relative; }
+.version-field[aria-busy="true"] .version { padding-right: 34px; }
+.version-field[aria-busy="true"] > label::after { content: ""; position: absolute; right: 12px; bottom: 12px; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--muted) 45%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: xrb-spin .7s linear infinite; }
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
 /* Display run options stay beside the platform choices while there is room. */
 .settings-toolbar .display-options { display: inline-flex; gap: 8px; }

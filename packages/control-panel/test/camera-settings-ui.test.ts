@@ -52,7 +52,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/);
   assert.match(app, /const projectActions =[\s\S]*id="out-path"[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/);
   assert.match(app, /const lock = lockedByRun \? 'inert data-locked-by-run title="Stop the running app to publish or build"' : '';/);
-  assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}`;/,
+  assert.match(app, /const surfaceBody = lockedByRebuild \? '<p class="empty-note" data-locked-by-rebuild>Locked until rebuild\.<\/p>'\s*: lock \? `<fieldset class="xrb-locked-group" disabled>\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}<\/fieldset>` : `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;/,
     'surface controls remain explicit and become disabled during a run, or replaced by the pending-rebuild notice');
   assert.match(app, /renderProjectHero\(el, `<section class="card hero project-hero">\$\{top\}<div class="project-surface-content" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>`, p\.id\)/);
   assert.match(app, /view: `\$\{fullBox\}\$\{viewBox\}`/);

@@ -2528,6 +2528,8 @@ function renderDetail(force = false) {
   }));
   // Patch, Minor or Major saves the version as typing does.
   wireVersionMenu($('#act-version'), 'change');
+  // Enter saves the version, as leaving the field does (the form has no submit button to do it).
+  $('#act-version')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } });
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async (event) => {
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
@@ -2989,13 +2991,17 @@ async function saveSettings(p, form, changedName) {
   if (!changedName?.startsWith('publication.') && changedName !== 'platform-choice') {
     const saving = settingsWriter.enqueue(p.id, previousManifest, m);
     p.manifest = settingsWriter.overlay(p.id, previousManifest);
+    // The page may hold a newer copy of this project than the one this form was drawn from: it shows the value just
+    // set too, or the next redraw would put the earlier one back until the save lands.
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project !== p) project.manifest = settingsWriter.overlay(p.id, project.manifest);
     state.dirty = false;
     // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
     renderDetailAfterPress(true);
-    // A save that takes noticeable time shows the shared spinner on the changed dropdown until the saved state lands.
-    const busy = setTimeout(() => document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(changedName ?? '')}"])`)?.setAttribute('aria-busy', 'true'), 150);
-    try { await saving; } finally { clearTimeout(busy); }
-    await loadProjects();
+    // A save that takes noticeable time shows the shared spinner on the changed dropdown or version field, which keeps
+    // the value just set, until the saved state lands.
+    const owner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
+    const busy = setTimeout(() => owner()?.setAttribute('aria-busy', 'true'), 150);
+    try { await saving; await loadProjects(); } finally { clearTimeout(busy); owner()?.removeAttribute('aria-busy'); }
     renderSettingsStatus();
     return;
   }

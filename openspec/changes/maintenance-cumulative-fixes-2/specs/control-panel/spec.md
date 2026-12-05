@@ -172,6 +172,11 @@ Build SHALL package the version the person set, also when it is lower than an ea
 - **WHEN** the person types 0.1.0 and the page redraws before they leave the field
 - **THEN** the field keeps 0.1.0, and leaving it saves 0.1.0 for that platform
 
+#### Scenario: Saving takes a moment
+- **GIVEN** the person typed 0.1.0 into the Package version
+- **WHEN** they press Enter and the save takes a moment
+- **THEN** the field keeps 0.1.0 with a spinner on its right until the save lands, and never shows the earlier version
+
 #### Scenario: The version is still in the list
 - **GIVEN** packages 1.0.1 and 1.0.2 are in the list
 - **WHEN** the person builds 1.0.1

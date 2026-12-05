@@ -37,9 +37,17 @@ test('a package version set by hand stays through redraws and is saved for its p
       // A redraw while it is typed (another save, a package list change) leaves it alone.
       server.panel.hub.send('projects-changed', {}); await sleep(600);
       assert.equal(await evaluate(`document.querySelector('#act-version').value`), '0.1.0', 'a redraw while typing keeps the typed version');
-      await evaluate(`document.querySelector('#act-version').blur()`);
+      // A slow save keeps the typed version and shows a spinner on the field until it lands.
+      await evaluate(`(() => { const original = window.fetch; window.fetch = async (...a) => { if (String(a[0]).endsWith('/manifest') && a[1]?.method === 'PUT') await new Promise(r => setTimeout(r, 800)); return original(...a); }; })()`);
+      await evaluate(`window.__seen = new Set(); window.__watch = setInterval(() => { const i = document.querySelector('#act-version'); window.__seen.add(i?.value); }, 5)`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await until(`document.querySelector('.version-field')?.getAttribute('aria-busy') === 'true'`, 'Enter saves, with a spinner while the save takes time');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.version-field > label'), '::after').animationName`), 'xrb-spin');
       for (let i = 0; i < 60 && await saved() !== '0.1.0'; i++) await sleep(100);
-      assert.equal(await saved(), '0.1.0', 'leaving the field saves the version for this platform');
+      assert.equal(await saved(), '0.1.0', 'Enter saves the version for this platform');
+      await until(`!document.querySelector('.version-field')?.hasAttribute('aria-busy')`, 'the spinner goes once the save lands');
+      assert.deepEqual(await evaluate(`(clearInterval(__watch), [...__seen])`), ['0.1.0'], 'the field never shows the earlier version while saving');
       server.panel.hub.send('projects-changed', {}); await sleep(600);
       assert.equal(await evaluate(`document.querySelector('#act-version').value`), '0.1.0', 'later redraws show the saved version');
       // A malformed version is refused and not saved.
