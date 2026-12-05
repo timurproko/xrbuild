@@ -134,11 +134,12 @@ test('a script saved with unsaved input or an open dialog only shows the refresh
 
 test('an ordinary launch neither swaps nor notifies when a panel asset changes', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-ordinary', false);
+  const requests: string[] = [];
+  panel.server.on('request', req => { if (req.url?.startsWith('/api/panel-assets')) requests.push(req.url); });
   await withBrowser(async ({ evaluate, navigate }) => {
     await navigate(panel.url, `document.readyState === 'complete'`);
     await sleep(300);
     await evaluate('window.__samePage = true');
-    assert.equal(await evaluate('globalThis.xrbPanelReload === undefined'), true, 'the client stays idle');
     const links = await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`);
     await fs.appendFile(path.join(ui, 'style.css'), '\nbody{outline:3px solid rgb(7, 8, 9)}\n');
     await fs.appendFile(path.join(ui, 'app.js'), '\n// saved\n');
@@ -146,6 +147,7 @@ test('an ordinary launch neither swaps nor notifies when a panel asset changes',
     assert.equal(await evaluate('window.__samePage === true'), true, 'no reload');
     assert.equal(await evaluate(NOTICE), false, 'no notice');
     assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`), links, 'no stylesheet swap');
+    assert.deepEqual(requests, [], 'the client makes no request');
   });
 });
 
@@ -153,6 +155,8 @@ test('the development reload opens no event stream of its own on any panel page'
   const pages = ['/', '/debug/', '/calibration/', '/hands/', '/design'];
   // The real core serves the SDK and three.js, so every page, Hands included, runs its own scripts and streams.
   const ordinary = await developmentPanel(t, 'dev-reload-streams-off', false, true), development = await developmentPanel(t, 'dev-reload-streams-on', true, true);
+  const probes: string[] = [];
+  for (const { panel } of [ordinary, development]) panel.server.on('request', req => { if (req.url?.startsWith('/api/panel-assets')) probes.push(req.url); });
   /** The panel's open event streams once the page has started everything it starts (whenPageReady falls back after 3 s). */
   const settled = async (panel: PanelServer) => {
     await sleep(3500);
@@ -170,6 +174,7 @@ test('the development reload opens no event stream of its own on any panel page'
       assert.ok(plain >= 1, `${page}: the page listens to the panel`);
       if (page === '/hands/') assert.equal(await evaluate(`document.xrbConsole?.events instanceof EventSource`), true, 'Hands hands its stream to the console');
       assert.equal(developer, plain, `${page}: as many event streams in developer mode as in an ordinary launch`);
+      assert.deepEqual(probes, [], `${page}: the reload client makes no request before a change`);
       // The reload listens on the page's existing stream: a stylesheet change still reaches this page.
       await until(evaluate, '!!globalThis.xrbPanelReload');
       await evaluate(`window.__swapped=false;new MutationObserver(()=>{if([...document.querySelectorAll('link[rel="stylesheet"]')].some(link=>link.href.includes('xrb-reload=')))__swapped=true;}).observe(document.head,{childList:true})`);
