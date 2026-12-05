@@ -514,7 +514,14 @@ export class Panel {
   }
 
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
-  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHost };
+  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHost,
+    installWorkspace: (ctx: Pick<JobContext, 'run' | 'line'>) => this.ensurePackageRoot(this.workspace, ctx) };
+
+  /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
+  private async workspacePackagesStale(): Promise<boolean> {
+    if (!await fs.access(path.join(this.workspace, 'package.json')).then(() => true, () => false)) return false;
+    try { return !await packageGraphReady(this.workspace); } catch { return true; }
+  }
   private preparingRebuild = false;
   /** Why an existing embedded working copy is still behind its installed source, by stable project key. */
   private workingCopyRefresh = new Map<string, string>();
@@ -524,6 +531,7 @@ export class Panel {
   private async preparationNeeded(native = false): Promise<boolean> {
     try { if ((await embeddedServiceReadiness(this.repo, this.workspace)).needsBuild) return true; }
     catch { return true; } // Unsafe state is diagnosed in a logged job, never silently repaired.
+    if (await this.workspacePackagesStale()) return true;
     return native && this.nativeRebuildNeeded();
   }
 
@@ -543,12 +551,21 @@ export class Panel {
     const services = await embeddedServiceReadiness(this.repo, this.workspace);
     const buildNative = native && (force || await this.nativeRebuildNeeded());
     const prepareServices = services.needsBuild || force && !services.installed && await fs.access(path.join(this.repo, 'embedded/package.json')).then(() => true, () => false);
-    if (!prepareServices && !buildNative && !this.servicesPending) return false;
+    // Only an explicit Rebuild installs the workspace's packages; a failed packager import stays cached until a restart.
+    const installPackages = force && await this.workspacePackagesStale();
+    if (!prepareServices && !buildNative && !installPackages && !this.servicesPending) return false;
     let restart = false;
     if (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1)
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
     this.preparingRebuild = true;
     try {
+      if (installPackages) {
+        ctx.line('Rebuild: install workspace packages…');
+        await this.rebuildDeps.installWorkspace(ctx);
+        throwIfJobCancelled(ctx);
+        restart = true;
+        ctx.line('Workspace packages changed: the panel restarts after the rebuild to load plugins that use them.');
+      }
       if (prepareServices || this.servicesPending) {
         ctx.line('Rebuild: prepare application components…');
         this.changingPlugins = true;

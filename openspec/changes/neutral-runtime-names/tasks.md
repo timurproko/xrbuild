@@ -37,3 +37,7 @@
 ## 8. Rebuild notice during a rebuild
 
 - [x] 8.1 Hide the Rebuild needed toasts while a rebuild or update runs and raise them again after it only if still needed, with a browser test.
+
+## 9. Workspace packages on Rebuild
+
+- [x] 9.1 Report stale workspace packages as Rebuild needed and install them in an explicit Rebuild, restarting after, with a test.

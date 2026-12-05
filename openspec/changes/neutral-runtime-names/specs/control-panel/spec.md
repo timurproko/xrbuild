@@ -64,3 +64,17 @@ While application components need a rebuild, Publish and Build SHALL stay visibl
 #### Scenario: Rebuild already running
 - **WHEN** a rebuild starts while Build shows "Locked until rebuild."
 - **THEN** the Rebuild needed toast closes and does not reappear while the rebuild runs, and returns after it ends only if components still need a rebuild
+
+## ADDED Requirements
+
+### Requirement: Rebuild installs stale workspace packages
+
+When the workspace's installed packages no longer match its lockfile or package manifests, the panel SHALL report that a Rebuild is needed, and an explicit Rebuild SHALL install them with the workspace's pinned package manager and then restart, so plugin packagers that need those packages load in this and every later snapshot of the workspace.
+
+#### Scenario: Plugin packager gained a dependency
+- **WHEN** a workspace plugin packager's dependency is in the lockfile but not installed and Rebuild runs
+- **THEN** Rebuild installs the workspace packages, logs that step, and restarts the panel, after which the packager's platform is offered in Build
+
+#### Scenario: Workspace without packages
+- **WHEN** the workspace has no package manifest
+- **THEN** Rebuild installs nothing for it
