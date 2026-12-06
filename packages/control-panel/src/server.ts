@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { automaticDevLaunch } from '../../../tools/dev-panel/selection.mjs';
 import { defaultIcon } from '../../app-icon/src/icon.ts';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
@@ -1072,6 +1073,13 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  // Before the legacy workspace selector can fall back to a writable main checkout, use the existing isolated launcher.
+  const development = automaticDevLaunch(REPO, args);
+  if (development) {
+    const { launchDevelopment } = await import('../../../tools/dev-panel/dev-panel.mjs');
+    await launchDevelopment([`--from=${development.source}`, ...(args.includes('--open') ? ['--open'] : [])]);
+    return;
+  }
   const workspaceSelected = workspaceSelection(args);
   const explicitWorkspace = workspaceSelected?.path;
   const explicitProjects = projectsFromArgs(args);

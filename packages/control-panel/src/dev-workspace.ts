@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { canonicalFuturePath, nativeArtifacts, writeNativeReceipt } from './plugin-artifacts.ts';
 import { resolvePluginCatalog } from './extension-catalog.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
+export { defaultDevSnapshotRoot } from '../../../tools/dev-panel/selection.mjs';
 
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);
@@ -309,17 +310,6 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     if (backup) log(`[dev-panel] Previous development settings/files retained at ${backup}`);
     return { ...final, stale: false, reused: false, ...(backup ? { backup } : {}) };
   } finally { await fs.rm(stage, { recursive: true, force: true }); }
-}
-
-/**
- * Where a development panel keeps its snapshot by default: outside every Git checkout, one folder per core. Plugins
- * may refuse runtime files inside a checkout (MANO keeps licensed models out of Git), so a snapshot inside this
- * checkout would leave them unable to run.
- */
-export function defaultDevSnapshotRoot(core: string, home: string = os.homedir()): string {
-  const resolved = path.resolve(core);
-  const id = createHash('sha256').update(process.platform === 'win32' ? resolved.toLowerCase() : resolved).digest('hex').slice(0, 8);
-  return path.join(home, '.xrbuild-dev', `${path.basename(resolved)}-${id}`);
 }
 
 /** The nearest folder at or above `dir` holding `.git` (a checkout or linked worktree), or null outside Git. */

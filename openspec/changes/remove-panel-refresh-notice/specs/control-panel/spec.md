@@ -83,3 +83,71 @@ Every panel page SHALL show Restart, Rebuild and Update at bottom-left with thei
 #### Scenario: Hovering a needed item
 - **WHEN** the pointer or keyboard focus rests on a coloured item, such as Restart while the panel code changed
 - **THEN** it shows a stronger tint of its own colour, with no outline ring
+
+### Requirement: Development worktrees use the main checkout's private workspace
+
+Fresh repository-mode panel launches SHALL use the main checkout's private workspace as a read-only source for the existing isolated snapshot launcher, not as writable panel storage. Independent fresh checkouts SHALL configure a source. Relative and absolute default task-local workspace paths SHALL behave alike. Owned private clones, other explicit workspaces and user mode SHALL retain their selection. Non-panel repository tools SHALL retain their existing selection.
+
+#### Scenario: Panel in a development worktree
+- **WHEN** `pnpm panel:repo` starts in a linked worktree without its own private workspace
+- **THEN** the panel automatically provisions and runs an independent snapshot of the main checkout's installed workspace, listing its plugins without source writes
+
+#### Scenario: Worktree with its own workspace
+- **WHEN** the worktree's `.xrbuild` is itself a private workspace checkout
+- **THEN** the panel uses it unchanged
+
+#### Scenario: Explicit path
+- **WHEN** the workspace is given as an absolute path other than the fresh task's default workspace or its automatic snapshot
+- **THEN** it is used as given
+
+#### Scenario: Absolute default workspace
+- **WHEN** the direct server starts with the absolute default task-local workspace in a fresh linked checkout
+- **THEN** it delegates to the same snapshot launcher as the relative repository launch
+
+#### Scenario: Independent fresh checkout
+- **WHEN** a fresh checkout has no linked main private workspace and configures XRB_DEV_SOURCE
+- **THEN** developer startup uses that source read-only and provisions the isolated snapshot automatically
+
+#### Scenario: Missing source configuration
+- **WHEN** a fresh developer launch has no discoverable or configured source
+- **THEN** it refuses with source configuration guidance rather than silently opening a core-only environment
+
+#### Scenario: Shortcut and server agree
+- **WHEN** the repository shortcut starts a fresh checkout
+- **THEN** dependency-free bootstrap probes the snapshot workspace and port the delegated server will use, and snapshot children do not delegate recursively
+
+### Requirement: Isolated development workspace launch
+
+A development launch SHALL run this core with an independent copy of workspace plugins, settings, built native assets, prepared runtime generations and projects outside Git by default. It SHALL preserve source files, Git state and existing panels, refuse Update in snapshot mode and never write back. Source precedence SHALL be explicit --from, configured XRB_DEV_SOURCE, linked main private workspace, then an owned private workspace for explicit snapshot commands.
+
+#### Scenario: Existing workspace with installed integrations
+- **WHEN** an isolated development panel is launched using an existing workspace
+- **THEN** copied plugin/project entries and compatible installed assets are discoverable, and settings writes affect only the snapshot
+
+#### Scenario: Prepared runtimes match a regular launch
+- **WHEN** the regular user root holds prepared runtime generations, such as a hand-processing runtime or a tracker payload
+- **THEN** the snapshot holds the same generations with only their receipt source bound to the copied plugin, and Run and Build verify them as a regular launch does, failing alike for a stale one
+
+#### Scenario: Unsafe destination or links
+- **WHEN** the destination overlaps its source or preparation encounters outside/cyclic filesystem links
+- **THEN** preparation refuses without changing the source or replacing an existing snapshot
+
+#### Scenario: Another panel is running
+- **WHEN** the selected port is occupied
+- **THEN** the development command refuses without stopping, switching or opening that panel
+
+#### Scenario: Update requested
+- **WHEN** Update is requested from a snapshot panel
+- **THEN** it refuses before fetching, pulling or rebuilding either repository and directs the developer to explicit snapshot refresh
+
+#### Scenario: Default snapshot location
+- **WHEN** the development command runs without a snapshot location
+- **THEN** it uses one snapshot per checkout under the user's home, outside Git, so plugins that refuse runtimes inside a repository run normally
+
+#### Scenario: Snapshot inside a checkout
+- **WHEN** an explicit snapshot location lies inside a Git checkout
+- **THEN** the command still runs and warns that such plugins will not run there, naming the default location
+
+#### Scenario: Native build the core cannot use
+- **WHEN** a workspace plugin's native build was made by a core with another plugin SDK, or is failed or incomplete
+- **THEN** preparation finishes with a warning naming the plugin, and the snapshot holds that plugin without its binaries so it is built in the panel, leaving the source unchanged

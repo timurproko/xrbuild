@@ -40,6 +40,13 @@ Confirming New project creates the missing standard package-workspace files, edi
 
 ## Development and recovery
 
+In a fresh linked worktree without its own private `.xrbuild` clone, the repository-development shortcut and terminal
+launch automatically prepare the existing isolated development snapshot, using the main workspace read-only as a
+source. The dependency-free bootstrap probes that snapshot's identity and port (5192 unless overridden), not the
+source workspace. Independent fresh checkouts configure `XRB_DEV_SOURCE`; missing configuration is explicit. Other
+explicit workspaces, owned private clones and ordinary user launches keep their normal behavior. Snapshot settings
+and runtime home are separate, Update is disabled there, and refresh is explicit. See [development snapshots](development.md#development-panel-with-an-existing-workspace).
+
 No shortcut reinstallation is needed when an unchanged checkout path receives this update: its existing script entry point now enters the dependency-free bootstrap. Install or retarget Start-menu shortcuts only from a stable checkout, never from a disposable task worktree. CLI `pnpm panel` and `pnpm panel:repo` remain ordinary terminal commands and do not gain hidden GUI setup behavior.
 
 The temporary UI binds to loopback only, uses a per-session capability and explicit route/asset allowlists, and accepts no arbitrary command or filesystem input. Unknown setup owners are not killed and stale coordination files are not automatically removed. Setup ownership is tied to the process; a Windows named-pipe rendezvous disappears when its owner exits.

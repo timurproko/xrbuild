@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Safe, opt-in development launch. Core/workspace source is never updated by this command.
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnapshotPaths, lockDevSnapshot, prepareDevSnapshot } from '../../packages/control-panel/src/dev-workspace.ts';
 import { probe } from '../../packages/control-panel/src/server.ts';
 import { startPreparingPage } from './preparing.mjs';
+import { devWorkspaceSource } from './selection.mjs';
 
 const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-async function main() {
-  const args = process.argv.slice(2), values = new Map(), flags = new Set();
+export async function launchDevelopment(args = process.argv.slice(2)) {
+  const values = new Map(), flags = new Set();
   for (const arg of args) {
     if (['--help', '--refresh', '--open'].includes(arg)) { if (flags.has(arg)) throw Error(`Duplicate ${arg}`); flags.add(arg); continue; }
     const match = /^(--from|--workspace|--source-user-root)=(.+)$/.exec(arg);
@@ -17,17 +18,18 @@ async function main() {
     values.set(match[1], match[2]);
   }
   if (flags.has('--help')) {
-    console.log('Usage: node tools/dev-panel/dev-panel.mjs --from=<existing-workspace> [--workspace=<snapshot-storage>] [--refresh] [--open] [--source-user-root=<installed-runtime-home>]\n' +
+    console.log('Usage: node tools/dev-panel/dev-panel.mjs [--from=<existing-workspace>] [--workspace=<snapshot-storage>] [--refresh] [--open] [--source-user-root=<installed-runtime-home>]\n' +
       `Defaults: snapshot ${defaultDevSnapshotRoot(core)} (outside Git, one per checkout); port 5192 (override XRB_PANEL_PORT).\n` +
+      'Source: --from, else XRB_DEV_SOURCE, else the linked main checkout\'s private workspace (or this checkout\'s own private workspace).\n' +
       'Reuse keeps local settings; --refresh replaces them from source and retains the previous snapshot as a backup.\n' +
       'Copies declared installed runtimes from ~/.xrbuild by default. Never pulls, installs or writes back to the source.');
     return;
   }
-  if (!values.has('--from')) throw Error('--from=<existing-workspace> is required');
+  const source = devWorkspaceSource(core, { source: values.get('--from') });
   const port = Number(process.env.XRB_PANEL_PORT ?? 5192);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('XRB_PANEL_PORT must be an integer from 1 to 65535');
   if (await probe(port) !== 'free') throw Error(`Port ${port} is occupied. No panel was stopped or switched; choose another XRB_PANEL_PORT.`);
-  const options = { core, source: path.resolve(values.get('--from')), root: path.resolve(values.get('--workspace') ?? defaultDevSnapshotRoot(core)),
+  const options = { core, source, root: path.resolve(values.get('--workspace') ?? defaultDevSnapshotRoot(core)),
     sourceUserRoot: values.has('--source-user-root') ? path.resolve(values.get('--source-user-root')) : undefined,
     refresh: flags.has('--refresh'), log: console.log };
   const { root } = await devSnapshotPaths(options);
@@ -69,4 +71,5 @@ async function main() {
     process.exitCode = code;
   } finally { await unlock(); }
 }
-main().catch(error => { console.error(`[dev-panel] ${error.stack ?? error}`); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href)
+  launchDevelopment().catch(error => { console.error(`[dev-panel] ${error.stack ?? error}`); process.exitCode = 1; });

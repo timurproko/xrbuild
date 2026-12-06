@@ -8,6 +8,7 @@ import {createRequire} from 'node:module';
 import {spawn, execFile} from 'node:child_process';
 import {StringDecoder} from 'node:string_decoder';
 import {windowsListenerQuery} from './windows-listeners.mjs';
+import {automaticDevLaunch} from '../dev-panel/selection.mjs';
 
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export function canonical(value) {
@@ -29,6 +30,8 @@ export function selectedTarget(root, args = [], env = process.env) {
   if (!['user', 'repository', 'auto'].includes(mode)) throw Error('Invalid shortcut mode');
   if (args.some(a => a !== '--open' && a !== '--auto-workspace' && !['--workspace=', '--projects=', '--shortcut-launch='].some(p => a.startsWith(p)))) throw Error('Unsupported shortcut argument');
   if (args.includes('--auto-workspace') && explicit) throw Error('Auto mode cannot select an explicit workspace');
+  const development = automaticDevLaunch(root, args, env);
+  if (development) return {mode, workspace: development.workspace, projects: development.workspace, port: development.port, explicit: true};
   const workspace = path.resolve(root, explicit || env.XRB_HOME || path.join(env.USERPROFILE || os.homedir(), '.xrbuild'));
   const projectRoot = path.resolve(root, projects || env.XRB_PROJECTS_HOME || workspace);
   const port = Number(env.XRB_PANEL_PORT) || (explicit || projects || env.XRB_PROJECTS_HOME ? 5181 : 5180);

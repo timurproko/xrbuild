@@ -28,6 +28,16 @@ Script, HTML and data edits remain pending until an explicit Restart or manual d
 
 Deliver locally in the live session, manually refresh the preview once, and verify focused watcher/status-bar/browser regressions. Publish only at the session's explicit finished instruction. Reverting the second local commit restores request 1's silent behavior; reverting both restores the original behavior if requested.
 
+## Approved automatic snapshot startup
+
+Request 3 approves isolated copying of installed integrations rather than sharing the real workspace or exporting private sources. Fresh repository-mode launches (relative or absolute default `.xrbuild`, terminal or shortcut) delegate to the existing `tools/dev-panel` launcher before legacy selection can choose a writable main workspace. Linked worktrees discover their main checkout through Git metadata. Independent fresh checkouts configure `XRB_DEV_SOURCE`; explicit `--from` takes precedence in the development launcher. Missing source configuration refuses with guidance rather than silently showing only core integrations.
+
+A small dependency-free selection module is shared by server startup, shortcut bootstrap and the existing launcher. It performs only reads, preserves direct user/independent-workspace/owned-private-clone behavior, and selects the existing per-checkout home snapshot. Bootstrap probes the same workspace/port the server will use, including its continuation arguments. Snapshot children carry the existing marker to prevent recursive delegation.
+
+No second copier is introduced. Existing lease, path/link refusal, runtime mirroring, package metadata rebasing, reuse/explicit refresh and Update refusal remain unchanged. The wrapper retains the snapshot across in-panel restarts. Tests cover selection precedence, fresh linked and configured independent launches, source preservation, shortcut agreement, automatic provisioning and replacement-server restarts. Live acceptance checks the complete plugin catalog and a before/after source metadata inventory without committing any private inventory to core.
+
+Differences from a normal run remain intentional: isolated settings/home/build output, no source write-back, Update disabled, explicit refresh for changed source payloads, and native compatibility checks may require a build in the snapshot. No devices or native builds are started by provisioning.
+
 ## Open Questions
 
 None.

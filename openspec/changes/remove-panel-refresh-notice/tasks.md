@@ -6,3 +6,10 @@
 - [x] 1.4 Update development documentation and the control-panel requirement delta.
 - [x] 1.5 Reuse the status-bar Restart for assets a stylesheet swap cannot cover, preserving pending document state across polls and normal work blockers.
 - [x] 1.6 Cover priority, early events, failed/unmatched CSS, and clearing after the existing explicit Restart loads fresh HTML and scripts.
+
+## 2. Fresh developer launches use the normal integrations in an isolated snapshot
+
+- [x] 2.1 Reuse the existing snapshot launcher with automatic main-workspace source discovery and explicit source configuration for independent checkouts.
+- [x] 2.2 Route fresh repository-mode server and shortcut launches to the same snapshot identity without writable source fallback or child recursion.
+- [x] 2.3 Cover source preservation, precedence, snapshot copying/reuse, restart leases and shortcut bootstrap compatibility with targeted checks.
+- [x] 2.4 Switch the live panel, verify the installed plugin catalog and unchanged source inventory, and document the launch policy and intentional differences.

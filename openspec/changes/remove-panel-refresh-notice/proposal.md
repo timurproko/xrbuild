@@ -1,6 +1,6 @@
 ## Why
 
-Development file saves raise an unwanted Panel files changed toast over open dialogs. The person wants the existing status-bar Restart instead when a stylesheet swap cannot load the changed files, without unsolicited reloads.
+This live session improves developer-panel feedback and safe workspace parity. File changes should use the existing Restart instead of a toast, and fresh developer copies should automatically get installed integrations without sharing the normal workspace's writable state.
 
 ## What Changes
 
@@ -10,6 +10,8 @@ Development file saves raise an unwanted Panel files changed toast over open dia
 - Mark the existing bottom-left Restart item for other assets, unmatched CSS or a failed CSS swap, retaining normal work blockers and clearing after a fresh document loads.
 - Reuse the current Restart action, which already restarts the server and replaces the browser document; prioritize that action until the changed browser assets are loaded.
 - Document and cover status-bar signaling without toast or automatic refresh.
+- Route fresh repository-mode launches through the existing isolated snapshot launcher, selecting the linked main workspace read-only or an explicitly configured source in independent checkouts.
+- Keep snapshot state outside Git, share no writable source paths, and align shortcut/server identity while retaining snapshot reuse, runtime copying and restart leases.
 
 ## Capabilities
 
@@ -19,8 +21,8 @@ None.
 
 ### Modified Capabilities
 
-- `control-panel`: Development asset changes update loaded stylesheets in place; other changes require the existing status-bar Restart without a toast or automatic reload.
+- `control-panel`: Development asset changes use live stylesheet replacement or existing Restart; fresh development launches provision an isolated installed workspace automatically.
 
 ## Impact
 
-Affects the panel browser reload client, existing status bar, obsolete dedicated status endpoint, focused tests and development documentation. Shared toast components/styles and the asset watcher/event stream remain in use and are preserved. No new control, persistence or restart implementation is introduced.
+Affects the panel browser reload client, existing status bar, obsolete dedicated status endpoint, focused tests and development documentation. Shared toast components/styles and the asset watcher/event stream remain in use and are preserved. Automatic launch selection reuses the existing copier and snapshot lifecycle; private sources and settings never enter core Git.

@@ -114,19 +114,30 @@ start-repo.vbs                                    # this checkout's .xrbuild wor
 
 ### Development panel with an existing workspace
 
-For a worktree preview with **all installed workspace integrations**, use the isolated development launcher,
-not `--workspace=<your-live-workspace>` or a junction to that workspace:
+Fresh linked worktrees automatically use the existing isolated development launcher when started with
+`pnpm panel:repo`, `start-repo.vbs`, or the direct server's `--workspace=.xrbuild` (including its absolute task-local
+path). The main checkout's private workspace is selected **read-only** as the snapshot source, never as the running
+panel's writable workspace. There is no separate copy/install step and no private source enters core Git.
+
+The direct development command also discovers that source automatically:
 
 ```bash
-XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --open
+XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --open
 ```
+
+For an independent fresh checkout, explicitly configure `XRB_DEV_SOURCE=<existing-workspace>` for the launch or pass
+`--from=<existing-workspace>` to this command. Precedence is `--from`, then `XRB_DEV_SOURCE`, then the linked main
+checkout's private workspace, then this checkout's own private workspace. Missing configuration refuses with guidance
+rather than silently opening a core-only environment. Never point the running panel directly at your live workspace
+or junction it into a task. A checkout with its own independent private clone and arbitrary explicit workspaces keep
+their normal direct launch behavior; ordinary user mode is unchanged.
 
 While the snapshot is being prepared, the panel address already answers with a **Preparing** page that names the
 current step and counts the copied files; it moves into the panel on its own, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
 
-Run from the development checkout (equivalently `pnpm panel:dev --from=... --open`). `--from` selects the
-existing workspace **read-only**. The server/core always come from this checkout. Port 5192 is the default;
+Run from the development checkout (equivalently `pnpm panel:dev --open`). An optional `--from` overrides the
+read-only source selection. The server/core always come from this checkout. Port 5192 is the fresh-copy/snapshot default;
 choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupied port is refused: this command
 never stops or switches another panel. Device/host capture still has the normal single-owner limits.
 
@@ -181,7 +192,7 @@ not a sandbox for arbitrary trusted plugin/project code**: review explicitly con
 before running hardware, publishing or scripts. No dependencies are implicitly installed during snapshot preparation.
 Private copies/binaries stay ignored and must never be committed or exported as public core content.
 
-Focused regression command: `node --test packages/control-panel/test/dev-workspace.test.ts`.
+Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.
 
 ### Development reload of the panel UI
 

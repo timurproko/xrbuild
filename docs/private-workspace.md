@@ -28,12 +28,15 @@ never leave it.
   `.xrbuild/`. Explicit panel workspaces default to port 5181; user-mode panels default to 5180, and
   `XRB_PANEL_PORT` overrides either for that invocation. A port occupied by another workspace is refused, not reused.
   In a linked development worktree (a `delivery start` or pool slot) whose own `.xrbuild/` is not a private workspace
-  clone, these commands use the main checkout's `.xrbuild/` instead, so every private plugin is available; the panel
-  log says so. A worktree with its own clone, and absolute `--workspace=` paths, keep their selection. One panel
-  serves a workspace at a time: quit the main checkout's panel, or give the worktree panel its own `XRB_PANEL_PORT`.
-  This fallback shares writable settings/build output: for independent worktree previews alongside a live panel,
-  prefer the [isolated development launcher](development.md#development-panel-with-an-existing-workspace), which
-  copies installed integrations and settings and never updates the original workspace.
+  clone, panel startup automatically uses the [isolated development launcher](development.md#development-panel-with-an-existing-workspace):
+  the main checkout's workspace is a read-only copy source, never the running panel's writable workspace. This also
+  covers an absolute path to the missing task-local `.xrbuild/`; shortcut bootstrap and the server agree on the
+  snapshot identity. The snapshot lives outside Git under `~/.xrbuild-dev/` and defaults to port 5192. Independent
+  fresh checkouts configure `XRB_DEV_SOURCE` or use the launcher's `--from`. No source means actionable refusal,
+  not an implicit core-only launch. A worktree with its own clone and other explicit workspace paths keep their
+  selection. Non-panel repository tools retain the existing relative `.xrbuild` fallback, so select an independent
+  writable workspace explicitly for their mutating operations. The snapshot never writes back and preserves local
+  settings on reuse; Update is disabled there and source refresh remains explicit.
   `pnpm panel`, `start.vbs` and plain `pnpm fetch-deps --workspace` retain `XRB_HOME`, else
   `%USERPROFILE%\.xrbuild`. The old `%USERPROFILE%\.xr-build` is not migrated; set `XRB_HOME` to keep using it.
   Never set a permanent `XRB_HOME` to the primary checkout: every other checkout would then use its workspace.

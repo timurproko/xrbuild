@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { automaticDevLaunch, defaultDevSnapshotRoot, devWorkspaceSource } from '../../../tools/dev-panel/selection.mjs';
+import { selectedTarget } from '../../../tools/panel-bootstrap/runtime.mjs';
+import { freePort } from '../src/host-runner.ts';
+import { REPO } from '../src/env.ts';
+
+async function fixture(t: TestContext) {
+  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts');
+  await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, 'dev-launch-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  const main = path.join(root, 'main'), core = path.join(root, 'task'), source = path.join(main, '.xrbuild');
+  const metadata = path.join(main, '.git/worktrees/task');
+  await fs.mkdir(metadata, { recursive: true });
+  await fs.writeFile(path.join(metadata, 'commondir'), '../..');
+  await fs.mkdir(path.join(source, '.git'), { recursive: true });
+  await fs.mkdir(core);
+  await fs.writeFile(path.join(core, '.git'), `gitdir: ${metadata}\n`);
+  return { root, main, core, source };
+}
+
+test('linked fresh developer launches choose the main workspace as read-only snapshot source, including absolute local paths', async t => {
+  const f = await fixture(t), env = { XRB_PANEL_PORT: '6192' };
+  for (const workspace of ['.xrbuild', path.join(f.core, '.xrbuild')]) {
+    const args = [`--workspace=${workspace}`, '--shortcut-launch=repository'];
+    const launch = automaticDevLaunch(f.core, args, env)!;
+    assert.equal(launch.source, f.source);
+    assert.equal(launch.root, defaultDevSnapshotRoot(f.core));
+    assert.equal(launch.workspace, path.join(launch.root, 'workspace'));
+    assert.equal(launch.port, 6192);
+    const target = selectedTarget(f.core, args, env);
+    assert.equal(target.workspace, launch.workspace, 'shortcut and server agree before starting');
+    assert.equal(target.projects, launch.workspace);
+    assert.equal(target.port, launch.port);
+    assert.equal(automaticDevLaunch(f.core, [`--workspace=${target.workspace}`, `--projects=${target.projects}`], env)?.source, f.source, 'bootstrap continuation delegates once');
+    assert.equal(automaticDevLaunch(f.core, args, { ...env, XRB_DEV_SNAPSHOT: launch.root }), null, 'snapshot child never recurses');
+  }
+  await assert.rejects(fs.access(path.join(f.core, '.xrbuild')), 'selection creates nothing');
+});
+
+test('source precedence is explicit CLI, configured source, then main checkout; independent fresh checkouts need configuration', async t => {
+  const f = await fixture(t), configured = path.join(f.root, 'configured');
+  assert.equal(devWorkspaceSource(f.core, { env: {} }), f.source);
+  assert.equal(devWorkspaceSource(f.core, { env: { XRB_DEV_SOURCE: configured } }), configured);
+  assert.equal(devWorkspaceSource(f.core, { source: f.source, env: { XRB_DEV_SOURCE: configured } }), f.source);
+  const fresh = path.join(f.root, 'fresh'); await fs.mkdir(fresh);
+  assert.throws(() => automaticDevLaunch(fresh, ['--workspace=.xrbuild'], {}), /XRB_DEV_SOURCE.*--from/);
+  assert.equal(automaticDevLaunch(fresh, ['--workspace=.xrbuild'], { XRB_DEV_SOURCE: configured })?.source, configured);
+  assert.equal(automaticDevLaunch(fresh, ['--workspace=.xrbuild'], { XRB_DEV_SOURCE: configured })?.port, 5192);
+});
+
+test('user mode, independent explicit workspaces and owned private clones keep normal launch semantics', async t => {
+  const f = await fixture(t);
+  for (const args of [[], ['--auto-workspace'], ['--workspace=independent'], ['--workspace=.xrbuild', '--shortcut-launch=user']])
+    assert.equal(automaticDevLaunch(f.core, args, {}), null);
+  assert.throws(() => automaticDevLaunch(f.core, ['--workspace=.xrbuild', '--projects=elsewhere'], {}), /copied workspace/);
+  await fs.mkdir(path.join(f.core, '.xrbuild/.git'), { recursive: true });
+  assert.equal(automaticDevLaunch(f.core, ['--workspace=.xrbuild'], {}), null);
+  assert.equal(automaticDevLaunch(f.main, ['--workspace=.xrbuild'], {}), null);
+});
+
+test('direct fresh-copy server launch delegates to snapshot provisioning, keeps source unchanged and retains the wrapper across Restart', { timeout: 60000 }, async t => {
+  const f = await fixture(t), home = path.join(f.root, 'home'); await fs.mkdir(home);
+  const plugin = path.join(f.source, 'plugins/fixture'); await fs.mkdir(path.join(plugin, 'bin'), { recursive: true });
+  const manifest = JSON.stringify({ title: 'Fixture input', type: 'input', version: '0.1.0' });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), manifest);
+  await fs.writeFile(path.join(plugin, 'bin/provider.dll'), 'not executed');
+  const prefs = JSON.stringify({ disabled: [], settings: { fixture: { value: 7 } } });
+  await fs.writeFile(path.join(f.source, 'xrb-plugins.json'), prefs);
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [path.join(REPO, 'packages/control-panel/src/server.ts'), `--workspace=${path.join(REPO, '.xrbuild')}`], {
+    cwd: REPO, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  const ping = async () => fetch(origin + '/api/ping', { signal: AbortSignal.timeout(1000) }).then(r => r.json()).catch(() => null);
+  const wait = async (previous?: string) => {
+    for (let i = 0; i < 250; i++) {
+      const p = await ping(); if (p?.app === 'xrb-control-panel' && p.instanceId !== previous) return p;
+      if (child.exitCode !== null) assert.fail(output);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.fail(output);
+  };
+  try {
+    const first = await wait(), snapshot = path.join(defaultDevSnapshotRoot(REPO, home), 'workspace');
+    assert.equal(first.workspace, snapshot); assert.equal(first.projects, snapshot);
+    assert.notEqual(first.pid, child.pid, 'the original entry owns the development wrapper, not the panel child');
+    assert.equal(await fs.readFile(path.join(snapshot, 'plugins/fixture/xrb-plugin.json'), 'utf8'), manifest);
+    await fs.writeFile(path.join(snapshot, 'xrb-plugins.json'), JSON.stringify({ disabled: ['fixture'] }));
+    const response = await fetch(origin + '/api/restart', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
+    assert.equal(response.status, 200);
+    const next = await wait(first.instanceId);
+    assert.equal(next.workspace, snapshot);
+    assert.match(await fs.readFile(path.join(snapshot, 'xrb-plugins.json'), 'utf8'), /fixture/);
+    assert.equal(await fs.readFile(path.join(f.source, 'xrb-plugins.json'), 'utf8'), prefs);
+    assert.equal(await fs.readFile(path.join(plugin, 'xrb-plugin.json'), 'utf8'), manifest);
+    assert.equal((await fs.stat(path.join(snapshot, 'plugins/fixture/bin/provider.dll'))).nlink, 1);
+  } finally {
+    await fetch(origin + '/api/quit', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' }).catch(() => {});
+    await exited;
+  }
+});

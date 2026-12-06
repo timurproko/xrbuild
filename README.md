@@ -209,9 +209,12 @@ pnpm panel
 
 Those user-mode entry points resolve `XRB_HOME`, else `%USERPROFILE%\.xrbuild`. For private repository
 development, `start-repo.vbs` or `pnpm panel:repo` explicitly selects the current checkout's `.xrbuild/`,
-even when `XRB_HOME` points elsewhere. No separate project checkout is needed for the repository's local apps. An optional `--projects=<path>` (or `XRB_PROJECTS_HOME`) selects another project root; without it, projects remain in the selected workspace. User mode defaults to `http://127.0.0.1:5180`; explicit workspace
+even when `XRB_HOME` points elsewhere. In a fresh linked worktree without its own private clone, these launches
+instead provision an isolated snapshot of the main checkout's installed workspace automatically, defaulting to port
+5192. No source files or settings are written back; independent fresh checkouts configure `XRB_DEV_SOURCE`.
+See [isolated development](docs/development.md#development-panel-with-an-existing-workspace). No separate project checkout is needed for the repository's local apps. An optional `--projects=<path>` (or `XRB_PROJECTS_HOME`) selects another project root; without it, projects remain in the selected workspace. User mode defaults to `http://127.0.0.1:5180`; explicit workspace
 launches, including repository mode, default to `http://127.0.0.1:5181`. The two panels can run together.
-`XRB_PANEL_PORT` overrides either default for that invocation. If another checkout already owns that port,
+`XRB_PANEL_PORT` overrides the selected default for that invocation. If another checkout already owns that port,
 the shortcut cleanly closes its idle panel before switching. A busy panel or another program requires **Stop and switch**;
 **Keep it running** leaves it untouched. A panel that accepted quit but remains open after 30 seconds is closed after
 rechecking its process. Terminal launches refuse a different core/workspace; use a different `XRB_PANEL_PORT` to keep both.
@@ -360,7 +363,8 @@ Each task works in its own checkout under `.worktrees/`. The helper creates it o
 private integration work, provision an independent `.xrbuild/` clone in that checkout; never junction the primary
 workspace into it. To preview this worktree's core with an existing workspace's installed plugins, native assets,
 hand-processing runtimes and projects, use the [isolated development launcher](docs/development.md#development-panel-with-an-existing-workspace):
-`XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --open`.
+`XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --open` (automatic main-workspace source in linked worktrees;
+`--from` or `XRB_DEV_SOURCE` selects a source elsewhere).
 It reuses a local snapshot with separate settings; `--refresh` explicitly adopts source changes and retains a backup.
 It never updates the original workspace or switches another running panel. Private source, plugin builds, app output and packages stay local to the task.
 
