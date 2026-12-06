@@ -19,7 +19,7 @@
 
 ## 5. Hash staged files while copying them
 
-- [ ] 5.1 Replace digest-copy-digest-digest in `copyContent` with one hashed copy, a source size and mtime check, and one digest of the copy, with tests for a source changed during and after its copy.
+- [x] 5.1 Replace digest-copy-digest-digest in `copyContent` with one hashed copy, a source size and mtime check, and one digest of the copy, with tests for a source changed during and after its copy.
 
 ## 6. Run passes in a bounded worker pool
 

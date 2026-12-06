@@ -4,8 +4,6 @@ import { validShortcut } from '../ui/shortcut.js';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { debugTopicDeclarations, type PluginDebugConfig } from './debug-topic-contract.ts';
 import fs from 'node:fs/promises';
-import { constants, createReadStream, createWriteStream } from 'node:fs';
-import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { assertRuntimePayloadFile, readPluginPayload } from './plugin-payload.ts';
@@ -209,13 +207,40 @@ async function copyContentPass(content: ContentPlan, destination: string, signal
     signal?.throwIfAborted();
     assertRuntimePayloadFile(file);
     const source = file.source ?? path.join(content.root, file.relative), target = path.join(destination, file.relative);
-    if (await digest(source, signal) !== file.hash) throw new Error('Package inputs changed before copying');
-    await plainPath(target, true); await fs.mkdir(path.dirname(target), { recursive: true });
-    if (signal) await pipeline(createReadStream(source, { highWaterMark: 256 * 1024 }), createWriteStream(target, { flags: 'wx' }), { signal }).catch(error => { signal.throwIfAborted(); throw error; });
-    else await fs.copyFile(source, target, constants.COPYFILE_EXCL);
-    if (await digest(target, signal) !== file.hash || await digest(source, signal) !== file.hash) throw new Error('Package inputs changed during copying');
-    if (progress) progress.add((await fs.stat(target)).size, file.relative);
+    const size = await checkedCopy(source, target, file.hash, signal);
+    if (progress) progress.add(size, file.relative);
   }
+}
+/**
+ * Copies one file with a single read of its source: the bytes read are hashed and written, so the copy is exactly what
+ * was hashed. The source must be regular and unlinked and keep its size and mtime while it is read, its hash must be the
+ * resolved SHA-256, and the new copy is then digested once by content. Returns the copied size.
+ */
+export async function checkedCopy(source: string, target: string, expected: string, signal?: AbortSignal): Promise<number> {
+  signal?.throwIfAborted();
+  await plainPath(source); await plainPath(target, true); await fs.mkdir(path.dirname(target), { recursive: true });
+  const input = await fs.open(source, 'r');
+  let size: number, hash: string;
+  try {
+    const before = await input.stat();
+    if (!before.isFile() || before.nlink !== 1) throw new Error('Package input must be a regular unlinked file');
+    const output = await fs.open(target, 'wx'), digester = createHash('sha256'), buffer = Buffer.allocUnsafe(256 * 1024);
+    try {
+      for (;;) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await input.read(buffer, 0, buffer.length, null);
+        if (!bytesRead) break;
+        digester.update(buffer.subarray(0, bytesRead));
+        for (let written = 0; written < bytesRead;) written += (await output.write(buffer, written, bytesRead - written)).bytesWritten;
+      }
+    } finally { await output.close(); }
+    const after = await input.stat();
+    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.nlink !== 1) throw new Error('Package inputs changed during copying');
+    size = before.size; hash = digester.digest('hex');
+  } finally { await input.close(); }
+  if (hash !== expected) throw new Error('Package inputs changed before copying');
+  if (await digest(target, signal) !== expected) throw new Error('Package inputs changed during copying');
+  return size;
 }
 export function copyContent(...args: Parameters<typeof copyContentPass>) { return withPathPass(() => copyContentPass(...args)); }
 async function verifyContentPass(content: ContentPlan, signal?: AbortSignal, progress?: ProgressSink) {

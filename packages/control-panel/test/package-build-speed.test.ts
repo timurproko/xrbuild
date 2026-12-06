@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
-import { assertPackageDestination, digest, entriesFingerprint, plainPath, stagedContentFingerprint, withPathPass } from '../src/package-content.ts';
+import { assertPackageDestination, checkedCopy, verifyContent, digest, entriesFingerprint, plainPath, stagedContentFingerprint, withPathPass } from '../src/package-content.ts';
 import { verifyDelivery } from '../src/delivery-gates.ts';
 import { verifyMeshPackage } from '../src/hand-mesh-package.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
@@ -139,4 +139,35 @@ test('the leak gate returns the tree fingerprint a fresh walk computes, and a fi
   assert.equal(late, fingerprint);
   assert.notEqual(await stagedContentFingerprint(tree), late, 'the next tree check sees the change');
   await assert.rejects(verifyDelivery(tree, declared), /declared content changed/);
+});
+
+test('a staged copy is one hashed read of its source, then one digest of the copy', async t => {
+  const { root, write } = await scratch(t, 'hashed-copy');
+  const bytes = Buffer.alloc(3 * 256 * 1024 + 17, 7), source = await write('in/a.bin', bytes), hash = await digest(source);
+  assert.equal(await checkedCopy(source, path.join(root, 'out/a.bin'), hash), bytes.length);
+  assert.deepEqual(await fs.readFile(path.join(root, 'out/a.bin')), bytes);
+  await assert.rejects(checkedCopy(source, path.join(root, 'out/a.bin'), hash), /EEXIST/, 'never overwrites');
+  await assert.rejects(checkedCopy(source, path.join(root, 'out/b.bin'), 'a'.repeat(64)), /changed before copying/, 'bytes other than the resolved ones');
+  const aborted = new AbortController(); aborted.abort();
+  await assert.rejects(checkedCopy(source, path.join(root, 'out/c.bin'), hash, aborted.signal), { name: 'AbortError' });
+  await fs.link(source, path.join(root, 'in/linked.bin'));
+  await assert.rejects(checkedCopy(source, path.join(root, 'out/d.bin'), hash), /regular and unlinked/);
+  await fs.rm(path.join(root, 'in/linked.bin'));
+  // The source grows while it is read: its open handle's size and mtime no longer match.
+  const open = fs.open;
+  t.after(() => { (fs as any).open = open; });
+  (fs as any).open = async (...args: Parameters<typeof fs.open>) => {
+    const handle = await open(...args);
+    if (path.resolve(String(args[0])) === path.resolve(source) && (args[1] ?? 'r') === 'r') {
+      const read = handle.read.bind(handle); let calls = 0;
+      (handle as any).read = async (...rest: any[]) => { if (calls++ === 1) await fs.appendFile(source, 'grown'); return (read as any)(...rest); };
+    }
+    return handle;
+  };
+  await assert.rejects(checkedCopy(source, path.join(root, 'out/e.bin'), hash), /changed during copying/);
+  (fs as any).open = open;
+  // A rewrite that keeps size and mtime is not seen by the copy itself; the content check after staging refuses it.
+  const stat = await fs.stat(source);
+  await fs.writeFile(source, Buffer.alloc(stat.size, 9)); await fs.utimes(source, stat.atime, stat.mtime);
+  await assert.rejects(verifyContent({ root: path.join(root, 'in'), files: [{ relative: 'a.bin', hash }] }), /changed during staging/);
 });
