@@ -462,7 +462,7 @@ const loadPlugins = async () => {
   if (state.plugins && !servicesPending()) writeServicesCache({ plugins: state.plugins });
   renderDetail();
   renderHost();
-  if (state.page === 'settings') renderGlobalSettings();
+  // Settings reads none of this inventory: redrawing it here would drop the focus or open dropdown of whoever is using it.
 };
 // Update status of the core and the workspace. It never fetches: "behind" is as of the last fetch, which only Update itself runs.
 const loadUpdate = async () => {

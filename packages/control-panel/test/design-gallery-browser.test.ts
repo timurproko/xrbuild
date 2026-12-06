@@ -94,6 +94,35 @@ test('core Theme overrides System immediately, persists across routes and frames
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
+test('a late plugin inventory keeps the open Settings Theme dropdown and its focus', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+  const f=await fixture(t);
+  // On Settings the host read, which then refreshes the plugin inventory, runs after the page is ready: hold it until the dropdown is open.
+  let holding=true;const held:(()=>void)[]=[],listeners=f.panel.server.listeners('request') as ((req:http.IncomingMessage,res:http.ServerResponse)=>void)[];
+  f.panel.server.removeAllListeners('request');
+  f.panel.server.on('request',(req,res)=>{const serve=()=>listeners.forEach(listener=>listener.call(f.panel.server,req,res));if(holding&&req.url==='/api/host')held.push(serve);else serve();});
+  await withBrowser(async({navigate,evaluate,send})=>{
+    // Set once the inventory's answer has been handled, including any redraw it causes.
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+      window.__pluginsHandled=false;
+      const fetchOriginal=window.fetch;
+      window.fetch=async(...args)=>{
+        const response=await fetchOriginal(...args);
+        if(new URL(String(args[0]),location.href).pathname==='/api/plugins'){const json=response.json.bind(response);response.json=async()=>{const value=await json();setTimeout(()=>{window.__pluginsHandled=true;});return value;};}
+        return response;
+      };
+    `});
+    await navigate(`${f.url}settings?module=control-panel`,`!!document.querySelector('#panel-appearance .dropdown-btn')`);
+    assert.equal(await evaluate(`window.__pluginsHandled`),false,'the plugin inventory is still pending');
+    await evaluate(`document.querySelector('#panel-appearance .dropdown-btn').click()`);
+    holding=false;held.splice(0).forEach(serve=>serve());
+    await until(evaluate,`window.__pluginsHandled`);
+    assert.equal(await evaluate(`document.querySelector('#panel-appearance .dropdown-btn').getAttribute('aria-expanded')==='true'&&document.activeElement?.closest('[role=listbox]')?.isConnected===true`),true,'the open list keeps its owner and focus');
+    await evaluate(`[...document.querySelectorAll('[role=option]')].find(option=>option.textContent==='Dark').click()`);
+    assert.equal(await evaluate(`document.activeElement===document.querySelector('#panel-appearance .dropdown-btn')`),true);
+    assert.equal(await evaluate(`document.documentElement.dataset.theme`),'dark');
+  });
+});
+
 test('registered tool navigation discovers the full Dev menu and retains links when discovery fails', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
