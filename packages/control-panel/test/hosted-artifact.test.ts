@@ -94,7 +94,7 @@ test('shared pipeline quarantines real output, refuses unverified Hand targets a
   } };
   const result = await buildDelivery(target, f.options, path.join(f.root, 'build'));
   assert.equal(result.file, path.join(f.options.out, 'sample.bin')); const before = await fs.readFile(result.file);
-  await assert.rejects(buildDelivery(target, f.options, path.join(f.root, 'again')), /A package named "sample.bin" is already in .*it was kept/);
+  await assert.rejects(buildDelivery(target, f.options, path.join(f.root, 'again')), /A package named "sample.bin" already exists in .*it was kept/);
   await assert.rejects(buildDelivery({ ...target, async build(input) {
     const file = path.join(input.out, 'bad.bin'); await writeContainer(input, file, d => { d.records.pop(); }); return { file, sizeBytes: 0 };
   } }, f.options, path.join(f.root, 'missing')), /Missing/);
@@ -125,7 +125,7 @@ test('publication detects changed inspected bytes, cancellation and never replac
   // A previous package under the same name (Station names packages by title alone) is kept and named in the refusal.
   await fs.mkdir(f.options.out, { recursive: true }); await fs.writeFile(path.join(f.options.out, 'sample.bin'), 'OLD VERSION');
   await assert.rejects(publishArtifact(file, f.options.out, 'sample.bin', hash('CHANGED')),
-    (error: Error) => /A package named "sample\.bin" is already in .*it was kept.*Delete or move that package, then build again\./.test(error.message) && !/EEXIST/.test(error.message));
+    (error: Error) => /A package named "sample.bin" already exists in .*it was kept.*Delete or move that package, then build again\./.test(error.message) && !/EEXIST/.test(error.message));
   assert.equal(await fs.readFile(path.join(f.options.out, 'sample.bin'), 'utf8'), 'OLD VERSION');
   assert.deepEqual(await fs.readdir(f.options.out), ['sample.bin']);
 });

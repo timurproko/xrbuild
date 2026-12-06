@@ -125,7 +125,7 @@ export async function publishArtifact(source: string, out: string, relative: str
     try { await fs.link(temporary, destination); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      throw new Error(`A package named "${relative}" is already in ${out}; it was kept, so this build was not published. Delete or move that package, then build again.`, { cause: error });
+      throw new Error(`A package named "${relative}" already exists in ${out}; it was kept, so this build was not published. Delete or move that package, then build again.`, { cause: error });
     }
     return destination;
   } finally { await fs.rm(generation, { recursive: true, force: true }); }
