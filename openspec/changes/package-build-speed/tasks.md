@@ -25,8 +25,4 @@
 
 - [ ] 6.1 Add an abortable pool with a fixed width that returns results by index and reports the lowest-index failure.
 - [ ] 6.2 Run digest, copy, inventory and scan passes through it, with tests for order, the first error and cancellation.
-
-## 7. Compare file metadata instead of re-hashing where approved
-
-- [ ] 7.1 Record size, times, file id and volume when a file is first hashed, and compare them in the approved re-checks only, with tests for a changed file and for one with restored times.
-- [ ] 7.2 Re-run the benchmark and record the final per-phase times in `design.md`.
+- [ ] 6.3 Re-run the benchmark after each step from 2 to 6 and record the measured phase times in `design.md`.

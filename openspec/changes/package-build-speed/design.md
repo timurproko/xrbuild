@@ -91,7 +91,7 @@ Each mesh byte is read 22 times: 2 in resolve, 9 in staging, 3 in verify and 8 i
 | (c) `digest()` in a pool of 2 / 4 | 29.3 s | 14.4 s / 8.4 s | 2.0x / 3.5x |
 | (c) `scanDeliveryFile()` in a pool of 4 | 23.0 s | 9.8 s | 2.3x |
 | (c) tracker `digest()` / scan in a pool of 4 (44 large files) | 2.1 s / 6.3 s | 1.2 s / 6.4 s | little; the scan runs at 0.38 GB/s on one core |
-| (b) size, times and file id instead of a re-hash | `verifyContent` 31.6 s, `readPluginPayload` 49 s, inventory 34 s | 13.3 s (11.7 s of it is `plainPath`) | -18 to -36 s per pass |
+| (b) size, times and file id instead of a re-hash (not approved) | `verifyContent` 31.6 s, `readPluginPayload` 49 s, inventory 34 s | 13.3 s (11.7 s of it is `plainPath`) | -18 to -36 s per pass |
 | (d1) verify the shared prerequisite graph once | 2 runs | 1 run | ~-51 s |
 | (d2) check each ancestor directory once per pass | 466 `lstat` calls per file | ~20 per file and pass (estimate) | most of ~345 s (estimate) |
 | (d3) check destination overlap by source root, not per file | 3 walks | 3 root checks | ~-35 s (estimate) |
@@ -162,21 +162,16 @@ Without a candidate's code there is no measured gain for d2 and d3; their estima
    file, so messages match sequential runs. The build's abort signal stops all workers and waits for open handles to
    close. Fingerprints are hashed in sorted order after collection. No check is removed and no guarantee changes.
    *Risk:* more disk and CPU load while other panel jobs run. The width is a constant, not adaptive.
-6. **(b) metadata reuse, only where the person approves.** Record size, mtime, ctime (NTFS change time), file id
-   and volume when a file is first hashed, and compare those instead of re-hashing:
-   - b1, source re-checks at the end of staging (the second payload read, the runtime inventory, `verifyContent`).
-     *Weaker for T1:* an in-place rewrite that keeps size, mtime, change time and file id is no longer seen. The
-     shipped bytes are still proven by content against hashes that matched the receipt and pins at resolve time;
-     what is lost is the proof that the source still matches them when staging ends.
-   - b2, `portableClosureSummary`: reuse the digest just computed of each copy. Verify's content check follows,
-     so no final guarantee changes.
-   - b3, target checks: metadata before the packager, where only trusted preparation ran, and after reconciliation,
-     where only inspection ran under read-only access. Keep the content check after the packager. *Weaker for T3:*
-     a native tool that changes a staged file during preparation or inspection and restores its times is not
-     caught. Restoring both mtime and change time is deliberate, since NTFS updates the change time on any write
-     through the normal API.
-   Without approval, b1 to b3 stay content re-hashes and only (a), (c) and d1 to d4 apply. If b1 is approved,
-   the requirement's source scenario is narrowed in this change to rewrites that alter size, times or file id.
+6. **(b) metadata reuse: not approved.** Recording size, times and file id and comparing them instead of
+   re-hashing was proposed for the end-of-staging source re-checks (b1), the closure summary (b2) and the target's
+   checks before the packager and after reconciliation (b3). The person did not approve any part. Every check that
+   is a content check today stays one: the second payload read, the runtime inventory against its receipt,
+   `verifyContent`, the closure-summary digests and all three target tree checks. They become faster only through
+   d2, d4 and (c).
+7. **Pool width.** A fixed width of 4. Measured on the mesh runtime, a pool of 2 gave 2.0x and a pool of 4 gave
+   3.5x, so a lower width is not nearly as fast.
+8. **Each step is measured.** The benchmark is re-run after each step on top of the progress-reporting work, and
+   the measured phase times are recorded here, with the progress callbacks still reporting per file.
 
 ## Expected saving
 
@@ -189,9 +184,9 @@ These are estimates from the single-pass measurements, to be confirmed by re-run
 | 3. d4 | about -40 s | stronger |
 | 4. (a) | about -70 s | per-copy source check by metadata |
 | 5. (c), width 4 | the remaining digest and scan passes about 2.5 to 3.5x faster | unchanged |
-| 6. (b), if approved | about -60 to -100 s more | as listed in decision 6 |
+| (b) | not approved | content checks stay |
 
-Without (b), the benchmark build should fall from about 755 s to about 150 to 250 s. For the real build, that is
+With steps 1 to 5, the benchmark build should fall from about 755 s to about 150 to 250 s. For the real build, that is
 from about 814 s to about 250 to 350 s before the archive writer, which this change does not touch.
 
 ## Basing on the progress and versioned-folder work
@@ -200,7 +195,7 @@ The unmerged feature branch adds a progress reporter inside the copy, inventory 
 build folders, in the same files. This plan's branch so far adds only the benchmark and this change. After the
 plan is approved, wait until that branch's pull request is open. Then rebase this branch onto it, or onto the
 default branch once it has merged, and implement every step on top of its progress calls. The shared pool and the
-hash-while-copy helper take that progress callback, so passes keep reporting per file. If the benchmark's
+hash-while-copy helper take that progress callback, including its pending change to the reporting cadence, so passes keep reporting per file. If the benchmark's
 instrumentation conflicts with the progress module, it is updated then.
 
 ## Risks / Trade-offs
