@@ -8,6 +8,7 @@ import { packagerHandUse, resolvePackagerInputs, stageResolvedInputs } from './p
 import { assertPackageDestination, plainPath, stagedContentFingerprint, digest } from './package-content.ts';
 import { artifactInventory, reconcileArtifact, publishArtifact, installedPath } from './hosted-artifact.ts';
 import { HOST_IMAGE, verifyDelivery } from './delivery-gates.ts';
+import { progressReport } from './progress-report.ts';
 import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
 import { createVendorReviewContext, type VendorReviewBinding } from './vendor-path-reviews.ts';
@@ -57,8 +58,14 @@ export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, 
   const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal);
   const resources = closure.mesh?.resources ? await bindPrerequisiteResources(closure.mesh.resources, folder, staged.stagedTree!.files) : undefined;
   const targetContext = await bindTargetMachinePaths(folder, staged.stagedTree!.files, closure.targetMachinePaths);
-  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources, targetContext);
-  const fingerprint = await stagedContentFingerprint(folder, options.signal);
+  // Both passes go over the staged tree, whose files the staged inventory lists before they start.
+  const files = Object.keys(staged.stagedTree!.files).length;
+  const scanning = progressReport({ log: options.log, phase: 'verify', activity: 'scanning', files });
+  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources, targetContext, scanning);
+  scanning.finish();
+  const fingerprinting = progressReport({ log: options.log, phase: 'verify', activity: 'fingerprinting', files });
+  const fingerprint = await stagedContentFingerprint(folder, options.signal, fingerprinting);
+  fingerprinting.finish();
   options.log(`measurement: verify completed in ${Math.round(performance.now() - started)} ms`);
   return { staged: { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) }, reviews: { bindings, roots }, targetMachinePaths: closure.targetMachinePaths };
 }
@@ -129,7 +136,9 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
   const expected = target.artifact ? artifactInventory(input, await artifactPlan(target, input, trees)) : undefined;
   const checkTrees = async (phase: string) => {
     const findings = await Promise.all(trees.map(async tree => {
-      try { if (await stagedContentFingerprint(tree.root) === tree.fingerprint) return ''; } catch { /* missing or unreadable is changed too */ }
+      const checking = progressReport({ log: options.log, phase: 'target', activity: 'checking the staged tree', files: Object.keys(tree.files).length });
+      try { if (await stagedContentFingerprint(tree.root, undefined, checking) === tree.fingerprint) return ''; } catch { /* missing or unreadable is changed too */ }
+      finally { checking.finish(); }
       return `Target ${target.name} ${phase}changed the verified ${tree === source ? 'source' : 'built'} tree`;
     }));
     if (findings.some(Boolean)) throw new Error(findings.filter(Boolean).join('\n'));

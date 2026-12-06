@@ -4,6 +4,7 @@ import { dependencyProjection, dependencyMember, type DependencyProjection } fro
 import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
 import { loadVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
 import { digest, plainPath, portableFile, runtimePortableFile, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
+import type { ProgressSink } from './progress-report.ts';
 
 const runtimeFiles = new WeakMap<object, { source: string; hash: string; relative: string }>();
 export function assertRuntimePayloadFile(file: ContentFile) {
@@ -12,7 +13,9 @@ export function assertRuntimePayloadFile(file: ContentFile) {
   if (!proof || file.source !== proof.source || file.hash !== proof.hash || file.relative !== proof.relative && !file.relative.endsWith(`/${proof.relative}`)) throw new Error('Runtime payload provenance does not match these bytes or destination');
   runtimePortableFile(file.relative);
 }
-export interface PayloadOptions { assetsOnly?: boolean; signal?: AbortSignal; verifiedRuntime?: object; notices?: ContentPlan[] }
+export interface PayloadOptions { assetsOnly?: boolean; signal?: AbortSignal; verifiedRuntime?: object; notices?: ContentPlan[];
+  /** Hears of each payload file once it is hashed, with its size; display only. */
+  progress?: ProgressSink }
 function relative(value: unknown, dot = false): asserts value is string {
   if (dot && value === '.') return;
   if (typeof value !== 'string' || !value || value.includes('\\') || value.includes(':') || value.split('/').some(p => !p || p === '.' || p === '..' || !/^[\w .@+-]+$/.test(p))) throw new Error('payload paths must be relative and contained');
@@ -109,6 +112,7 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
             if (seen.has(destination.toLowerCase())) throw new Error(`duplicate payload destination ${destination}`);
             options.signal?.throwIfAborted();
             const source = path.join(root, file), hash = await digest(source, options.signal);
+            if (options.progress) options.progress.add((await fs.stat(source)).size, destination);
             if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
             if (pins && dependency && dependency.dependency.kind !== 'archive') {
               const { key } = dependencyMember(dependency, file);

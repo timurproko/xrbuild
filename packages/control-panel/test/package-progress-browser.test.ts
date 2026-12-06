@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createServer } from '../src/server.ts';
+import { packager } from '../../desktop-package/src/packager.ts';
+import type { JobContext } from '../src/jobs.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+test('the package dialog keeps its pipeline (X/4) through the archive and names the current activity with its count', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+  const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
+  await fs.mkdir(scratch, { recursive: true });
+  const workspace = await fs.mkdtemp(path.join(scratch, 'package-progress-browser-'));
+  const project = path.join(workspace, 'projects/Apps/progress');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Progress', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Progress</title>');
+  const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
+  const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
+  const server = createServer({ repo, workspace, port });
+  server.panel.packagers = { found: [{ dir: repo, packager }], problems: [] };
+  server.panel.publishers = { found: [], problems: [] };
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  // The build job is the panel's own job runner, fed the lines a real Station build writes, one step at a time.
+  let context!: JobContext, finish!: () => void;
+  const started = new Promise<void>(resolve => {
+    server.panel.jobs.start('package', null, 'build and package (Station): progress 0.1.1', async ctx => {
+      context = ctx; resolve();
+      await new Promise<void>(done => { finish = done; });
+    });
+  });
+  await started;
+  const job = server.panel.jobs.list().find(item => item.kind === 'package')!;
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const originalFetch = window.fetch;
+        window.fetch = async (...args) => String(args[0]).endsWith('/package') && args[1]?.method === 'POST'
+          ? new Response(JSON.stringify(${JSON.stringify({ id: job.id, kind: 'package', state: 'running', title: job.title })}), { status: 202, headers: { 'content-type': 'application/json' } })
+          : originalFetch(...args);
+      ` });
+      const until = async (expression: string, message: string) => {
+        for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); }
+        assert.fail(`${message}: ${await evaluate(`document.querySelector('#job-progress-title')?.textContent + ' | ' + document.querySelector('#job-progress-message')?.textContent`)}`);
+      };
+      const shows = (title: string, message: string) => until(`document.querySelector('#job-progress-title')?.textContent === ${JSON.stringify(title)} && document.querySelector('#job-progress-message')?.textContent === ${JSON.stringify(message)}`, `${title} / ${message}`);
+      await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Progress').click()`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(`!!document.querySelector('#act-package') && !document.querySelector('#act-package').disabled`, 'Build is offered');
+      await evaluate(`document.querySelector('#act-package').click()`);
+      await until(`document.querySelector('#job-progress')?.open`, 'Build opens the dialog');
+
+      context.line('pipeline: resolve');
+      await shows('Building package (1/4)', 'Resolving the package inputs…');
+      context.line('pipeline: stage'); context.line('closure: 22,900 files, 3,962,403,737 bytes to copy');
+      await shows('Building package (2/4)', 'Staging files…');
+      context.line('stage: copying [12,400/22,900]  37.4%  1,482 MB  52 MB/s  ~48 s left  runtime/hand-mesh/torch_cpu.dll');
+      await shows('Building package (2/4)', 'Staging files: 12,400 of 22,900');
+      context.line('stage: copying done: 22,900 files, 3,779 MB in 230 s');
+      await shows('Building package (2/4)', 'Staging files…');
+      context.line('pipeline: target station');
+      // Two lines per archive entry, far more than the last twenty lines and the job's line limit.
+      for (let i = 1; i <= 2100; i++) { context.line(`[${i}/22186]  ${(i / 221.86).toFixed(1)}%  ${i} MB  26 MB/s  ~120 s left  files/${i}`); context.line(''); }
+      await shows('Building package (4/4)', 'Writing the archive: 2,100 of 22,186');
+    });
+  } finally { finish?.(); await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
+});

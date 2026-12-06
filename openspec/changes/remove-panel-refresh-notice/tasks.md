@@ -104,3 +104,11 @@
 
 - [x] 16.1 Establish that a failed Station build of a new app version finished its archive and was refused at exclusive publication by the kept previous version of the same title-only name.
 - [x] 16.2 Report that refusal with the package and folder it names, that it was kept, and what to do, instead of EEXIST; cover it in the publication tests.
+
+## 17. Long package builds report their progress
+
+- [x] 17.1 Keep the package pipeline stage and the current progress on the job, so the dialog title keeps its (X/4) through the whole target stage regardless of recent lines or the line limit.
+- [x] 17.2 Name the current activity with its count in the package dialog subtitle, including the packager's archive entries in the target stage, sending progress to pages at most once a second without losing the latest.
+- [x] 17.3 Report the mesh runtime inventory, payload hashing, staging copy and its checks, the delivery scan and fingerprint, and the staged tree checks with one rate-limited line modelled on the archive line and a closing line; state the closure totals before copying.
+- [x] 17.4 Log how long each named check of the stage took, or after how long it failed.
+- [x] 17.5 Trim job lines oldest ordinary line first, on the server and in pages, so the plan, warnings, measurements and the final error survive long per-file output.

@@ -392,3 +392,38 @@ Package publication SHALL never replace an existing file of the same name. When 
 #### Scenario: Station builds a new version while the previous one is still listed
 - **WHEN** a package of a new version is built and its packager names the archive exactly like a package already in the output folder
 - **THEN** the build fails at publication with a message naming that package, says it was kept and how to proceed, and the earlier package keeps its bytes
+
+### Requirement: Package jobs keep their pipeline stage
+A package job SHALL keep its pipeline stage apart from its output lines, so its dialog title shows that stage as a step of four for the whole stage, however much the stage logs.
+
+#### Scenario: The packager writes one line per archive entry
+- **WHEN** a running package build in its target stage has logged thousands of archive entry lines since it entered that stage
+- **THEN** the dialog title still reads Building package (4/4)
+
+### Requirement: Long package passes report running progress
+Each package pass over many files SHALL log one-line progress in the archive line's order: activity, count of total, percentage, MB, MB/s, time left, item; without a known total only count, MB and MB/s. It SHALL log its first item at once, then at most every 5 seconds or tenth of its bytes, and close with its files, MB and duration. Logging SHALL NOT change what a build reads, copies, hashes or verifies.
+
+#### Scenario: Staging a large mesh closure
+- **WHEN** a package build stages 22,900 files
+- **THEN** the log first states the files and bytes to copy, then writes lines such as `stage: copying [12,400/22,900]  37.4%  1,482 MB  52 MB/s  ~48 s left  runtime/hand-mesh/torch_cpu.dll` at most every 5 seconds or tenth of the bytes, and closes with `stage: copying done: 22,900 files, 3,779 MB in 230 s`
+
+### Requirement: Staging states its totals and times its checks
+The stage SHALL state the files and bytes it will copy before it copies anything. Each named check of the stage SHALL log how long it took, or after how long it failed.
+
+#### Scenario: A plugin check runs during staging
+- **WHEN** the stage re-checks a plugin's payload
+- **THEN** the log reads `check plugin <name>: done in <N> s`, or `failed after <N> s` when the check fails
+
+### Requirement: The package dialog names the current activity
+While a package build runs, its dialog subtitle SHALL name the activity its latest progress line reports, with the count of its total where known, such as Staging files: 12,400 of 22,900; without a current activity it SHALL name the pipeline stage. A packager's bracketed archive entries SHALL count as Writing the archive only in the target stage. Progress SHALL reach open pages at most once a second, always including its latest value.
+
+#### Scenario: The packager writes the archive
+- **WHEN** the latest line of a running package build in its target stage is the archive entry `[17938/22186]  22.2%  839 MB  6 MB/s  ~490 s left  files/…`
+- **THEN** the subtitle reads Writing the archive: 17,938 of 22,186 and the title Building package (4/4)
+
+### Requirement: Long jobs keep their diagnostic lines
+A job SHALL keep at most its line limit, dropping its oldest ordinary lines first. Its plan, prerequisite decisions, warnings, pipeline and measurement lines, closure totals, closing pass lines, check timings and final error SHALL stay before ordinary output is trimmed, up to a quarter of the limit, the oldest of them going first beyond that. Open pages SHALL apply the same rule to the lines they receive.
+
+#### Scenario: A long Station build fails after its archive
+- **WHEN** a package build logs its plan and measurements, then 22,186 archive entries and a final error
+- **THEN** the job and its open dialog still hold the plan, warnings, measurements and the final error, with the latest archive entries

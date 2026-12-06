@@ -13,6 +13,7 @@ import { resolveMeshRuntime, meshSourceFingerprint, type MeshRuntimeOptions } fr
 import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
 import { digest, plainPath, type ContentPlan } from './package-content.ts';
+import { timedCheck, type ProgressSink } from './progress-report.ts';
 
 export interface MeshPackageInput { catalog: PluginCatalog; choice: unknown; userRoot?: string }
 export async function meshPackageInput(core: string, workspace: string, choice: unknown): Promise<MeshPackageInput | undefined> {
@@ -33,7 +34,7 @@ export function meshDeliveryOwner(input: MeshPackageInput, bin?: string): Delive
   return { key: owner.key, sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, bin: bin ?? owner.sourceRoot,
     settings: handMeshSettings(declaration, saved?.values ?? {}), consumer: `mesh:${declaration.id}`, ...(input.userRoot ? { userRoot: input.userRoot } : {}) };
 }
-export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: string, delivery?: { owners: DeliveryOwner[]; use: DeliveryUse; signal?: AbortSignal }) {
+export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: string, delivery?: { owners: DeliveryOwner[]; use: DeliveryUse; signal?: AbortSignal; log?: (line: string) => void; payloads?: ProgressSink }) {
   const choice = meshChoice(input.choice);
   if (!choice.selected || choice.enabled === false) return null;
   const owner = input.catalog.selected.find(plugin => plugin.key === choice.selected!.owner);
@@ -44,7 +45,8 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const settings = handMeshSettings(declaration, saved?.values ?? {});
   const unsupported = meshPackageReason(declaration, settings, saved?.version);
   if (unsupported) throw new Error(unsupported);
-  const options: MeshRuntimeOptions = { userRoot: input.userRoot, verify: true, signal: delivery?.signal };
+  const log = delivery?.log;
+  const options: MeshRuntimeOptions = { userRoot: input.userRoot, verify: true, signal: delivery?.signal, ...(log ? { progress: { log, phase: 'resolve' as const } } : {}) };
   const inputs = await meshSourceFingerprint(owner.sourceRoot, delivery?.signal);
   const launch = await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, options);
   const root = declaration.runtime ? launch.cwd : owner.sourceRoot;
@@ -60,14 +62,14 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   const context = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
   const { userRoot: _userRoot, ...graphOwner } = meshDeliveryOwner(input, delivery?.owners.find(p => p.key === owner.key)?.bin ?? root)!;
   const graph = await readDeliveryDeclaration(graphOwner);
-  const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node, dependencies) => {
-    if (nodeOwner.key !== owner.key) return resolveDeclaredRuntime(nodeOwner, node, dependencies, delivery?.signal);
+  const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node, dependencies, counted) => {
+    if (nodeOwner.key !== owner.key) return resolveDeclaredRuntime(nodeOwner, node, dependencies, delivery?.signal, counted);
     if (!declaration.runtime || node.runtime?.id !== declaration.runtime.id || node.runtime.generation !== declaration.runtime.generation || node.runtime.program !== declaration.program) throw new Error('prepared generation does not match the declared CPU runtime');
     const value = await readDeliveryJson(path.join(nodeOwner.sourceRoot, node.payload!));
     const notices = node.notices.map(id => dependencies.get(id.includes('/') ? id : `${nodeOwner.key}/${id}`)!.content);
-    return { content: await readPluginPayload(root, value.value, context, root, { assetsOnly: true, signal: delivery?.signal, verifiedRuntime: launch.verification, notices }), generation: declaration.runtime.generation };
-  }, delivery?.signal) : null;
-  const content = prerequisites ? prerequisites.plans.get(owner.key) : await readPluginPayload(root, payload, context, root, { verifiedRuntime: launch.verification, signal: delivery?.signal });
+    return { content: await readPluginPayload(root, value.value, context, root, { assetsOnly: true, signal: delivery?.signal, verifiedRuntime: launch.verification, notices, progress: counted }), generation: declaration.runtime.generation };
+  }, delivery?.signal, delivery?.payloads) : null;
+  const content = prerequisites ? prerequisites.plans.get(owner.key) : await readPluginPayload(root, payload, context, root, { verifiedRuntime: launch.verification, signal: delivery?.signal, progress: delivery?.payloads });
   if (!content) throw new Error('Mesh prerequisites omit their CPU payload');
   const packageLaunch = declaration.packagePolicy?.launch;
   const program = content.files.find(item => packageLaunch ? item.relative === packageLaunch.program : path.resolve(item.source!) === path.resolve(launch.program));
@@ -92,12 +94,13 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
     ...(prerequisite ? { prerequisite: { ...prerequisite, resources: { view: 'prerequisites/index.html', module: 'prerequisites/setup.mjs', files: resources!.hashes } } } : {}) }, null, 2) + '\n';
   if (await meshSourceFingerprint(owner.sourceRoot, delivery?.signal) !== inputs) throw new Error('Mesh source changed during package resolution');
   return { content, supervisor: supervisorContent, manifest, prerequisite, resources, sourceRoot: owner.sourceRoot, inputs, prerequisites, signal: delivery?.signal, generation: declaration.runtime?.generation,
-    async verifyRuntime() { await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, options); } };
+    async verifyRuntime() { await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, { ...options, ...(log ? { progress: { log, phase: 'stage' as const } } : {}) }); } };
 }
 
-export async function verifyMeshPackage(mesh: NonNullable<Awaited<ReturnType<typeof resolveMeshPackage>>>) {
+export async function verifyMeshPackage(mesh: NonNullable<Awaited<ReturnType<typeof resolveMeshPackage>>>, log: (line: string) => void = () => {}) {
   if (await meshSourceFingerprint(mesh.sourceRoot, mesh.signal) !== mesh.inputs) throw new Error('Mesh source changed during staging');
   await mesh.verifyRuntime();
-  await mesh.prerequisites?.verify();
-  await mesh.resources?.verify();
+  const prerequisites = mesh.prerequisites, resources = mesh.resources;
+  if (prerequisites) await timedCheck(log, 'mesh prerequisites', () => prerequisites.verify());
+  if (resources) await timedCheck(log, 'mesh prerequisite resources', () => resources.verify());
 }

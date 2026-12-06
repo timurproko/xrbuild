@@ -149,3 +149,18 @@ test('large installed inventories and roughly 1.2 GB streaming use exact counts,
     await visit('file', (async function* () { yield { byteLength: MAX_INSTALLED_BYTES + 1 } as Uint8Array; })());
   }), /bounded size/);
 });
+test('a package build says its closure totals before copying and closes each silent pass with its totals and time', async t => {
+  const f = await fixture(t), lines: string[] = [];
+  const target = { name: 'container', artifact: containerArtifact, needs: { built: true } as const, async build(input: TargetBuildOptions) {
+    const file = path.join(input.out, 'sample.bin'); await writeContainer(input, file); return { file, sizeBytes: 0 };
+  } };
+  await buildDelivery(target, { ...f.options, out: path.join(f.root, 'progress-out'), log: line => lines.push(line) }, path.join(f.root, 'progress'));
+  const at = (pattern: RegExp) => { const index = lines.findIndex(line => pattern.test(line)); assert.ok(index >= 0, `${pattern} in\n${lines.join('\n')}`); return index; };
+  const totals = at(/^closure: [\d,]+ files, [\d,]+ bytes to copy$/), firstCopy = at(/^stage: copying \[1\/[\d,]+\]  \d+\.\d%  [\d,]+ MB  [\d,]+ MB\/s  ~[\d,]+ s left  \S/);
+  assert.ok(totals < firstCopy, 'the totals come before the first copied file');
+  const order = [/^pipeline: stage$/, /^closure: .* to copy$/, /^stage: copying done: [\d,]+ files, [\d,]+ MB in [\d.,]+ s$/, /^check prerequisites: done in [\d.,]+ s$/,
+    /^stage: checking copies done: /, /^measurement: stage completed/, /^pipeline: verify$/, /^verify: scanning done: /, /^verify: fingerprinting done: /, /^measurement: verify completed/,
+    /^pipeline: target container$/, /^target: checking the staged tree done: /, /^measurement: target completed/].map(at);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each pass closes in pipeline order');
+  assert.ok(lines.every(line => line.trim() && !line.includes('\n')), 'one line each, no blank lines');
+});

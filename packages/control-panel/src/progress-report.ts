@@ -1,0 +1,66 @@
+// Running progress for the long package passes, modelled on the packager's archive lines: count of total, percentage,
+// MB done, MB/s, time left and the current item, on one line. Display only: it never decides what is read or checked.
+import { performance } from 'node:perf_hooks';
+
+export type ProgressPhase = 'resolve' | 'stage' | 'verify' | 'target';
+/** Receives one finished item of a pass. */
+export interface ProgressSink { add(bytes: number, item: string): void }
+export interface ProgressReport extends ProgressSink {
+  /** Logs the closing `done:` line with the totals and the duration, once. */
+  finish(): void;
+}
+export interface ProgressOptions {
+  log: (line: string) => void;
+  phase: ProgressPhase;
+  /** Lowercase activity, such as `copying`; the page names it in the dialog subtitle. */
+  activity: string;
+  /** Totals known before the pass starts; a missing total shows the count alone, without percentage or time left. */
+  files?: number | null;
+  bytes?: number | null;
+  /** At most one line this often, or at each further tenth of the bytes (or files), whichever comes first. */
+  intervalMs?: number;
+  now?: () => number;
+}
+
+const count = (value: number) => Math.round(value).toLocaleString('en-US');
+const megabytes = (bytes: number) => count(bytes / (1024 * 1024));
+const seconds = (ms: number) => ms < 10000 ? (ms / 1000).toFixed(1) : count(ms / 1000);
+
+export function progressReport(options: ProgressOptions): ProgressReport {
+  const now = options.now ?? (() => performance.now()), interval = options.intervalMs ?? 5000;
+  const files = options.files && options.files > 0 ? options.files : null, bytes = options.bytes && options.bytes > 0 ? options.bytes : null;
+  const started = now();
+  let at = 0, done = 0, printed = -Infinity, tenth = 1, finished = false;
+  const fraction = () => bytes ? Math.min(1, done / bytes) : files ? Math.min(1, at / files) : null;
+  return {
+    add(size, item) {
+      if (finished) return;
+      at++; done += Math.max(0, size);
+      const time = now(), part = fraction();
+      const crossed = part !== null && part * 10 >= tenth;
+      if (at !== 1 && time - printed < interval && !crossed) return;
+      if (part !== null) while (tenth <= part * 10) tenth++;
+      printed = time;
+      const elapsed = Math.max(1, time - started), rate = done / (1024 * 1024) / (elapsed / 1000);
+      const fields = [`${options.phase}: ${options.activity} [${count(at)}${files ? `/${count(files)}` : ''}]`];
+      if (part !== null) fields.push(`${(part * 100).toFixed(1)}%`);
+      fields.push(`${megabytes(done)} MB`, `${count(rate)} MB/s`);
+      if (part !== null) fields.push(`~${count(part > 0 ? elapsed * (1 - part) / part / 1000 : 0)} s left`);
+      fields.push(item);
+      options.log(fields.join('  '));
+    },
+    finish() {
+      if (finished) return;
+      finished = true;
+      options.log(`${options.phase}: ${options.activity} done: ${count(at)} files, ${megabytes(done)} MB in ${seconds(now() - started)} s`);
+    },
+  };
+}
+
+/** Runs one named check of a pass and logs how long it took, or after how long it failed. */
+export async function timedCheck<T>(log: (line: string) => void, name: string, check: () => Promise<T>, now = () => performance.now()): Promise<T> {
+  const started = now();
+  let ok = false;
+  try { const result = await check(); ok = true; return result; }
+  finally { log(`check ${name}: ${ok ? 'done in' : 'failed after'} ${seconds(now() - started)} s`); }
+}

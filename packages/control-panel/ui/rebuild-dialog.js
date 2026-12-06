@@ -3,6 +3,7 @@ import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-sy
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
+import {stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
@@ -121,14 +122,16 @@ function rebuildStepText(line) {
 
 const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
 /**
- * The step a running job reports in its own output, as {at, total} for the dialog title: the package pipeline stage among
- * its recent lines, or the latest counted install step (`Step X of Y: name`). Percentages and times are log output only,
+ * The step a running job reports, as {at, total} for the dialog title: the package pipeline stage the job keeps (beyond its
+ * trimmed lines), else one among its recent lines, or the latest counted install step (`Step X of Y: name`). Percentages and times are log output only,
  * never title progress. Null when the job reports no step of a known total.
  */
-export function jobLineProgress(lines = []) {
+export function jobLineProgress(lines = [], stage = null) {
+  const kept = stageProgress(stage);
+  if (kept) return kept;
   for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 20; i--, seen++) {
-    const stage = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(String(lines[i]));
-    if (stage) return { at: PIPELINE_STAGES.indexOf(stage[1]) + 1, total: PIPELINE_STAGES.length };
+    const entered = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(String(lines[i]));
+    if (entered) return { at: PIPELINE_STAGES.indexOf(entered[1]) + 1, total: PIPELINE_STAGES.length };
     if (/^Step \d+ of \d+: /.test(String(lines[i]))) break;
   }
   const step = stepProgress(lines);
@@ -166,7 +169,7 @@ export function rebuildPresentation(job, error = '') {
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
     output: job?.lines?.length ? job.lines.join('\n')
       : error ? error : 'Waiting for build output…',
-    progress: running ? jobLineProgress(job?.lines) : null,
+    progress: running ? jobLineProgress(job?.lines, job?.stage) : null,
     running,
     succeeded: !running && !failed && !restart && !panelRestart,
   };

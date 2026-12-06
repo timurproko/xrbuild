@@ -8,6 +8,7 @@ import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
 export { HOST_IMAGE } from './delivery-scan.ts';
 import { deprecatedPluginName } from './delivery-scan.ts';
+import type { ProgressSink } from './progress-report.ts';
 
 export interface DeliveryFinding { path: string; reason: string; severity?: 'warning' }
 export class DeliveryGateError extends Error {
@@ -24,7 +25,8 @@ export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Ob
   'runtime/dxil.dll': '0850398076e9e30cd9ac28fc7d56a7d350ea755b0f3b6b2fc8f35a930888c845',
 });
 
-export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object): Promise<DeliveryFinding[]> {
+/** `progress` hears of each scanned file and its size, after its findings are recorded; display only. */
+export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink): Promise<DeliveryFinding[]> {
   const findings: DeliveryFinding[] = [], actual = new Set<string>(), consumed = new Set<string>();
   if (resourceContext && profile !== 'package') throw new Error('Prerequisite view authority is not valid for source exports');
   const resources = await checkedPrerequisiteResources(root, declared, resourceContext);
@@ -70,6 +72,7 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
           } catch (error) { findings.push({ path: relative, reason: (error as Error).message }); }
         }
       } catch (error) { signal?.throwIfAborted(); findings.push({ path: relative, reason: (error as Error).message }); }
+      if (progress && !entry.isDirectory()) progress.add(await fs.stat(file).then(stat => stat.size, () => 0), relative);
     }
   };
   await visit(root);
@@ -80,8 +83,8 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
   await checkedPrerequisiteResources(root, declared, resourceContext);
   return findings;
 }
-export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object) {
-  const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext);
+export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink) {
+  const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext, progress);
   for (const warning of findings.filter(finding => finding.severity === 'warning')) log(`warning: ${warning.path}: ${warning.reason}`);
   const blocking = findings.filter(finding => finding.severity !== 'warning');
   if (blocking.length) throw new DeliveryGateError(blocking);
