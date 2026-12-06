@@ -135,19 +135,34 @@ export class EventHub {
 
 export interface AssetWatcher { close(): void }
 
+/** Data files a panel page fetches; every other `.json` under ui/ (a fixture, a debug app's configuration) is not loaded. */
+const LOADED_DATA = new Set(['hands-suzanne.json']);
+/** Editor temporary and backup names: JetBrains safe write, vim swap files and backups, emacs autosaves. */
+const EDITOR_TEMPORARY = /___jb_(?:tmp|old|bak)___$|~$|\.sw[a-p]x?$|^#.*#$/i;
+
 /**
- * Development reload: watches `root` (the panel's browser assets) and reports the changed files, as paths relative
- * to `root` with forward slashes, once a burst of saves has settled. A watcher error is logged once and watching
- * stops; the panel keeps running.
+ * True when `rel` (relative to the panel's ui/ folder, forward slashes) is a file a panel page loads: a stylesheet,
+ * page or script, or a fetched data file. Dotfiles, editor temporary names and files no page loads (`.d.ts`,
+ * Markdown, fixtures) are not, so saving them neither swaps a stylesheet nor refreshes a page.
+ */
+export function pageAsset(rel: string): boolean {
+  const parts = rel.split('/'), name = parts.at(-1) ?? '';
+  if (parts.some(part => part.startsWith('.')) || EDITOR_TEMPORARY.test(name) || name.endsWith('.d.ts')) return false;
+  return /\.(?:css|html|m?js)$/i.test(name) || LOADED_DATA.has(rel);
+}
+
+/**
+ * Development reload: watches `root` (the panel's browser assets) and reports the changed page assets (see
+ * `pageAsset`), as paths relative to `root` with forward slashes, once a burst of saves has settled. A burst holding
+ * nothing a page loads reports nothing. A watcher error is logged once and watching stops; the panel keeps running.
  */
 export function watchAssets(root: string, onChange: (paths: string[]) => void, o: { debounceMs?: number; log?: (line: string) => void; watch?: typeof fs.watch } = {}): AssetWatcher {
   const pending = new Set<string>();
   let timer: NodeJS.Timeout | null = null, closed = false;
   const flush = () => {
     timer = null;
-    // A folder entry adds nothing when a file under it is reported too (Windows reports the parent folder as well).
-    const all = [...pending].sort(); pending.clear();
-    const paths = all.filter(p => !all.some(other => other.startsWith(`${p}/`)));
+    // Only page assets count: a folder entry (Windows reports the parent folder as well) and a temporary name do not.
+    const paths = [...pending].sort().filter(pageAsset); pending.clear();
     if (!closed && paths.length) onChange(paths);
   };
   const close = () => { if (closed) return; closed = true; if (timer) clearTimeout(timer); timer = null; watcher.close(); };
