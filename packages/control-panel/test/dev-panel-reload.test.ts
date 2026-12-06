@@ -4,7 +4,8 @@ import path from 'node:path';
 import { EventEmitter, once } from 'node:events';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
-import { watchAssets } from '../src/http.ts';
+import { pageAsset, watchAssets } from '../src/http.ts';
+import { PANEL_DIR } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 
 const parent = path.resolve(import.meta.dirname, '../../../.artifacts');
@@ -106,4 +107,60 @@ test('a watcher error is logged once and stops watching without throwing', async
   assert.deepEqual(lines, ['[panel] development reload stopped: folder gone']);
   assert.equal(closes, 1);
   assert.deepEqual(changes, [], 'no event after the watcher stopped');
+});
+
+/** Saves `file` the way JetBrains' safe write does: a temporary copy, the old file moved aside, the copy renamed in. */
+async function jetbrainsSave(file: string, text: string) {
+  await fs.writeFile(`${file}___jb_tmp___`, text);
+  await fs.rename(file, `${file}___jb_old___`);
+  await fs.rename(`${file}___jb_tmp___`, file);
+  await fs.rm(`${file}___jb_old___`);
+}
+
+test('only files a panel page loads count as changed assets', () => {
+  for (const rel of ['style.css', 'app.js', 'index.html', 'design-system/gallery.css', 'design-system/components.js', 'hands-suzanne.json', 'module.mjs'])
+    assert.equal(pageAsset(rel), true, rel);
+  for (const rel of ['style.css___jb_tmp___', 'style.css___jb_old___', '.style.css.swp', 'style.css.swp', 'style.css.swo', 'style.css~', '4913', '#style.css#',
+    '.hidden.js', '.idea/workspace.css', 'design-system', 'DESIGN-SYSTEM.md', 'design-system.d.ts', 'design-system/prerequisite-setup-fixture.d.ts',
+    'debug-background/config.json', 'fixture.json'])
+    assert.equal(pageAsset(rel), false, rel);
+});
+
+test('every data file a panel page fetches counts as a page asset', async () => {
+  const ui = path.join(PANEL_DIR, 'ui'), fetched: string[] = [];
+  for (const entry of await fs.readdir(ui, { recursive: true })) {
+    if (!entry.endsWith('.js')) continue;
+    const text = await fs.readFile(path.join(ui, entry), 'utf8');
+    for (const match of text.matchAll(/fetch\(\s*['"`]\/([^'"`?]+\.json)/g)) fetched.push(match[1]);
+  }
+  assert.ok(fetched.length > 0, 'the panel fetches at least one data file');
+  for (const rel of fetched) assert.equal(pageAsset(rel), true, rel);
+});
+
+test('editor temporary files and files no page loads do not reach the open pages', async () => {
+  const { root, repo, workspace, assets } = await fixture('dev-reload-temp-');
+  await fs.writeFile(path.join(assets, 'DESIGN-SYSTEM.md'), '# notes');
+  await fs.writeFile(path.join(assets, 'design-system.d.ts'), 'export {};');
+  const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true, uiDir: assets });
+  panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
+  try {
+    const stream = await listen(port);
+    await delay(50);
+    // A JetBrains save of a stylesheet, with vim's swap and backup files next to it: only the stylesheet is reported.
+    await jetbrainsSave(path.join(assets, 'style.css'), 'body{color:red}');
+    await fs.writeFile(path.join(assets, '.style.css.swp'), 'swap');
+    await fs.writeFile(path.join(assets, 'style.css~'), 'body{}');
+    await fs.rm(path.join(assets, '.style.css.swp'));
+    const until = performance.now() + 3_000;
+    while (!stream.events.length && performance.now() < until) await delay(20);
+    await delay(250);
+    assert.deepEqual(stream.events, [['style.css']]);
+    // Files no page loads: no event at all.
+    await fs.writeFile(path.join(assets, 'DESIGN-SYSTEM.md'), '# changed');
+    await fs.writeFile(path.join(assets, 'design-system.d.ts'), 'export type A = 1;');
+    await fs.writeFile(path.join(assets, 'fixture.json'), '{}');
+    await delay(500);
+    await stream.stop();
+    assert.deepEqual(stream.events, [['style.css']], 'no event for files a page never loads');
+  } finally { await panel.close(); await fs.rm(root, { recursive: true, force: true }); }
 });
