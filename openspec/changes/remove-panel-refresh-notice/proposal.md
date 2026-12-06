@@ -18,6 +18,7 @@ This live session improves developer-panel feedback and safe workspace parity. F
 - Recover proven-dead host-builder locks, keep live or unsafe ownership protected, omit transient snapshot state, and prevent Restart/Rebuild races with readable build failures.
 - Complete snapshot copying and readiness inside Preparing workspace before serving, using the existing preparation recipe and shared build-style title counters with named steps.
 - Make Apps and Hands share one header-rate widget and idle glyph without page-specific style tuning.
+- Keep development server children and Restart replacements hidden on Windows while preserving log streams, and audit preparation/native subprocess paths.
 
 ## Capabilities
 

@@ -185,6 +185,11 @@ accepted with a warning, since plugins like MANO will not run from it. Each root
 reuse with another source. Preparation/running panels hold a sibling `.lock`; refresh refuses while in use.
 After a crash, inspect the PID recorded in that lock and remove it only once its panel is stopped.
 
+On Windows, the launcher starts its serving child and every in-place replacement hidden without creating a new
+visible console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the
+same hidden, cancellable process runner. Updating launcher code requires a clean Quit and relaunch of the wrapper;
+a normal in-panel Restart intentionally replaces only its serving child and keeps the snapshot lease.
+
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
 then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.

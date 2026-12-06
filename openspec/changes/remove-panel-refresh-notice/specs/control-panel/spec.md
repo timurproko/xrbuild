@@ -242,6 +242,18 @@ Hands and Debug SHALL use the shared SVG emoji favicon mechanism with the same g
 - **WHEN** explicit appearance or the active system palette changes on either page
 - **THEN** the single existing favicon link updates to the shared theme tint without starting a device
 
+### Requirement: Development subprocesses do not open consoles
+
+On Windows, development startup and in-place Restart SHALL spawn serving children hidden without a new visible console, while preserving inherited output streams. Preparation and native-build subprocesses SHALL use hidden process paths too. Adopting launcher implementation changes MAY require a clean wrapper relaunch; ordinary Restart SHALL keep its existing child-only lifecycle and snapshot lease.
+
+#### Scenario: Hidden development start
+- **WHEN** a development wrapper starts its serving process on Windows
+- **THEN** no new visible Node, Windows Terminal, OpenConsole or conhost window appears and output continues to its terminal or log
+
+#### Scenario: Replacement server after Restart
+- **WHEN** the person clicks status-bar Restart in that development panel
+- **THEN** the replacement server uses the same hidden spawn options, the browser loads fresh files and no console window appears
+
 ### Requirement: Shared idle header-rate widgets
 
 Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle fps and Hz values SHALL use the Apps en dash with identical corresponding chip dimensions, padding, gap and font properties. Hands SHALL not depend on viewer readiness to mount it. Live precision, thresholds, tooltips and rate visibility SHALL retain their existing semantics. Pages without header rates SHALL not gain them.

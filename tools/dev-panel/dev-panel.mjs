@@ -63,7 +63,7 @@ export async function launchDevelopment(args = process.argv.slice(2), { core = c
     let code;
     do {
       console.log(`[dev-panel] Running this core on http://127.0.0.1:${port}/; settings/home isolated under ${snapshot.root}`);
-      const child = spawn(process.execPath, childArgs, { cwd: core, env, stdio: 'inherit' });
+      const child = spawn(process.execPath, childArgs, { cwd: core, env, stdio: 'inherit', windowsHide: true, detached: false });
       const quit = async () => {
         try {
           const ping = await fetch(`http://127.0.0.1:${port}/api/ping`).then(r => r.json());

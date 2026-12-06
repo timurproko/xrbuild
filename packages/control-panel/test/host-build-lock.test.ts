@@ -16,7 +16,7 @@ async function fixture(t: TestContext) {
 }
 
 test('a dead legacy builder lock is reclaimed automatically; the new live generation blocks a second builder', async t => {
-  const f = await fixture(t), dead = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' }).pid;
+  const f = await fixture(t), dead = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8', windowsHide: true }).pid;
   await fs.writeFile(f.file, JSON.stringify({ pid: dead, started: new Date().toISOString() }));
   const lines: string[] = [], release = await acquireHostBuildLock(f.file, line => lines.push(line));
   try {

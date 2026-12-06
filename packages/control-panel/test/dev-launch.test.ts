@@ -63,6 +63,13 @@ test('user mode, independent explicit workspaces and owned private clones keep n
   assert.equal(automaticDevLaunch(f.main, ['--workspace=.xrbuild'], {}), null);
 });
 
+test('development server replacements stay hidden on Windows and keep inherited log streams', async () => {
+  const launcher = await fs.readFile(path.join(REPO, 'tools/dev-panel/dev-panel.mjs'), 'utf8');
+  assert.match(launcher, /spawn\(process\.execPath, childArgs, \{[^}]*stdio: 'inherit'[^}]*windowsHide: true[^}]*detached: false/);
+  const jobs = await fs.readFile(path.join(REPO, 'packages/control-panel/src/jobs.ts'), 'utf8');
+  assert.match(jobs, /spawn\(cmd, args, \{[^}]*detached: process\.platform !== 'win32', windowsHide: true/);
+});
+
 test('snapshot launcher provisions before serving, keeps source unchanged and retains the wrapper across Restart', { timeout: 60000 }, async t => {
   const f = await fixture(t), home = path.join(f.root, 'home'); await fs.mkdir(home);
   const plugin = path.join(f.source, 'plugins/fixture'); await fs.mkdir(path.join(plugin, 'bin'), { recursive: true });
@@ -79,7 +86,7 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
   const entry = path.join(f.core, 'launch.mjs');
   await fs.writeFile(entry, `import {launchDevelopment} from ${JSON.stringify(new URL('../../../tools/dev-panel/dev-panel.mjs', import.meta.url).href)};await launchDevelopment([],{core:${JSON.stringify(f.core)}});`);
   const child = spawn(process.execPath, [entry], {
-    cwd: f.core, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: f.core, windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });

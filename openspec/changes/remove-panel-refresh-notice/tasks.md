@@ -50,3 +50,9 @@
 - [x] 8.1 Establish the differing placeholder/markup and equal baseline shared CSS from computed browser values.
 - [x] 8.2 Mount one shared rate widget and idle formatter on both pages, keeping live semantics and shared styles unchanged.
 - [x] 8.3 Compare computed sizes, spacing, fonts and placeholder text exactly, survey other page headers and update focused idle assertions.
+
+## 9. Development subprocesses and replacement servers stay console-free on Windows
+
+- [x] 9.1 Hide the launcher's serving/replacement child while preserving inherited output, and audit worker/silent-restart subprocess paths.
+- [x] 9.2 Cover hidden spawn options and normal snapshot/restart output with targeted tests, including hidden test-owned Node children.
+- [x] 9.3 Replace the old live wrapper safely, verify its old console window closes, and confirm a status-bar Restart creates no visible console window.

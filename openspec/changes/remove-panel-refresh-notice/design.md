@@ -80,6 +80,12 @@ Request 9's computed comparison found equal shared padding, height, gap and weig
 
 Browser checks compare full computed dimensions, padding, gap, font properties and placeholder code points exactly in light/dark mode. The live comparison is retained outside core. Only Apps and Hands have header rates; Debug and the other surveyed core page headers do not gain any widget.
 
+## Hidden Windows subprocesses
+
+Request 10's desktop inspection confirmed the serving Node child and its Windows Terminal window were created in the same second. The existing launcher used inherited streams but omitted `windowsHide`; its single child-spawn site is also the exit-75 Restart replacement path. Set `windowsHide: true` and `detached: false` there without changing inherited stdout/stderr. Preparation/native commands already go through `runProcess`, which hides Windows children; OS identity/toolchain queries and ordinary silent restart helpers also already hide their subprocesses. Session-added/touched Node test launches are made hidden too.
+
+The old wrapper keeps its loaded launcher implementation across child-only Restart, so adoption requires one clean Quit/relaunch of that wrapper, not merely a child restart. Then verify a normal status-bar Restart under the new wrapper. Read-only desktop enumeration checks visible Node/WindowsTerminal/OpenConsole/conhost windows before and after; retire only this task's server through its normal API, never unrelated terminal processes. Retain the output log and desktop proof outside core.
+
 ## Open Questions
 
 None.

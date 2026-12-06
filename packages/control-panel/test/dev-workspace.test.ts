@@ -135,7 +135,7 @@ test('a materialized pnpm package keeps its virtual-store dependencies resolvabl
   await fs.symlink(path.join(store, 'zip@1.0.0/node_modules/zip'), path.join(f.source, 'plugins/station/node_modules/zip'), 'junction');
   const snapshot = await prepareDevSnapshot(f.options), modules = path.join(snapshot.workspace, 'plugins/station/node_modules');
   assert.equal((await fs.lstat(path.join(modules, 'zip/node_modules/pend'))).isSymbolicLink(), false);
-  const run = spawnSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(path.join(modules, 'zip'))}))`], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(path.join(modules, 'zip'))}))`], { encoding: 'utf8', windowsHide: true });
   assert.equal(run.stdout.trim(), '42', run.stderr);
 });
 
@@ -187,7 +187,7 @@ test('isolated child environment redirects plugin home/runtime state and ignores
   const env = devSnapshotEnv(snapshot, { XRB_HOME: f.source, XRB_PROJECTS_HOME: f.source, XRB_CORE: f.source, LOCALAPPDATA: f.source });
   assert.equal(env.XRB_HOME, snapshot.workspace); assert.equal(env.XRB_PROJECTS_HOME, snapshot.workspace);
   assert.equal(env.XRB_CORE, undefined); assert.equal(env.LOCALAPPDATA, path.join(snapshot.home, 'AppData/Local'));
-  const child = spawnSync(process.execPath, ['-e', 'console.log(require("os").homedir())'], { env, encoding: 'utf8' });
+  const child = spawnSync(process.execPath, ['-e', 'console.log(require("os").homedir())'], { env, encoding: 'utf8', windowsHide: true });
   assert.equal(child.status, 0); assert.equal(child.stdout.trim(), snapshot.home);
 });
 
@@ -211,7 +211,7 @@ test('snapshot Update is refused before plugin services/Git; another panel remai
   assert.equal((await fetch(other.url + 'api/ping')).status, 200);
   assert.equal(own.panel.jobs.active().length, 0);
   const child = spawn(process.execPath, [path.join(REPO, 'tools/dev-panel/dev-panel.mjs'), `--from=${f.source}`, `--workspace=${f.root}`, '--refresh'],
-    { env: { ...process.env, XRB_PANEL_PORT: String(other.port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: { ...process.env, XRB_PANEL_PORT: String(other.port) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; });
   const code = await new Promise(resolve => child.once('exit', resolve));
