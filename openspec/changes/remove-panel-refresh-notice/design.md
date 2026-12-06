@@ -50,6 +50,10 @@ The restart waiter now checks the existing preparation endpoint when no panel id
 
 Snapshot restarts already use the wrapper's exit-75 child loop under the same lease and isolated environment, without rerunning preparation or copying payloads. Keep that implementation rather than add another cache or copy path; the end-to-end startup test now checks unchanged snapshot receipt/binary identities and only one preparation entry across Restart.
 
+## Preparation heading
+
+Request 6 standardizes the static preparing page and the shared restart-preparation title on `Preparing workspace`. Browser assertions and the requirement delta use that exact wording; progress sentences and failure titles are otherwise unchanged.
+
 ## Open Questions
 
 None.

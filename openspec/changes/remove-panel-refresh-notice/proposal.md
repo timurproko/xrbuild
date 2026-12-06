@@ -14,6 +14,7 @@ This live session improves developer-panel feedback and safe workspace parity. F
 - Keep snapshot state outside Git, share no writable source paths, and align shortcut/server identity while retaining snapshot reuse, runtime copying and restart leases.
 - Give Hands and Debug theme-aware SVG favicons matching their existing panel glyphs through the shared page-identity helper.
 - Keep explicit Restart waiting through responsive snapshot preparation with real progress, bounded missing-server recovery and fully readable failures; retain no-copy restarts of prepared snapshots.
+- Use Preparing workspace consistently for startup and restart preparation headings.
 
 ## Capabilities
 

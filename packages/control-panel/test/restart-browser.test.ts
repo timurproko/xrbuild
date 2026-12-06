@@ -30,7 +30,7 @@ test('explicit Restart shows preparation past the old timeout, then replaces the
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `document.querySelector('[data-xrb-restart-message]')?.textContent==='87,872 files copied.'`);
     const title = await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`);
-    assert.match(title, /^Preparing/);
+    assert.equal(title, 'Preparing workspace');
     await evaluate(`__advance=45000`); await sleep(700);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`), title, 'slow preparation is not failed');
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), true);

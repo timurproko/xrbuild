@@ -132,7 +132,7 @@ rather than silently opening a core-only environment. Never point the running pa
 or junction it into a task. A checkout with its own independent private clone and arbitrary explicit workspaces keep
 their normal direct launch behavior; ordinary user mode is unchanged.
 
-While the snapshot is being prepared, the panel address already answers with a **Preparing** page that names the
+While the snapshot is being prepared, the panel address already answers with a **Preparing workspace** page that names the
 current step and counts the copied files; it moves into the panel on its own, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
 

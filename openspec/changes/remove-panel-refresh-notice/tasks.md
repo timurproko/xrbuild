@@ -24,3 +24,8 @@
 - [x] 4.1 Confirm the first-copy timeout and clamped recovery text from logs and code.
 - [x] 4.2 Follow responsive preparation progress beyond the old timeout, bound unavailable-server requests, and show real failures without clipping.
 - [x] 4.3 Cover slow preparation, unavailable and explicit failures, fresh-document handoff and unchanged snapshot payloads across Restart.
+
+## 5. Preparation headings use Preparing workspace
+
+- [x] 5.1 Update startup and shared restart headings, documentation and requirement wording.
+- [x] 5.2 Update and run focused preparation/restart browser assertions.

@@ -18,20 +18,20 @@ test('the preparing page shows the step and file count, then loads the panel at 
   let panel: http.Server | undefined;
   try {
     await withBrowser(async browser => {
-      await browser.navigate(`http://127.0.0.1:${page.port}/hands/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing your workspace'`, { loading: false });
+      await browser.navigate(`http://127.0.0.1:${page.port}/hands/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace'`, { loading: false });
       const card = await browser.evaluate(`(() => { const c = document.querySelector('.xrb-loading-card'), r = c.getBoundingClientRect(); return { centered: Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2, spinner: getComputedStyle(c.querySelector('.xrb-progress-spinner')).animationName, bar: document.querySelector('.xrb-brand').textContent }; })()`);
       assert.deepEqual(card, { centered: true, spinner: 'xrb-spin', bar: 'XR Build' });
       const shown = () => browser.evaluate(`[...document.querySelectorAll('.xrb-loading-card h3, .xrb-loading-card p:not([hidden])')].map(e => e.textContent)`);
       page.step('[dev-panel] Copying workspace…');
-      await until(shown, ['Preparing your workspace', 'Copying your workspace.'], 'title and the step before any file is copied');
+      await until(shown, ['Preparing workspace', 'Copying your workspace.'], 'title and the step before any file is copied');
       page.files(1234);
-      await until(shown, ['Preparing your workspace', '1,234 files copied.'], 'title and the count, one line');
+      await until(shown, ['Preparing workspace', '1,234 files copied.'], 'title and the count, one line');
       page.files(5678);
-      await until(shown, ['Preparing your workspace', '5,678 files copied.'], 'the count grows');
+      await until(shown, ['Preparing workspace', '5,678 files copied.'], 'the count grows');
       // Handoff: the page goes away, the port is briefly free, then the panel answers on it.
       await page.close();
       await sleep(700);
-      assert.equal(await browser.evaluate(`document.querySelector('.xrb-loading-card h3')?.textContent`), 'Preparing your workspace', 'keeps waiting through the gap');
+      assert.equal(await browser.evaluate(`document.querySelector('.xrb-loading-card h3')?.textContent`), 'Preparing workspace', 'keeps waiting through the gap');
       panel = http.createServer((req, res) => {
         if (req.url?.startsWith('/api/')) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":"Not found"}'); return; }
         res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<title>panel</title><p id="panel">${req.url}</p>`);
@@ -46,7 +46,7 @@ test('the preparing page shows a failure in place of the progress and stops wait
   const page = await startPreparingPage({ port: 0, ui, failureHoldMs: 10_000 });
   try {
     await withBrowser(async browser => {
-      await browser.navigate(`http://127.0.0.1:${page.port}/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing your workspace'`, { loading: false });
+      await browser.navigate(`http://127.0.0.1:${page.port}/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace'`, { loading: false });
       page.files(40);
       const started = Date.now();
       await page.fail('Snapshot is in use by another development panel');
