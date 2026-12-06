@@ -17,6 +17,7 @@ export function renderRemoteUpdate(menu:HTMLElement,status:import('../src/remote
 export function isReplacementPanel(previous:{pid?:number;instanceId?:string}|null|undefined,ping:{app?:string;pid?:number;instanceId?:string}|null|undefined):boolean;
 export function replaceActiveDocument(target?:{href:string;replace(url:string):void}):void;
 export function restartPanelInPlace(origin?:string,options?:{force?:boolean}):Promise<'restarted'|'busy'|undefined>;
+export function followPanelPreparation(origin?:string,state?:unknown):Promise<'restarted'|false|undefined>;
 export function rebuildHostInPlace(origin?:string):Promise<void>;
 export function updateInPlace(origin?:string):Promise<void>;
 export function menuKeyboard(event:KeyboardEvent,menu:HTMLElement,close:()=>void):void;

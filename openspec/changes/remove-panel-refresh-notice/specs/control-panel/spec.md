@@ -337,3 +337,19 @@ The app Settings Debug Overlay switch SHALL toggle and show its hover border onl
 #### Scenario: Pointer or keyboard on the switch
 - **WHEN** the person clicks the switch or focuses it and presses Space
 - **THEN** it toggles as before, keeps its Overlay accessible name and shows its focus indicator only for keyboard use
+
+### Requirement: Restart and open pages follow an external preparation
+
+During any panel preparation, including one a launcher refresh or relaunch starts outside the browser, a change request SHALL be answered as preparing, not refused. Restart and an open page whose server went into preparation SHALL show the Preparing workspace progress and load the fresh page by themselves. A failure dialog SHALL remain only for a reported failure or a panel that does not return.
+
+#### Scenario: Restart clicked during an external preparation
+- **WHEN** a page is open, a launcher refresh starts preparing the panel on its port, and the person clicks Restart
+- **THEN** the dialog shows Preparing workspace with its step count and no Close button, and the page loads from the fresh panel without a Restart failed message
+
+#### Scenario: Open page loses its server to preparation
+- **WHEN** an open page's server is replaced by the preparing page and the person does nothing
+- **THEN** the page shows the preparation progress by itself and lands on the fresh page when the panel answers
+
+#### Scenario: Real failure
+- **WHEN** preparation reports a failure or no panel returns within the unavailable allowance
+- **THEN** Restart failed shows the complete reason with Close

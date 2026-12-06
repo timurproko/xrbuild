@@ -64,3 +64,50 @@ test('a genuinely unavailable restart shows the whole recovery message without a
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), false);
   });
 });
+
+// A launcher refresh or relaunch outside the browser puts the preparer on the panel's port under an open page.
+async function externalPreparation(t: any, name: string) {
+  const { startPreparingPage } = await import('../../../tools/dev-panel/preparing.mjs');
+  const parent = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(parent, { recursive: true });
+  const root = await fs.mkdtemp(path.join(parent, name));
+  const port = await freePort(), config = { repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), developerMode: true, port };
+  const listen = async () => { const panel = createServer(config); await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve)); return panel; };
+  let panel: any = await listen(), preparer: any = null;
+  t.after(async () => { await preparer?.close(); await panel?.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  return {
+    url: panel.url as string,
+    async prepare() { await panel.close(); panel = null; preparer = await startPreparingPage({ port, ui: path.join(REPO, 'packages/control-panel/ui') }); preparer.phase(2); },
+    async finish() { await preparer.close(); preparer = null; panel = await listen(); },
+  };
+}
+
+test('Restart clicked while the panel is being prepared outside the browser follows the preparation, never failing', options, async t => {
+  const panel = await externalPreparation(t, 'restart-external-');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(panel.url, `!!document.xrbStatusBar && !!document.querySelector('[data-status-item="restart"]')`);
+    await evaluate(`window.__staleMarker=true`);
+    await panel.prepare();
+    // The open page still offers Restart (as the person saw), and the person clicks it.
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-item="restart"]').click()`);
+    await until(evaluate, `document.querySelector('[data-xrb-restart-title]')?.textContent==='Preparing workspace (2/5)'`);
+    assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), true, 'no failure Close button');
+    await sleep(600);
+    assert.notEqual(await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`), 'Restart failed');
+    await panel.finish();
+    await until(evaluate, `!window.__staleMarker && document.readyState==='complete' && !!document.xrbStatusBar`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-restart-dialog][open]')`), false, 'the fresh page opens without a dialog');
+  });
+});
+
+test('an open page whose server goes into preparation shows the progress by itself and lands on the fresh page', options, async t => {
+  const panel = await externalPreparation(t, 'restart-stale-');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
+    await evaluate(`window.__staleMarker=true`);
+    await panel.prepare();
+    await until(evaluate, `document.querySelector('[data-xrb-restart-dialog][open] [data-xrb-restart-title]')?.textContent==='Preparing workspace (2/5)'`);
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`), 'true', 'Restart is not offered while preparing');
+    await panel.finish();
+    await until(evaluate, `!window.__staleMarker && document.readyState==='complete' && !!document.xrbStatusBar`);
+  });
+});

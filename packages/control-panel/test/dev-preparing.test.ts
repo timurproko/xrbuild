@@ -23,7 +23,9 @@ test('the preparing page answers every document path, its own assets and the pro
   assert.equal((await get(page.port, '/preparing.js')).status, 200);
   assert.equal((await get(page.port, '/app.js')).status, 404);
   assert.equal((await get(page.port, '/api/ping')).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${page.port}/api/preparing`, { method: 'POST' })).status, 405);
+  const refused = await fetch(`http://127.0.0.1:${page.port}/api/restart`, { method: 'POST' });
+  assert.equal(refused.status, 503);
+  assert.deepEqual(await refused.json(), { error: 'The panel is still being prepared', preparing: true }, 'a change during preparation is a preparing answer, not a failure');
   const shown = async () => (await (await get(page.port, '/api/preparing')).json() as { step: string }).step;
   assert.equal(await shown(), 'Checking workspace.');
   page.phase(2);

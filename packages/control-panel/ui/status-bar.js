@@ -140,9 +140,23 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   syncVisible();
   let timer = 0, source = null;
   const read = route => fetch(new URL(route, source), { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
+  // A server that went away into preparation (a launcher refresh or relaunch) is followed, not offered a Restart.
+  let following = false, lostChecked = 0;
+  const followPreparation = async () => {
+    if (!source || following || doc.xrbPanelRestarting) return;
+    const state = await read('/api/preparing');
+    if (state?.preparing !== true || following || doc.xrbPanelRestarting) return;
+    following = true;
+    try { await (await import('./navigation.js')).followPanelPreparation(source, state); } catch {} finally { following = false; }
+  };
+  // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
+  const onLost = () => { const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void followPreparation(); };
+  const watchStream = event => event.detail?.addEventListener?.('error', onLost);
+  doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source) return;
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
+    if (!panel) void followPreparation();
     if (panel) set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
     if (update) set('update', { needed: !!update.available, reason: updateReason(update) });
@@ -164,7 +178,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); drawer?.dispose(); drawer = null; bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearInterval(timer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked,
     /** The console mounted with this bar (null until the bar knows the panel's origin). */
     get console() { return drawer; },

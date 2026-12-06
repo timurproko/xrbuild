@@ -76,3 +76,11 @@
 - [x] 12.1 Measure the Overlay field's enclosing label against the 40 × 24 px switch and confirm the label caused row-wide clicks and hover.
 - [x] 12.2 Render the Overlay field as a non-label group so only the switch answers the pointer, keeping its geometry, accessible name and keyboard behaviour; leave other switch consumers, whose labels are sized to their own text, unchanged.
 - [x] 12.3 Cover hover and clicks on the title and the empty row with real pointer events, failing on the previous markup and passing after the change.
+
+## 13. Restart and open pages follow an external preparation
+
+- [x] 13.1 Trace "The panel is still being prepared" to the preparing page refusing POST /api/restart with 405, which the browser reported as Restart failed.
+- [x] 13.2 Answer changes during preparation as 503 with `preparing: true`; have Restart and a network failure follow the preparation, accepting the first panel that answers after the preparer as the fresh one.
+- [x] 13.3 Let an open page follow a preparation by itself when its event stream drops or its status poll finds no panel, keeping failure dialogs for real failures.
+- [x] 13.4 Reproduce the exact sequence in the browser (open page, external preparation, Restart clicked; and an untouched open page) with a real panel and preparer on one port, failing before and passing after.
+

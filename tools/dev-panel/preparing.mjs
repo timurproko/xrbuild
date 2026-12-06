@@ -31,7 +31,8 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
     try {
       const { port: bound } = server.address();
       if (![`127.0.0.1:${bound}`, `localhost:${bound}`].includes(req.headers.host)) return reply(403, { error: 'Foreign request' });
-      if (req.method !== 'GET') return reply(405, { error: 'The panel is still being prepared' });
+      // A change (Restart included) is not refused as a failure: `preparing` tells the page to follow the progress instead.
+      if (req.method !== 'GET') return reply(503, { error: 'The panel is still being prepared', preparing: true });
       const url = new URL(req.url, `http://${req.headers.host}`);
       if (url.pathname === '/api/preparing') {
         lastPoll = Date.now();
