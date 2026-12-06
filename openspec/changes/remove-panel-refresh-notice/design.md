@@ -1,29 +1,32 @@
 ## Context
 
-The developer-only asset watcher sends `assets-changed` on the existing panel stream. The client both swaps loaded stylesheets and raises a persistent toast for other assets, optionally reloading after checking jobs, dialogs and unsaved fields. The person requests removal of the toast without replacement or automatic page reloads.
+The developer-only asset watcher sends `assets-changed` on the existing panel stream. Request 1 removed the persistent toast and automatic reload path, keeping stylesheet replacement. Request 2 refines that decision: changed files a stylesheet swap cannot cover should use the existing bottom-left Restart item instead, without a toast or unsolicited reload.
 
 ## Goals / Non-Goals
 
-**Goals:** Remove the complete notice/reload path and its exclusive helpers, endpoint and tests. Preserve stylesheet swapping and shared change-detection events. Keep the live session on its existing local branch without publication until the person says finished.
+**Goals:** Remove the complete toast/automatic-reload path and its exclusive helpers, endpoint and tests. Preserve stylesheet swapping and shared change-detection events. Reuse status-bar Restart for other changes, clearing when the new files load after an explicit restart. Keep the session local until the person says finished.
 
-**Non-Goals:** Removing shared toast styling/components, changing normal launch behavior, adding another notice or reload policy, or stopping asset detection used by stylesheet updates.
+**Non-Goals:** Removing shared toast styling/components, changing normal launch behavior, adding another control or automatic reload policy, or stopping asset detection used by stylesheet updates.
 
 ## Decisions
 
-- Ignore non-CSS assets in the client. Loaded CSS (including imports) retains load-before-remove replacement and failure fallback.
+- Loaded CSS (including imports) retains load-before-remove replacement and failure fallback. Non-CSS assets, CSS with no matching loaded link, and failed replacements mark the existing status-bar Restart.
+- Store pending browser assets on the current document, independent of server freshness state. Polls and Apps state pushes cannot erase it; early events before the bar mounts are retained. A fresh document clears it without persistent storage.
+- Pending browser assets give the existing Restart item priority over Update/Rebuild so the maintenance UI itself is current first. Normal priority resumes after loading the new document; existing job/install blockers still disable Restart with their normal reasons.
+- Reuse the unchanged action in `navigation.js`: `restartPanelInPlace` requests `/api/restart`, waits for a new panel instance, then calls `replaceActiveDocument`, which replaces the same document URL. Static assets are served with `cache-control: no-store`; this already loads the changed browser files. No server-only limitation or extra reload fix is needed.
 - Remove field/dialog tracking, filename accumulation, toast import/action and automatic reload decisions rather than hiding the toast.
 - Remove `/api/panel-assets`: its only production consumer was the deleted automatic-reload job check.
 - Preserve the watcher and `assets-changed` payload so stylesheet updates and any other listeners retain their existing signal.
 - Keep shared toast CSS untouched: there are no styles exclusive to the removed notice; many unrelated panel notices use these rules.
-- Replace positive notice/auto-reload browser tests with silent-save regressions for idle pages, running jobs, open dialogs and unsaved input. Retain stylesheet and stream tests.
+- Replace positive toast/auto-reload tests with status-bar regressions for idle pages, running jobs, open dialogs and unsaved input. Cover poll resistance, early events, normal blockers, priority, failed/unmatched CSS, and a real replacement server plus fresh HTML/script load after clicking the existing action. Retain stylesheet and stream tests.
 
 ## Risks / Trade-offs
 
-Script, HTML and data edits require a manual browser refresh, including on idle pages. Server edits still require Restart. Existing tabs must be refreshed manually once to adopt this removal; no client-triggered page refresh is added.
+Script, HTML and data edits remain pending until an explicit Restart or manual document reload. The status flag is document-local; other open tabs retain their own pending state until they also load fresh files. Server edits still require Restart. Existing tabs need one manual refresh to adopt this client change; saving a file never triggers a page reload or server restart.
 
 ## Migration Plan
 
-Deliver locally in the live session, manually refresh the preview, and verify focused watcher/browser regressions. Publish only at the session's explicit finished instruction. Reverting the commit restores the previous behavior if requested.
+Deliver locally in the live session, manually refresh the preview once, and verify focused watcher/status-bar/browser regressions. Publish only at the session's explicit finished instruction. Reverting the second local commit restores request 1's silent behavior; reverting both restores the original behavior if requested.
 
 ## Open Questions
 

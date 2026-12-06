@@ -42,6 +42,7 @@ test('a saved stylesheet applies in the development panel without a page reload 
     await fs.writeFile(path.join(ui, 'design-system.css'), `${css}\nbody{outline:7px solid rgb(1, 2, 3)}\n`);
     await until(evaluate, `getComputedStyle(document.body).outlineColor==='rgb(1, 2, 3)'`);
     assert.equal(await evaluate('window.__samePage === true'), true, 'the page was not reloaded');
+    assert.equal(await evaluate('!!document.xrbPanelAssetsChanged'), false, 'a successful stylesheet swap needs no Restart');
     assert.equal(await evaluate(`document.querySelector('#fixture-field').value`), 'half typed', 'the form keeps its input');
     assert.equal(await evaluate(`document.activeElement?.id`), 'fixture-field', 'focus stays in the field');
     await until(evaluate, `document.querySelectorAll('link[rel="stylesheet"]').length===[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>!link.dataset.xrbReplacing).length`);
@@ -61,6 +62,7 @@ test('a replacement stylesheet that cannot load leaves the page with the stylesh
     await evaluate(`window.__swaps=0;new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.dataset?.xrbReplacing)__swaps++;}).observe(document.head,{childList:true})`);
     await fs.rm(path.join(ui, 'fixture-reload.css'));
     await until(evaluate, `__swaps>0 && ![...document.querySelectorAll('link')].some(link=>link.dataset.xrbReplacing)`);
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), false, 'a failed swap offers the existing Restart');
     assert.equal(await evaluate(`window.__original.isConnected`), true, 'the old stylesheet stays');
     assert.equal(await evaluate(`getComputedStyle(document.body).outlineColor`), 'rgb(4, 5, 6)', 'its styles still apply');
     assert.equal(await evaluate('window.__samePage === true'), true, 'the page was not reloaded');
@@ -99,7 +101,7 @@ test('a saved Markdown or type declaration file neither swaps, notifies nor refr
   });
 });
 
-test('non-stylesheet saves stay silent without reloading idle or busy development pages', browser, async t => {
+test('non-stylesheet saves mark Restart without toasts or reloading idle or busy pages', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-silent');
   const requests: string[] = [];
   panel.server.on('request', req => { if (req.url?.startsWith('/api/panel-assets')) requests.push(req.url); });
@@ -110,17 +112,25 @@ test('non-stylesheet saves stay silent without reloading idle or busy developmen
       panel.panel.jobs.active = state === 'job' ? () => [{ id: 1, state: 'running' } as ReturnType<typeof active>[number]] : active;
       await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
       await evaluate(`window.__samePage=true;window.__changes=[];document.xrbConsole.events.addEventListener('assets-changed',event=>__changes.push(...JSON.parse(event.data).paths))`);
+      if (state === 'job') await evaluate(`document.xrbConsole.jobs.set(999,{id:999,kind:'host-rebuild',state:'running',title:'Rebuild'});document.xrbConsole.jobsChanged()`);
       if (state === 'input') await typeInto(b, 'unsaved');
       if (state === 'dialog') await evaluate(`(()=>{const dialog=document.createElement('dialog');dialog.id='fixture-dialog';document.body.append(dialog);dialog.showModal();})()`);
       const notices = await evaluate(`document.querySelectorAll('.xrb-toast').length`);
-      // Actual saves still reach other consumers on the shared stream; this client ignores scripts, pages and data.
+      // Actual saves still reach other consumers on the shared stream and use the existing status item.
       await fs.appendFile(path.join(ui, 'design-system', 'gallery.js'), '\n// saved\n');
       await fs.appendFile(path.join(ui, 'design-system.html'), '\n<!-- saved -->\n');
       await fs.appendFile(path.join(ui, 'hands-suzanne.json'), '\n');
       await until(evaluate, `['design-system/gallery.js','design-system.html','hands-suzanne.json'].every(p=>window.__changes?.includes(p))`);
       await sleep(500);
       assert.equal(await evaluate('window.__samePage === true'), true, `${state}: no reload`);
-      assert.equal(await evaluate(`document.querySelectorAll('.xrb-toast').length`), notices, `${state}: no notice`);
+      assert.equal(await evaluate(`document.querySelectorAll('.xrb-toast').length`), notices, `${state}: no toast`);
+      assert.equal(await evaluate(`document.querySelectorAll('[data-status-item="restart"]').length`), 1, 'no new control');
+      // Neither server polls nor Apps pushes may erase the document's pending browser-file state.
+      await evaluate(`document.xrbStatusBar.refresh()`);
+      await evaluate(`document.xrbStatusBar.set('restart',{needed:false});document.xrbStatusBar.set('rebuild',{needed:true});document.xrbStatusBar.set('update',{needed:true})`);
+      assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), false, `${state}: Restart stays visible`);
+      assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`), String(state === 'job'), 'normal maintenance blockers apply');
+      if (state !== 'job') assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').dataset.tooltip`), 'Panel files changed');
       if (state === 'input') assert.equal(await evaluate(`document.querySelector('#fixture-field').value`), 'unsaved');
       if (state === 'dialog') assert.equal(await evaluate(`document.querySelector('#fixture-dialog').open`), true);
       assert.deepEqual(requests, [], `${state}: no reload-status request`);
@@ -128,6 +138,46 @@ test('non-stylesheet saves stay silent without reloading idle or busy developmen
   });
   panel.panel.jobs.active = active;
   assert.equal(panel.panel.jobs.list().length, 0, 'a save starts no job');
+});
+
+test('the existing status-bar Restart reloads changed browser assets and clears their indicator', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-restart');
+  const root = path.dirname(ui), port = Number(new URL(panel.url).port);
+  let replacement: PanelServer | undefined, restarts = 0, restartError: unknown;
+  panel.panel.onRestart = () => { restarts++; void (async () => {
+    await panel.close();
+    replacement = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port, developerMode: true, uiDir: ui });
+    await new Promise<void>(resolve => replacement!.server.listen(port, '127.0.0.1', resolve));
+  })().catch(error => { restartError = error; }); };
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
+      await evaluate(`window.__samePage=true`);
+      await fs.appendFile(path.join(ui, 'design-system/gallery.js'), `\nglobalThis.__panelAssetVersion='new';\n`);
+      await fs.appendFile(path.join(ui, 'design-system.html'), '\n<span id="fixture-new-html">new</span>\n');
+      await until(evaluate, `document.xrbPanelAssetsChanged === true`);
+      assert.equal(await evaluate(`window.__samePage === true && !window.__panelAssetVersion && !document.querySelector('#fixture-new-html')`), true, 'no unsolicited page refresh');
+      assert.equal(restarts, 0, 'a save does not restart the server');
+      await evaluate(`document.querySelector('[data-status-item="restart"]').click()`);
+      await until(evaluate, `window.__samePage !== true && window.__panelAssetVersion==='new' && !!document.querySelector('#fixture-new-html') && !!document.xrbStatusBar`, 350);
+      assert.equal(restartError, undefined);
+      assert.equal(restarts, 1, 'the existing action restarted the panel');
+      assert.notEqual(replacement?.panel.instanceId, panel.panel.instanceId);
+      assert.equal(await evaluate(`!!document.xrbPanelAssetsChanged`), false, 'new document clears the flag');
+      assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').dataset.needed`), 'false', 'Restart is no longer needed for these files');
+    });
+  } finally { await replacement?.close(); }
+});
+
+test('a stylesheet not loaded by the current page needs Restart instead of being silently dropped', browser, async t => {
+  const { panel } = await developmentPanel(t, 'dev-reload-unmatched-css');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
+    panel.hub.send('assets-changed', { paths: ['hands.css'] });
+    await until(evaluate, `document.xrbPanelAssetsChanged === true`);
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), false);
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-toast')`), false);
+  });
 });
 
 test('an ordinary launch neither swaps nor notifies when a panel asset changes', browser, async t => {
@@ -145,6 +195,7 @@ test('an ordinary launch neither swaps nor notifies when a panel asset changes',
     assert.equal(await evaluate('window.__samePage === true'), true, 'no reload');
     assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`), links, 'no stylesheet swap');
     assert.deepEqual(requests, [], 'the client makes no request');
+    assert.equal(await evaluate('!!document.xrbPanelAssetsChanged'), false, 'no file-change restart flag in ordinary mode');
   });
 });
 

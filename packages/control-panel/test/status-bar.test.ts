@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { latestUpdateFailed, visibleMaintenance } from '../ui/status-bar.js';
+import { latestUpdateFailed, requirePanelAssetsRestart, visibleMaintenance } from '../ui/status-bar.js';
 
 test('only the next maintenance step shows: Update, else Rebuild, else Restart', () => {
   const all = { restart: true, rebuild: true, update: true };
@@ -18,6 +18,25 @@ test('a failed Update also offers the next lower needed step, and nothing more',
   assert.deepEqual(visibleMaintenance({ restart: true, update: true }, failed), ['restart', 'update']);
   assert.deepEqual(visibleMaintenance({ update: true }, failed), ['update']);
   assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true }, failed), ['rebuild'], 'without an available Update the ordinary rule holds');
+});
+
+test('pending browser assets use Restart before maintenance with stale UI', () => {
+  const pending = { panelAssetsChanged: true };
+  assert.deepEqual(visibleMaintenance({}, pending), ['restart']);
+  assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true, update: true }, pending), ['restart']);
+  assert.deepEqual(visibleMaintenance({ rebuild: true, update: true }, { ...pending, updateFailed: true }), ['restart']);
+  assert.deepEqual(visibleMaintenance({ rebuild: true }, { panelAssetsChanged: false }), ['rebuild'], 'a new document returns to normal priority');
+});
+
+test('browser asset state survives until a new document and can be recorded before the bar mounts', () => {
+  const doc: { xrbPanelAssetsChanged?: boolean; xrbStatusBar?: { syncBlocked(): void } } = {};
+  requirePanelAssetsRestart(doc);
+  assert.equal(doc.xrbPanelAssetsChanged, true);
+  let paints = 0;
+  doc.xrbStatusBar = { syncBlocked() { paints++; } };
+  requirePanelAssetsRestart(doc);
+  assert.equal(paints, 1);
+  assert.equal(doc.xrbPanelAssetsChanged, true);
 });
 
 test('only the most recent Update job decides whether Update failed', () => {

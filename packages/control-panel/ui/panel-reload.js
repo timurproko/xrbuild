@@ -1,7 +1,9 @@
 // Development stylesheet reload: loaded by every panel page. Only a development panel watches its browser assets;
 // this module follows its `assets-changed` event on the page's existing stream, without opening a connection.
-// A loaded stylesheet is swapped in place once its replacement has loaded. Other changes are ignored: no notice,
-// page reload or job-status request. An ordinary launch never sends the event, so it does nothing.
+// A loaded stylesheet is swapped in place once its replacement has loaded. Changes a swap cannot cover mark the
+// existing status-bar Restart as needed; there is no toast, automatic page reload or job-status request.
+// An ordinary launch never sends the event, so it does nothing.
+import { requirePanelAssetsRestart } from './status-bar.js';
 
 const assetPath = (href, base = location.href) => {
   try {
@@ -28,16 +30,17 @@ function swap(link) {
   url.searchParams.set('xrb-reload', String(Date.now()));
   copy.dataset.xrbReplacing = 'true';
   copy.addEventListener('load', () => { delete copy.dataset.xrbReplacing; link.xrbReplacement = null; link.remove(); }, { once: true });
-  copy.addEventListener('error', () => { copy.remove(); if (link.xrbReplacement === copy) link.xrbReplacement = null; }, { once: true });
+  copy.addEventListener('error', () => { copy.remove(); if (link.xrbReplacement === copy) link.xrbReplacement = null; requirePanelAssetsRestart(link.ownerDocument); }, { once: true });
   copy.href = url.href;
   link.xrbReplacement = copy;
   link.after(copy);
 }
 
-/** Handles one `assets-changed` event: swap loaded stylesheets and leave all other changes alone. */
+/** Handles one `assets-changed` event: swap loaded stylesheets; other changes need an explicit Restart. */
 export function assetsChanged(paths, doc = document) {
   for (const rel of paths) {
-    if (rel.endsWith('.css')) linksFor(rel, doc).forEach(swap);
+    const links = rel.endsWith('.css') ? linksFor(rel, doc) : [];
+    if (links.length) links.forEach(swap); else requirePanelAssetsRestart(doc);
   }
 }
 

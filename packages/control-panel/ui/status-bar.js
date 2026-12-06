@@ -2,7 +2,8 @@
 // its own colour with the reason on hover; while needed but blocked by other work it shows disabled with that reason.
 // Only the next step shows: Update, else Rebuild, else Restart, because a successful Update rebuilds and restarts as
 // needed and a successful Rebuild restarts. After a failed Update the next lower step shows beside it, so what did
-// arrive can still be loaded. The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
+// arrive can still be loaded. Pending browser-asset changes show Restart first so maintenance uses the new UI.
+// The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
 import { mountConsole, whenPageReady } from './console.js';
 
 /** In bar order, with the colour each takes when needed. */
@@ -49,9 +50,19 @@ export function updateReason(status) {
  * Rebuild (it restarts by itself), else Restart. When the latest Update failed, the next lower needed step shows beside
  * Update, so a local rebuild or a restart into already-pulled code is not held back by an Update that cannot finish.
  */
-export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { updateFailed = false } = {}) {
+export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { updateFailed = false, panelAssetsChanged = false } = {}) {
+  if (panelAssetsChanged) return ['restart'];
   const lower = rebuild ? ['rebuild'] : restart ? ['restart'] : [];
   return update ? [...(updateFailed ? lower : []), 'update'] : lower;
+}
+
+/** Browser assets stay stale for this document, independent of server freshness polls or Apps state pushes.
+ * A full document load (including the existing Restart action) clears the flag; no persistent storage is needed.
+ * Recording it on the document also handles a file change before the status bar mounts.
+ */
+export function requirePanelAssetsRestart(doc = document) {
+  doc.xrbPanelAssetsChanged = true;
+  doc.xrbStatusBar?.syncBlocked();
 }
 
 /** Whether the most recent Update job in the console's jobs ended as failed (a running or queued retry is not). */
@@ -94,16 +105,17 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const { button, item, needed, reason } = entry;
     // A page may force a blocker (disabled / disabledReason); otherwise it follows the console's jobs and run.
     const blocked = entry.forced ? (entry.forced.disabled ? entry.forced.reason || 'Not available now' : '') : entry.blocked;
-    button.dataset.needed = String(!!needed && !blocked);
+    const assetsChanged = item.id === 'restart' && doc.xrbPanelAssetsChanged;
+    button.dataset.needed = String(!!(needed || assetsChanged) && !blocked);
     button.setAttribute('aria-disabled', String(!!blocked));
-    button.dataset.tooltip = blocked || reason || item.idle;
+    button.dataset.tooltip = blocked || (assetsChanged ? 'Panel files changed' : reason) || item.idle;
     button.setAttribute('aria-label', `${item.label}${blocked ? ' (unavailable)' : ''}`);
   };
   let updateFailed = false;
   /** Shows only the next step (visibleMaintenance). */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
-    const visible = visibleMaintenance(needed, { updateFailed });
+    const visible = visibleMaintenance(needed, { updateFailed, panelAssetsChanged: !!doc.xrbPanelAssetsChanged });
     for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
   };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
