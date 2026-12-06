@@ -2,7 +2,7 @@
 // kept per job (last lines, so a reloaded page shows the history) and streamed to the UI.
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { appendJobLine, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/job-lines.js';
+import { appendJobLine, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/job-lines.js';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -220,6 +220,9 @@ export class JobRunner extends EventEmitter {
   private readonly work = new Map<number, JobWork>();
   private nextId = 1;
   private readonly keep: number;
+  /** How long a packager's per-entry lines may go without one being kept; and the clock it is measured by (tests). */
+  lineQuietMs = JOB_LINE_QUIET_MS;
+  now: () => number = () => Date.now();
 
   constructor(keep = 30) {
     super();
@@ -341,7 +344,7 @@ export class JobRunner extends EventEmitter {
     const line = (raw: string) => {
       const text = stripAnsi(raw);  // tools like vite colour their output even into a pipe
       // A packager's per-entry lines keep one per whole percent; the progress below still reads every line.
-      appendJobLine(job.lines, text, job.stage, MAX_LINES);
+      appendJobLine(job.lines, text, job.stage, MAX_LINES, this.now(), this.lineQuietMs);
       if (kind === 'update' && /^step [a-z]+$/.test(text)) job.step = text.slice('step '.length);
       this.emit('line', job, text);
       const stage = pipelineStage(text), progress = lineProgress(text, stage ?? job.stage);

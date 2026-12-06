@@ -30,11 +30,17 @@ test('progress lines follow the packaging line: count of total, whole percent, M
   for (let i = 1; i <= 44; i++) { clock += 1; big.add(50 * MB, `payload-${i}`); }
   assert.equal(lines.length, 44, 'each file raised the whole percent');
   assert.deepEqual(lines.slice(0, 3).map(line => /  (\d+)%  /.exec(line)![1]), ['2', '4', '6']);
-  // Many small files below one percent each write nothing until the percent goes up, however long that takes.
+  // Many small files that stay under one percent of the bytes still write their current item after each quiet period.
   clock = 0; lines.length = 0;
-  const slow = progressReport({ log: line => lines.push(line), phase: 'verify', activity: 'scanning', files: 1000, bytes: 1000 * MB, now: () => clock });
-  for (let i = 1; i <= 9; i++) { clock += 60000; slow.add(MB, `f-${i}`); }
-  assert.equal(lines.length, 1, 'only the first line within the first percent, even after nine minutes');
+  const slow = progressReport({ log: line => lines.push(line), phase: 'verify', activity: 'scanning', files: 30000, bytes: 30000 * MB + 1e12, now: () => clock });
+  for (let i = 1; i <= 300; i++) { clock += 100; slow.add(MB, `f-${i}`); }
+  assert.deepEqual(lines.map(line => /\[([\d,]+)\//.exec(line)![1]), ['1', '101', '201'], 'the first item, then one every 10 s while under 1 %');
+  assert.ok(lines.every(line => /  0%  /.test(line)));
+  // The quiet period is the reporter's interval: a shorter one writes more often.
+  clock = 0; lines.length = 0;
+  const quick = progressReport({ log: line => lines.push(line), phase: 'verify', activity: 'scanning', files: 30000, bytes: 30000 * MB + 1e12, intervalMs: 2000, now: () => clock });
+  for (let i = 1; i <= 50; i++) { clock += 100; quick.add(MB, `f-${i}`); }
+  assert.deepEqual(lines.map(line => /\[([\d,]+)\//.exec(line)![1]), ['1', '21', '41']);
   // With only a files total the percent counts files.
   clock = 0; lines.length = 0;
   const counted = progressReport({ log: line => lines.push(line), phase: 'verify', activity: 'fingerprinting', files: 400, now: () => clock });
@@ -175,4 +181,29 @@ test('a job collapses the per-entry archive lines it keeps while its subtitle st
   assert.equal(job.lines[0], 'pipeline: target station');
   assert.match(job.lines.at(-1)!, /^\[22186\/22186\]  100\.0%/);
   release(); await jobs.wait(job);
+});
+
+test('a packager entry is kept after a quiet period although its percent has not moved', () => {
+  const entry = (i: number) => `[${i}/22186]  ${(100 * i / 22186).toFixed(1)}%  ${i} MB  1 MB/s  ~0 s left  files/${i}`;
+  const lines: string[] = ['pipeline: target station'];
+  let clock = 0;
+  // Large files: 4 s per entry, so the first percent (entries 1 to 221) takes far longer than the quiet period.
+  for (let i = 1; i <= 10; i++) { clock += 4000; appendJobLine(lines, entry(i), 'target', 2000, clock); appendJobLine(lines, '', 'target', 2000, clock); }
+  assert.deepEqual(lines.slice(1).map(line => Number(/^\[(\d+)\//.exec(line)![1])), [3, 6, 9, 10],
+    'the entry before each 10 s gap stays, then collapsing continues with the latest');
+  // The quiet period can be set: with 2 s every entry 4 s apart is kept.
+  const quick: string[] = []; clock = 0;
+  for (let i = 1; i <= 4; i++) { clock += 4000; appendJobLine(quick, entry(i), 'target', 2000, clock, 2000); }
+  assert.deepEqual(quick.map(line => Number(/^\[(\d+)\//.exec(line)![1])), [1, 2, 3, 4]);
+});
+
+test('a job keeps a slow packager entry after its quiet period, by the runner clock', async () => {
+  const jobs = new JobRunner();
+  let clock = 0; jobs.now = () => clock; jobs.lineQuietMs = 10000;
+  const job = await jobs.wait(jobs.start('package', 'demo', 'package', async ctx => {
+    ctx.line('pipeline: target station');
+    for (let i = 1; i <= 30; i++) { clock += 1000; ctx.line(`[${i}/22186]  0.0%  ${i} MB  1 MB/s  ~0 s left  files/${i}`); }
+  }));
+  assert.deepEqual(job.lines.filter(line => line.startsWith('[')).map(line => Number(/^\[(\d+)\//.exec(line)![1])), [10, 20, 30],
+    'one kept every 10 s of the runner clock under one percent, ending with the latest');
 });

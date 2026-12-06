@@ -124,3 +124,4 @@
 
 - [x] 19.1 Log core's running progress each time the whole percent of the bytes (of the files without a bytes total) goes up, as an integer, every 10 seconds when no total is known, keeping the first and closing lines.
 - [x] 19.2 Keep only the latest of consecutive per-entry `[n/N]` packager lines of each whole percent in the target stage, dropping the blank lines after them, on the server and in pages, while the subtitle follows every line.
+- [x] 19.3 Keep one line, in core's progress and in collapsed packager entries, when none was written or kept for 10 seconds while the pass still advances, with the interval injectable for tests.

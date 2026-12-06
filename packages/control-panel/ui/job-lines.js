@@ -9,6 +9,10 @@ const STAGES = ['resolve', 'stage', 'verify', 'target'];
 const PROGRESS = /^(resolve|stage|verify|target): ([a-z][a-z ]*?) \[([\d,]+)(?:\/([\d,]+))?\]/;
 const DONE = /^(resolve|stage|verify|target): ([a-z][a-z ]*?) done: /;
 /** A packager's own archive entry (`[ 12/137]  4.0%  …`), read only while the job is in its target stage. */
+/** A packager entry is kept, not replaced, when no entry was kept for this long, so a slow percent never looks frozen. */
+export const JOB_LINE_QUIET_MS = 10000;
+/** When each job's lines last kept a packager entry. */
+const keptAt = new WeakMap();
 const ARCHIVE_ENTRY = /^\[\s*(\d+)\/(\d+)\]/;
 const LABELS = {
   'checking mesh runtime': 'Checking the mesh runtime',
@@ -35,16 +39,19 @@ function archiveEntry(text) {
 /**
  * Appends one output line of a job in the given pipeline stage and trims the lines. In the target stage a packager that
  * prints one `[n/N]` line per archive entry keeps only the latest entry of each whole percent: a new entry replaces the
- * one just before it when both are in the same percent, and blank lines right after an entry are dropped. Every other
- * line is kept as it came. The server and the page append with the same rule, so both keep the same lines.
+ * one just before it when both are in the same percent, unless no entry was kept for `quietMs`, and blank lines right
+ * after an entry are dropped. Every other line is kept as it came. The server and the page append with the same rule.
  */
-export function appendJobLine(lines, text, stage = null, max = MAX_JOB_LINES) {
+export function appendJobLine(lines, text, stage = null, max = MAX_JOB_LINES, now = Date.now(), quietMs = JOB_LINE_QUIET_MS) {
   const target = (pipelineStage(text) ?? stage) === 'target';
   const last = target && lines.length ? archiveEntry(lines[lines.length - 1]) : null;
   if (last && !String(text).trim()) return lines;
-  const entry = last ? archiveEntry(text) : null;
-  if (entry && entry.total === last.total && entry.percent === last.percent) lines[lines.length - 1] = text;
-  else lines.push(text);
+  const entry = target ? archiveEntry(text) : null;
+  if (entry && last && entry.total === last.total && entry.percent === last.percent && now - (keptAt.get(lines) ?? now) < quietMs) lines[lines.length - 1] = text;
+  else {
+    lines.push(text);
+    if (entry) keptAt.set(lines, now);
+  }
   return trimJobLines(lines, max);
 }
 

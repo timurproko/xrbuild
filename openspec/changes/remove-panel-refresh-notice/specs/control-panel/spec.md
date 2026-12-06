@@ -411,6 +411,10 @@ Each package pass over many files SHALL log one-line progress in the archive lin
 - **WHEN** a pass knows neither its files nor its bytes in advance
 - **THEN** its lines give only the count, MB and MB/s, at most every 10 seconds
 
+#### Scenario: Many small files under one percent
+- **WHEN** a pass still advances but has written no line for 10 seconds because its percent has not moved
+- **THEN** it writes one line for its current item, then continues once per whole percent
+
 ### Requirement: Staging states its totals and times its checks
 The stage SHALL state the files and bytes it will copy before it copies anything. Each named check of the stage SHALL log how long it took, or after how long it failed.
 
@@ -438,6 +442,10 @@ In the target stage, consecutive `[n/N]` lines of a packager SHALL keep only the
 #### Scenario: The packager prints one line per archive entry
 - **WHEN** a packager prints 22,186 `[n/N]` lines, each followed by a blank line
 - **THEN** the job and its dialog keep about 100 of them, one per whole percent, including the final one, and the plan, measurements and final error stay
+
+#### Scenario: Entries stay under one percent for a long time
+- **WHEN** no packager line has been kept for 10 seconds while its entries still arrive within the same percent
+- **THEN** the current entry is kept and later entries collapse again by percent
 
 ### Requirement: Each package version publishes into its own folder
 A package build SHALL publish into builds/<channel>/<version>/ with the packager's own file name, so versions of one app named alike coexist. The version folder name SHALL be dotted numbers only, a safe single path segment; any other version is refused before a job starts. Existing packages SHALL never be replaced, and a build that publishes nothing SHALL leave no empty version folder.
