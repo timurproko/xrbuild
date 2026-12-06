@@ -653,9 +653,9 @@ export class Panel {
         // A runtime the package needs that was never prepared on this machine is prepared now, by its plugin. Only a
         // Build knows which runtimes its package needs; one without a plugin preparation stays blocked in resolution.
         id: 'delivery-runtimes', label: 'prepared runtimes',
-        check: async request => {
+        check: async (request, signal) => {
           if (!request.delivery) return READY;
-          const missing = await pendingDeliveryRuntimes(request.delivery.owners, request.delivery.use, { core: this.repo, workspace: this.workspace });
+          const missing = await pendingDeliveryRuntimes(request.delivery.owners, request.delivery.use, { core: this.repo, workspace: this.workspace, signal });
           return missing.length ? { ready: false, reason: `Not prepared on this machine: ${missing.join(', ')}.` } : READY;
         },
         preparedBy: request => request.action === 'package',
@@ -665,10 +665,10 @@ export class Panel {
         // A declared dependency a used plugin's payload projects must match its pins. The declaring plugin prepares a
         // missing one in the Build job; without its preparation the step names the dependency and stops the Build.
         id: 'plugin-dependencies', label: 'plugin dependencies',
-        check: async request => {
+        check: async (request, signal) => {
           if (!request.delivery) return READY;
-          for (const { owner, dependency } of await usedPluginDependencies(request.delivery.owners, request.delivery.use)) {
-            const check = await checkPluginDependency(owner, dependency.id);
+          for (const { owner, dependency } of await usedPluginDependencies(request.delivery.owners, request.delivery.use, signal)) {
+            const check = await checkPluginDependency(owner, dependency.id, signal);
             if (!check.ready) return { ready: false, reason: `${owner.key}: dependency ${dependency.id} is not prepared (${check.reason}).` };
           }
           return READY;
@@ -686,7 +686,8 @@ export class Panel {
   /** Prepares the entries a job needs from the list, in order; true when one only takes effect after a panel restart. */
   private async prepareFor(ctx: JobContext, request: PanelPreparationRequest, only?: readonly string[]): Promise<boolean> {
     throwIfJobCancelled(ctx);
-    const pending = (await this.preparations.pending(request, only)).filter(item => item.entry.preparedBy(request));
+    // The job's signal reaches the checks too: Cancel during a long check (hashing pinned files) ends the job promptly.
+    const pending = (await this.preparations.pending(request, only, ctx.signal)).filter(item => item.entry.preparedBy(request));
     if (!pending.length) return false;
     const exclusive = pending.some(item => item.entry.exclusive);
     if (exclusive && (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1))
