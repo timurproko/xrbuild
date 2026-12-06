@@ -5,8 +5,8 @@
 
 ## 2. Remove duplicate staging work
 
-- [ ] 2.1 Verify the shared prerequisite graph once per staging, with a test that a payload change after the first verification still fails staging.
-- [ ] 2.2 Check package destination overlap against distinct source roots, and per file only for sources outside them, with tests.
+- [x] 2.1 Verify the shared prerequisite graph once per staging, with a test that a payload change after the first verification still fails staging.
+- [x] 2.2 Check package destination overlap against distinct source roots, and per file only for sources outside them, with tests.
 
 ## 3. Check ancestor directories once per pass
 

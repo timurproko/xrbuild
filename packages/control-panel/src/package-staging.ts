@@ -215,7 +215,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   await timedCheck(options.log, 'prerequisites', () => closure.prerequisites.verify());
   for (const plugin of plugins) await timedCheck(options.log, `plugin ${plugin.name}`, () => plugin.verify());
   const checking = progressReport({ log: options.log, phase: 'stage', activity: 'checking copies', ...totals });
-  await Promise.all([...(closure.mesh ? [verifyMeshPackage(closure.mesh, options.log)] : []), verifyContent(app, options.signal, checking), ...(runtime ? [verifyContent(runtime, options.signal, checking)] : []), ...plugins.map(plugin => verifyContent(plugin.content, options.signal, checking)), ...(libraries ? [verifyContent(libraries.cards, options.signal, checking), verifyContent(libraries.charts, options.signal, checking)] : [])]);
+  await Promise.all([...(closure.mesh ? [verifyMeshPackage(closure.mesh, options.log, closure.prerequisites)] : []), verifyContent(app, options.signal, checking), ...(runtime ? [verifyContent(runtime, options.signal, checking)] : []), ...plugins.map(plugin => verifyContent(plugin.content, options.signal, checking)), ...(libraries ? [verifyContent(libraries.cards, options.signal, checking), verifyContent(libraries.charts, options.signal, checking)] : [])]);
   checking.finish();
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
   const inventory: Record<string, string> = Object.fromEntries([

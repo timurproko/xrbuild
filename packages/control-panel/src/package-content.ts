@@ -170,7 +170,12 @@ export async function iconContent(file: string) { await plainPath(file); return 
 export async function assertPackageDestination(folder: string, sources: string[]) {
   await plainPath(folder, true);
   const target = path.resolve(folder);
-  for (const source of sources) {
+  // A source inside another listed source needs no check of its own: the folder and both sources' paths share that
+  // listed ancestor's chain, so the folder overlaps the inner source only if it overlaps the outer one. Each file's own
+  // path is still checked as regular and unlinked when it is hashed and copied.
+  const roots: string[] = [];
+  for (const source of [...new Set(sources.map(source => path.resolve(source)))].sort((a, b) => a.length - b.length)) if (!roots.some(root => inside(root, source))) roots.push(source);
+  for (const source of roots) {
     const canonical = await plainPath(source);
     if (inside(canonical, target) || inside(target, canonical)) throw new Error('Package output must not overlap its inputs');
   }

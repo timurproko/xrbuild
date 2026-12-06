@@ -10,7 +10,7 @@
  *
  * XRB_BENCH_SCALE (default 1) scales file counts and sizes; 1 is about 22,900 files and 3.9 GB.
  * XRB_BENCH_OUT names the JSON result file (default <root>/result.json). XRB_BENCH_KEEP=1 keeps the data.
- * XRB_BENCH_CLEAN=1 adds a second, untraced pipeline run. XRB_BENCH_POOL (default 4) is the largest worker count of the parallel prototypes.
+ * XRB_BENCH_MICRO=0 stops after the pipeline run(s). XRB_BENCH_CLEAN=1 adds a second, untraced pipeline run. XRB_BENCH_POOL (default 4) is the largest worker count of the parallel prototypes.
  * The run is single-threaded except for the bounded parallel prototypes; peak disk use is about 5x the closure.
  */
 import fsCb from 'node:fs';
@@ -250,7 +250,7 @@ function options(lines: string[], run: string) {
     log: (line: string) => {
       lines.push(line);
       const step = /^pipeline: (\w+)/.exec(line)?.[1]; if (step) phase = step;
-      if (/^(?:pipeline|measurement|closure):/.test(line)) console.log(`[bench:${run}] ${line}`);
+      if (/^(?:pipeline|measurement|closure):|^check |\w+: [\w ]+ done: /.test(line)) console.log(`[bench:${run}] ${line}`);
     } };
 }
 async function pipeline(run: string, trace: boolean) {
@@ -261,7 +261,8 @@ async function pipeline(run: string, trace: boolean) {
   const phases = Object.fromEntries(lines.flatMap(line => { const m = /^measurement: (\w+) completed in (\d+) ms/.exec(line); return m ? [[m[1], Number(m[2]) / 1000]] : []; }));
   const closure = /closure: (\d+) payload files, (\d+) measured bytes/.exec(lines.find(line => line.startsWith('closure:')) ?? '');
   // Free the disk before the next run; the micro passes use the source tree and one staged copy.
-  return { run, totalSeconds: total / 1000, phases, packagerSeconds: packagerMs / 1000, closure: { files: Number(closure?.[1]), bytes: Number(closure?.[2]) }, artifactBytes: result.sizeBytes };
+  const passes = lines.filter(line => /^check |\w+: [\w ]+ done: /.test(line));
+  return { run, totalSeconds: total / 1000, phases, passes, packagerSeconds: packagerMs / 1000, closure: { files: Number(closure?.[1]), bytes: Number(closure?.[2]) }, artifactBytes: result.sizeBytes };
 }
 const runs: Awaited<ReturnType<typeof pipeline>>[] = [];
 runs.push(await pipeline('traced', true));
@@ -275,6 +276,10 @@ if (process.env.XRB_BENCH_CLEAN === '1') {
   await fs.rm(path.join(ROOT, 'clean-stage'), { recursive: true, force: true });
 }
 
+if (process.env.XRB_BENCH_MICRO === '0') {
+  await finish({ micro: [] });
+  process.exit(0);
+}
 // ---------------------------------------------------------------------------------------------------------------
 // Single passes of the real functions, and prototypes of the candidates, on the same (warm) tree.
 // ---------------------------------------------------------------------------------------------------------------
@@ -362,11 +367,15 @@ for (const [name, set] of Object.entries(sets)) {
   await time('deliveryFindings() without reviews (digest + scan per file)', 'all', { files: sets.all.list.length, bytes: sets.all.bytes }, () => deliveryFindings(staged, declared, 'package'));
 }
 
-const result = { started: new Date().toISOString(), machine: { cpus: os.cpus().length, cpu: os.cpus()[0]?.model, memoryGB: Math.round(os.totalmem() / 1e9), node: process.version, platform: `${os.platform()} ${os.release()}` },
-  scale: SCALE, shape, generated, setupSeconds, closureBytes, runs, traced, counters, micro };
-await fs.writeFile(OUT, JSON.stringify(result, null, 2));
-console.log(`[bench] wrote ${OUT}`);
-if (process.env.XRB_BENCH_KEEP !== '1') {
-  for (const entry of await fs.readdir(ROOT)) if (path.join(ROOT, entry) !== path.resolve(OUT)) await fs.rm(path.join(ROOT, entry), { recursive: true, force: true });
-  console.log('[bench] removed the synthetic data');
+await finish({ micro });
+
+async function finish(extra: { micro: unknown[] }) {
+  const result = { started: new Date().toISOString(), machine: { cpus: os.cpus().length, cpu: os.cpus()[0]?.model, memoryGB: Math.round(os.totalmem() / 1e9), node: process.version, platform: `${os.platform()} ${os.release()}` },
+    scale: SCALE, shape, generated, setupSeconds, closureBytes: runs[0].closure.bytes, runs, traced, counters, ...extra };
+  await fs.writeFile(OUT, JSON.stringify(result, null, 2));
+  console.log(`[bench] wrote ${OUT}`);
+  if (process.env.XRB_BENCH_KEEP !== '1') {
+    for (const entry of await fs.readdir(ROOT!)) if (path.join(ROOT!, entry) !== path.resolve(OUT)) await fs.rm(path.join(ROOT!, entry), { recursive: true, force: true });
+    console.log('[bench] removed the synthetic data');
+  }
 }
