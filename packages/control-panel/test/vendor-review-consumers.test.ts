@@ -14,6 +14,9 @@ import { generateVendorPathReviews, vendorPathReviewCli } from '../src/vendor-pa
 import { vendorBuildFixture, vendorPE } from './vendor-build.fixture.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
+import { packageDeliveryNeeds } from '../src/package-staging.ts';
+import { prepareDeliveryDependencies } from '../src/delivery-dependency-setup.ts';
+import { REPO } from '../src/env.ts';
 
 async function zipHashes(file: string) {
   const hashes: Record<string, string> = {};
@@ -115,4 +118,43 @@ test('sidecar review references refuse traversal, hidden metadata and absent fil
     const f = await vendorBuildFixture(t); f.manifest.vendorPathExceptions = reference; await f.save();
     await assert.rejects(packager.build(f.options), /forbidden|nonportable|ENOENT/);
   }
+});
+
+test('a mesh layer reaching its dependency only through reviewed vendor paths gets it prepared by its plugin on Build, then resolves', async t => {
+  const f = await vendorBuildFixture(t), workspace = path.join(f.root, 'ws'), plugin = 'ws/plugins/surface', dependencyRoot = path.join(workspace, 'third_party');
+  const sourceRoot = path.join(f.root, plugin), pins: Record<string, string> = {};
+  const catalogue: any = { version: 1, generation: 'cpu1', coreRevision: 'a'.repeat(40), scope: 'Selected runtime', files: [] };
+  for (let n = 0; n < 3; n++) {
+    const relative = `python/Lib/module${n}.pyd`, bytes = Buffer.from(`R:/supplier/build/file-${n}.cpp\0`);
+    const hash = createHash('sha256').update(bytes).digest('hex'); pins[`surface-cpu/${relative}`] = hash;
+    for (const root of ['ws/third_party/surface-cpu', 'user/plugins/surface/cpu1', 'supplier-archive']) await f.write(`${root}/${relative}`, bytes);
+    catalogue.files.push({ path: relative, sha256: hash, packaged: true, findings: ['absolute author path'] });
+  }
+  await f.write(`${plugin}/deps.json`, [{ id: 'cpu', kind: 'dir', dest: 'surface-cpu' }]); await f.write(`${plugin}/deps.lock.json`, pins);
+  await f.write('catalogue.json', catalogue); await fs.mkdir(path.join(sourceRoot, 'LICENSES'));
+  const sidecar = 'LICENSES/cpu-path-reviews.json';
+  await vendorPathReviewCli(['--owner', sourceRoot, '--dependencies', dependencyRoot, '--catalog', path.join(f.root, 'catalogue.json'), '--dependency', 'cpu',
+    '--reason', 'Reviewed supplier build metadata', '--out', path.join(sourceRoot, sidecar), '--audit', path.join(f.root, 'cpu-audit.json')]);
+  await fs.rm(path.join(dependencyRoot, 'surface-cpu'), { recursive: true });
+  const raw = { version: 2, id: 'surface', label: 'Surface', program: 'worker.exe', runtime: { id: 'surface', generation: 'cpu1' }, capabilities: [], packagePolicy: { version: 1 }, settingsVersion: 1 };
+  const declaration = handMeshDeclaration(raw), owner = { owner: 'workspace:surface', sourceRoot, declaration };
+  await f.write('user/plugins/surface/cpu1/worker.exe', 'neutral worker'); await f.write('user/plugins/surface/cpu1/LICENSE.txt', 'Supplier notices');
+  await f.write(`${plugin}/xrb-mesh-payload.json`, { version: 2, notices: ['LICENSE.txt'], files: [{ from: 'runtime', include: ['**/*'], redistributable: true }], vendorPathExceptions: sidecar });
+  f.options.mesh = { catalog: { selected: [{ key: owner.owner, sourceRoot, dependencyRoot, meta: { handMesh: declaration } }] } as any,
+    choice: { version: 1, selected: { owner: owner.owner, id: declaration.id }, settings: {} }, userRoot: path.join(f.root, 'user') };
+  f.options.handPolicy = 'native';
+  const needs = packageDeliveryNeeds(f.options), lines: string[] = [];
+  assert.equal(needs.mesh?.key, 'workspace:surface');
+  const prepare = () => prepareDeliveryDependencies([...needs.owners, needs.mesh!], needs.use, { core: REPO, workspace, log: line => lines.push(line) });
+  // Without the plugin's preparation, Build refuses before resolution, naming the plugin and its dependency.
+  await f.write(`${plugin}/xrb-plugin.json`, { title: 'Surface', type: 'plugin', version: '1.0.0', handMesh: raw });
+  await assert.rejects(prepare(), /^Error: workspace:surface: dependency cpu is not prepared \(surface-cpu\/python\/Lib\/module0\.pyd is missing\)/);
+  await f.write(`${plugin}/xrb-plugin.json`, { title: 'Surface', type: 'plugin', version: '1.0.0', handMesh: raw, exports: { 'delivery-dependency-setup': './prepare-deps.mjs' } });
+  await f.write(`${plugin}/prepare-deps.mjs`, `import fs from 'node:fs/promises'; import path from 'node:path';
+export async function prepare(options) { await fs.cp(${JSON.stringify(path.join(f.root, 'supplier-archive'))}, path.join(options.dependencyRoot, options.dependency.dest), { recursive: true }); }`);
+  await prepare();
+  assert.deepEqual(lines, ['preparing dependency cpu of workspace:surface (surface-cpu/python/Lib/module0.pyd is missing)', 'prepared dependency cpu of workspace:surface']);
+  await f.write(`user/plugins/surface/cpu1/${MESH_RUNTIME_RECEIPT}`, await meshRuntimeReceipt(owner, path.join(f.root, 'user/plugins/surface/cpu1')));
+  const hashes = await zipHashes((await packager.build(f.options)).file);
+  assert.equal(Object.keys(hashes).filter(name => /^hand-mesh\/python\/.+\.pyd$/.test(name)).length, 3);
 });

@@ -10,6 +10,7 @@ import { digest, plainPath, RUNTIME_MANIFEST, type PluginPayloadContext } from '
 import { meshUserRoot } from './hand-mesh-runtime.ts';
 import { resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
+import { loadVendorPathExceptions } from './vendor-path-reviews.ts';
 
 /** A plugin exports its dependency preparation under this name (xrb-plugin.json `exports`). */
 export const DELIVERY_DEPENDENCY_SETUP_EXPORT = 'delivery-dependency-setup';
@@ -32,6 +33,7 @@ export type DependencyCheck = { ready: true } | { ready: false; reason: string }
 /** A declared dependency an owner's used payload projects. */
 export interface UsedDependency { owner: DeliveryOwner; dependency: PayloadDependency }
 
+const MESH_PAYLOAD = 'xrb-mesh-payload.json';
 const missing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
 async function readJson(file: string) {
   return JSON.parse(await fs.readFile(await plainPath(file), 'utf8'));
@@ -76,8 +78,11 @@ export async function checkPluginDependency(owner: PluginPayloadContext, id: str
   }
 }
 
-/** The payload manifests Build reads for this owner and app use: its included delivery nodes, or its version 2 bin inventory. */
-async function usedPayloads(owner: DeliveryOwner, settings: Record<string, unknown>[], use: DeliveryUse): Promise<unknown[]> {
+/**
+ * The payload manifests Build reads for this owner and app use: its included delivery nodes, or else its version 2 bin
+ * inventory and, for a selected mesh layer, its `xrb-mesh-payload.json`.
+ */
+async function usedPayloads(owner: DeliveryOwner, settings: Record<string, unknown>[], use: DeliveryUse, mesh: boolean): Promise<unknown[]> {
   const parsed = await readDeliveryDeclaration(owner);
   if (parsed) {
     const payloads: unknown[] = [];
@@ -87,26 +92,29 @@ async function usedPayloads(owner: DeliveryOwner, settings: Record<string, unkno
     }
     return payloads;
   }
-  const inventory = path.join(owner.bin, RUNTIME_MANIFEST);
-  const value = await readDeliveryJson(inventory).then(read => read.value, error => { if (missing(error)) return null; throw error; });
-  return (value as { version?: unknown } | null)?.version === 2 ? [value] : [];
+  const read = (file: string) => readDeliveryJson(file).then(read => read.value, error => { if (missing(error)) return null; throw error; });
+  const values = [await read(path.join(owner.bin, RUNTIME_MANIFEST)), mesh ? await read(path.join(owner.sourceRoot, MESH_PAYLOAD)) : null];
+  return values.filter(value => (value as { version?: unknown } | null)?.version === 2);
 }
 
 /** Lists the declared dependencies projected by the payloads of the plugins an app uses, once per owner and id. */
 export async function usedPluginDependencies(owners: DeliveryOwner[], use: DeliveryUse, signal?: AbortSignal): Promise<UsedDependency[]> {
-  const grouped = new Map<string, { owner: DeliveryOwner; settings: Record<string, unknown>[] }>();
+  const grouped = new Map<string, { owner: DeliveryOwner; settings: Record<string, unknown>[]; mesh: boolean }>();
   for (const owner of owners) {
-    const prior = grouped.get(owner.key);
-    if (prior) prior.settings.push(owner.settings); else grouped.set(owner.key, { owner, settings: [owner.settings] });
+    const prior = grouped.get(owner.key), mesh = !!owner.consumer?.startsWith('mesh:');
+    if (prior) { prior.settings.push(owner.settings); prior.mesh ||= mesh; } else grouped.set(owner.key, { owner, settings: [owner.settings], mesh });
   }
   const used: UsedDependency[] = [];
-  for (const { owner, settings } of grouped.values()) {
+  for (const { owner, settings, mesh } of grouped.values()) {
     signal?.throwIfAborted();
     const ids = new Set<string>();
-    for (const payload of await usedPayloads(owner, settings, use)) {
+    for (const payload of await usedPayloads(owner, settings, use, mesh)) {
       const files = (payload as { files?: unknown } | null)?.files;
-      if (!Array.isArray(files)) continue;
-      for (const entry of files) if (typeof entry?.from === 'string' && entry.from.startsWith('dependency:')) ids.add(entry.from.slice(11));
+      if (Array.isArray(files))
+        for (const entry of files) if (typeof entry?.from === 'string' && entry.from.startsWith('dependency:')) ids.add(entry.from.slice(11));
+      // Resolution also reads the pinned dependency file behind every reviewed vendor path, so its dependency is used too.
+      const reviews = (payload as { vendorPathExceptions?: unknown } | null)?.vendorPathExceptions;
+      if (reviews !== undefined) for (const review of (await loadVendorPathExceptions(reviews, owner, signal)).declaration?.files ?? []) ids.add(review.dependency);
     }
     if (!ids.size) continue;
     const declared = sources(await readJson(path.join(owner.sourceRoot, 'deps.json')));

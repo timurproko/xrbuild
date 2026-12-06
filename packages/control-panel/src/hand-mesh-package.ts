@@ -19,6 +19,20 @@ export async function meshPackageInput(core: string, workspace: string, choice: 
   const selected = meshChoice(choice);
   return selected.selected && selected.enabled !== false ? { catalog: await resolvePluginCatalog(workspace, core), choice: selected } : undefined;
 }
+/**
+ * The selected mesh layer as a delivery owner, without resolving its runtime, so Build can prepare what its payload
+ * needs before resolution; undefined when no mesh is selected or its plugin is unavailable. `bin` defaults to its source.
+ */
+export function meshDeliveryOwner(input: MeshPackageInput, bin?: string): DeliveryOwner | undefined {
+  const choice = meshChoice(input.choice);
+  if (!choice.selected || choice.enabled === false) return undefined;
+  const owner = input.catalog.selected.find(plugin => plugin.key === choice.selected!.owner);
+  const declaration = owner?.meta.handMesh;
+  if (!owner || !declaration || declaration.id !== choice.selected.id) return undefined;
+  const saved = choice.settings[meshKey(choice.selected)];
+  return { key: owner.key, sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, bin: bin ?? owner.sourceRoot,
+    settings: handMeshSettings(declaration, saved?.values ?? {}), consumer: `mesh:${declaration.id}`, ...(input.userRoot ? { userRoot: input.userRoot } : {}) };
+}
 export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: string, delivery?: { owners: DeliveryOwner[]; use: DeliveryUse; signal?: AbortSignal }) {
   const choice = meshChoice(input.choice);
   if (!choice.selected || choice.enabled === false) return null;
@@ -44,7 +58,7 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
   if (payload?.version !== 2) throw new Error('Mesh package needs a version 2 payload manifest');
   if (!Array.isArray(payload.files) || payload.files.some((entry: any) => entry?.redistributable !== true)) throw new Error('Mesh payload is not approved for redistribution; every entry must explicitly allow it');
   const context = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot };
-  const graphOwner: DeliveryOwner = { key: owner.key, ...context, bin: delivery?.owners.find(p => p.key === owner.key)?.bin ?? root, settings, consumer: `mesh:${declaration.id}` };
+  const { userRoot: _userRoot, ...graphOwner } = meshDeliveryOwner(input, delivery?.owners.find(p => p.key === owner.key)?.bin ?? root)!;
   const graph = await readDeliveryDeclaration(graphOwner);
   const prerequisites = graph ? await resolvePrerequisites([...(delivery?.owners ?? []), graphOwner], delivery?.use ?? { hand: true, mesh: true, context: 'embedded', settings: {} }, async (nodeOwner, node, dependencies) => {
     if (nodeOwner.key !== owner.key) return resolveDeclaredRuntime(nodeOwner, node, dependencies, delivery?.signal);
