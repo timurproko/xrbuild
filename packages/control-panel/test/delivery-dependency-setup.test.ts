@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
-import type { DeliveryOwner } from '../src/delivery-prerequisites.ts';
+import { resolvePrerequisites, type DeliveryOwner } from '../src/delivery-prerequisites.ts';
 import { checkPluginDependency, prepareDeliveryDependencies, usedPluginDependencies } from '../src/delivery-dependency-setup.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -103,6 +103,72 @@ test('a missing dependency without a declared preparation stops Build before res
   await run(f);
   const unused = await fixture(t, { graph: true });
   await run(unused, [], { ...unused.use, hand: false });
+});
+
+const noPath = (f: Awaited<ReturnType<typeof fixture>>, message: string) => {
+  for (const root of [f.root, f.root.replaceAll('\\', '/')]) assert.ok(!message.includes(root), `no absolute path: ${message}`);
+  return message;
+};
+
+test('an unreadable payload is left to resolution, which names the prerequisite without an absolute path', async t => {
+  const f = await fixture(t, { graph: true });
+  await fs.rm(path.join(f.plugin, 'models.json'));
+  assert.deepEqual(await usedPluginDependencies([f.owner], f.use), [], 'a payload that cannot be read projects nothing here');
+  await run(f);
+  await assert.rejects(resolvePrerequisites([f.owner], f.use), (error: Error) => {
+    assert.equal(noPath(f, error.message), 'Prerequisite workspace:surface/models (Surface models) blocked: declared file or prepared generation missing or unreadable. Prepare or rebuild this prerequisite and its notices before Build.');
+    return true;
+  });
+});
+
+test('an undeclared dependency or an unreadable deps.json names the plugin and the dependency, without an absolute path', async t => {
+  const unknown = await fixture(t);
+  await fs.writeFile(path.join(unknown.plugin, 'bin/xrb-runtime.json'), JSON.stringify({ version: 2, files: [{ from: 'dependency:surface-unknown', include: ['**'], redistributable: true }] }));
+  await assert.rejects(run(unknown), (error: Error) => {
+    assert.equal(noPath(unknown, error.message), 'workspace:surface: dependency surface-unknown: No unique pinned payload dependency');
+    return true;
+  });
+  const undeclared = await fixture(t);
+  await fs.rm(path.join(undeclared.plugin, 'deps.json'));
+  await assert.rejects(run(undeclared), (error: Error) => {
+    assert.equal(noPath(undeclared, error.message), 'workspace:surface: dependency surface-models: deps.json is missing or unreadable');
+    return true;
+  });
+  const unpinned = await fixture(t);
+  await fs.rm(path.join(unpinned.plugin, 'deps.lock.json'));
+  await assert.rejects(run(unpinned), (error: Error) => {
+    assert.equal(noPath(unpinned, error.message), 'workspace:surface: dependency surface-models: deps.json, deps.lock.json or a pinned file is unreadable');
+    return true;
+  });
+});
+
+test('a failing preparation names the plugin and the dependency, without an absolute path', async t => {
+  const refused = await fixture(t, { exported: true, body: `throw new Error('the supplier refused the download');` });
+  await assert.rejects(run(refused), (error: Error) => {
+    assert.equal(error.message, 'workspace:surface: dependency surface-models: preparation failed: the supplier refused the download');
+    return true;
+  });
+  const unwritable = await fixture(t, { exported: true, body: `await fs.readFile(path.join(dest, 'absent.bin'));` });
+  await assert.rejects(run(unwritable), (error: Error) => {
+    assert.equal(noPath(unwritable, error.message), 'workspace:surface: dependency surface-models: preparation failed: a file could not be read or written');
+    return true;
+  });
+  const posix = await fixture(t, { exported: true, body: `throw new Error('cannot write /home/builder/deps/model.bin');` });
+  await assert.rejects(run(posix), /: preparation failed: a file could not be read or written$/, 'a POSIX absolute path is kept out');
+});
+
+test('a preparation error that holds a URL, a program name or a one-segment word is kept verbatim', async t => {
+  const kept = async (body: string, message: string) => {
+    const f = await fixture(t, { exported: true, body });
+    await assert.rejects(run(f), (error: Error) => {
+      assert.equal(error.message, `workspace:surface: dependency surface-models: preparation failed: ${message}`);
+      return true;
+    });
+  };
+  await kept(`throw new Error('download failed: HTTP 404 from https://example.com/surface-models.zip');`, 'download failed: HTTP 404 from https://example.com/surface-models.zip');
+  await kept(`throw new Error('download failed: http://example.com/a/b.zip');`, 'download failed: http://example.com/a/b.zip');
+  await kept(`const { spawn } = await import('node:child_process'); await new Promise((_, reject) => spawn('xrb-missing-tool').on('error', reject));`, 'spawn xrb-missing-tool ENOENT');
+  await kept(`throw new Error('the supplier refused /api');`, 'the supplier refused /api');
 });
 
 const writeModels = `await fs.mkdir(path.join(dest, 'sub'), { recursive: true }); await fs.writeFile(path.join(dest, 'model.bin'), 'SURFACE MODEL'); await fs.writeFile(path.join(dest, 'sub/table.txt'), 'TABLE');`;
