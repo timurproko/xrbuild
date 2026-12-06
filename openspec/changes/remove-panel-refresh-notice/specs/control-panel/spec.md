@@ -152,6 +152,30 @@ A development launch SHALL run this core with an independent copy of workspace p
 - **WHEN** a workspace plugin's native build was made by a core with another plugin SDK, or is failed or incomplete
 - **THEN** preparation finishes with a warning naming the plugin, and the snapshot holds that plugin without its binaries so it is built in the panel, leaving the source unchanged
 
+### Requirement: Restart keeps the page consistent
+
+While restarting, a page SHALL keep its loaded plugin list on refused refreshes and suppress transient request errors while the restart dialog is open. Responsive snapshot preparation SHALL keep the dialog waiting with its real count or step beyond the missing-server allowance. Only an explicit preparation failure or an unavailable replacement and preparer for that allowance SHALL show failure, with the full recovery message readable. A replacement panel SHALL load the same document URL fresh.
+
+#### Scenario: Restart from the menu
+- **WHEN** the person chooses Restart and background refreshes fail while the new process starts
+- **THEN** the page shows only the restart progress and reloads, without a Something went wrong dialog
+
+#### Scenario: First snapshot preparation is slow
+- **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
+- **THEN** the restart dialog keeps waiting with the actual step or copied-file count and loads a fresh page when the replacement panel answers
+
+#### Scenario: Preparation fails
+- **WHEN** the preparer reports a real failure
+- **THEN** Restart failed shows its full reason and recovery control without clipping the message
+
+#### Scenario: Replacement never returns
+- **WHEN** neither a recognized preparer nor a replacement panel answers for the unavailable allowance
+- **THEN** Restart failed shows the complete recovery sentence with bounded requests rather than waiting on an unbounded fetch
+
+#### Scenario: Restart inside an existing snapshot
+- **WHEN** the person restarts an already running isolated snapshot panel
+- **THEN** the wrapper restarts only its child under the same lease without recopying the workspace or recreating the snapshot receipt
+
 ## ADDED Requirements
 
 ### Requirement: Hands and Debug page favicon identities

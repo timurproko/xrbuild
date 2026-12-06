@@ -1,0 +1,32 @@
+// A responsive snapshot preparer is startup progress, not a missing replacement server.
+export function isReplacementPanel(previous, ping) {
+  if (ping?.app !== 'xrb-control-panel') return false;
+  const before = typeof previous?.instanceId === 'string' ? previous.instanceId : '';
+  if (before) return typeof ping.instanceId === 'string' && ping.instanceId !== before;
+  return Number.isInteger(previous?.pid) && Number.isInteger(ping.pid) && ping.pid !== previous.pid;
+}
+
+export async function waitForRestart(origin, previous, { onPreparing = () => {}, now = Date.now,
+  pause = ms => new Promise(resolve => setTimeout(resolve, ms)), unavailableMs = 30_000, read: customRead } = {}) {
+  const read = customRead ?? (async route => {
+    try {
+      const response = await fetch(new URL(route, origin), { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+      return response.ok ? await response.json() : null;
+    } catch { return null; }
+  });
+  let lastPreparing = now();
+  while (now() - lastPreparing < unavailableMs) {
+    await pause(250);
+    const ping = await read('/api/ping');
+    if (isReplacementPanel(previous, ping)) return { state: 'ready' };
+    // The old process can still answer briefly while closing. Only the preparer's real response extends the wait.
+    if (ping?.app === 'xrb-control-panel') continue;
+    const preparing = await read('/api/preparing');
+    if (preparing?.preparing !== true) continue;
+    if (typeof preparing.failed === 'string' && preparing.failed)
+      return { state: 'failed', message: preparing.failed };
+    lastPreparing = now();
+    onPreparing(preparing);
+  }
+  return { state: 'failed', message: 'The panel did not return after restart. Close this dialog and choose Restart to try again.' };
+}

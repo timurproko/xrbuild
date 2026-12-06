@@ -92,11 +92,16 @@ test('direct fresh-copy server launch delegates to snapshot provisioning, keeps 
     assert.equal(first.workspace, snapshot); assert.equal(first.projects, snapshot);
     assert.notEqual(first.pid, child.pid, 'the original entry owns the development wrapper, not the panel child');
     assert.equal(await fs.readFile(path.join(snapshot, 'plugins/fixture/xrb-plugin.json'), 'utf8'), manifest);
+    const binaryBefore = await fs.stat(path.join(snapshot, 'plugins/fixture/bin/provider.dll'));
+    const receiptBefore = await fs.stat(path.join(path.dirname(snapshot), 'snapshot.json'));
     await fs.writeFile(path.join(snapshot, 'xrb-plugins.json'), JSON.stringify({ disabled: ['fixture'] }));
     const response = await fetch(origin + '/api/restart', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' });
     assert.equal(response.status, 200);
     const next = await wait(first.instanceId);
     assert.equal(next.workspace, snapshot);
+    assert.equal((await fs.stat(path.join(snapshot, 'plugins/fixture/bin/provider.dll'))).ino, binaryBefore.ino, 'restart does not recopy native payloads');
+    assert.equal((await fs.stat(path.join(path.dirname(snapshot), 'snapshot.json'))).mtimeMs, receiptBefore.mtimeMs, 'restart does not prepare a new snapshot');
+    assert.equal((output.match(/\[dev-panel\] Preparing;/g) ?? []).length, 1, 'only initial launch enters preparation');
     assert.match(await fs.readFile(path.join(snapshot, 'xrb-plugins.json'), 'utf8'), /fixture/);
     assert.equal(await fs.readFile(path.join(f.source, 'xrb-plugins.json'), 'utf8'), prefs);
     assert.equal(await fs.readFile(path.join(plugin, 'xrb-plugin.json'), 'utf8'), manifest);

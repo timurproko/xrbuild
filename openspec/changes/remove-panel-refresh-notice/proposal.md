@@ -13,6 +13,7 @@ This live session improves developer-panel feedback and safe workspace parity. F
 - Route fresh repository-mode launches through the existing isolated snapshot launcher, selecting the linked main workspace read-only or an explicitly configured source in independent checkouts.
 - Keep snapshot state outside Git, share no writable source paths, and align shortcut/server identity while retaining snapshot reuse, runtime copying and restart leases.
 - Give Hands and Debug theme-aware SVG favicons matching their existing panel glyphs through the shared page-identity helper.
+- Keep explicit Restart waiting through responsive snapshot preparation with real progress, bounded missing-server recovery and fully readable failures; retain no-copy restarts of prepared snapshots.
 
 ## Capabilities
 

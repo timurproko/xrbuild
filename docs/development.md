@@ -181,6 +181,11 @@ After a crash, inspect the PID recorded in that lock and remove it only once its
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
 then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
+An explicit Restart follows a responsive snapshot preparer's actual file count/step even if initial provisioning takes
+longer than 30 seconds. Only an explicit preparation failure or a missing replacement/preparer for the unavailable
+allowance shows Restart failed, with its recovery sentence fully wrapped. Once the new panel instance answers, the
+same page URL loads fresh browser assets. Ordinary in-snapshot restarts retain the wrapper lease and never re-enter
+workspace copying; first provisioning or an explicit source refresh is different from restarting an existing snapshot.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
 paths. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.

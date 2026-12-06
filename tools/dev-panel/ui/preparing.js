@@ -1,4 +1,5 @@
 // Shows the development command's preparation and moves into the panel once it answers on this address.
+import { preparationMessage } from '/preparation-progress.js';
 const title = document.getElementById('preparing-title'), step = document.getElementById('preparing-step');
 const spinner = document.getElementById('preparing-spinner');
 const POLL_MS = 500;
@@ -16,7 +17,7 @@ async function poll() {
       document.title = 'XR Build · Preparation failed';
       return;
     }
-    step.textContent = data.files ? `${data.files.toLocaleString('en-US')} ${data.files === 1 ? 'file' : 'files'} copied.` : data.step;
+    step.textContent = preparationMessage(data);
   } catch { /* the address is between the preparing page and the panel: keep waiting */ }
   setTimeout(poll, POLL_MS);
 }

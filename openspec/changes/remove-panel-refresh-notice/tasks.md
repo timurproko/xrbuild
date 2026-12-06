@@ -18,3 +18,9 @@
 
 - [x] 3.1 Add shell favicons through the existing SVG emoji identity helper, using each page's existing panel glyph.
 - [x] 3.2 Cover glyph matching and light/dark/system updates, verify the live pages and list other missing favicons without changing them.
+
+## 4. Explicit Restart waits for real preparation and shows readable recovery
+
+- [x] 4.1 Confirm the first-copy timeout and clamped recovery text from logs and code.
+- [x] 4.2 Follow responsive preparation progress beyond the old timeout, bound unavailable-server requests, and show real failures without clipping.
+- [x] 4.3 Cover slow preparation, unavailable and explicit failures, fresh-document handoff and unchanged snapshot payloads across Restart.

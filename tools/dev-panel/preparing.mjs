@@ -24,6 +24,7 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
   let lastPoll = 0, failureRead = () => {};
   const routes = new Map([
     ['/preparing.js', [path.join(here, 'ui/preparing.js'), 'text/javascript; charset=utf-8']],
+    ['/preparation-progress.js', [path.join(ui, 'preparation-progress.js'), 'text/javascript; charset=utf-8']],
     ['/design-system.css', [path.join(ui, 'design-system.css'), 'text/css; charset=utf-8']],
     ['/theme.js', [path.join(ui, 'theme.js'), 'text/javascript; charset=utf-8']],
   ]);

@@ -42,6 +42,14 @@ Differences from a normal run remain intentional: isolated settings/home/build o
 
 A small shell-only module reads the page product/glyph attributes and calls the existing `setPageIdentity` helper used by Apps, Plugins and Design. It uses the shared glyph tint and updates on explicit theme or system palette changes. It does not depend on device/viewer/module readiness. Only Hands and Debug opt in; their glyphs are checked against the public plugin declarations. Other top-level/auxiliary documents with no meaningful favicon are reported, not changed in this request.
 
+## Restart preparation and failure reporting
+
+Request 5 is confirmed by the old server log (restart at 11:05:42) and the first snapshot receipt (ready at 11:07:23): a first-time transition into the isolated workspace took longer than the old unconditional 30-second ping loop. The preparing service returns no panel ping, so the browser misclassified active copying as failure. The common progress paragraph's one-line clamp hid the recovery sentence.
+
+The restart waiter now checks the existing preparation endpoint when no panel identity answers. A recognized preparing response renews the unavailable allowance and reports the real count/step in the existing restart dialog; an explicit preparation failure reports its full reason. Once the new panel identity appears, the existing same-URL document replacement loads fresh UI. Requests are bounded; absence of both preparation and a replacement panel for the allowance produces recovery text. Restart paragraphs are scoped to wrap without line clamping.
+
+Snapshot restarts already use the wrapper's exit-75 child loop under the same lease and isolated environment, without rerunning preparation or copying payloads. Keep that implementation rather than add another cache or copy path; the end-to-end startup test now checks unchanged snapshot receipt/binary identities and only one preparation entry across Restart.
+
 ## Open Questions
 
 None.

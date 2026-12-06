@@ -4,6 +4,9 @@ import {isRetiredHandsTool} from './hands-routes.js';
 import {rebuildHostInPlace,updateInPlace} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 import {mountStatusBar,updateReason} from './status-bar.js';
+import { waitForRestart } from './restart-wait.js';
+import { PREPARING_TITLE, preparationMessage } from './preparation-progress.js';
+export { isReplacementPanel } from './restart-wait.js';
 export {rebuildHostInPlace,updateInPlace};
 export const MAINTENANCE_ACTIONS = Object.freeze([
   Object.freeze({id:'restart',label:'Restart'}),
@@ -85,10 +88,34 @@ export function renderRemoteUpdate(menu, status) {
 }
 function restartDialog(){let dialog=document.querySelector('[data-xrb-restart-dialog]');if(dialog)return dialog;dialog=document.createElement('dialog');dialog.className='xrb-dialog xrb-progress-dialog';dialog.dataset.xrbRestartDialog='';dialog.setAttribute('aria-labelledby','xrb-restarting-title');dialog.setAttribute('aria-describedby','xrb-restarting-message');dialog.innerHTML='<div class="xrb-progress-status"><span class="xrb-progress-spinner" data-xrb-restart-spinner aria-hidden="true"></span><div><h3 id="xrb-restarting-title" data-xrb-restart-title>Restarting</h3><p id="xrb-restarting-message" class="muted" data-xrb-restart-message role="status">The page will reload when it is ready.</p></div></div><div class="row ask-buttons" data-xrb-restart-actions hidden><span class="spacer"></span><button type="button" data-xrb-restart-close>Close</button></div>';dialog.addEventListener('cancel',event=>event.preventDefault());dialog.querySelector('[data-xrb-restart-close]').addEventListener('click',()=>dialog.close());document.body.append(dialog);return dialog;}
 function restartFailed(dialog,message){dialog.querySelector('[data-xrb-restart-spinner]').hidden=true;dialog.querySelector('[data-xrb-restart-title]').textContent='Restart failed';dialog.querySelector('[data-xrb-restart-message]').textContent=message;dialog.querySelector('[data-xrb-restart-actions]').hidden=false;}
-export function isReplacementPanel(previous,ping){if(ping?.app!=='xrb-control-panel')return false;const before=typeof previous?.instanceId==='string'?previous.instanceId:'';if(before)return typeof ping.instanceId==='string'&&ping.instanceId!==before;return Number.isInteger(previous?.pid)&&Number.isInteger(ping.pid)&&ping.pid!==previous.pid;}
 export function replaceActiveDocument(target=location){target.replace(target.href);}
 /** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and the dialog closes. */
-export async function restartPanelInPlace(origin=location.origin,{force=true}={}){const safe=panelOrigin(origin);if(!safe)throw new Error('Invalid local panel origin');const dialog=restartDialog();dialog.querySelector('[data-xrb-restart-spinner]').hidden=false;dialog.querySelector('[data-xrb-restart-title]').textContent='Restarting';dialog.querySelector('[data-xrb-restart-message]').textContent='The page will reload when it is ready.';dialog.querySelector('[data-xrb-restart-actions]').hidden=true;if(!dialog.open)dialog.showModal();const minimumUntil=Date.now()+1500;let result;try{const response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})}),body=await response.json().catch(()=>({}));if(!force&&response.status===409){dialog.close();return 'busy';}if(!response.ok)throw new Error(body.error||`Restart failed (${response.status})`);result=body;}catch(error){restartFailed(dialog,error instanceof Error?error.message:String(error));return;}const deadline=Date.now()+30_000;while(Date.now()<deadline){await new Promise(resolve=>setTimeout(resolve,250));try{const response=await fetch(new URL('/api/ping',safe),{cache:'no-store'});if(!response.ok)continue;const ping=await response.json();if(isReplacementPanel(result,ping)){await new Promise(resolve=>setTimeout(resolve,Math.max(0,minimumUntil-Date.now())));dialog.close();try{replaceActiveDocument();}catch(error){dialog.showModal();restartFailed(dialog,error instanceof Error?error.message:String(error));}return 'restarted';}}catch{/* The server is briefly unavailable between processes. */}}restartFailed(dialog,'The restart is taking longer than expected. Close this dialog and choose Restart to try again.');}
+export async function restartPanelInPlace(origin=location.origin,{force=true}={}) {
+  const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
+  const dialog=restartDialog();
+  dialog.querySelector('[data-xrb-restart-spinner]').hidden=false;
+  dialog.querySelector('[data-xrb-restart-title]').textContent='Restarting';
+  dialog.querySelector('[data-xrb-restart-message]').textContent='The page will reload when it is ready.';
+  dialog.querySelector('[data-xrb-restart-actions]').hidden=true;
+  if(!dialog.open) dialog.showModal();
+  const minimumUntil=Date.now()+1500;
+  let result;
+  try {
+    const response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})});
+    const body=await response.json().catch(()=>({}));
+    if(!force&&response.status===409){dialog.close();return 'busy';}
+    if(!response.ok) throw new Error(body.error||`Restart failed (${response.status})`);
+    result=body;
+  } catch(error) { restartFailed(dialog,error instanceof Error?error.message:String(error)); return; }
+  const outcome = await waitForRestart(safe, result, { onPreparing: state => {
+    dialog.querySelector('[data-xrb-restart-title]').textContent=PREPARING_TITLE;
+    dialog.querySelector('[data-xrb-restart-message]').textContent=preparationMessage(state);
+  } });
+  if(outcome.state !== 'ready'){restartFailed(dialog,outcome.message);return;}
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,minimumUntil-Date.now())));
+  dialog.close();try{replaceActiveDocument();}catch(error){dialog.showModal();restartFailed(dialog,error instanceof Error?error.message:String(error));}
+  return 'restarted';
+}
 
 export function menuKeyboard(event,menu,close) {
   if(event.key==='Escape'){event.preventDefault();close();return;}

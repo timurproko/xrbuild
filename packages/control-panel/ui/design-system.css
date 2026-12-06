@@ -707,6 +707,8 @@ dialog.xrb-progress-dialog { overflow-x: hidden; }
 dialog.xrb-progress-dialog :is(.xrb-progress-status > div, .xrb-copy-block, .log, .xrb-setup-list) { min-width: 0; }
 .xrb-progress-status p { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 dialog.xrb-progress-dialog .xrb-progress-status p { -webkit-line-clamp: 1; line-clamp: 1; }
+/* Restart progress and recovery must be readable in full, including a real preparation failure. */
+dialog[data-xrb-restart-dialog] .xrb-progress-status p { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
 /* Update's result lists one short line per repository plus the next step. */
 .xrb-progress-status p[style*="pre-line"], dialog.xrb-progress-dialog .xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
 dialog.xrb-progress-dialog .log { overflow-wrap: anywhere; }
