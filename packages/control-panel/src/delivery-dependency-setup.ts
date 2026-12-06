@@ -40,6 +40,18 @@ function sources(declaration: unknown) {
   return Array.isArray(declaration) ? declaration : (declaration as { sources?: unknown } | null)?.sources;
 }
 
+// Messages from this step name the plugin and the dependency, never an absolute path: a filesystem error names its
+// file, so it is replaced by what was being read.
+const absolutePath = /[a-z]:[\\/]|\\\\|(?:^|[\s'"(])\/[^\s/]/i;
+function portable(error: unknown, unreadable: string) {
+  const message = (error as Error)?.message ?? String(error);
+  return (error as NodeJS.ErrnoException)?.path !== undefined || absolutePath.test(message) ? unreadable : message;
+}
+function failure(owner: DeliveryOwner, id: string, error: unknown, unreadable: string, signal?: AbortSignal, step = ''): Error {
+  signal?.throwIfAborted();
+  return new Error(`${owner.key}: dependency ${id}: ${step}${portable(error, unreadable)}`, { cause: error });
+}
+
 /**
  * Checks one declared dependency of a plugin (`deps.json` id) against its pins in `deps.lock.json`: an archive by its
  * `.fetched-sha256` stamp, a file or directory by every pinned member's bytes. Extra files are not read; the payload
@@ -76,19 +88,26 @@ export async function checkPluginDependency(owner: PluginPayloadContext, id: str
   }
 }
 
-/** The payload manifests Build reads for this owner and app use: its included delivery nodes, or its version 2 bin inventory. */
-async function usedPayloads(owner: DeliveryOwner, settings: Record<string, unknown>[], use: DeliveryUse): Promise<unknown[]> {
-  const parsed = await readDeliveryDeclaration(owner);
+/**
+ * The payload manifests Build reads for this owner and app use: its included delivery nodes, or its version 2 bin
+ * inventory. A declaration or payload that cannot be read projects nothing here: resolution reads it next and blocks
+ * Build with its own message, which names the prerequisite and keeps absolute paths out.
+ */
+async function usedPayloads(owner: DeliveryOwner, settings: Record<string, unknown>[], use: DeliveryUse, signal?: AbortSignal): Promise<unknown[]> {
+  const unread = () => { signal?.throwIfAborted(); return null; };
+  const parsed = await readDeliveryDeclaration(owner).catch(() => { signal?.throwIfAborted(); return 'unread' as const; });
+  if (parsed === 'unread') return [];
   if (parsed) {
     const payloads: unknown[] = [];
     for (const node of parsed.declaration.nodes) {
       if (node.kind === 'external' || !node.payload || exclusion(node, settings, use)) continue;
-      payloads.push((await readDeliveryJson(path.join(owner.sourceRoot, node.payload))).value);
+      const payload = await readDeliveryJson(path.join(owner.sourceRoot, node.payload)).then(read => read.value, unread);
+      if (payload !== null) payloads.push(payload);
     }
     return payloads;
   }
   const inventory = path.join(owner.bin, RUNTIME_MANIFEST);
-  const value = await readDeliveryJson(inventory).then(read => read.value, error => { if (missing(error)) return null; throw error; });
+  const value = await readDeliveryJson(inventory).then(read => read.value, unread);
   return (value as { version?: unknown } | null)?.version === 2 ? [value] : [];
 }
 
@@ -103,16 +122,27 @@ export async function usedPluginDependencies(owners: DeliveryOwner[], use: Deliv
   for (const { owner, settings } of grouped.values()) {
     signal?.throwIfAborted();
     const ids = new Set<string>();
-    for (const payload of await usedPayloads(owner, settings, use)) {
+    for (const payload of await usedPayloads(owner, settings, use, signal)) {
       const files = (payload as { files?: unknown } | null)?.files;
       if (!Array.isArray(files)) continue;
       for (const entry of files) if (typeof entry?.from === 'string' && entry.from.startsWith('dependency:')) ids.add(entry.from.slice(11));
     }
     if (!ids.size) continue;
-    const declared = sources(await readJson(path.join(owner.sourceRoot, 'deps.json')));
-    for (const id of ids) used.push({ owner, dependency: dependencyProjection(declared, id, owner.dependencyRoot).dependency });
+    const [first] = ids;
+    const declared = sources(await readJson(path.join(owner.sourceRoot, 'deps.json'))
+      .catch(error => { throw failure(owner, first, error, 'deps.json is missing or unreadable', signal); }));
+    for (const id of ids) {
+      try { used.push({ owner, dependency: dependencyProjection(declared, id, owner.dependencyRoot).dependency }); }
+      catch (error) { throw failure(owner, id, error, 'its deps.json declaration is unreadable', signal); }
+    }
   }
   return used;
+}
+
+/** Checks a used dependency like `checkPluginDependency`; an error names its plugin and dependency, never an absolute path. */
+export async function checkUsedDependency({ owner, dependency }: UsedDependency, signal?: AbortSignal): Promise<DependencyCheck> {
+  return checkPluginDependency(owner, dependency.id, signal)
+    .catch(error => { throw failure(owner, dependency.id, error, 'deps.json, deps.lock.json or a pinned file is unreadable', signal); });
 }
 
 /** One preparation per dependency destination at a time: a second Build waits for the first one's result. */
@@ -125,9 +155,10 @@ const running = new Map<string, Promise<void>>();
  */
 export async function prepareDeliveryDependencies(owners: DeliveryOwner[], use: DeliveryUse, context: { core: string; workspace: string; log(line: string): void; signal?: AbortSignal }) {
   let catalog: PluginCatalog | undefined;
-  for (const { owner, dependency } of await usedPluginDependencies(owners, use, context.signal)) {
+  for (const used of await usedPluginDependencies(owners, use, context.signal)) {
+    const { owner, dependency } = used;
     context.signal?.throwIfAborted();
-    const check = await checkPluginDependency(owner, dependency.id, context.signal);
+    const check = await checkUsedDependency(used, context.signal);
     if (check.ready) continue;
     catalog ??= await resolvePluginCatalog(context.workspace, context.core, true);
     const plugin = catalog.selected.find(candidate => candidate.key === owner.key);
@@ -139,13 +170,13 @@ export async function prepareDeliveryDependencies(owners: DeliveryOwner[], use: 
       const resolved = await resolvePluginModule(plugin, plugin.sourceRoot, declaration, context.workspace, context.core, catalog);
       const stat = await fs.stat(resolved.file);
       const module = await import(`${pathToFileURL(resolved.file).href}?delivery-dependency-setup=${stat.mtimeMs}-${stat.size}`) as Partial<DependencyPreparationModule>;
-      if (typeof module.prepare !== 'function') throw new Error(`${owner.key}: the plugin's dependency preparation has no prepare function`);
+      if (typeof module.prepare !== 'function') throw new Error(`the plugin's dependency preparation has no prepare function`);
       await module.prepare({ dependency: { ...dependency }, owner: owner.key, sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, userRoot: owner.userRoot ?? meshUserRoot(),
         core: context.core, workspace: context.workspace, log: context.log, signal: context.signal });
     })().finally(() => running.delete(key));
     running.set(key, pending);
-    await pending;
-    const after = await checkPluginDependency(owner, dependency.id, context.signal);
+    await pending.catch(error => { throw failure(owner, dependency.id, error, 'a file could not be read or written', context.signal, 'preparation failed: '); });
+    const after = await checkUsedDependency(used, context.signal);
     if (!after.ready) throw new Error(`${owner.key}: dependency ${dependency.id} was prepared, but it does not match its pins: ${after.reason}`);
     context.log(`prepared dependency ${dependency.id} of ${owner.key}`);
   }
