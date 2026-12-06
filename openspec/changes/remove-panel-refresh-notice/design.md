@@ -38,6 +38,10 @@ No second copier is introduced. Existing lease, path/link refusal, runtime mirro
 
 Differences from a normal run remain intentional: isolated settings/home/build output, no source write-back, Update disabled, explicit refresh for changed source payloads, and native compatibility checks may require a build in the snapshot. No devices or native builds are started by provisioning.
 
+## Hands and Debug favicons
+
+A small shell-only module reads the page product/glyph attributes and calls the existing `setPageIdentity` helper used by Apps, Plugins and Design. It uses the shared glyph tint and updates on explicit theme or system palette changes. It does not depend on device/viewer/module readiness. Only Hands and Debug opt in; their glyphs are checked against the public plugin declarations. Other top-level/auxiliary documents with no meaningful favicon are reported, not changed in this request.
+
 ## Open Questions
 
 None.

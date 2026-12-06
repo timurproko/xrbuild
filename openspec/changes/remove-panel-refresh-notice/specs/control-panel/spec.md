@@ -151,3 +151,21 @@ A development launch SHALL run this core with an independent copy of workspace p
 #### Scenario: Native build the core cannot use
 - **WHEN** a workspace plugin's native build was made by a core with another plugin SDK, or is failed or incomplete
 - **THEN** preparation finishes with a warning naming the plugin, and the snapshot holds that plugin without its binaries so it is built in the panel, leaving the source unchanged
+
+## ADDED Requirements
+
+### Requirement: Hands and Debug page favicon identities
+
+Hands and Debug SHALL use the shared SVG emoji favicon mechanism with the same glyph each uses in the panel. Favicons SHALL use the shared glyph tint and update for light, dark and system theme changes without depending on device or viewer readiness. This requirement SHALL NOT change other pages' favicon identities.
+
+#### Scenario: Hands page opens
+- **WHEN** the Hands page loads
+- **THEN** its tab shows the waving-hand glyph and the title XR Build · Hands
+
+#### Scenario: Debug page opens
+- **WHEN** the Debug page loads
+- **THEN** its tab shows the existing zigzag Debug glyph and the title XR Build · Debug
+
+#### Scenario: Theme changes
+- **WHEN** explicit appearance or the active system palette changes on either page
+- **THEN** the single existing favicon link updates to the shared theme tint without starting a device

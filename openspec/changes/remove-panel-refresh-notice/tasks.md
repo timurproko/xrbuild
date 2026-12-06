@@ -13,3 +13,8 @@
 - [x] 2.2 Route fresh repository-mode server and shortcut launches to the same snapshot identity without writable source fallback or child recursion.
 - [x] 2.3 Cover source preservation, precedence, snapshot copying/reuse, restart leases and shortcut bootstrap compatibility with targeted checks.
 - [x] 2.4 Switch the live panel, verify the installed plugin catalog and unchanged source inventory, and document the launch policy and intentional differences.
+
+## 3. Hands and Debug tabs share their existing panel glyph identities
+
+- [x] 3.1 Add shell favicons through the existing SVG emoji identity helper, using each page's existing panel glyph.
+- [x] 3.2 Cover glyph matching and light/dark/system updates, verify the live pages and list other missing favicons without changing them.
