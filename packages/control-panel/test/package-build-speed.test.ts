@@ -171,3 +171,46 @@ test('a staged copy is one hashed read of its source, then one digest of the cop
   await fs.writeFile(source, Buffer.alloc(stat.size, 9)); await fs.utimes(source, stat.atime, stat.mtime);
   await assert.rejects(verifyContent({ root: path.join(root, 'in'), files: [{ relative: 'a.bin', hash }] }), /changed during staging/);
 });
+
+test('the pool keeps at most its width in flight, reports in index order and throws the first failure a sequential pass would', async () => {
+  const { inPool } = await import('../src/package-content.ts');
+  let active = 0, peak = 0;
+  const reported: number[] = [];
+  const delays = [30, 5, 20, 1, 15, 2, 9, 4];
+  const results = await inPool(delays, async (delay, index) => {
+    active++; peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, delay)); active--; return index * 10;
+  }, undefined, (_result, index) => reported.push(index), 3);
+  assert.deepEqual(results, [0, 10, 20, 30, 40, 50, 60, 70]);
+  assert.deepEqual(reported, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(peak, 3);
+  // Item 3 fails late and item 5 early: the reported error is item 3's, and nothing after the failures starts.
+  const started: number[] = [];
+  await assert.rejects(inPool([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], async index => {
+    started.push(index);
+    await new Promise(resolve => setTimeout(resolve, index === 3 ? 40 : 5));
+    if (index === 3 || index === 5) throw new Error(`item ${index}`);
+  }, undefined, undefined, 4), /item 3/);
+  assert.ok(!started.includes(9), 'no new work after a failure');
+  // Abort: no new item starts, the items in flight finish, then the abort is thrown.
+  const controller = new AbortController(), finished: number[] = [];
+  await assert.rejects(inPool(Array.from({ length: 20 }, (_, i) => i), async index => {
+    if (index === 2) controller.abort();
+    await new Promise(resolve => setTimeout(resolve, 10)); finished.push(index);
+  }, controller.signal, undefined, 4), { name: 'AbortError' });
+  assert.ok(finished.length >= 3 && finished.length <= 4, `in-flight items settle and nothing new starts (${finished.length})`);
+});
+
+test('pooled staging and checks give the same tree, fingerprint and progress order as one file at a time', async t => {
+  const f = await meshClosure(t, 40);
+  const closure = await resolvePackagerInputs(f.options as any, false, path.join(f.root, 'stage'));
+  const staged = await stageResolvedInputs(closure, path.join(f.root, 'stage'));
+  const fingerprint = await verifyDelivery(staged.stagedTree!.root, staged.stagedTree!.files);
+  assert.equal(fingerprint, await stagedContentFingerprint(staged.stagedTree!.root));
+  for (const [name, hash] of Object.entries(staged.stagedTree!.files)) assert.equal(await digest(path.join(staged.stagedTree!.root, name)), hash, name);
+  // Copy progress names the files in plan order.
+  const { copyContent } = await import('../src/package-content.ts');
+  const plan = closure.runtime!, order: string[] = [];
+  await copyContent(plan, path.join(f.root, 'again'), undefined, { add(_bytes, item) { order.push(item); } });
+  assert.deepEqual(order, plan.files.map(file => file.relative));
+});

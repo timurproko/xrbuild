@@ -3,7 +3,7 @@ import path from 'node:path';
 import { dependencyProjection, dependencyMember, type DependencyProjection } from './dependency-payload.ts';
 import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
 import { loadVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
-import { digest, plainPath, portableFile, runtimePortableFile, withPathPass, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
+import { digest, inPool, plainPath, portableFile, runtimePortableFile, withPathPass, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
 import type { ProgressSink } from './progress-report.ts';
 
 const runtimeFiles = new WeakMap<object, { source: string; hash: string; relative: string }>();
@@ -98,33 +98,44 @@ async function readPluginPayloadPass(bin: string, value: any, context?: PluginPa
           if (!stat.isFile()) throw new Error('File dependency must be a regular unlinked file');
         }
         const available = (dependency?.file !== undefined ? [dependency.file] : await inventory(root, '', options.signal)).filter(file => !meshRuntime || file !== '.xrb-hand-mesh-runtime.json');
-        for (const pattern of entry.include) {
-          if (typeof pattern !== 'string') throw new Error('include must contain relative patterns');
-          const matcher = glob(pattern), matches = available.filter(file => matcher.test(file));
-          if (!matches.length) throw new Error(`missing declared payload ${pattern}`);
-          for (const file of matches) {
-            const destination = entry.to && entry.to !== '.' ? `${entry.to}/${file}` : file;
-            const privileged = entry.from === 'runtime' && !!proof;
-            if (privileged) {
-              if (entry.redistributable !== true || !externalNotice && !noticePaths.length) throw new Error('Verified runtime needs explicit redistribution approval and notice coverage');
-              runtimePortableFile(file); runtimePortableFile(destination);
-            } else portableFile(destination);
-            if (seen.has(destination.toLowerCase())) throw new Error(`duplicate payload destination ${destination}`);
-            options.signal?.throwIfAborted();
-            const source = path.join(root, file), hash = await digest(source, options.signal);
-            if (options.progress) options.progress.add((await fs.stat(source)).size, destination);
-            if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
-            if (pins && dependency && dependency.dependency.kind !== 'archive') {
-              const { key } = dependencyMember(dependency, file);
-              if (!Object.hasOwn(pins, key) || pins[key] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
+        // Destination checks depend on earlier files, so they run in order first, stopping at the first refusal. Then the
+        // files before it are hashed in a bounded pool; a hashing refusal there comes first, as it would one file at a time.
+        const candidates: { file: string; destination: string; privileged: boolean; source: string }[] = [];
+        let refusal: unknown;
+        try {
+          for (const pattern of entry.include) {
+            if (typeof pattern !== 'string') throw new Error('include must contain relative patterns');
+            const matcher = glob(pattern), matches = available.filter(file => matcher.test(file));
+            if (!matches.length) throw new Error(`missing declared payload ${pattern}`);
+            for (const file of matches) {
+              const destination = entry.to && entry.to !== '.' ? `${entry.to}/${file}` : file;
+              const privileged = entry.from === 'runtime' && !!proof;
+              if (privileged) {
+                if (entry.redistributable !== true || !externalNotice && !noticePaths.length) throw new Error('Verified runtime needs explicit redistribution approval and notice coverage');
+                runtimePortableFile(file); runtimePortableFile(destination);
+              } else portableFile(destination);
+              if (seen.has(destination.toLowerCase())) throw new Error(`duplicate payload destination ${destination}`);
+              seen.add(destination.toLowerCase()); candidates.push({ file, destination, privileged, source: path.join(root, file) });
+              if (files.length + candidates.length > 32768) throw new Error('oversized payload');
             }
-            const item: ContentFile = { relative: destination, hash, source };
-            if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); preparedEntries.add(destination); }
-            if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) dependencyEntries.set(destination, entry.from.slice(11));
-            seen.add(destination.toLowerCase()); files.push(item);
-            if (files.length > 32768) throw new Error('oversized payload');
           }
-        }
+        } catch (error) { refusal = error; }
+        const hashes = await inPool(candidates, async ({ file, privileged, source }) => {
+          const hash = await digest(source, options.signal);
+          if (privileged && receiptFiles.get(file)?.sha256 !== hash) throw new Error('Runtime file lacks matching receipt-verified provenance');
+          if (pins && dependency && dependency.dependency.kind !== 'archive') {
+            const { key } = dependencyMember(dependency, file);
+            if (!Object.hasOwn(pins, key) || pins[key] !== hash) throw new Error(`dependency file is missing a matching pin: ${file}`);
+          }
+          return { hash, size: options.progress ? (await fs.stat(source)).size : 0 };
+        }, options.signal, ({ size }, at) => options.progress?.add(size, candidates[at].destination));
+        candidates.forEach(({ destination, privileged, source }, at) => {
+          const hash = hashes[at].hash, item: ContentFile = { relative: destination, hash, source };
+          if (privileged) { item.runtimeProof = Object.freeze({}); runtimeFiles.set(item.runtimeProof, { source, hash, relative: destination }); preparedEntries.add(destination); }
+          if (typeof entry.from === 'string' && entry.from.startsWith('dependency:')) dependencyEntries.set(destination, entry.from.slice(11));
+          files.push(item);
+        });
+        if (refusal) throw refusal;
       } catch (error) { throw new Error(`entry ${index}: ${(error as Error).message}`); }
     }
     for (const notice of noticePaths) if (!files.some(f => f.relative === notice)) throw new Error(`Missing declared runtime notice ${notice}`);

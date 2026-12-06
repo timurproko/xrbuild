@@ -23,6 +23,6 @@
 
 ## 6. Run passes in a bounded worker pool
 
-- [ ] 6.1 Add an abortable pool with a fixed width that returns results by index and reports the lowest-index failure.
-- [ ] 6.2 Run digest, copy, inventory and scan passes through it, with tests for order, the first error and cancellation.
+- [x] 6.1 Add an abortable pool with a fixed width that returns results by index and reports the lowest-index failure.
+- [x] 6.2 Run digest, copy, inventory and scan passes through it, with tests for order, the first error and cancellation.
 - [ ] 6.3 Re-run the benchmark after each step from 2 to 6 and record the measured phase times in `design.md`.

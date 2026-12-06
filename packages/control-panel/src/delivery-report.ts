@@ -1,7 +1,7 @@
 // Neutral portable decisions and measured bytes; no author receipts, paths, credentials or estimates.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { digest, plainPath, withPathPass, type ContentPlan } from './package-content.ts';
+import { digest, inPool, plainPath, withPathPass, type ContentPlan } from './package-content.ts';
 import { deliveryHash, type DeliveryDecision, type DeliveryUse } from './delivery-prerequisites.ts';
 
 export function logDeliveryDecisions(decisions: readonly DeliveryDecision[], log: (line: string) => void) {
@@ -15,11 +15,13 @@ async function legacyDeliveryDecisionPass(id: string, label: string, reason: str
 export function legacyDeliveryDecision(...args: Parameters<typeof legacyDeliveryDecisionPass>) { return withPathPass(() => legacyDeliveryDecisionPass(...args)); }
 async function portableClosureSummaryPass(root: string, files: Readonly<Record<string, string>>, decisions: readonly DeliveryDecision[], use: DeliveryUse, signal?: AbortSignal, preset?: { presetId: string; revision: string }) {
   let bytes = 0;
-  for (const [file, hash] of Object.entries(files)) {
-    signal?.throwIfAborted();
+  const sizes = await inPool(Object.entries(files), async ([file, hash]) => {
     const source = await plainPath(path.join(root, file));
     if (await digest(source, signal) !== hash) throw new Error('Staged content changed before closure reporting');
-    bytes += (await fs.stat(source)).size;
+    return (await fs.stat(source)).size;
+  }, signal);
+  for (const size of sizes) {
+    bytes += size;
     if (!Number.isSafeInteger(bytes)) throw new Error('Closure byte count exceeds safe range');
   }
   // Totals intentionally exclude this summary itself, avoiding a self-referential inventory.
