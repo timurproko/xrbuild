@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
-import { assertPackageDestination } from '../src/package-content.ts';
+import { assertPackageDestination, plainPath, withPathPass } from '../src/package-content.ts';
 import { verifyMeshPackage } from '../src/hand-mesh-package.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
@@ -90,4 +90,32 @@ test('destination overlap is checked against the outermost listed sources with t
   await assert.rejects(assertPackageDestination(files[2], files), /must not overlap/, 'a file listed alone is still checked');
   await assert.rejects(assertPackageDestination(root, sources), /must not overlap/, 'an output folder holding the inputs overlaps them');
   await assert.rejects(assertPackageDestination(path.join(root, 'out'), [...sources, path.join(root, 'missing/file.bin')]), /ENOENT/, 'a listed source outside every other one is still checked');
+});
+
+test('a path pass checks each directory once, still refuses linked files, and fails when a directory became a junction', async t => {
+  const { root, write } = await scratch(t, 'path-pass');
+  const first = await write('tree/deep/dir/first.bin', '1'), second = await write('tree/deep/dir/second.bin', '2');
+  await write('elsewhere/second.bin', '2');
+  // Every file is still checked on its own: a hard link is refused inside a pass.
+  await fs.link(first, path.join(root, 'tree/deep/dir/linked.bin'));
+  await assert.rejects(withPathPass(async () => { await plainPath(second); await plainPath(first); }), /regular and unlinked/);
+  await fs.rm(path.join(root, 'tree/deep/dir/linked.bin'));
+  // A directory replaced by a junction after the pass checked it fails the pass when it ends.
+  const directory = path.join(root, 'tree/deep/dir');
+  await assert.rejects(withPathPass(async () => {
+    await plainPath(first);
+    await fs.rename(directory, path.join(root, 'tree/deep/moved'));
+    await fs.symlink(path.join(root, 'elsewhere'), directory, 'junction');
+    await plainPath(second);
+  }), /regular and unlinked/);
+  await assert.rejects(plainPath(second), /regular and unlinked/, 'outside a pass every ancestor is checked');
+  // The accepted gap: a junction swapped in and back between two files of one pass is not seen.
+  await fs.rm(directory); await fs.rename(path.join(root, 'tree/deep/moved'), directory);
+  await withPathPass(async () => {
+    await plainPath(first);
+    await fs.rename(directory, path.join(root, 'tree/deep/moved'));
+    await fs.symlink(path.join(root, 'elsewhere'), directory, 'junction');
+    await plainPath(second);
+    await fs.rm(directory); await fs.rename(path.join(root, 'tree/deep/moved'), directory);
+  });
 });

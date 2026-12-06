@@ -10,8 +10,8 @@
 
 ## 3. Check ancestor directories once per pass
 
-- [ ] 3.1 Add a per-pass path checker that remembers checked directories, still checks each file and its opened handle, and re-checks the directories when the pass ends.
-- [ ] 3.2 Use it in the digest, inventory, walk and fingerprint passes, with tests for a linked file and a directory replaced by a junction.
+- [x] 3.1 Add a per-pass path checker that remembers checked directories, still checks each file and its opened handle, and re-checks the directories when the pass ends.
+- [x] 3.2 Use it in the digest, inventory, walk and fingerprint passes, with tests for a linked file and a directory replaced by a junction.
 
 ## 4. Fingerprint the verified tree from the leak gate's digests
 

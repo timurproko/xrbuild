@@ -3,7 +3,7 @@ import path from 'node:path';
 import { dependencyProjection, dependencyMember, type DependencyProjection } from './dependency-payload.ts';
 import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
 import { loadVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
-import { digest, plainPath, portableFile, runtimePortableFile, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
+import { digest, plainPath, portableFile, runtimePortableFile, withPathPass, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
 import type { ProgressSink } from './progress-report.ts';
 
 const runtimeFiles = new WeakMap<object, { source: string; hash: string; relative: string }>();
@@ -39,7 +39,7 @@ async function inventory(root: string, prefix = '', signal?: AbortSignal, budget
 }
 
 /** No environment variables, external paths, implicit dependency discovery or executable CMake. */
-export async function readPluginPayload(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string, options: PayloadOptions = {}): Promise<ContentPlan> {
+async function readPluginPayloadPass(bin: string, value: any, context?: PluginPayloadContext, meshRuntime?: string, options: PayloadOptions = {}): Promise<ContentPlan> {
   const label = path.basename(context?.sourceRoot ?? path.dirname(bin));
   try {
     if (Object.keys(value).some(k => !['version', 'files', 'notices', 'vendorPathExceptions'].includes(k)) || !Array.isArray(value.files) || !value.files.length || value.files.length > 1024) throw new Error('invalid version 2 payload manifest');
@@ -134,3 +134,4 @@ export async function readPluginPayload(bin: string, value: any, context?: Plugi
     return plan;
   } catch (error) { throw new Error(`Plugin ${label}: ${(error as Error).message}`); }
 }
+export function readPluginPayload(...args: Parameters<typeof readPluginPayloadPass>) { return withPathPass(() => readPluginPayloadPass(...args)); }

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { digest, plainPath, runtimePortableFile } from './package-content.ts';
+import { digest, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
 import { peImports, systemLibrary } from './pe-imports.ts';
 import { scanDeliveryFile, containsDeliveryPath } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
@@ -26,7 +26,7 @@ export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Ob
 });
 
 /** `progress` hears of each scanned file and its size, after its findings are recorded; display only. */
-export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink): Promise<DeliveryFinding[]> {
+async function deliveryFindingsPass(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink): Promise<DeliveryFinding[]> {
   const findings: DeliveryFinding[] = [], actual = new Set<string>(), consumed = new Set<string>();
   if (resourceContext && profile !== 'package') throw new Error('Prerequisite view authority is not valid for source exports');
   const resources = await checkedPrerequisiteResources(root, declared, resourceContext);
@@ -83,6 +83,7 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
   await checkedPrerequisiteResources(root, declared, resourceContext);
   return findings;
 }
+export function deliveryFindings(...args: Parameters<typeof deliveryFindingsPass>) { return withPathPass(() => deliveryFindingsPass(...args)); }
 export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink) {
   const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext, progress);
   for (const warning of findings.filter(finding => finding.severity === 'warning')) log(`warning: ${warning.path}: ${warning.reason}`);
