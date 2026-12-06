@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { waitForRestart } from '../ui/restart-wait.js';
-import { preparationMessage } from '../ui/preparation-progress.js';
+import { preparationMessage, preparationProgress } from '../ui/preparation-progress.js';
+import { progressLabel } from '../ui/design-system.js';
 
 const previous = { instanceId: 'original', pid: 1 };
 const replacement = { app: 'xrb-control-panel', instanceId: 'replacement', pid: 2 };
@@ -11,12 +12,12 @@ test('recognized preparation keeps waiting beyond thirty seconds and reports act
   const progress: unknown[] = [];
   const result = await waitForRestart('http://127.0.0.1:5192', previous, {
     now: () => time, pause: async () => { time += 15000; }, onPreparing: state => progress.push(preparationMessage(state)),
-    read: async route => route === '/api/ping' ? ++polls > 6 ? replacement : null : { preparing: true, files: polls * 10000, step: 'Copying workspace.' },
+    read: async route => route === '/api/ping' ? ++polls > 6 ? replacement : null : { preparing: true, at: 2, total: 5, files: polls * 10000, step: 'Copying workspace.' },
   });
   assert.deepEqual(result, { state: 'ready' });
   assert.ok(time > 30000);
   assert.equal(progress.length, 6);
-  assert.equal(progress[5], '60,000 files copied.');
+  assert.equal(progress[5], 'Copying workspace.');
 });
 
 test('an absent replacement fails only after the unavailable allowance since the last preparing response', async () => {
@@ -48,8 +49,10 @@ test('the old process or a foreign response cannot certify replacement or extend
   }
 });
 
-test('preparation text uses the real count or step without inventing estimated progress', () => {
-  assert.equal(preparationMessage({ files: 87872 }), '87,872 files copied.');
-  assert.equal(preparationMessage({ files: 1 }), '1 file copied.');
-  assert.equal(preparationMessage({ files: 0, step: 'Starting the panel.' }), 'Starting the panel.');
+test('preparation uses the shared build counter and a named step instead of a file-count estimate', () => {
+  assert.equal(preparationMessage({ at: 2, files: 87872 }), 'Copying workspace.');
+  assert.equal(preparationMessage({ at: 3 }), 'Copying prepared runtimes.');
+  assert.equal(preparationMessage({ at: 4, step: 'Compile the host.' }), 'Compile the host.');
+  assert.equal(progressLabel(preparationProgress({ at: 2 })), '(2/5)');
+  assert.deepEqual(preparationProgress({ at: 99 }), { at: 1, total: 5 });
 });

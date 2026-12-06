@@ -214,6 +214,8 @@ export interface DevSnapshotOptions {
   log?: (line: string) => void;
   /** Called after each copied file with the number of files copied so far. */
   progress?: (files: number) => void;
+  /** Actual startup phase: validation, workspace copy/reuse, then prepared runtimes. */
+  phase?: (at: number) => void;
 }
 export interface DevSnapshot {
   root: string; workspace: string; home: string; stale: boolean; reused: boolean; backup?: string;
@@ -238,6 +240,7 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
 }
 
 export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<DevSnapshot> {
+  options.phase?.(1);
   const { source, root, sourceUserRoot, core } = await devSnapshotPaths(options);
   const log = options.log ?? (() => {});
   let files = 0;
@@ -251,6 +254,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8')) as SnapshotReceipt;
     if (receipt.version !== 1 || receipt.source !== source || receipt.sourceUserRoot !== sourceUserRoot) throw new Error('Snapshot belongs to another source; use a different --workspace destination');
     if (!options.refresh) {
+      options.phase?.(2);
       await plainParents(path.join(root, 'workspace'));
       await plainParents(path.join(root, 'home'));
       if (receipt.packageMetadata !== 1) {
@@ -262,6 +266,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
       log(stale ? '[dev-panel] WARNING: snapshot is older than/different from the source plugins; rerun with --refresh to adopt them.' : '[dev-panel] Source plugins unchanged.');
       log(`[dev-panel] Reusing ${root}; no asset copies. Development settings kept.`);
       // Prepared runtimes are not development state: they follow the regular user root on every start.
+      options.phase?.(3);
       await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(root, 'home', '.xrbuild'), source, workspace: path.join(root, 'workspace'), log, copied });
       return { ...locations(root), stale, reused: true };
     }
@@ -269,6 +274,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
   const stage = `${root}.preparing-${randomUUID()}`, staged = locations(stage), final = locations(root);
   let backup: string | undefined;
   try {
+    options.phase?.(2);
     log(`[dev-panel] Copying workspace to ${stage} (Git and build caches excluded)…`);
     await copyTree(source, staged.workspace, source, true, new Set(), log, copied);
     await fs.mkdir(staged.home, { recursive: true });
@@ -301,6 +307,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         }
       }
     }
+    options.phase?.(3);
     await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(staged.home, '.xrbuild'), source, workspace: final.workspace, log, copied });
     await rebaseSavedPaths(staged.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
     await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);

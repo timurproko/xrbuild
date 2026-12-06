@@ -25,17 +25,19 @@ test('the preparing page answers every document path, its own assets and the pro
   assert.equal((await get(page.port, '/api/ping')).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${page.port}/api/preparing`, { method: 'POST' })).status, 405);
   const shown = async () => (await (await get(page.port, '/api/preparing')).json() as { step: string }).step;
-  assert.equal(await shown(), 'Getting the panel ready.');
-  page.step('[dev-panel] Copying workspace to C:\\Users\\someone\\.dev\\snapshot.preparing-1 (Git and build caches excluded)…');
-  assert.equal(await shown(), 'Copying your workspace.', 'one short sentence per stage; paths and details stay in the terminal');
-  page.step('[dev-panel] WARNING: omitted dangling package-manager link: C:\\Users\\someone\\node_modules\\x');
-  assert.equal(await shown(), 'Copying your workspace.', 'warnings stay in the terminal and keep the current stage');
-  page.step('[dev-panel] Copying prepared runtime tracker-payload/rnd4-v2…');
-  assert.equal(await shown(), 'Copying plugins.');
-  page.step('[dev-panel] Snapshot ready: C:\\Users\\someone\\.dev\\snapshot. Settings are isolated; nothing syncs back.'); page.files(12);
-  assert.deepEqual(await (await get(page.port, '/api/preparing')).json(), { preparing: true, step: 'Starting the panel.', files: 12, failed: null });
-  page.step('[dev-panel] Reusing C:\\Users\\someone\\.dev\\snapshot; no asset copies. Development settings kept.');
-  assert.equal(await shown(), 'Opening your workspace.');
+  assert.equal(await shown(), 'Checking workspace.');
+  page.phase(2);
+  assert.equal(await shown(), 'Copying workspace.', 'one named step; paths and details stay in the terminal');
+  page.step('[dev-panel] WARNING: omitted dangling package-manager link');
+  assert.equal(await shown(), 'Copying workspace.', 'warnings do not invent or advance a stage');
+  page.phase(3);
+  assert.equal(await shown(), 'Copying prepared runtimes.');
+  page.phase(4); page.step('Rebuild: compile the host and selected plugins…');
+  assert.equal(await shown(), 'Compile the host and selected plugins.');
+  page.phase(5); page.files(12);
+  assert.deepEqual(await (await get(page.port, '/api/preparing')).json(), { preparing: true, at: 5, total: 5, step: 'Starting panel.', files: 12, failed: null });
+  for (const asset of ['/preparation-progress.js', '/design-system.js', '/range-control.js']) assert.equal((await get(page.port, asset)).status, 200);
+  assert.throws(() => page.phase(6), /Invalid preparation phase/);
 });
 
 test('closing the preparing page frees the port at once, also with a connection kept open', async () => {

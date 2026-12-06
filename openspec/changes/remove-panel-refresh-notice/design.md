@@ -36,7 +36,7 @@ A small dependency-free selection module is shared by server startup, shortcut b
 
 No second copier is introduced. Existing lease, path/link refusal, runtime mirroring, package metadata rebasing, reuse/explicit refresh and Update refusal remain unchanged. The wrapper retains the snapshot across in-panel restarts. Tests cover selection precedence, fresh linked and configured independent launches, source preservation, shortcut agreement, automatic provisioning and replacement-server restarts. Live acceptance checks the complete plugin catalog and a before/after source metadata inventory without committing any private inventory to core.
 
-Differences from a normal run remain intentional: isolated settings/home/build output, no source write-back, Update disabled, explicit refresh for changed source payloads, and native compatibility checks may require a build in the snapshot. No devices or native builds are started by provisioning.
+Differences from a normal run remain intentional: isolated settings/home/build output, no source write-back, Update disabled, explicit refresh for changed source payloads, and native compatibility checks may require a build in the snapshot. Request 8 adds that missing application/native readiness work to explicit startup preparation before serving; no devices or unconsented system installers are started.
 
 ## Hands and Debug favicons
 
@@ -46,7 +46,7 @@ A small shell-only module reads the page product/glyph attributes and calls the 
 
 Request 5 is confirmed by the old server log (restart at 11:05:42) and the first snapshot receipt (ready at 11:07:23): a first-time transition into the isolated workspace took longer than the old unconditional 30-second ping loop. The preparing service returns no panel ping, so the browser misclassified active copying as failure. The common progress paragraph's one-line clamp hid the recovery sentence.
 
-The restart waiter now checks the existing preparation endpoint when no panel identity answers. A recognized preparing response renews the unavailable allowance and reports the real count/step in the existing restart dialog; an explicit preparation failure reports its full reason. Once the new panel identity appears, the existing same-URL document replacement loads fresh UI. Requests are bounded; absence of both preparation and a replacement panel for the allowance produces recovery text. Restart paragraphs are scoped to wrap without line clamping.
+The restart waiter now checks the existing preparation endpoint when no panel identity answers. A recognized preparing response renews the unavailable allowance and reports preparation progress in the existing restart dialog (request 8 standardizes this as a real phase counter and named step); an explicit preparation failure reports its full reason. Once the new panel identity appears, the existing same-URL document replacement loads fresh UI. Requests are bounded; absence of both preparation and a replacement panel for the allowance produces recovery text. Restart paragraphs are scoped to wrap without line clamping.
 
 Snapshot restarts already use the wrapper's exit-75 child loop under the same lease and isolated environment, without rerunning preparation or copying payloads. Keep that implementation rather than add another cache or copy path; the end-to-end startup test now checks unchanged snapshot receipt/binary identities and only one preparation entry across Restart.
 
@@ -63,6 +63,14 @@ New host locks record PID, OS birth identity when available and a token. Explici
 The browser disables maintenance while following Restart, does not start Rebuild during that state, rechecks after preflight, and suppresses a transient restarting response rather than inventing a failed build. Real Rebuild summaries wrap fully. Snapshot copying excludes process locks and partial setup generations while retaining authored dependency lockfiles; existing snapshot caches are never indiscriminately deleted.
 
 Targeted checks cover dead/live/replaced/unsafe ownership, post-failure release, IPC worker selection, shutdown draining, endpoint admission and preflight races, summary wrapping and transient copy omissions. Live acceptance performs one actual native Rebuild to its terminal result and reports any separate toolchain/dependency error without unrelated repair work.
+
+## Complete preparation and shared stage titles
+
+Request 8 means create/refresh the `.xrbuild-dev` snapshot as part of the panel's Preparing workspace flow, not recursively copy other snapshot caches into a new workspace. Copying was already inside that flow, but omitted build caches meant a fresh copy could still need component/dependency/native preparation. Close that gap with a separate isolated worker using the same ordered `Panel.preparations` recipe as Rebuild, with a startup request that prepares only missing/outdated entries. No parallel installer or copier is introduced. Startup can install/build the trusted copied/public graph; missing system prerequisites fail visibly, and devices/system installers are never started. The serving child is spawned only after this worker succeeds and therefore imports prepared modules fresh.
+
+Five explicit phases report Checking workspace, Copying workspace, Copying prepared runtimes, Preparing application runtime and Starting panel. The runtime phase may refine its subtitle with the existing Rebuild step names. The page and restart dialog call the existing `setProgressTitle`/`progressLabel` helpers, so title and browser-tab counters follow build formatting exactly. File counts remain diagnostic API data rather than the primary subtitle. Reused snapshots still check runtime readiness, but in-panel Restart remains the existing child-only loop and runs no copy/readiness phase.
+
+Acceptance uses an entirely new throwaway snapshot outside Git, retaining the live one: observe title counters, then require all installed plugin/project entries, successful host/component readiness and usable pages without a manual Rebuild. Retain proof outside core, stop the disposable panel, and compare the normal source inventory without writing it.
 
 ## Open Questions
 

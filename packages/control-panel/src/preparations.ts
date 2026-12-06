@@ -2,7 +2,7 @@
 // Rebuild itself and the checks before Run, browser actions and Build all ask this list; no caller keeps its own flags.
 
 /** Who asks: the status notice, an explicit Rebuild, a native Run, a browser action (preview, web build, icon) or Build. */
-export type PreparationAction = 'notice' | 'rebuild' | 'run' | 'browser' | 'package';
+export type PreparationAction = 'notice' | 'startup' | 'rebuild' | 'run' | 'browser' | 'package';
 
 export interface PreparationRequest<D = unknown> {
   action: PreparationAction;

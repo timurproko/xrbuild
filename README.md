@@ -211,7 +211,9 @@ Those user-mode entry points resolve `XRB_HOME`, else `%USERPROFILE%\.xrbuild`. 
 development, `start-repo.vbs` or `pnpm panel:repo` explicitly selects the current checkout's `.xrbuild/`,
 even when `XRB_HOME` points elsewhere. In a fresh linked worktree without its own private clone, these launches
 instead provision an isolated snapshot of the main checkout's installed workspace automatically, defaulting to port
-5192. No source files or settings are written back; independent fresh checkouts configure `XRB_DEV_SOURCE`.
+5192. **Preparing workspace (X/5)** includes copying installed content/runtimes and preparing missing application/native
+runtime through the normal recipe before the panel opens. No source files or settings are written back; independent
+fresh checkouts configure `XRB_DEV_SOURCE`.
 See [isolated development](docs/development.md#development-panel-with-an-existing-workspace). No separate project checkout is needed for the repository's local apps. An optional `--projects=<path>` (or `XRB_PROJECTS_HOME`) selects another project root; without it, projects remain in the selected workspace. User mode defaults to `http://127.0.0.1:5180`; explicit workspace
 launches, including repository mode, default to `http://127.0.0.1:5181`. The two panels can run together.
 `XRB_PANEL_PORT` overrides the selected default for that invocation. If another checkout already owns that port,

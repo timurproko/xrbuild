@@ -5,7 +5,7 @@ import {rebuildHostInPlace,updateInPlace} from './rebuild-dialog.js';
 import {mountAppRunHeader} from './app-run-header.js';
 import {mountStatusBar,updateReason} from './status-bar.js';
 import { waitForRestart } from './restart-wait.js';
-import { PREPARING_TITLE, preparationMessage } from './preparation-progress.js';
+import { renderPreparationTitle, preparationMessage } from './preparation-progress.js';
 export { isReplacementPanel } from './restart-wait.js';
 export {rebuildHostInPlace,updateInPlace};
 export const MAINTENANCE_ACTIONS = Object.freeze([
@@ -109,7 +109,7 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
     result=body;
   } catch(error) { restartFailed(dialog,error instanceof Error?error.message:String(error)); return; }
   const outcome = await waitForRestart(safe, result, { onPreparing: state => {
-    dialog.querySelector('[data-xrb-restart-title]').textContent=PREPARING_TITLE;
+    renderPreparationTitle(dialog.querySelector('[data-xrb-restart-title]'), state);
     dialog.querySelector('[data-xrb-restart-message]').textContent=preparationMessage(state);
   } });
   if(outcome.state !== 'ready'){restartFailed(dialog,outcome.message);return;}

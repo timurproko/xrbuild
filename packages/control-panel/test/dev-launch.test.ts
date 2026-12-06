@@ -63,7 +63,7 @@ test('user mode, independent explicit workspaces and owned private clones keep n
   assert.equal(automaticDevLaunch(f.main, ['--workspace=.xrbuild'], {}), null);
 });
 
-test('direct fresh-copy server launch delegates to snapshot provisioning, keeps source unchanged and retains the wrapper across Restart', { timeout: 60000 }, async t => {
+test('snapshot launcher provisions before serving, keeps source unchanged and retains the wrapper across Restart', { timeout: 60000 }, async t => {
   const f = await fixture(t), home = path.join(f.root, 'home'); await fs.mkdir(home);
   const plugin = path.join(f.source, 'plugins/fixture'); await fs.mkdir(path.join(plugin, 'bin'), { recursive: true });
   const manifest = JSON.stringify({ title: 'Fixture input', type: 'input', version: '0.1.0' });
@@ -72,8 +72,14 @@ test('direct fresh-copy server launch delegates to snapshot provisioning, keeps 
   const prefs = JSON.stringify({ disabled: [], settings: { fixture: { value: 7 } } });
   await fs.writeFile(path.join(f.source, 'xrb-plugins.json'), prefs);
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, [path.join(REPO, 'packages/control-panel/src/server.ts'), `--workspace=${path.join(REPO, '.xrbuild')}`], {
-    cwd: REPO, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
+  const serverFile = path.join(f.core, 'packages/control-panel/src/server.ts'); await fs.mkdir(path.dirname(serverFile), { recursive: true });
+  await fs.writeFile(serverFile, `import {createServer} from ${JSON.stringify(new URL('../src/server.ts', import.meta.url).href)};
+    const s=createServer({repo:${JSON.stringify(f.core)},workspace:process.env.XRB_HOME,port:Number(process.env.XRB_PANEL_PORT),developerMode:true,devSnapshot:true});
+    s.server.listen(s.port,'127.0.0.1');s.panel.onRestart=()=>void s.close().then(()=>process.exit(75));s.panel.onQuit=()=>void s.close().then(()=>process.exit(0));`);
+  const entry = path.join(f.core, 'launch.mjs');
+  await fs.writeFile(entry, `import {launchDevelopment} from ${JSON.stringify(new URL('../../../tools/dev-panel/dev-panel.mjs', import.meta.url).href)};await launchDevelopment([],{core:${JSON.stringify(f.core)}});`);
+  const child = spawn(process.execPath, [entry], {
+    cwd: f.core, env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData/Local'), XRB_DEV_SNAPSHOT: '', XRB_DEV_SOURCE: f.source, XRB_PANEL_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { output += chunk; });
@@ -88,7 +94,7 @@ test('direct fresh-copy server launch delegates to snapshot provisioning, keeps 
     assert.fail(output);
   };
   try {
-    const first = await wait(), snapshot = path.join(defaultDevSnapshotRoot(REPO, home), 'workspace');
+    const first = await wait(), snapshot = path.join(defaultDevSnapshotRoot(f.core, home), 'workspace');
     assert.equal(first.workspace, snapshot); assert.equal(first.projects, snapshot);
     assert.notEqual(first.pid, child.pid, 'the original entry owns the development wrapper, not the panel child');
     assert.equal(await fs.readFile(path.join(snapshot, 'plugins/fixture/xrb-plugin.json'), 'utf8'), manifest);

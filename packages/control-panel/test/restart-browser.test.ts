@@ -25,12 +25,12 @@ test('explicit Restart shows preparation past the old timeout, then replaces the
       const route=new URL(url,location.href).pathname;
       if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
       if(route==='/api/ping')return Promise.resolve(Response.json(__mode==='ready'?{app:'xrb-control-panel',instanceId:'after',pid:2}:{},{status:__mode==='ready'?200:404}));
-      if(route==='/api/preparing')return Promise.resolve(Response.json({preparing:true,files:87872,step:'Copying workspace.',failed:null}));
+      if(route==='/api/preparing')return Promise.resolve(Response.json({preparing:true,at:2,total:5,files:87872,step:'Copying workspace.',failed:null}));
       return actualFetch(url,init);
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
-    await until(evaluate, `document.querySelector('[data-xrb-restart-message]')?.textContent==='87,872 files copied.'`);
+    await until(evaluate, `document.querySelector('[data-xrb-restart-message]')?.textContent==='Copying workspace.'`);
     const title = await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`);
-    assert.equal(title, 'Preparing workspace');
+    assert.equal(title, 'Preparing workspace (2/5)');
     await evaluate(`__advance=45000`); await sleep(700);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`), title, 'slow preparation is not failed');
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), true);

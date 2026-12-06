@@ -593,10 +593,10 @@ export class Panel {
     return new PreparationList<JobContext, DeliveryNeeds>([
       {
         id: 'workspace-packages', label: 'workspace packages', exclusive: true,
-        check: async request => ['notice', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
+        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
           ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
-        // Only an explicit Rebuild installs them; a failed packager import stays cached until a restart.
-        preparedBy: request => request.action === 'rebuild',
+        // Rebuild or an explicit isolated startup installs them; startup exits before the serving child loads modules.
+        preparedBy: request => request.action === 'rebuild' || request.action === 'startup',
         prepare: async (_request, ctx) => {
           ctx.line('Rebuild: install workspace packages…');
           await this.rebuildDeps.installWorkspace(ctx);
@@ -612,28 +612,29 @@ export class Panel {
           const services = await embeddedServiceReadiness(this.repo, this.workspace).catch((error: Error) => error);
           if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
           if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
-          if (request.force && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
+          if ((request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
           // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
-          if ((request.action === 'notice' || request.action === 'rebuild') && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
+          if (['notice', 'startup', 'rebuild'].includes(request.action) && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
           return READY;
         },
         preparedBy: request => request.action !== 'notice',
         prepare: async (request, ctx) => {
           const services = await embeddedServiceReadiness(this.repo, this.workspace);
-          const build = services.needsBuild || !!request.force && !services.installed && await this.embeddedServicesDeclared();
+          const build = services.needsBuild || !!(request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared();
+          const freshProcessAfter = request.force || request.action === 'startup';
           ctx.line('Rebuild: prepare application components…');
           this.changingPlugins = true;
           try {
             if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
             throwIfJobCancelled(ctx);
             // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
-            await this.refreshPluginServices().catch((error: unknown) => { if (!(request.force && this.servicesPending && this.servicesNeedRestart)) throw error; });
+            await this.refreshPluginServices().catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
             this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
           } finally { this.changingPlugins = false; }
           ctx.line('Application components are ready.');
           if (!this.servicesPending) return {};
           // Rebuild does what it can and then restarts by itself to load changed plugin code, instead of failing with Restart.
-          if (!(request.force && this.servicesNeedRestart)) throw this.servicesRefusal();
+          if (!(freshProcessAfter && this.servicesNeedRestart)) throw this.servicesRefusal();
           ctx.line('Plugin code changed since the panel started: the panel restarts after the rebuild to load it.');
           return { restart: true };
         },

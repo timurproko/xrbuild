@@ -43,7 +43,9 @@ Confirming New project creates the missing standard package-workspace files, edi
 In a fresh linked worktree without its own private `.xrbuild` clone, the repository-development shortcut and terminal
 launch automatically prepare the existing isolated development snapshot, using the main workspace read-only as a
 source. The dependency-free bootstrap probes that snapshot's identity and port (5192 unless overridden), not the
-source workspace. Independent fresh checkouts configure `XRB_DEV_SOURCE`; missing configuration is explicit. Other
+source workspace. The separate Preparing workspace (X/5) flow copies installed content and prepared runtimes, then
+uses the existing readiness recipe inside the isolated home to prepare missing application/native output before opening
+the panel. This explicit development step is separate from the public-core shortcut dependency bootstrap. Independent fresh checkouts configure `XRB_DEV_SOURCE`; missing configuration is explicit. Other
 explicit workspaces, owned private clones and ordinary user launches keep their normal behavior. Snapshot settings
 and runtime home are separate, Update is disabled there, and refresh is explicit. See [development snapshots](development.md#development-panel-with-an-existing-workspace).
 

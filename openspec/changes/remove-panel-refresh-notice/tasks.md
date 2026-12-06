@@ -37,3 +37,10 @@
 - [x] 6.3 Omit transient snapshot locks/state, refuse conflicting shutdown/admission and suppress restarting responses during Rebuild preflight.
 - [x] 6.4 Cover recovery, cancellation, admission races, snapshot omissions and fully readable real failures with targeted tests.
 - [x] 6.5 Run one live Rebuild to its terminal result, retain the log and report any separate compiler/dependency failure without unbounded follow-up.
+
+## 7. Preparing workspace completes a fresh usable snapshot with shared build-style progress
+
+- [x] 7.1 Run the existing readiness recipe in an isolated startup worker before serving the copied workspace, without a second copier or installer.
+- [x] 7.2 Report five real preparation phases through the existing build-title formatter with a named step below, including in Restart progress.
+- [x] 7.3 Cover structured phases, missing component readiness, reuse/restart and failure behavior with targeted checks.
+- [x] 7.4 Verify one brand-new throwaway snapshot in the browser has all installed plugins/projects and current host/components without a manual step, then stop it and retain evidence.

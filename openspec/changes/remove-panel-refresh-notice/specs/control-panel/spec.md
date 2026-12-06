@@ -118,11 +118,19 @@ Fresh repository-mode panel launches SHALL use the main checkout's private works
 
 ### Requirement: Isolated development workspace launch
 
-A development launch SHALL run this core with an independent copy of workspace plugins, settings, built native assets, prepared runtime generations and projects outside Git by default. It SHALL preserve source files, Git state and existing panels, refuse Update in snapshot mode and never write back. Source precedence SHALL be explicit --from, configured XRB_DEV_SOURCE, linked main private workspace, then an owned private workspace for explicit snapshot commands.
+A development launch SHALL run this core with an independent copy of workspace plugins, settings, built assets, prepared runtimes and projects outside Git. It SHALL complete missing application/native readiness through the existing recipe before serving, preserve source/Git state and other panels, refuse Update and never write back. Source precedence SHALL be --from, XRB_DEV_SOURCE, linked main private workspace, then an owned private workspace for explicit snapshot commands.
 
 #### Scenario: Existing workspace with installed integrations
 - **WHEN** an isolated development panel is launched using an existing workspace
 - **THEN** copied plugin/project entries and compatible installed assets are discoverable, and settings writes affect only the snapshot
+
+#### Scenario: Fresh snapshot is usable without a manual preparation step
+- **WHEN** a developer starts with no snapshot and an installed source workspace with supported prerequisites
+- **THEN** preparation copies its plugin/project content and prepared runtimes, prepares missing dependency/component/native output in isolation, and only then opens usable pages without another Rebuild
+
+#### Scenario: Readiness preparation fails
+- **WHEN** the existing recipe cannot prepare required runtime output
+- **THEN** the preparing page shows the real failure and does not expose a half-ready serving panel
 
 #### Scenario: Prepared runtimes match a regular launch
 - **WHEN** the regular user root holds prepared runtime generations, such as a hand-processing runtime or a tracker payload
@@ -154,7 +162,7 @@ A development launch SHALL run this core with an independent copy of workspace p
 
 ### Requirement: Restart keeps the page consistent
 
-While restarting, a page SHALL keep its loaded plugin list on refused refreshes and suppress transient request errors while the restart dialog is open. Responsive snapshot preparation SHALL keep the dialog waiting with its real count or step beyond the missing-server allowance. Only an explicit preparation failure or an unavailable replacement and preparer for that allowance SHALL show failure, with the full recovery message readable. A replacement panel SHALL load the same document URL fresh.
+While restarting, pages SHALL preserve loaded plugin lists on refused refreshes and suppress transient request errors. A responsive snapshot preparer SHALL keep Restart waiting with its real phase counter and named step beyond the missing-server allowance. Only an explicit preparation failure or absence of both preparer and replacement for that allowance SHALL show a fully readable failure. A replacement panel SHALL load the same document URL fresh.
 
 #### Scenario: Restart from the menu
 - **WHEN** the person chooses Restart and background refreshes fail while the new process starts
@@ -162,7 +170,7 @@ While restarting, a page SHALL keep its loaded plugin list on refused refreshes 
 
 #### Scenario: First snapshot preparation is slow
 - **WHEN** explicit Restart enters a responsive snapshot preparation lasting longer than thirty seconds
-- **THEN** the restart dialog keeps waiting with the actual step or copied-file count and loads a fresh page when the replacement panel answers
+- **THEN** the restart dialog keeps waiting with the actual phase counter and named step and loads a fresh page when the replacement panel answers
 
 #### Scenario: Preparation fails
 - **WHEN** the preparer reports a real failure
@@ -178,11 +186,11 @@ While restarting, a page SHALL keep its loaded plugin list on refused refreshes 
 
 ### Requirement: Development launch shows preparation in the browser
 
-While the development command prepares its snapshot, the panel address SHALL answer on loopback with a page in the panel's Loading style titled Preparing workspace, with one line under it: the number of files copied, or the current step before any is counted. The page SHALL move into the panel when ready, keeping the requested path, and SHALL show the reason when preparation fails. It SHALL offer no actions and expose nothing but that progress.
+During development startup, loopback SHALL show Preparing workspace with a real (X/Y) title counter and named step below, using the build title formatter. Phases SHALL cover validation, workspace copying/reuse, prepared runtimes, application/native readiness and server start. Only successful preparation SHALL open the panel at the original path. Failure SHALL stay readable without actions; file counts MAY remain diagnostic data.
 
 #### Scenario: Panel address opened during preparation
 - **WHEN** the panel address is opened while the snapshot is being copied
-- **THEN** the page shows Preparing workspace and one line with a file count that grows, ending with a period
+- **THEN** the page and browser title show Preparing workspace (X/5), and one sentence below names the real current phase instead of only a file count
 
 #### Scenario: Preparation finishes
 - **WHEN** the snapshot is ready and the panel starts on the same address

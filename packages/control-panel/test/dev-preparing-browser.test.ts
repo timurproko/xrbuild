@@ -13,48 +13,49 @@ const until = async (read: () => Promise<unknown>, expected: unknown, what: stri
   assert.deepEqual(last, expected, what);
 };
 
-test('the preparing page shows the step and file count, then loads the panel at the opened path', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('preparation uses the shared build-style title counter and named steps before handing off the same path', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const page = await startPreparingPage({ port: 0, ui });
   let panel: http.Server | undefined;
   try {
     await withBrowser(async browser => {
-      await browser.navigate(`http://127.0.0.1:${page.port}/hands/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace'`, { loading: false });
+      await browser.navigate(`http://127.0.0.1:${page.port}/hands/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace (1/5)'`, { loading: false });
       const card = await browser.evaluate(`(() => { const c = document.querySelector('.xrb-loading-card'), r = c.getBoundingClientRect(); return { centered: Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2, spinner: getComputedStyle(c.querySelector('.xrb-progress-spinner')).animationName, bar: document.querySelector('.xrb-brand').textContent }; })()`);
       assert.deepEqual(card, { centered: true, spinner: 'xrb-spin', bar: 'XR Build' });
       const shown = () => browser.evaluate(`[...document.querySelectorAll('.xrb-loading-card h3, .xrb-loading-card p:not([hidden])')].map(e => e.textContent)`);
-      page.step('[dev-panel] Copying workspace…');
-      await until(shown, ['Preparing workspace', 'Copying your workspace.'], 'title and the step before any file is copied');
-      page.files(1234);
-      await until(shown, ['Preparing workspace', '1,234 files copied.'], 'title and the count, one line');
-      page.files(5678);
-      await until(shown, ['Preparing workspace', '5,678 files copied.'], 'the count grows');
-      // Handoff: the page goes away, the port is briefly free, then the panel answers on it.
-      await page.close();
-      await sleep(700);
-      assert.equal(await browser.evaluate(`document.querySelector('.xrb-loading-card h3')?.textContent`), 'Preparing workspace', 'keeps waiting through the gap');
+      await until(shown, ['Preparing workspace (1/5)', 'Checking workspace.'], 'initial real phase');
+      page.phase(2); page.files(87872);
+      await until(shown, ['Preparing workspace (2/5)', 'Copying workspace.'], 'the title shows the step counter, not a file estimate');
+      assert.equal(await browser.evaluate(`document.title`), 'XR Build · Preparing workspace (2/5)');
+      assert.equal(await browser.evaluate(`document.querySelector('#preparing-title .xrb-title-progress').textContent`), '(2/5)', 'same progress span as builds');
+      page.phase(3);
+      await until(shown, ['Preparing workspace (3/5)', 'Copying prepared runtimes.'], 'runtimes are part of preparation');
+      page.phase(4); page.step('Rebuild: compile the host and selected plugins…');
+      await until(shown, ['Preparing workspace (4/5)', 'Compile the host and selected plugins.'], 'real runtime readiness step');
+      page.phase(5);
+      await until(shown, ['Preparing workspace (5/5)', 'Starting panel.'], 'only then start the panel');
+      await page.close(); await sleep(700);
+      assert.equal(await browser.evaluate(`document.querySelector('.xrb-loading-card h3')?.textContent`), 'Preparing workspace (5/5)', 'keeps waiting through handoff');
       panel = http.createServer((req, res) => {
         if (req.url?.startsWith('/api/')) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":"Not found"}'); return; }
         res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<title>panel</title><p id="panel">${req.url}</p>`);
       });
       await new Promise<void>((resolve, reject) => { panel!.once('error', reject); panel!.listen(page.port, '127.0.0.1', resolve); });
-      await until(() => browser.evaluate(`document.getElementById('panel')?.textContent ?? null`), '/hands/', 'the panel loads at the opened path');
+      await until(() => browser.evaluate(`document.getElementById('panel')?.textContent ?? null`), '/hands/', 'panel opens with the original path');
     });
   } finally { await page.close(); panel?.closeAllConnections(); await new Promise(resolve => panel ? panel.close(resolve) : resolve(null)); }
 });
 
-test('the preparing page shows a failure in place of the progress and stops waiting', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('the preparing page shows a real failure instead of progress and stops waiting', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const page = await startPreparingPage({ port: 0, ui, failureHoldMs: 10_000 });
   try {
     await withBrowser(async browser => {
-      await browser.navigate(`http://127.0.0.1:${page.port}/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace'`, { loading: false });
-      page.files(40);
-      const started = Date.now();
-      await page.fail('Snapshot is in use by another development panel');
-      assert.ok(Date.now() - started < 5000, 'the command goes on as soon as the page has read the failure');
+      await browser.navigate(`http://127.0.0.1:${page.port}/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace (1/5)'`, { loading: false });
+      page.phase(4);
+      const started = Date.now(); await page.fail('Snapshot runtime prerequisites are unavailable');
+      assert.ok(Date.now() - started < 5000);
       const shown = () => browser.evaluate(`[[...document.querySelectorAll('.xrb-loading-card h3, .xrb-loading-card p:not([hidden])')].map(e => e.textContent), document.getElementById('preparing-spinner').hidden, document.title]`);
-      await until(shown, [['Preparation failed', 'Snapshot is in use by another development panel. Fix it and run the command again.'], true, 'XR Build · Preparation failed'], 'failure shown on two lines');
-      await sleep(1200);
-      assert.equal((await shown())[0][0], 'Preparation failed', 'does not reload into nothing after the command exits');
+      await until(shown, [['Preparation failed', 'Snapshot runtime prerequisites are unavailable. Fix it and run the command again.'], true, 'XR Build · Preparation failed'], 'real failure remains visible');
+      await sleep(1200); assert.equal((await shown())[0][0], 'Preparation failed');
     });
   } finally { await page.close(); }
 });

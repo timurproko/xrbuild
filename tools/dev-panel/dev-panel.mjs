@@ -7,9 +7,10 @@ import { containingGitCheckout, defaultDevSnapshotRoot, devSnapshotEnv, devSnaps
 import { probe } from '../../packages/control-panel/src/server.ts';
 import { startPreparingPage } from './preparing.mjs';
 import { devWorkspaceSource } from './selection.mjs';
+import { runProcess } from '../../packages/control-panel/src/jobs.ts';
 
-const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export async function launchDevelopment(args = process.argv.slice(2)) {
+const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export async function launchDevelopment(args = process.argv.slice(2), { core = checkout } = {}) {
   const values = new Map(), flags = new Set();
   for (const arg of args) {
     if (['--help', '--refresh', '--open'].includes(arg)) { if (flags.has(arg)) throw Error(`Duplicate ${arg}`); flags.add(arg); continue; }
@@ -22,7 +23,7 @@ export async function launchDevelopment(args = process.argv.slice(2)) {
       `Defaults: snapshot ${defaultDevSnapshotRoot(core)} (outside Git, one per checkout); port 5192 (override XRB_PANEL_PORT).\n` +
       'Source: --from, else XRB_DEV_SOURCE, else the linked main checkout\'s private workspace (or this checkout\'s own private workspace).\n' +
       'Reuse keeps local settings; --refresh replaces them from source and retains the previous snapshot as a backup.\n' +
-      'Copies declared installed runtimes from ~/.xrbuild by default. Never pulls, installs or writes back to the source.');
+      'Copies installed runtimes from ~/.xrbuild, then prepares missing application/native runtime in the isolated copy. Never pulls or writes back to the source.');
     return;
   }
   const source = devWorkspaceSource(core, { source: values.get('--from') });
@@ -33,18 +34,26 @@ export async function launchDevelopment(args = process.argv.slice(2)) {
     sourceUserRoot: values.has('--source-user-root') ? path.resolve(values.get('--source-user-root')) : undefined,
     refresh: flags.has('--refresh'), log: console.log };
   const { root } = await devSnapshotPaths(options);
-  const checkout = await containingGitCheckout(root);
-  if (checkout) console.warn(`[dev-panel] Warning: ${root} is inside the Git checkout ${checkout}. Plugins that keep runtime files out of Git (MANO) will not run there; omit --workspace to use ${defaultDevSnapshotRoot(core)}.`);
+  const containingCheckout = await containingGitCheckout(root);
+  if (containingCheckout) console.warn(`[dev-panel] Warning: ${root} is inside the Git checkout ${containingCheckout}. Plugins that keep runtime files out of Git (MANO) will not run there; omit --workspace to use ${defaultDevSnapshotRoot(core)}.`);
   // Until the panel itself can answer, its address shows what the preparation is doing.
   const preparing = await startPreparingPage({ port, ui: path.join(core, 'packages/control-panel/ui') });
   console.log(`[dev-panel] Preparing; progress shows on http://127.0.0.1:${port}/`);
   options.log = line => { console.log(line); preparing.step(line); };
   options.progress = files => preparing.files(files);
+  options.phase = at => preparing.phase(at);
   let unlock = async () => {};
   try {
     let snapshot;
-    try { unlock = await lockDevSnapshot(root); snapshot = await prepareDevSnapshot(options); }
-    catch (error) { await preparing.fail(error.message); throw error; }
+    try {
+      unlock = await lockDevSnapshot(root); snapshot = await prepareDevSnapshot(options);
+      preparing.phase(4);
+      let lastLine = '';
+      const code = await runProcess(process.execPath, [path.join(checkout, 'packages/control-panel/src/dev-preparation.ts'), core, snapshot.workspace],
+        line => { lastLine = line; options.log(line); }, { env: devSnapshotEnv(snapshot), cancellation: 'ipc' });
+      if (code !== 0) throw Error(lastLine || `Workspace runtime preparation failed (${code})`);
+    } catch (error) { await preparing.fail(error.message); throw error; }
+    preparing.phase(5);
     // The panel binds the same port next, so the page and its open connections go first.
     await preparing.close();
     const env = { ...devSnapshotEnv(snapshot), XRB_PANEL_PORT: String(port) };

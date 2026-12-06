@@ -4,27 +4,22 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PREPARATION_STEPS } from '../../packages/control-panel/ui/preparation-progress.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** How long a failure stays readable for a page that is watching, before the command exits. */
 export const FAILURE_HOLD_MS = 3000;
 const WATCHING_MS = 2500;
-/** The short sentence the page shows for each stage; the launcher's own lines, warnings included, stay in the terminal. */
-const STAGES = [
-  [/^Copying workspace\b/i, 'Copying your workspace.'],
-  [/^Copying prepared runtime\b/i, 'Copying plugins.'],
-  [/^(?:Reusing|Isolating)\b/i, 'Opening your workspace.'],
-  [/^Snapshot ready\b/i, 'Starting the panel.'],
-];
-const FIRST_STAGE = 'Getting the panel ready.';
 
 /** Starts the page on `port`. `ui` is the panel's UI folder (design system). The caller closes it before the panel binds the port. */
 export async function startPreparingPage({ port, ui, host = '127.0.0.1', failureHoldMs = FAILURE_HOLD_MS }) {
-  const state = { preparing: true, step: FIRST_STAGE, files: 0, failed: null };
+  const state = { preparing: true, at: 1, total: PREPARATION_STEPS.length, step: PREPARATION_STEPS[0], files: 0, failed: null };
   let lastPoll = 0, failureRead = () => {};
   const routes = new Map([
     ['/preparing.js', [path.join(here, 'ui/preparing.js'), 'text/javascript; charset=utf-8']],
     ['/preparation-progress.js', [path.join(ui, 'preparation-progress.js'), 'text/javascript; charset=utf-8']],
+    ...['design-system.js', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'dom-controls.js']
+      .map(name => [`/${name}`, [path.join(ui, name), 'text/javascript; charset=utf-8']]),
     ['/design-system.css', [path.join(ui, 'design-system.css'), 'text/css; charset=utf-8']],
     ['/theme.js', [path.join(ui, 'theme.js'), 'text/javascript; charset=utf-8']],
   ]);
@@ -57,8 +52,16 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
   const close = () => closed ??= new Promise(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
   return {
     port: server.address().port,
-    /** A launcher line that starts a stage changes the sentence shown; any other line (a warning, a detail) leaves it as it is. */
-    step(line) { const text = String(line).replace(/^\[dev-panel\]\s*/, ''); const stage = STAGES.find(([pattern]) => pattern.test(text)); if (stage) state.step = stage[1]; },
+    /** Structured phases are emitted by the actual copy/readiness operations, never an estimated file percentage. */
+    phase(at) {
+      if (!Number.isInteger(at) || at < 1 || at > PREPARATION_STEPS.length) throw Error('Invalid preparation phase');
+      state.at = at; state.step = PREPARATION_STEPS[at - 1];
+    },
+    /** Rebuild's existing named steps refine the runtime phase without putting counts in the subtitle. */
+    step(line) {
+      const match = /^Rebuild:\s*(.+?)[….]*$/.exec(String(line));
+      if (state.at === 4 && match) state.step = match[1].charAt(0).toUpperCase() + match[1].slice(1).replace(/[….]+$/, '') + '.';
+    },
     files(count) { state.files = count; },
     /** Publishes the failure and keeps it up until a watching page has read it (never longer than the hold). */
     async fail(message) {

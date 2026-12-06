@@ -133,7 +133,10 @@ or junction it into a task. A checkout with its own independent private clone an
 their normal direct launch behavior; ordinary user mode is unchanged.
 
 While the snapshot is being prepared, the panel address already answers with a **Preparing workspace** page that names the
-current step and counts the copied files; it moves into the panel on its own, or shows why preparation failed.
+current step, using the same build-style title suffix: **Preparing workspace (X/5)**. Its real phases are Checking
+workspace, Copying workspace, Copying prepared runtimes, Preparing application runtime, and Starting panel. The line
+below names the phase (or the existing Rebuild recipe's current named step), not a file-count estimate. File counts
+remain available in diagnostics. It moves into the panel only after every phase succeeds, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
 
 Run from the development checkout (equivalently `pnpm panel:dev --open`). An optional `--from` overrides the
@@ -155,8 +158,12 @@ home under the snapshot's `home` folder isolates runtime/setup state and logs, i
 Missing, stale or invalid runtimes are reported by their consumer rather than installed/downloaded or silently
 accepted. Every launch, also an ordinary relaunch, copies generations prepared or re-prepared in `~/.xrbuild` since
 the last one; unchanged generations are not copied again.
-The current core still needs its own host build when running native apps; workspace plugin binaries are reused
-only with valid existing ownership/compatibility. Rebuilds run against the copied workspace, never the source.
+Before opening the panel, an isolated worker runs the same ordered preparation recipe as Rebuild, readiness-driven
+rather than forced: copied workspace dependencies, declared application components, then the current core's host and
+selected native plugins when missing/outdated. Compatible workspace binaries are reused. The serving child starts
+fresh only after preparation succeeds, so no additional Rebuild is needed just to finish a fresh snapshot. Missing
+system/optional SDK prerequisites remain explicit failures or normal optional warnings; startup never starts devices,
+installs system tools without consent, or writes to the source. Rebuilds also stay in the copied workspace.
 
 **Settings are isolated copies**, including `xrb-plugins.json`, panel/Hands configuration and project settings.
 Development changes survive relaunch; there is no automatic write-back. Ordinary relaunch does **not recopy**
@@ -181,7 +188,7 @@ After a crash, inspect the PID recorded in that lock and remove it only once its
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
 then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
-An explicit Restart follows a responsive snapshot preparer's actual file count/step even if initial provisioning takes
+An explicit Restart follows a responsive snapshot preparer's real (X/5) phase and named step even if initial provisioning takes
 longer than 30 seconds. Only an explicit preparation failure or a missing replacement/preparer for the unavailable
 allowance shows Restart failed, with its recovery sentence fully wrapped. Once the new panel instance answers, the
 same page URL loads fresh browser assets. Ordinary in-snapshot restarts retain the wrapper lease and never re-enter
@@ -195,7 +202,9 @@ packages still fail through their normal diagnostics. pnpm's absolute virtual-st
 copy, and package-manager caches live under its isolated home, so later builds do not write through old store paths.
 Saved JSON paths into the source workspace/runtime home are rebased only in the copy. This is **storage isolation,
 not a sandbox for arbitrary trusted plugin/project code**: review explicitly configured external paths and services
-before running hardware, publishing or scripts. No dependencies are implicitly installed during snapshot preparation.
+before running hardware, publishing or scripts. The copy phase never installs dependencies. The explicit development launch's isolated runtime phase prepares
+missing workspace/public dependencies and builds through the existing recipe before exposing the panel; it does not
+install system prerequisites or acquire devices.
 Private copies/binaries stay ignored and must never be committed or exported as public core content.
 
 Rebuild uses a parent-bound native worker. It automatically recovers an unchanged host-build lock only when its
