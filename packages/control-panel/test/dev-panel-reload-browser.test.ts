@@ -68,6 +68,40 @@ test('a replacement stylesheet that cannot load leaves the page with the stylesh
   });
 });
 
+test('a stylesheet saved through an editor temporary file swaps in place and does not refresh the page', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-css-temp');
+  await withBrowser(async ({ evaluate, navigate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system.css"]')?.sheet`);
+    await evaluate('window.__samePage = true');
+    // JetBrains safe write, with a vim backup in the same burst: a temporary copy renamed over the stylesheet.
+    const file = path.join(ui, 'design-system.css'), css = await fs.readFile(file, 'utf8');
+    await fs.writeFile(`${file}___jb_tmp___`, `${css}\nbody{outline:7px solid rgb(11, 12, 13)}\n`);
+    await fs.rename(file, `${file}___jb_old___`);
+    await fs.rename(`${file}___jb_tmp___`, file);
+    await fs.rm(`${file}___jb_old___`);
+    await fs.writeFile(`${file}~`, css);
+    await until(evaluate, `getComputedStyle(document.body).outlineColor==='rgb(11, 12, 13)'`);
+    await sleep(500);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'the page was not reloaded');
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-toast[data-toast-id="xrb-panel-reload"]')`), false, 'no refresh notice');
+  });
+});
+
+test('a saved Markdown or type declaration file neither swaps, notifies nor refreshes', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-unloaded');
+  await withBrowser(async ({ evaluate, navigate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system.css"]')?.sheet`);
+    await evaluate('window.__samePage = true');
+    const links = await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`);
+    await fs.appendFile(path.join(ui, 'DESIGN-SYSTEM.md'), '\nsaved\n');
+    await fs.appendFile(path.join(ui, 'design-system.d.ts'), '\n// saved\n');
+    await sleep(800);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'no reload');
+    assert.equal(await evaluate(`!!document.querySelector('.xrb-toast[data-toast-id="xrb-panel-reload"]')`), false, 'no notice');
+    assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`), links, 'no stylesheet swap');
+  });
+});
+
 const NOTICE = `!!document.querySelector('.xrb-toast[data-toast-id="xrb-panel-reload"]')`;
 const DESIGN_READY = `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system.css"]')?.sheet`;
 /** Saves a panel script on disk (the watcher reports it) and returns once the page has shown the notice or reloaded. */

@@ -1,6 +1,7 @@
 // Development reload: loaded by every panel page. Only a development panel watches its browser assets; there this
-// module follows the panel's `assets-changed` event. A changed stylesheet is swapped in place once its replacement has
-// loaded. Any other changed file shows a Refresh notice, and the page refreshes by itself only when nothing can be lost:
+// module follows the panel's `assets-changed` event, which names only files a page loads (no dotfile, editor temporary
+// name or unloaded file). A changed stylesheet is swapped in place once its replacement has loaded. Any other changed
+// file shows a Refresh notice, and the page refreshes by itself only when nothing can be lost:
 // no active job, no open dialog and no field the person changed. It listens on the page's existing event stream, opens
 // no connection and makes no request until a change arrives; an ordinary launch never sends one, so it does nothing.
 const NOTICE = 'xrb-panel-reload';

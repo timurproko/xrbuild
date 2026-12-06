@@ -22,7 +22,7 @@ import { metadataText } from './embedded-inputs.ts';
 import { DebugTools } from './debug-tools.ts';
 import { deliveryOwners, packagerHandUse, stagePackagerInputs } from './package-staging.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
-import { checkPluginDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
+import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
 import { PreparationList, type PreparationCheck, type PreparationRequest } from './preparations.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
@@ -667,9 +667,9 @@ export class Panel {
         id: 'plugin-dependencies', label: 'plugin dependencies',
         check: async (request, signal) => {
           if (!request.delivery) return READY;
-          for (const { owner, dependency } of await usedPluginDependencies(request.delivery.owners, request.delivery.use, signal)) {
-            const check = await checkPluginDependency(owner, dependency.id, signal);
-            if (!check.ready) return { ready: false, reason: `${owner.key}: dependency ${dependency.id} is not prepared (${check.reason}).` };
+          for (const used of await usedPluginDependencies(request.delivery.owners, request.delivery.use, signal)) {
+            const check = await checkUsedDependency(used, signal);
+            if (!check.ready) return { ready: false, reason: `${used.owner.key}: dependency ${used.dependency.id} is not prepared (${check.reason}).` };
           }
           return READY;
         },
