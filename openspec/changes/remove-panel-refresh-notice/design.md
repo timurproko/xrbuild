@@ -72,6 +72,14 @@ Five explicit phases report Checking workspace, Copying workspace, Copying prepa
 
 Acceptance uses an entirely new throwaway snapshot outside Git, retaining the live one: observe title counters, then require all installed plugin/project entries, successful host/component readiness and usable pages without a manual Rebuild. Retain proof outside core, stop the disposable panel, and compare the normal source inventory without writing it.
 
+## Shared idle header rates
+
+Request 9's computed comparison found equal shared padding, height, gap and weight, not a Hands CSS override. Hands rendered a separate span-based widget and used an em dash; Apps used a bold-value widget and an en dash. The longer glyph alone widened each idle chip in the live comparison.
+
+`header-rates.js` owns stat/value/unit markup, idle text and formatting. Apps and Hands both mount it, retaining the existing shared `.stats-dock` CSS unchanged. Hands mounts the lightweight shell independently of viewer readiness; all its idle resets use the same en dash. Existing live precision, hand-off visibility, thresholds and tooltips remain caller-owned. Ordinary updates retain chip nodes to avoid hover churn.
+
+Browser checks compare full computed dimensions, padding, gap, font properties and placeholder code points exactly in light/dark mode. The live comparison is retained outside core. Only Apps and Hands have header rates; Debug and the other surveyed core page headers do not gain any widget.
+
 ## Open Questions
 
 None.

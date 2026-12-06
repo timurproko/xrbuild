@@ -242,6 +242,22 @@ Hands and Debug SHALL use the shared SVG emoji favicon mechanism with the same g
 - **WHEN** explicit appearance or the active system palette changes on either page
 - **THEN** the single existing favicon link updates to the shared theme tint without starting a device
 
+### Requirement: Shared idle header-rate widgets
+
+Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle fps and Hz values SHALL use the Apps en dash with identical corresponding chip dimensions, padding, gap and font properties. Hands SHALL not depend on viewer readiness to mount it. Live precision, thresholds, tooltips and rate visibility SHALL retain their existing semantics. Pages without header rates SHALL not gain them.
+
+#### Scenario: Idle Apps and Hands
+- **WHEN** both pages are idle under the same viewport and theme
+- **THEN** their corresponding fps and Hz chips have exactly equal computed styling and sizes, identical value markup and U+2013 placeholders
+
+#### Scenario: Live rates update
+- **WHEN** current rates change without changing the displayed rate set
+- **THEN** values update in the existing chip nodes without resetting hover or replacing the dock
+
+#### Scenario: Other core page headers
+- **WHEN** Debug, Cameras, Plugins, Settings or Design opens
+- **THEN** it retains its current header without adding an fps or Hz dock
+
 ### Requirement: Recover interrupted host builder ownership
 
 Explicit Rebuild SHALL reclaim only an unchanged bounded ordinary host lock whose recorded process generation is proven gone, logging recovery. Live, unknown, malformed, replaced or unsafe ownership SHALL stay protected. Discovery SHALL remain read-only. Panel native work SHALL run in a parent-bound cancellable worker that cleans owned commands, receipts and locks before ending. Snapshot copying SHALL omit process locks and partial setup state while retaining authored dependency lockfiles.

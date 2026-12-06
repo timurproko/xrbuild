@@ -1,6 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
+import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -3270,17 +3271,12 @@ function renderStatsDock(running) {
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
   const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
   // Values update in place; rebuilding the dock several times a second made its hover tooltip flash.
-  if (dock.dataset.shape !== String(handsOff)) {
-    dock.dataset.shape = String(handsOff);
-    dock.innerHTML = `<span class="stat" data-stat="page"><b></b><small>fps</small></span>`
-      + (handsOff ? '' : `<span class="stat" data-stat="hands"><b></b><small>Hz</small></span>`);
-  }
-  const page = dock.querySelector('[data-stat="page"]'), hands = dock.querySelector('[data-stat="hands"]');
-  page.className = `stat ${fpsCls}`; page.querySelector('b').textContent = num(s.pageFps, 1);
+  const { page, hands } = mountHeaderRates(dock, { hands: !handsOff });
+  page.className = `stat ${fpsCls}`; page.querySelector('b').textContent = headerRateText(s.pageFps, 1);
   const pageTip = `App render rate\n${s.frameMs != null ? `${num(s.frameMs, 1)} ms per frame` : 'No frames yet'}`;
   if (page.dataset.tooltip !== pageTip) page.dataset.tooltip = pageTip;
   if (hands) {
-    hands.className = `stat ${handsCls}`; hands.querySelector('b').textContent = num(s.handsHz, 0);
+    hands.className = `stat ${handsCls}`; hands.querySelector('b').textContent = headerRateText(s.handsHz, 0);
     const state = String(s.handState ?? '').replace(/-/g, ' ');
     const tip = `Hand tracking\n${state.charAt(0).toUpperCase()}${state.slice(1)}`; if (hands.dataset.tooltip !== tip) hands.dataset.tooltip = tip;
   }

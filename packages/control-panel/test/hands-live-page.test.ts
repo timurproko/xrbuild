@@ -107,7 +107,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-start-stop').textContent==='Start'`);
       assert.equal(await evaluate('livePage.view.currentHands.length'), 0); assert.equal(await evaluate('livePage.view.testState.drag.held'), false); assert.equal(await evaluate('livePage.view.testState.pinch.held'), false);
-      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '—'); assert.equal(app.panel.handSessions.busy, false);
+      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '–'); assert.equal(app.panel.handSessions.busy, false);
       // WebXR stays app-only guidance, never a native/synthetic fallback: Start explains instead of starting.
       await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`/WebXR requires its explicit app XR session/.test(document.querySelector('.xrb-toast')?.textContent ?? '')`);
@@ -135,7 +135,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       stream = 'stall-recover'; await evaluate(`document.querySelector('#hands-start-stop').click()`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Running'`);
       await wait(`document.querySelector('#hands-live-state').textContent==='Running' && document.querySelector('#hands-display-choices .hands-display-state')?.textContent==='Stalled'`);
-      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '—');
+      assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '–');
       assert.equal(await evaluate('livePage.view.testState.drag.held'), false);
       await fs.writeFile(path.join(proof, 'hands-stalled.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       await wait(`document.querySelector('#hands-live-state').textContent==='Running' && document.querySelector('#hands-display-choices .hands-display-state')?.textContent==='Running' && Number(document.querySelector('#hands-tracking-fps').textContent)>0`);

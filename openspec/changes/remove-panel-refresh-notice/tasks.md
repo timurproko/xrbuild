@@ -44,3 +44,9 @@
 - [x] 7.2 Report five real preparation phases through the existing build-title formatter with a named step below, including in Restart progress.
 - [x] 7.3 Cover structured phases, missing component readiness, reuse/restart and failure behavior with targeted checks.
 - [x] 7.4 Verify one brand-new throwaway snapshot in the browser has all installed plugins/projects and current host/components without a manual step, then stop it and retain evidence.
+
+## 8. Apps and Hands share identical idle header-rate widgets
+
+- [x] 8.1 Establish the differing placeholder/markup and equal baseline shared CSS from computed browser values.
+- [x] 8.2 Mount one shared rate widget and idle formatter on both pages, keeping live semantics and shared styles unchanged.
+- [x] 8.3 Compare computed sizes, spacing, fonts and placeholder text exactly, survey other page headers and update focused idle assertions.
