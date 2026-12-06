@@ -50,6 +50,8 @@ test('a platform choice stays selected when projects reload while its save is st
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Switch proof').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`${pressed} === 'host:'`);
+      // The packager choices join the platform options once the plugin list has loaded, which can follow the first paint.
+      await until(`!!document.querySelector('.platform-options [data-choice="host:station"]')`);
 
       await evaluate(`window.__holdNextManifest = true; document.querySelector('.platform-options [data-choice="host:station"]').click()`);
       await until(`!!window.__releaseManifest`);

@@ -24,7 +24,10 @@ test('core Hands opens without optional plugins or state creation; retired route
   try {
     const address = app.server.address() as { port: number }, base = `http://127.0.0.1:${address.port}`;
     const html = await fetch(base + '/hands/').then(r => r.text());
-    assert.match(html, /Skeleton provider/); assert.match(html, /Hand tracking&#10;No live session/);
+    assert.match(html, /Skeleton provider/);
+    // The rate widget is the shared one (header rates), mounted by its own module in the core shell.
+    assert.match(html, /data-header-rates="hands"/); assert.match(html, /<script type="module" src="\/header-rates\.js"><\/script>/);
+    assert.match(await fetch(base + '/header-rates.js').then(r => r.text()), /hands: 'Hand tracking\\nNo live session'/);
     for (const route of ['/hand-tracking', '/hand-tracking/', '/hands-diagnostics', '/hands-diagnostics/', '/hands-diagnostics/assets/view.js']) {
       for (const method of ['GET', 'HEAD']) {
         const old = await fetch(base + route + '?x=1', { method, redirect: 'manual' });
