@@ -119,3 +119,8 @@
 - [x] 18.2 Publish each build into builds/<channel>/<version>/, refusing a version that is not a safe dotted-number segment before any job, and leave no empty version folder after a failed build.
 - [x] 18.3 List packages from version folders and the earlier flat layout without moving any, count both for the same-version refusal, list an unreadable package with a note, and delete by channel, version folder and name, removing an emptied version folder.
 - [x] 18.4 Confirm read-only that no installed packager assumes the flat channel folder; keep the source export, which is not a versioned package, where it is.
+
+## 19. Package progress logs one line per whole percent
+
+- [x] 19.1 Log core's running progress each time the whole percent of the bytes (of the files without a bytes total) goes up, as an integer, every 10 seconds when no total is known, keeping the first and closing lines.
+- [x] 19.2 Keep only the latest of consecutive per-entry `[n/N]` packager lines of each whole percent in the target stage, dropping the blank lines after them, on the server and in pages, while the subtitle follows every line.

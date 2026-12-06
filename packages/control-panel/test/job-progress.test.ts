@@ -2,37 +2,58 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { progressReport, timedCheck } from '../src/progress-report.ts';
 import { JobRunner, MAX_LINES, type Job } from '../src/jobs.ts';
-import { keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/job-lines.js';
+import { appendJobLine, keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/job-lines.js';
 import { jobLineProgress, rebuildPresentation } from '../ui/rebuild-dialog.js';
 
 const MB = 1024 * 1024;
 
-test('progress lines follow the packaging line: count of total, percent, MB, MB/s, time left, item; at most every 5 s or 10 %', () => {
+test('progress lines follow the packaging line: count of total, whole percent, MB, MB/s, time left, item; one line per whole percent', () => {
   let clock = 0;
   const lines: string[] = [];
   const report = progressReport({ log: line => lines.push(line), phase: 'stage', activity: 'copying', files: 22900, bytes: 22900 * MB, now: () => clock });
   for (let i = 1; i <= 22900; i++) { clock += 10; report.add(MB, `runtime/file-${i}.bin`); }
   report.finish();
-  assert.equal(lines[0], 'stage: copying [1/22,900]  0.0%  1 MB  100 MB/s  ~229 s left  runtime/file-1.bin', 'the first file is reported at once');
-  assert.equal(lines[1], 'stage: copying [501/22,900]  2.2%  501 MB  100 MB/s  ~224 s left  runtime/file-501.bin', 'then once 5 s have passed');
+  assert.equal(lines[0], 'stage: copying [1/22,900]  0%  1 MB  100 MB/s  ~229 s left  runtime/file-1.bin', 'the first file is reported at once');
+  assert.equal(lines[1], 'stage: copying [229/22,900]  1%  229 MB  100 MB/s  ~227 s left  runtime/file-229.bin', 'then when the whole percent goes up');
   const progress = lines.slice(0, -1);
-  assert.ok(progress.length <= 1 + 229000 / 5000 + 10, `rate-limited: ${progress.length} lines for 22,900 files`);
-  assert.ok(progress.every(line => !line.includes('\n') && /^stage: copying \[[\d,]+\/22,900\]  \d+\.\d%  [\d,]+ MB  [\d,]+ MB\/s  ~[\d,]+ s left  runtime\/file-\d+\.bin$/.test(line)), 'one line each, same fields and order');
+  assert.equal(progress.length, 101, 'the first line and one line for each whole percent, 1 to 100');
+  assert.deepEqual(progress.map(line => Number(/  (\d+)%  /.exec(line)![1])), Array.from({ length: 101 }, (_, i) => i), 'each whole percent once, in order');
+  assert.ok(progress.every(line => !line.includes('\n') && /^stage: copying \[[\d,]+\/22,900\]  \d+%  [\d,]+ MB  [\d,]+ MB\/s  ~[\d,]+ s left  runtime\/file-\d+\.bin$/.test(line)), 'one line each, an integer percent, same fields and order');
+  assert.equal(progress.at(-1), 'stage: copying [22,900/22,900]  100%  22,900 MB  100 MB/s  ~0 s left  runtime/file-22900.bin');
   assert.equal(lines.at(-1), 'stage: copying done: 22,900 files, 22,900 MB in 229 s');
   report.add(MB, 'late'); report.finish();
   assert.equal(lines.at(-1), 'stage: copying done: 22,900 files, 22,900 MB in 229 s', 'nothing after the closing line');
 
-  // Large files cross a tenth of the bytes faster than 5 s: each tenth is reported, never more than one line per tenth.
+  // The percent counts bytes: a few large files that each move it by several percent write one line each, however fast.
   clock = 0; lines.length = 0;
   const big = progressReport({ log: line => lines.push(line), phase: 'resolve', activity: 'checking payloads', files: 44, bytes: 44 * 50 * MB, now: () => clock });
-  for (let i = 1; i <= 44; i++) { clock += 100; big.add(50 * MB, `payload-${i}`); }
-  assert.ok(lines.length >= 10 && lines.length <= 12, `${lines.length} lines for ten tenths`);
+  for (let i = 1; i <= 44; i++) { clock += 1; big.add(50 * MB, `payload-${i}`); }
+  assert.equal(lines.length, 44, 'each file raised the whole percent');
+  assert.deepEqual(lines.slice(0, 3).map(line => /  (\d+)%  /.exec(line)![1]), ['2', '4', '6']);
+  // Many small files below one percent each write nothing until the percent goes up, however long that takes.
+  clock = 0; lines.length = 0;
+  const slow = progressReport({ log: line => lines.push(line), phase: 'verify', activity: 'scanning', files: 1000, bytes: 1000 * MB, now: () => clock });
+  for (let i = 1; i <= 9; i++) { clock += 60000; slow.add(MB, `f-${i}`); }
+  assert.equal(lines.length, 1, 'only the first line within the first percent, even after nine minutes');
+  // With only a files total the percent counts files.
+  clock = 0; lines.length = 0;
+  const counted = progressReport({ log: line => lines.push(line), phase: 'verify', activity: 'fingerprinting', files: 400, now: () => clock });
+  for (let i = 1; i <= 400; i++) counted.add(0, `f-${i}`);
+  assert.equal(lines.length, 101);
+  assert.equal(lines[1], 'verify: fingerprinting [4/400]  1%  0 MB  0 MB/s  ~0 s left  f-4');
 
-  // Without totals the line counts what is done and keeps the same order, with no percentage or time left.
+  // Without totals there is no percent: the count, MB and MB/s, at most every 10 s.
   clock = 0; lines.length = 0;
   const open = progressReport({ log: line => lines.push(line), phase: 'resolve', activity: 'checking payloads', now: () => clock });
-  clock = 1000; open.add(3 * MB, 'tools/run.exe'); clock = 2000; open.finish();
-  assert.deepEqual(lines, ['resolve: checking payloads [1]  3 MB  3 MB/s  tools/run.exe', 'resolve: checking payloads done: 1 files, 3 MB in 2.0 s']);
+  clock = 1000; open.add(3 * MB, 'tools/run.exe');
+  for (let i = 2; i <= 30; i++) { clock += 1000; open.add(MB, `tools/${i}.dll`); }
+  clock += 1000; open.finish();
+  assert.deepEqual(lines, [
+    'resolve: checking payloads [1]  3 MB  3 MB/s  tools/run.exe',
+    'resolve: checking payloads [11]  13 MB  1 MB/s  tools/11.dll',
+    'resolve: checking payloads [21]  23 MB  1 MB/s  tools/21.dll',
+    'resolve: checking payloads done: 30 files, 32 MB in 31 s',
+  ]);
 });
 
 test('plugin checks say how long they took, or after how long they failed', async () => {
@@ -86,7 +107,8 @@ test('a job keeps its pipeline stage, kept lines and current progress beyond its
   jobs.on('change', (job: Job) => changes.push({ stage: job.stage, progress: job.progress && { ...job.progress } }));
   const running = await jobs.wait(jobs.start('package', 'app', 'package', async ctx => {
     ctx.line('pipeline: resolve'); ctx.line('measurement: resolve completed in 5 ms'); ctx.line('pipeline: target station');
-    for (let i = 1; i <= 3000; i++) ctx.line(`[${i}/3000]  ${(i / 30).toFixed(1)}%  ${i} MB  10 MB/s  ~1 s left  files/${i}`);
+    // Each entry followed by other output: nothing collapses, so the job runs past its line limit.
+    for (let i = 1; i <= 3000; i++) { ctx.line(`[${i}/3000]  ${(i / 30).toFixed(1)}%  ${i} MB  10 MB/s  ~1 s left  files/${i}`); ctx.line(`  deflated files/${i}`); }
   }));
   assert.equal(running.stage, 'target');
   assert.deepEqual(running.progress, { phase: 'target', activity: 'writing the archive', at: 3000, total: 3000 });
@@ -99,4 +121,58 @@ test('a job keeps its pipeline stage, kept lines and current progress beyond its
   assert.ok(progressChanges.length <= 3, `progress changes are throttled: ${progressChanges.length}`);
   assert.equal(progressChanges.at(-1)?.progress?.at, 3000, 'the last entry is sent at once');
   assert.ok(changes.some(change => change.stage === 'target' && change.progress === null), 'entering a stage is sent at once and clears progress');
+});
+
+test('a packager that prints one line per archive entry keeps only the latest entry of each whole percent, without blank lines', () => {
+  const plan = ['Station package of app 0.1.1: desktop + tracker + station', 'pipeline: resolve', 'warning: plugins/a.dll: deprecated plugin name', 'measurement: resolve completed in 112144 ms'];
+  const entry = (i: number) => `[${i}/22186]  ${(100 * i / 22186).toFixed(1)}%  ${i} MB  14 MB/s  ~0 s left  files/${i}`;
+  const lines: string[] = [];
+  let stage: string | null = null;
+  const add = (text: string) => { stage = pipelineStage(text) ?? stage; appendJobLine(lines, text, stage); };
+  for (const line of plan) add(line);
+  // Outside the target stage a bracketed count is ordinary output and is kept as it came.
+  add('[1/3] compiling'); add(''); add('[2/3] compiling');
+  add('pipeline: target station');
+  for (let i = 1; i <= 22186; i++) {
+    add(entry(i)); add('');
+    if (i === 11000) add('zip: switching to Zip64');
+  }
+  add('measurement: target completed in 410256 ms');
+  const entries = lines.filter(line => /^\[\d+\/22186\]/.test(line));
+  assert.ok(entries.length >= 100 && entries.length <= 103, `${entries.length} entries kept for 22,186`);
+  const percents = entries.map(line => Math.floor(Number(/^\[(\d+)\//.exec(line)![1]) * 100 / 22186));
+  // One entry per whole percent; the percent the Zip64 line interrupts keeps its entry before and its latest after.
+  assert.deepEqual(percents, [...Array.from({ length: 50 }, (_, i) => i), ...Array.from({ length: 52 }, (_, i) => i + 49)].filter(p => p > 0 || percents[0] === 0));
+  assert.equal(entries[0], entry(221), 'the latest entry of the first percent');
+  assert.equal(entries.at(-1), entry(22186), 'the final entry is kept');
+  assert.equal(lines.at(-1), 'measurement: target completed in 410256 ms');
+  assert.ok(lines.includes('zip: switching to Zip64'), 'a line between entries is kept where it came');
+  const zip = lines.indexOf('zip: switching to Zip64');
+  assert.equal(lines[zip - 1], entry(11000), 'the entry before it is not replaced by later ones');
+  assert.deepEqual(lines.slice(0, plan.length), plan, 'the plan and other important lines stay');
+  assert.deepEqual(lines.slice(plan.length, plan.length + 3), ['[1/3] compiling', '', '[2/3] compiling'], 'other stages are untouched');
+  assert.equal(lines.filter(line => line === '').length, 1, 'only the blank line outside the target stage is kept');
+  assert.ok(lines.every(line => line === '' || !line.startsWith('[') || line === '[1/3] compiling' || line === '[2/3] compiling' || entries.includes(line)));
+  // The kept line is the packager's own text, unchanged.
+  assert.ok(entries.every(line => /^\[\d+\/22186\]  \d+\.\d%  /.test(line)));
+});
+
+test('a job collapses the per-entry archive lines it keeps while its subtitle still counts every entry', async () => {
+  const jobs = new JobRunner();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const job = jobs.start('package', 'demo', 'package', async ctx => {
+    ctx.line('pipeline: target station');
+    for (let i = 1; i <= 22186; i++) { ctx.line(`[${i}/22186]  ${(100 * i / 22186).toFixed(1)}%  ${i} MB  14 MB/s  ~0 s left  files/${i}`); ctx.line(''); }
+    await hold;
+  });
+  for (let i = 0; i < 100 && job.lines.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(job.stage, 'target');
+  assert.deepEqual(job.progress, { phase: 'target', activity: 'writing the archive', at: 22186, total: 22186 }, 'progress reads every line');
+  assert.equal(progressText(job), 'Writing the archive: 22,186 of 22,186');
+  assert.ok(job.lines.length >= 101 && job.lines.length <= 103, `${job.lines.length} lines kept`);
+  assert.equal(job.lines[0], 'pipeline: target station');
+  assert.match(job.lines.at(-1)!, /^\[22186\/22186\]  100\.0%/);
+  release(); await jobs.wait(job);
 });

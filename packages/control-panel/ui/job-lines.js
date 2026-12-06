@@ -24,6 +24,30 @@ const STAGE_TEXT = { resolve: 'Resolving the package inputs…', stage: 'Staging
 
 export const keptJobLine = (text) => KEPT.test(String(text));
 
+/** A packager's archive entry and its whole percent, or null. */
+function archiveEntry(text) {
+  const entry = ARCHIVE_ENTRY.exec(String(text));
+  if (!entry) return null;
+  const at = Number(entry[1]), total = Number(entry[2]);
+  return total > 0 ? { total, percent: Math.floor(at * 100 / total) } : null;
+}
+
+/**
+ * Appends one output line of a job in the given pipeline stage and trims the lines. In the target stage a packager that
+ * prints one `[n/N]` line per archive entry keeps only the latest entry of each whole percent: a new entry replaces the
+ * one just before it when both are in the same percent, and blank lines right after an entry are dropped. Every other
+ * line is kept as it came. The server and the page append with the same rule, so both keep the same lines.
+ */
+export function appendJobLine(lines, text, stage = null, max = MAX_JOB_LINES) {
+  const target = (pipelineStage(text) ?? stage) === 'target';
+  const last = target && lines.length ? archiveEntry(lines[lines.length - 1]) : null;
+  if (last && !String(text).trim()) return lines;
+  const entry = last ? archiveEntry(text) : null;
+  if (entry && entry.total === last.total && entry.percent === last.percent) lines[lines.length - 1] = text;
+  else lines.push(text);
+  return trimJobLines(lines, max);
+}
+
 /**
  * Trims a job's lines in place to at most `max`, dropping the oldest ordinary line first, so per-file output never
  * pushes out the plan, warnings, measurements or the final error. Kept lines gather at the start as older ordinary lines

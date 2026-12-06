@@ -401,11 +401,15 @@ A package job SHALL keep its pipeline stage apart from its output lines, so its 
 - **THEN** the dialog title still reads Building package (4/4)
 
 ### Requirement: Long package passes report running progress
-Each package pass over many files SHALL log one-line progress in the archive line's order: activity, count of total, percentage, MB, MB/s, time left, item; without a known total only count, MB and MB/s. It SHALL log its first item at once, then at most every 5 seconds or tenth of its bytes, and close with its files, MB and duration. Logging SHALL NOT change what a build reads, copies, hashes or verifies.
+Each package pass over many files SHALL log one-line progress in the archive line's order: activity, count of total, whole percent, MB, MB/s, time left, item. It SHALL log its first item at once, then a line each time the whole percent of its bytes (of its files when the bytes are unknown) goes up, and close with its files, MB and duration. Logging SHALL NOT change what a build reads, copies, hashes or verifies.
 
 #### Scenario: Staging a large mesh closure
 - **WHEN** a package build stages 22,900 files
-- **THEN** the log first states the files and bytes to copy, then writes lines such as `stage: copying [12,400/22,900]  37.4%  1,482 MB  52 MB/s  ~48 s left  runtime/hand-mesh/torch_cpu.dll` at most every 5 seconds or tenth of the bytes, and closes with `stage: copying done: 22,900 files, 3,779 MB in 230 s`
+- **THEN** the log first states the files and bytes to copy, then writes one line per whole percent, at most about 100, such as `stage: copying [12,400/22,900]  37%  1,482 MB  52 MB/s  ~48 s left  runtime/hand-mesh/torch_cpu.dll`, and closes with `stage: copying done: 22,900 files, 3,779 MB in 230 s`
+
+#### Scenario: A pass without a known total
+- **WHEN** a pass knows neither its files nor its bytes in advance
+- **THEN** its lines give only the count, MB and MB/s, at most every 10 seconds
 
 ### Requirement: Staging states its totals and times its checks
 The stage SHALL state the files and bytes it will copy before it copies anything. Each named check of the stage SHALL log how long it took, or after how long it failed.
@@ -427,6 +431,13 @@ A job SHALL keep at most its line limit, dropping its oldest ordinary lines firs
 #### Scenario: A long Station build fails after its archive
 - **WHEN** a package build logs its plan and measurements, then 22,186 archive entries and a final error
 - **THEN** the job and its open dialog still hold the plan, warnings, measurements and the final error, with the latest archive entries
+
+### Requirement: Per-entry packager progress keeps one line per percent
+In the target stage, consecutive `[n/N]` lines of a packager SHALL keep only the latest line of each whole percent, unchanged, and blank lines right after such a line SHALL be dropped. Other lines SHALL be kept where they came. The job and its open pages SHALL apply the same rule, and the dialog subtitle SHALL still follow every line.
+
+#### Scenario: The packager prints one line per archive entry
+- **WHEN** a packager prints 22,186 `[n/N]` lines, each followed by a blank line
+- **THEN** the job and its dialog keep about 100 of them, one per whole percent, including the final one, and the plan, measurements and final error stay
 
 ### Requirement: Each package version publishes into its own folder
 A package build SHALL publish into builds/<channel>/<version>/ with the packager's own file name, so versions of one app named alike coexist. The version folder name SHALL be dotted numbers only, a safe single path segment; any other version is refused before a job starts. Existing packages SHALL never be replaced, and a build that publishes nothing SHALL leave no empty version folder.

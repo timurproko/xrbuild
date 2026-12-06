@@ -64,6 +64,17 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       // Two lines per archive entry, far more than the last twenty lines and the job's line limit.
       for (let i = 1; i <= 2100; i++) { context.line(`[${i}/22186]  ${(i / 221.86).toFixed(1)}%  ${i} MB  26 MB/s  ~120 s left  files/${i}`); context.line(''); }
       await shows('Building package (4/4)', 'Writing the archive: 2,100 of 22,186');
+      // The dialog's log keeps the latest entry of each whole percent (0 % to 9 % here) and none of the blank lines.
+      const output = `document.querySelector('#job-progress-output').textContent`;
+      await until(`${output}.includes('[2100/22186]')`, 'the latest entry reaches the log');
+      const log = String(await evaluate(output)).split('\n');
+      const entries = log.filter(line => /^\[\d+\/22186\]/.test(line));
+      // The latest entry of each whole percent: the last n of 1..2100 with floor(n * 100 / 22186) equal to that percent.
+      const latest = Array.from({ length: 2100 }, (_, i) => i + 1).filter(n => n === 2100 || Math.floor((n + 1) * 100 / 22186) > Math.floor(n * 100 / 22186));
+      assert.deepEqual(entries.map(line => Number(/^\[(\d+)\//.exec(line)![1])), latest);
+      assert.equal(latest.length, 10);
+      const after = log.slice(log.findIndex(line => line.startsWith('pipeline: target')));
+      assert.equal(after.filter(line => !line.trim()).length, 0, 'no blank lines between the entries');
     });
   } finally { finish?.(); await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });
