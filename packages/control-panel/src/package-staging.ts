@@ -8,7 +8,7 @@ import { deliveryHash, resolvePrerequisites, type DeliveryOwner, type DeliveryUs
 import { legacyDeliveryDecision, logDeliveryDecisions, portableClosureSummary } from './delivery-report.ts';
 import type { DeliveryDecision } from './delivery-prerequisites.ts';
 import { meshChoice } from './hand-mesh-state.ts';
-import { resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
+import { meshDeliveryOwner, resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { assertPrerequisiteHost } from './prerequisite-support.ts';
 import { SETUP_RESOURCE_PREFIX } from './prerequisite-resources.ts';
@@ -51,6 +51,15 @@ export function deliveryOwners(options: PackagerBuildOptions): DeliveryOwner[] {
     return [{ key: context.owner ?? `workspace:${name}`, ...context, consumer: `provider:${name}`, bin: options.pluginDirs?.[name] ?? path.join(options.runtimeDir!, 'plugins', name),
       settings: settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {} }];
   });
+}
+
+/**
+ * What Build checks and prepares before resolving: the delivery owners, and the selected mesh layer when the package
+ * uses one. The mesh layer only owns plugin dependencies here; its runtime is prepared by its own mesh runtime setup.
+ */
+export function packageDeliveryNeeds(options: PackagerBuildOptions): { owners: DeliveryOwner[]; use: DeliveryUse; mesh?: DeliveryOwner } {
+  const use = packagerHandUse(options), mesh = use.mesh && options.mesh ? meshDeliveryOwner(options.mesh) : undefined;
+  return { owners: deliveryOwners(options), use, ...(mesh ? { mesh } : {}) };
 }
 
 /** Legacy publication preparation; publication adapters are not package targets. */

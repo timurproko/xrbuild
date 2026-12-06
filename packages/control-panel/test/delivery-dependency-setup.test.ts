@@ -14,7 +14,7 @@ const core = path.resolve(import.meta.dirname, '../../..');
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const MODEL = 'SURFACE MODEL';
 
-interface Options { graph?: boolean; exported?: boolean; body?: string }
+interface Options { graph?: boolean; exported?: boolean; body?: string; mesh?: boolean }
 async function fixture(t: TestContext, options: Options = {}) {
   const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
   const root = await fs.mkdtemp(path.join(scratch, 'dependency-setup-')); t.after(() => fs.rm(root, { force: true, recursive: true }));
@@ -33,6 +33,11 @@ async function fixture(t: TestContext, options: Options = {}) {
     await write('notices.json', { version: 2, files: [{ from: 'bin', include: ['LICENSE.txt'], redistributable: true }] });
     await write('models.json', payload);
     await write('extra.json', { version: 2, files: [{ from: 'dependency:surface-extra', include: ['**'], redistributable: true }] });
+  } else if (options.mesh) {
+    // A mesh layer ships runtime files only; its dependency is reached through the reviewed vendor paths alone.
+    await write('xrb-mesh-payload.json', { version: 2, files: [{ from: 'runtime', include: ['**/*'], redistributable: true }], vendorPathExceptions: 'LICENSES/vendor-path-reviews.json' });
+    await write('LICENSES/vendor-path-reviews.json', { version: 1, files: [{ dependency: 'surface-models', dependencyPath: 'model.bin', path: 'model.bin', sha256: sha(MODEL),
+      findings: { count: 1, sha256: '1'.repeat(64) }, reason: 'Reviewed supplier build metadata' }] });
   } else await write('bin/xrb-runtime.json', payload);
   await write('bin/surface.dll', 'DLL'); await write('bin/LICENSE.txt', 'TERMS');
   if (options.body !== undefined) await write('package/prepare-deps.mjs', `import fs from 'node:fs/promises'; import path from 'node:path';
@@ -42,7 +47,8 @@ export async function prepare(options) {
   const dest = path.join(options.dependencyRoot, options.dependency.dest);
   ${options.body}
 }`);
-  const owner: DeliveryOwner = { key: 'workspace:surface', sourceRoot: plugin, dependencyRoot, bin: path.join(plugin, 'bin'), settings: {} };
+  const owner: DeliveryOwner = options.mesh ? { key: 'workspace:surface', sourceRoot: plugin, dependencyRoot, bin: plugin, settings: {}, consumer: 'mesh:surface' }
+    : { key: 'workspace:surface', sourceRoot: plugin, dependencyRoot, bin: path.join(plugin, 'bin'), settings: {} };
   const use = { hand: true, mesh: false, context: 'embedded' as const, settings: {} };
   const place = async (files: Record<string, string> = { 'model.bin': MODEL, 'sub/table.txt': 'TABLE' }) => {
     for (const [name, value] of Object.entries(files)) { const file = path.join(dependencyRoot, 'surface/models', name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); }
@@ -74,6 +80,17 @@ test('Build lists only dependencies projected by payloads the app uses', async t
     'a node selected by any role of the plugin is used');
   assert.deepEqual(await usedPluginDependencies([graph.owner], { ...graph.use, hand: false }), [], 'an excluded node projects nothing');
   assert.deepEqual(await usedPluginDependencies([], graph.use), [], 'a plugin the app does not use is not read');
+});
+
+test('the payload of a mesh layer uses the dependencies its reviewed vendor paths name, and Build prepares them or names them', async t => {
+  const f = await fixture(t, { mesh: true });
+  assert.deepEqual((await usedPluginDependencies([f.owner], f.use)).map(used => [used.owner.key, used.dependency.id]), [['workspace:surface', 'surface-models']]);
+  assert.deepEqual(await usedPluginDependencies([{ ...f.owner, consumer: 'provider:surface' }], f.use), [], 'a mesh payload is read only for the selected mesh layer');
+  await assert.rejects(run(f), /^Error: workspace:surface: dependency surface-models is not prepared \(surface\/models\/model\.bin is missing\)/);
+  const exported = await fixture(t, { mesh: true, exported: true, body: writeModels });
+  await run(exported);
+  assert.deepEqual((globalThis as any).dependencyPreparations.map((call: { owner: string; dependency: { id: string } }) => [call.owner, call.dependency.id]), [['workspace:surface', 'surface-models']]);
+  assert.deepEqual(await checkPluginDependency(exported.owner, 'surface-models'), { ready: true });
 });
 
 test('a missing dependency without a declared preparation stops Build before resolving, naming it, its plugin and the next step', async t => {
