@@ -221,3 +221,29 @@ test('the preparation list reports a missing plugin dependency for Build only, a
   assert.ok(lines.includes('prepared dependency surface-models of workspace:surface'), lines.join('\n'));
   assert.deepEqual(await list.pending(build, ['plugin-dependencies']), [], 'a prepared dependency that matches its pins is ready');
 });
+
+test('Cancel during the Build check of a large pinned dependency ends the job before the hash finishes', async t => {
+  const f = await fixture(t);
+  const size = 64 * 1024 * 1024, chunks = size / (64 * 1024);
+  // A prepared dependency that matches its pins: only the check hashes it, and nothing is left for its preparation to do.
+  const bytes = Buffer.alloc(size), lock = path.join(f.plugin, 'deps.lock.json');
+  await f.place({ 'sub/table.txt': 'TABLE' }); await fs.writeFile(path.join(f.dependencyRoot, 'surface/models/model.bin'), bytes);
+  await fs.writeFile(lock, JSON.stringify({ ...JSON.parse(await fs.readFile(lock, 'utf8')), 'surface/models/model.bin': createHash('sha256').update(bytes).digest('hex') }));
+  const server = createServer({ repo: core, workspace: f.workspace, port: await freePort() });
+  t.after(() => server.close());
+  const panel = server.panel as unknown as { prepareFor(ctx: JobContext, request: unknown, only?: readonly string[]): Promise<boolean>; jobs: typeof server.panel.jobs };
+  const build = { action: 'package' as const, delivery: { owners: [f.owner], use: f.use } };
+  let checks = 0;
+  const job = panel.jobs.start('package', null, 'Package', async ctx => {
+    // Each pinned-file chunk asks the job's signal; Cancel lands a few chunks into the hash of model.bin.
+    const signal = ctx.signal!, own = signal.throwIfAborted.bind(signal);
+    Object.defineProperty(signal, 'throwIfAborted', { value: () => { if (++checks === 8) panel.jobs.cancel(job.id); own(); } });
+    await panel.prepareFor(ctx, build, ['delivery-runtimes', 'plugin-dependencies']);
+    ctx.line('preparations checked');
+  });
+  const ended = await panel.jobs.wait(job);
+  assert.equal(ended.state, 'cancelled', ended.lines.join('\n'));
+  assert.ok(checks >= 8 && checks < chunks / 4, `the hash stopped at the cancel, not after all ${chunks} chunks (signal checks: ${checks})`);
+  assert.ok(!ended.lines.includes('preparations checked'), ended.lines.join('\n'));
+  assert.ok(!ended.lines.some(line => line.includes('dependency surface-models:')), `Cancel is not reported as a dependency error:\n${ended.lines.join('\n')}`);
+});

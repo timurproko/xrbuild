@@ -21,8 +21,11 @@ export interface Preparation<C, D = unknown> {
   id: string;
   /** Short phrase for the Rebuild needed notice, such as "workspace packages". */
   label: string;
-  /** Whether this entry is ready for the request; an entry the action does not use answers ready. */
-  check(request: PreparationRequest<D>): Promise<PreparationCheck>;
+  /**
+   * Whether this entry is ready for the request; an entry the action does not use answers ready. `signal` is the
+   * asking job's cancel signal (none for the status notice): a long check, such as hashing pinned files, stops on it.
+   */
+  check(request: PreparationRequest<D>, signal?: AbortSignal): Promise<PreparationCheck>;
   /** Whether the request's own job may prepare it; otherwise the action refuses with the entry's reason. */
   preparedBy(request: PreparationRequest<D>): boolean;
   /** Replaces shared workspace state, so apps and other jobs must be stopped first. */
@@ -43,12 +46,19 @@ export class PreparationList<C, D = unknown> {
     }
   }
 
-  /** Every entry not ready for the request, in list order. A check that throws reports its error as the reason. */
-  async pending(request: PreparationRequest<D>, only?: readonly string[]): Promise<PendingPreparation<C, D>[]> {
+  /**
+   * Every entry not ready for the request, in list order. A check that throws reports its error as the reason, unless
+   * the job's `signal` was aborted: then the cancellation propagates, so Cancel ends the job during the checks.
+   */
+  async pending(request: PreparationRequest<D>, only?: readonly string[], signal?: AbortSignal): Promise<PendingPreparation<C, D>[]> {
     const pending: PendingPreparation<C, D>[] = [];
     for (const entry of this.entries) {
       if (only && !only.includes(entry.id)) continue;
-      const result = await entry.check(request).catch((error: unknown): PreparationCheck => ({ ready: false, reason: (error as Error).message || String(error) }));
+      signal?.throwIfAborted();
+      const result = await entry.check(request, signal).catch((error: unknown): PreparationCheck => {
+        signal?.throwIfAborted();
+        return { ready: false, reason: (error as Error).message || String(error) };
+      });
       if (!result.ready) pending.push({ entry, reason: result.reason });
     }
     return pending;
