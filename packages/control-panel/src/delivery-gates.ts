@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { digest, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
+import { digest, entriesFingerprint, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
 import { peImports, systemLibrary } from './pe-imports.ts';
 import { scanDeliveryFile, containsDeliveryPath } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
@@ -26,7 +26,7 @@ export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Ob
 });
 
 /** `progress` hears of each scanned file and its size, after its findings are recorded; display only. */
-async function deliveryFindingsPass(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink): Promise<DeliveryFinding[]> {
+async function deliveryFindingsPass(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink, entries?: Map<string, string>): Promise<DeliveryFinding[]> {
   const findings: DeliveryFinding[] = [], actual = new Set<string>(), consumed = new Set<string>();
   if (resourceContext && profile !== 'package') throw new Error('Prerequisite view authority is not valid for source exports');
   const resources = await checkedPrerequisiteResources(root, declared, resourceContext);
@@ -38,9 +38,10 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name, file = path.join(directory, entry.name);
       try {
         await plainPath(file);
-        if (entry.isDirectory()) { await visit(file, relative); continue; }
+        if (entry.isDirectory()) { entries?.set(relative, 'd'); await visit(file, relative); continue; }
         actual.add(relative);
         const hash = await digest(file, signal), review = reviews.files.get(relative.toLowerCase());
+        entries?.set(relative, hash);
         if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
         else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
         const targetConfig = relative === 'config.json' && targetContext;
@@ -84,9 +85,17 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
   return findings;
 }
 export function deliveryFindings(...args: Parameters<typeof deliveryFindingsPass>) { return withPathPass(() => deliveryFindingsPass(...args)); }
-export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink) {
-  const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext, progress);
+/**
+ * Passes the tree or throws its blocking findings. Returns the tree's fingerprint, as `stagedContentFingerprint` computes it,
+ * built from the declared inventory and the directories this walk found: every file matched its declared SHA-256 and no
+ * file was missing or undeclared, so a file changed after this gate read it no longer matches the fingerprint.
+ */
+export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink): Promise<string> {
+  const entries = new Map<string, string>();
+  const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext, progress, entries);
   for (const warning of findings.filter(finding => finding.severity === 'warning')) log(`warning: ${warning.path}: ${warning.reason}`);
   const blocking = findings.filter(finding => finding.severity !== 'warning');
   if (blocking.length) throw new DeliveryGateError(blocking);
+  for (const [relative, value] of entries) if (value !== 'd' && value !== declared[relative]) throw new DeliveryGateError([{ path: relative, reason: 'declared content changed' }]);
+  return entriesFingerprint(entries);
 }

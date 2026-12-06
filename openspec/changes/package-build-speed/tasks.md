@@ -15,7 +15,7 @@
 
 ## 4. Fingerprint the verified tree from the leak gate's digests
 
-- [ ] 4.1 Build the tree fingerprint from the sorted declared inventory after every staged file matched it, with a test that a file changed after the gate read it is refused by the target's first check.
+- [x] 4.1 Build the tree fingerprint from the sorted declared inventory after every staged file matched it, with a test that a file changed after the gate read it is refused by the target's first check.
 
 ## 5. Hash staged files while copying them
 

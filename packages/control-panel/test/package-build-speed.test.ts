@@ -6,7 +6,8 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
-import { assertPackageDestination, plainPath, withPathPass } from '../src/package-content.ts';
+import { assertPackageDestination, digest, entriesFingerprint, plainPath, stagedContentFingerprint, withPathPass } from '../src/package-content.ts';
+import { verifyDelivery } from '../src/delivery-gates.ts';
 import { verifyMeshPackage } from '../src/hand-mesh-package.ts';
 import { handProfile } from '../../runtime/src/hand-profile.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
@@ -118,4 +119,24 @@ test('a path pass checks each directory once, still refuses linked files, and fa
     await plainPath(second);
     await fs.rm(directory); await fs.rename(path.join(root, 'tree/deep/moved'), directory);
   });
+});
+
+test('the leak gate returns the tree fingerprint a fresh walk computes, and a file changed after the gate read it no longer matches', async t => {
+  const { root, write } = await scratch(t, 'gate-fingerprint');
+  const tree = path.join(root, 'tree'), declared: Record<string, string> = {};
+  for (const name of ['config.json', 'app/index.html', 'app/b/z.js', 'app/b/a.js', 'runtime/B.bin', 'runtime/a.bin', 'runtime/sub/x.dat']) declared[name] = await digest(await write(`tree/${name}`, `content of ${name}`));
+  await fs.mkdir(path.join(tree, 'runtime/empty'));
+  const fingerprint = await verifyDelivery(tree, declared);
+  assert.equal(fingerprint, await stagedContentFingerprint(tree), 'same order, separators and hashes as a walk, including an empty directory');
+  assert.equal(entriesFingerprint(new Map([['b', 'd'], ['a', 'f'.repeat(64)]])), entriesFingerprint(new Map([['a', 'f'.repeat(64)], ['b', 'd']])));
+  // A file rewritten once the gate has read it: the fingerprint still names the declared bytes, so the target refuses.
+  let rewritten = false;
+  const late = await verifyDelivery(tree, declared, () => {}, 'package', undefined, undefined, undefined, undefined, { add(_bytes, item) {
+    if (!rewritten && item === 'config.json') { rewritten = true; void fs.writeFile(path.join(tree, 'config.json'), 'changed after the gate'); }
+  } });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(rewritten);
+  assert.equal(late, fingerprint);
+  assert.notEqual(await stagedContentFingerprint(tree), late, 'the next tree check sees the change');
+  await assert.rejects(verifyDelivery(tree, declared), /declared content changed/);
 });

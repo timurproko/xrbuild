@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse, stringify } from 'yaml';
 import { buildInventory, inputHash } from './embedded-inputs.ts';
-import { assertPackageDestination, copyContent, digest, plainPath, stagedContentFingerprint } from './package-content.ts';
+import { assertPackageDestination, copyContent, digest, plainPath } from './package-content.ts';
 import { prepareDeliveryWithReviews } from './build-pipeline.ts';
 import { createVendorReviewContext, type VendorReviewBinding } from './vendor-path-reviews.ts';
 import { bindTargetMachinePaths } from './target-machine-paths.ts';
@@ -202,6 +202,5 @@ async function verifySourceTree(root: string, declared: Record<string, string>, 
   const files = Object.freeze({ ...declared });
   const context = reviews ? await createVendorReviewContext(root, files, reviews.bindings, reviews.roots, signal) : undefined;
   const targetContext = reviews ? await bindTargetMachinePaths(root, files, reviews.targetMachinePaths, reviews.roots) : undefined;
-  await verifyDelivery(root, files, log, 'source', signal, context, undefined, targetContext);
-  return Object.freeze({ root, files, fingerprint: await stagedContentFingerprint(root, signal) });
+  return Object.freeze({ root, files, fingerprint: await verifyDelivery(root, files, log, 'source', signal, context, undefined, targetContext) });
 }
