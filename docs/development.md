@@ -187,6 +187,9 @@ Focused regression command: `node --test packages/control-panel/test/dev-workspa
 
 In developer mode (the XR Build Dev shortcut, an explicit repository workspace and this development launcher) the
 panel watches its own browser assets, `packages/control-panel/ui/`, and tells open panel pages which files changed.
+Only files a page loads count (stylesheets, pages, scripts and fetched data files such as `hands-suzanne.json`):
+dotfiles, editor temporary names (`*___jb_tmp___`, `*.swp`, `*~`) and files no page loads (`*.d.ts`, Markdown,
+fixtures) are ignored, so an editor's safe write of a stylesheet still swaps it in place.
 A saved stylesheet is swapped in place once the new copy has loaded: no page reload, open dialogs and form input stay;
 if the new copy fails to load, the page keeps the old one. A saved page or script shows a **Panel files changed**
 notice with **Refresh**. The page refreshes by itself only when no job is active, no dialog is open and no field the
