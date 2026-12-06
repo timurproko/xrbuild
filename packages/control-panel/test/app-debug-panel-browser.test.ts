@@ -430,6 +430,18 @@ test('app Debug switch preserves legacy off choices and uses the editor profile 
     assert.equal(await evaluate(`document.querySelector('#run-debug-empty').hidden`), true);
     assert.equal(await evaluate(`!document.querySelector('#run-debug-profile [data-profile]')`), false);
     assert.equal(await evaluate(`document.querySelector('#run-debug-profile [data-profile="none"], #run-debug-profile [data-profile=""]')`), null);
+    // Only the pill answers the pointer: the field's title and the empty row beside the pill neither toggle nor highlight it.
+    const outside = await evaluate(`(()=>{document.querySelector('#settings-debug-overlay').closest('.component-settings-group').scrollIntoView({block:'start'});const s=document.querySelector('#settings-debug-overlay').getBoundingClientRect(),l=document.querySelector('#settings-debug-overlay-label').getBoundingClientRect(),f=document.querySelector('#settings-debug-overlay').closest('.xrb-field-label').getBoundingClientRect();return [{x:s.right+40,y:s.top+s.height/2},{x:Math.min(f.right-4,s.right+200),y:s.top+s.height/2},{x:l.left+l.width/2,y:l.top+l.height/2}]})()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    const restingBorder = await evaluate(`getComputedStyle(document.querySelector('#settings-debug-overlay')).borderColor`);
+    for (const point of outside) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings-debug-overlay')).borderColor`), restingBorder, `hovering ${JSON.stringify(point)} leaves the switch unhighlighted`);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+      assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').checked`), false, `a click at ${JSON.stringify(point)} outside the pill leaves it off`);
+    }
+    assert.equal(await evaluate(`document.querySelector('#settings-debug-overlay').getAttribute('aria-labelledby')`), 'settings-debug-overlay-label', 'the switch keeps its accessible name');
     const switchPoint = await evaluate(`(()=>{document.querySelector('#settings-debug-overlay').closest('.component-settings-group').scrollIntoView({block:'start'});const r=document.querySelector('#settings-debug-overlay').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...switchPoint, button: 'left', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...switchPoint, button: 'left', clickCount: 1 });

@@ -70,3 +70,9 @@
 - [x] 11.2 Retain the original artifact-plan error with bounded missing inventory names and exact staging paths, without aliases, input mutation or weaker verification.
 - [x] 11.3 Cover direct/own/inventory membership lookups, bounds, unsafe/protocol names, unchanged unrelated errors and Desktop/Headset packaging paths with targeted tests.
 - [x] 11.4 Verify the improved live failure and successful Desktop package for the same project, report Headset prerequisites and hand off the private adapter correction without editing it.
+
+## 12. Debug Overlay switch answers only its pill
+
+- [x] 12.1 Measure the Overlay field's enclosing label against the 40 × 24 px switch and confirm the label caused row-wide clicks and hover.
+- [x] 12.2 Render the Overlay field as a non-label group so only the switch answers the pointer, keeping its geometry, accessible name and keyboard behaviour; leave other switch consumers, whose labels are sized to their own text, unchanged.
+- [x] 12.3 Cover hover and clicks on the title and the empty row with real pointer events, failing on the previous markup and passing after the change.

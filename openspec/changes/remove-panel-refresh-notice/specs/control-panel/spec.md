@@ -176,22 +176,6 @@ A development launch SHALL run this core with an independent copy of workspace p
 - **WHEN** a workspace plugin's native build was made by a core with another plugin SDK, or is failed or incomplete
 - **THEN** preparation finishes with a warning naming the plugin, and the snapshot holds that plugin without its binaries so it is built in the panel, leaving the source unchanged
 
-### Requirement: Artifact-plan failures identify missing inventory lookups
-
-A failed packager artifact plan SHALL retain its original error and name up to eight valid unlisted input lookups with their staging paths and available canonical host/config keys. Inputs SHALL stay frozen and verification SHALL remain unchanged; no legacy alias SHALL be invented to satisfy an obsolete adapter.
-
-#### Scenario: Adapter looks for an obsolete file name
-- **WHEN** an artifact plan fails after reading a name absent from the verified input inventory
-- **THEN** its error identifies that name, the exact staged location and available canonical host/config keys without publishing an artifact
-
-#### Scenario: Plan succeeds or fails for an unrelated reason
-- **WHEN** an artifact plan succeeds despite optional missing lookups or fails without any unlisted lookup
-- **THEN** success remains silent and the unrelated error remains unchanged
-
-#### Scenario: Invalid or excessive missing lookups
-- **WHEN** a failed plan probes protocol names, unsafe paths or more than eight unlisted input names
-- **THEN** diagnostics omit invalid names and bound valid reported names without changing inventory values or allowing writes
-
 ### Requirement: Restart keeps the page consistent
 
 While restarting, pages SHALL preserve loaded plugin lists on refused refreshes and suppress transient request errors. A responsive snapshot preparer SHALL keep Restart waiting with its real phase counter and named step beyond the missing-server allowance. Only an explicit preparation failure or absence of both preparer and replacement for that allowance SHALL show a fully readable failure. A replacement panel SHALL load the same document URL fresh.
@@ -325,3 +309,31 @@ Explicit Rebuild SHALL reclaim only an unchanged bounded ordinary host lock whos
 #### Scenario: Source contains transient state
 - **WHEN** a development snapshot copies a workspace containing process locks or partial setup generations
 - **THEN** it omits that transient state, preserves authored dependency lockfiles and never changes the source locks
+
+### Requirement: Artifact-plan failures identify missing inventory lookups
+
+A failed packager artifact plan SHALL retain its original error and name up to eight valid unlisted input lookups with their staging paths and available canonical host/config keys. Inputs SHALL stay frozen and verification SHALL remain unchanged; no legacy alias SHALL be invented to satisfy an obsolete adapter.
+
+#### Scenario: Adapter looks for an obsolete file name
+- **WHEN** an artifact plan fails after reading a name absent from the verified input inventory
+- **THEN** its error identifies that name, the exact staged location and available canonical host/config keys without publishing an artifact
+
+#### Scenario: Plan succeeds or fails for an unrelated reason
+- **WHEN** an artifact plan succeeds despite optional missing lookups or fails without any unlisted lookup
+- **THEN** success remains silent and the unrelated error remains unchanged
+
+#### Scenario: Invalid or excessive missing lookups
+- **WHEN** a failed plan probes protocol names, unsafe paths or more than eight unlisted input names
+- **THEN** diagnostics omit invalid names and bound valid reported names without changing inventory values or allowing writes
+
+### Requirement: Debug Overlay switch answers only its pill
+
+The app Settings Debug Overlay switch SHALL toggle and show its hover border only when the pointer is on the switch itself. Its field title and the empty space beside the switch SHALL neither toggle it nor highlight it. The switch SHALL keep its geometry, its accessible name from the Overlay title, keyboard toggling and its focus indicator.
+
+#### Scenario: Pointer outside the pill
+- **WHEN** the person hovers or clicks the Overlay title or the empty row beside the switch
+- **THEN** the switch keeps its state and its resting border
+
+#### Scenario: Pointer or keyboard on the switch
+- **WHEN** the person clicks the switch or focuses it and presses Space
+- **THEN** it toggles as before, keeps its Overlay accessible name and shows its focus indicator only for keyboard use
