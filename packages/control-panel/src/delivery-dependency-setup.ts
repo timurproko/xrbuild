@@ -41,11 +41,12 @@ function sources(declaration: unknown) {
 }
 
 // Messages from this step name the plugin and the dependency, never an absolute path: a filesystem error names its
-// file, so it is replaced by what was being read.
-const absolutePath = /[a-z]:[\\/]|\\\\|(?:^|[\s'"(])\/[^\s/]/i;
+// file, so it is replaced by what was being read. A drive letter inside a URL scheme (`https://`) is not a path, a POSIX
+// path needs two segments (`/home/user`, not `/api`), and a spawn error's program name (`tar`) is not absolute.
+const absolutePath = /(?<![a-z0-9+.-])[a-z]:[\\/]|\\\\|(?:^|[\s'"(=])\/[^\s/'")]+\/[^\s/'")]/i;
 function portable(error: unknown, unreadable: string) {
-  const message = (error as Error)?.message ?? String(error);
-  return (error as NodeJS.ErrnoException)?.path !== undefined || absolutePath.test(message) ? unreadable : message;
+  const message = (error as Error)?.message ?? String(error), file = (error as NodeJS.ErrnoException)?.path;
+  return (typeof file === 'string' && (path.win32.isAbsolute(file) || path.posix.isAbsolute(file))) || absolutePath.test(message) ? unreadable : message;
 }
 function failure(owner: DeliveryOwner, id: string, error: unknown, unreadable: string, signal?: AbortSignal, step = ''): Error {
   signal?.throwIfAborted();

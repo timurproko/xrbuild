@@ -136,6 +136,22 @@ test('a failing preparation names the plugin and the dependency, without an abso
     assert.equal(noPath(unwritable, error.message), 'workspace:surface: dependency surface-models: preparation failed: a file could not be read or written');
     return true;
   });
+  const posix = await fixture(t, { exported: true, body: `throw new Error('cannot write /home/builder/deps/model.bin');` });
+  await assert.rejects(run(posix), /: preparation failed: a file could not be read or written$/, 'a POSIX absolute path is kept out');
+});
+
+test('a preparation error that holds a URL, a program name or a one-segment word is kept verbatim', async t => {
+  const kept = async (body: string, message: string) => {
+    const f = await fixture(t, { exported: true, body });
+    await assert.rejects(run(f), (error: Error) => {
+      assert.equal(error.message, `workspace:surface: dependency surface-models: preparation failed: ${message}`);
+      return true;
+    });
+  };
+  await kept(`throw new Error('download failed: HTTP 404 from https://example.com/surface-models.zip');`, 'download failed: HTTP 404 from https://example.com/surface-models.zip');
+  await kept(`throw new Error('download failed: http://example.com/a/b.zip');`, 'download failed: http://example.com/a/b.zip');
+  await kept(`const { spawn } = await import('node:child_process'); await new Promise((_, reject) => spawn('xrb-missing-tool').on('error', reject));`, 'spawn xrb-missing-tool ENOENT');
+  await kept(`throw new Error('the supplier refused /api');`, 'the supplier refused /api');
 });
 
 const writeModels = `await fs.mkdir(path.join(dest, 'sub'), { recursive: true }); await fs.writeFile(path.join(dest, 'model.bin'), 'SURFACE MODEL'); await fs.writeFile(path.join(dest, 'sub/table.txt'), 'TABLE');`;
