@@ -28,6 +28,10 @@ Script, HTML and data edits remain pending until an explicit Restart or manual d
 
 Deliver locally in the live session, manually refresh the preview once, and verify focused watcher/status-bar/browser regressions. Publish only at the session's explicit finished instruction. Reverting the second local commit restores request 1's silent behavior; reverting both restores the original behavior if requested.
 
+## Artifact-plan failure diagnostics
+
+Request 12 traces a private adapter's obsolete host inventory key: the canonical host and generated config are present and core verification succeeds, but its artifact plan rejects the old missing name. The normal checkout has the same contracts; do not repair private sources, add an alias or change build receipts. Trace read-only inventory lookups during artifact planning, preserving values, keys, frozen state and verification. On failure append at most eight valid unlisted paths, their staged locations and available canonical host/config keys; retain the cause and quarantine cleanup. Successful plans gain no warnings; unrelated errors remain unchanged. Validate Desktop real output and Headset's source/asset pipeline independently; missing Android prerequisites remain explicit rather than installed without consent.
+
 ## Approved automatic snapshot startup
 
 Request 3 approves isolated copying of installed integrations rather than sharing the real workspace or exporting private sources. Fresh repository-mode launches (relative or absolute default `.xrbuild`, terminal or shortcut) delegate to the existing `tools/dev-panel` launcher before legacy selection can choose a writable main workspace. Linked worktrees discover their main checkout through Git metadata. Independent fresh checkouts configure `XRB_DEV_SOURCE`; explicit `--from` takes precedence in the development launcher. Missing source configuration refuses with guidance rather than silently showing only core integrations.

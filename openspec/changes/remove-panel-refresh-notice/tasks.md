@@ -63,3 +63,10 @@
 - [x] 10.2 Copy only validated current embedded working projects through the existing copier on first copy/explicit refresh; rebind isolated ownership/output paths and preserve source baselines while omitting caches, leases and other checkouts' state.
 - [x] 10.3 Cover independent settings, scoped selection, reuse/backup refresh, invalid state and normal baseline-aware source updates; document the refresh policy and unchanged settings visibility conditions.
 - [x] 10.4 Refresh the live snapshot with a retained backup, verify Desktop/Station/Headset and plugin/mesh settings parity, and retain read-only source evidence.
+
+## 11. Failed artifact plans identify unlisted verified input paths
+
+- [x] 11.1 Inspect real staged host/config bytes, current and normal host receipts, identical adapter code and non-blocking compatibility warnings without operating the normal panel.
+- [x] 11.2 Retain the original artifact-plan error with bounded missing inventory names and exact staging paths, without aliases, input mutation or weaker verification.
+- [x] 11.3 Cover direct/own/inventory membership lookups, bounds, unsafe/protocol names, unchanged unrelated errors and Desktop/Headset packaging paths with targeted tests.
+- [x] 11.4 Verify the improved live failure and successful Desktop package for the same project, report Headset prerequisites and hand off the private adapter correction without editing it.

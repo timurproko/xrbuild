@@ -38,6 +38,57 @@ test('both target contracts receive Embed and the published address', async t =>
   await assert.rejects(buildDelivery({ name: 'never', async build() { assert.fail(); } }, { ...f.options, embed: false }, path.join(f.root, 'missing')), /Publish the app first/);
 });
 
+test('failed artifact planning identifies missing inventory lookups and the exact staged location', async t => {
+  const f = await fixture(t);
+  await f.write('out/keep.txt', 'existing package');
+  for (const [index, lookup] of [
+    (files: Readonly<Record<string, string>>) => files['runtime/retired-host.exe'],
+    (files: Readonly<Record<string, string>>) => Object.hasOwn(files, 'runtime/retired-host.exe'),
+    (files: Readonly<Record<string, string>>) => 'runtime/retired-host.exe' in files,
+  ].entries()) {
+    const folder = path.join(f.root, `missing-${index}`);
+    await assert.rejects(buildDelivery({ name: 'fixture', needs: { built: true }, artifact: {
+      plan(input) {
+        assert.ok(Object.isFrozen(input)); assert.ok(Object.isFrozen(input.built.files));
+        assert.ok(input.built.files['runtime/app-host.exe']); assert.ok(input.built.files['config.json']);
+        assert.equal(!!lookup(input.built.files), false);
+        throw new Error('A verified host and configuration are required');
+      }, async inspect() { assert.fail('No artifact should be inspected'); },
+    }, async build() { assert.fail('Target build must not run'); } }, f.options, folder), (error: Error) => {
+      assert.match(error.message, /A verified host and configuration are required/);
+      assert.match(error.message, /Target fixture artifact planning failed/);
+      assert.match(error.message, /Unlisted built input lookup "runtime\/retired-host.exe": missing from the verified inventory/);
+      assert.ok(error.message.includes(path.join(folder, 'runtime/retired-host.exe')));
+      assert.match(error.message, /Available verified built inputs.*runtime\/app-host.exe, config.json/);
+      assert.equal((error.cause as Error).message, 'A verified host and configuration are required');
+      return true;
+    });
+    assert.deepEqual(await fs.readdir(f.options.out), ['keep.txt'], 'failure publishes nothing and removes quarantine');
+  }
+});
+
+test('artifact-plan diagnostics bound missing names and ignore unsafe or protocol lookups', async t => {
+  const f = await fixture(t);
+  await assert.rejects(buildDelivery({ name: 'fixture', needs: { built: true }, artifact: {
+    plan(input) {
+      for (const key of ['../outside', '/absolute', 'secret\nline', 'then', 'toJSON', 'x'.repeat(241)]) void input.built.files[key];
+      for (let i = 0; i < 20; i++) void input.built.files[`absent/${i}.bin`];
+      throw new Error('Adapter rejected input');
+    }, async inspect() { assert.fail(); },
+  }, async build() { assert.fail(); } }, f.options, path.join(f.root, 'stage')), (error: Error) => {
+    assert.equal((error.message.match(/Unlisted built input lookup/g) ?? []).length, 8);
+    assert.doesNotMatch(error.message, /outside|absolute|secret|toJSON|absent\/8\.bin/);
+    return true;
+  });
+});
+
+test('artifact planning without unlisted lookups preserves the original error', async t => {
+  const f = await fixture(t), original = new Error('An unrelated format validation error');
+  await assert.rejects(buildDelivery({ name: 'fixture', needs: { built: true }, artifact: {
+    plan(input) { assert.ok(input.built.files['config.json']); throw original; }, async inspect() { assert.fail(); },
+  }, async build() { assert.fail(); } }, f.options, path.join(f.root, 'stage')), error => error === original);
+});
+
 test('resolve, stage, verify precede the target and provide the neutral selected closure only', async t => {
   const f = await fixture(t);
   await buildDelivery({ name: 'fixture', async build(o) {

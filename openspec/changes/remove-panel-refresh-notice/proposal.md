@@ -20,6 +20,7 @@ This live session improves developer-panel feedback and safe workspace parity. F
 - Make Apps and Hands share one header-rate widget and idle glyph without page-specific style tuning.
 - Keep development server children and Restart replacements hidden on Windows while preserving log streams, and audit preparation/native subprocess paths.
 - Preserve the source checkout's saved embedded project choices in rebound independent working generations on first copy or explicit refresh, without copying caches/leases or overwriting development edits during reuse.
+- Explain failed artifact plans with bounded unlisted verified-input lookups and exact staging locations, without introducing legacy filename aliases or weakening packaging gates.
 
 ## Capabilities
 

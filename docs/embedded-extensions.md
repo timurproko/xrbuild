@@ -553,7 +553,13 @@ portable selected-provider configuration and bounded identity. Static app-root p
 project/package manifests; other prohibited content fails. WebXR adapters receive app/icon/identity only. The neutral
 pipeline resolves the closure, stages fresh `app/`, `runtime/`, `plugins/<name>/` and `config.json`, verifies it, then
 invokes the target. The frozen in-memory inventory contains staged names/hashes, never source/dependency paths;
-plugin build manifests are consumed during resolve, not copied into the neutral tree. The older publication adapter
+plugin build manifests are consumed during resolve, not copied into the neutral tree. The hosted image key is
+`runtime/app-host.exe`; `config.json` is generated fresh from frozen run configuration during staging, not copied
+from workspace settings. Successful verification means closure membership/hashes and delivery gates passed, not
+an executable code-signing certificate or a separate verified-host file. An artifact plan that fails after looking
+up unlisted inventory names reports those names and exact staged locations (bounded to eight), plus available
+canonical host/config keys, retaining its original error. It does not add legacy aliases or accept unverified files.
+The older publication adapter
 preparation remains separate and retains its existing browser metadata; publisher migration is not a package target.
 
 The built-in desktop packager no longer recursively copies the whole host build directory. Its fixed Windows host/CEF
