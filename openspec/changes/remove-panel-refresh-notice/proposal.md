@@ -19,6 +19,7 @@ This live session improves developer-panel feedback and safe workspace parity. F
 - Complete snapshot copying and readiness inside Preparing workspace before serving, using the existing preparation recipe and shared build-style title counters with named steps.
 - Make Apps and Hands share one header-rate widget and idle glyph without page-specific style tuning.
 - Keep development server children and Restart replacements hidden on Windows while preserving log streams, and audit preparation/native subprocess paths.
+- Preserve the source checkout's saved embedded project choices in rebound independent working generations on first copy or explicit refresh, without copying caches/leases or overwriting development edits during reuse.
 
 ## Capabilities
 

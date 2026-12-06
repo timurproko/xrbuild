@@ -166,6 +166,15 @@ system/optional SDK prerequisites remain explicit failures or normal optional wa
 installs system tools without consent, or writes to the source. Rebuilds also stay in the copied workspace.
 
 **Settings are isolated copies**, including `xrb-plugins.json`, panel/Hands configuration and project settings.
+Embedded apps keep their personal choices in durable `.xrb/embedded-projects` working generations, not just
+`config/`. A first copy or explicit refresh carries the source checkout's validated current working projects,
+rebinding their ownership, paths and output namespace to this checkout and snapshot. Other checkouts' records,
+old generations, leases, package-manager stores and installed working dependencies are not copied. The existing
+baseline-aware source refresh still preserves personal choices when product sources change. A snapshot made
+before this copying was supported warns to use `--refresh`; ordinary reuse never replaces development edits.
+App Settings follow project input/platform choices, not the enabled-plugin inventory: selecting Hand shows
+Hands and its workspace presets on host platforms; packaged Headset uses its own tracking instead. Global
+plugin settings and Hands mesh controls remain on their normal pages.
 Development changes survive relaunch; there is no automatic write-back. Ordinary relaunch does **not recopy**
 workspace payloads (prepared runtimes follow `~/.xrbuild` as described above). It checks source plugin file stamps (including native binaries and plugin preferences)
 and prints a warning with `--refresh` if the snapshot is older/different. Edits made while the panel is already

@@ -56,3 +56,10 @@
 - [x] 9.1 Hide the launcher's serving/replacement child while preserving inherited output, and audit worker/silent-restart subprocess paths.
 - [x] 9.2 Cover hidden spawn options and normal snapshot/restart output with targeted tests, including hidden test-owned Node children.
 - [x] 9.3 Replace the old live wrapper safely, verify its old console window closes, and confirm a status-bar Restart creates no visible console window.
+
+## 10. Isolated snapshots preserve saved embedded project settings
+
+- [x] 10.1 Compare the normal scoped working manifest and unchanged app-settings rules with the dev inputs/platforms and private plugin declarations, without operating the normal panel.
+- [x] 10.2 Copy only validated current embedded working projects through the existing copier on first copy/explicit refresh; rebind isolated ownership/output paths and preserve source baselines while omitting caches, leases and other checkouts' state.
+- [x] 10.3 Cover independent settings, scoped selection, reuse/backup refresh, invalid state and normal baseline-aware source updates; document the refresh policy and unchanged settings visibility conditions.
+- [x] 10.4 Refresh the live snapshot with a retained backup, verify Desktop/Station/Headset and plugin/mesh settings parity, and retain read-only source evidence.

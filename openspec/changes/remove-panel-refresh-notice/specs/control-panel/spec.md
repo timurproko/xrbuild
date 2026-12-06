@@ -124,6 +124,22 @@ A development launch SHALL run this core with an independent copy of workspace p
 - **WHEN** an isolated development panel is launched using an existing workspace
 - **THEN** copied plugin/project entries and compatible installed assets are discoverable, and settings writes affect only the snapshot
 
+#### Scenario: Saved embedded project choices match the source checkout
+- **WHEN** a first snapshot or explicit refresh copies a repository workspace with durable embedded working projects
+- **THEN** only that source checkout's validated current generations are copied with rebound ownership and output paths, preserving saved input/platform/settings choices and immutable source baselines without dependency/build caches, leases or other checkouts' state
+
+#### Scenario: Existing development edits are kept
+- **WHEN** an existing snapshot is relaunched without explicit refresh
+- **THEN** its embedded project edits are retained, and an older snapshot without saved-project copying warns to refresh rather than silently importing over those edits
+
+#### Scenario: Saved source state is unsafe or changes during copying
+- **WHEN** a selected embedded project has invalid ownership/state or its manifest/state changes during copying
+- **THEN** preparation refuses without source writes or replacing the existing snapshot
+
+#### Scenario: Copied embedded sources later change
+- **WHEN** a source-consuming action updates a copied embedded project to newer product sources
+- **THEN** the existing baseline-aware refresh preserves personal choices and reports conflicts normally, without touching the source workspace
+
 #### Scenario: Fresh snapshot is usable without a manual preparation step
 - **WHEN** a developer starts with no snapshot and an installed source workspace with supported prerequisites
 - **THEN** preparation copies its plugin/project content and prepared runtimes, prepares missing dependency/component/native output in isolation, and only then opens usable pages without another Rebuild
