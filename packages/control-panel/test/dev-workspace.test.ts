@@ -53,6 +53,17 @@ test('snapshot copies plugins, native output, settings and projects without Git/
   assert.equal(await devPluginStamp(f.source), stamp);
 });
 
+test('snapshot omits process locks and partial setup state but keeps authored dependency lockfiles', async t => {
+  const f = await fixture(t);
+  for (const name of ['xrb-plugins.json.lock', 'xrb-panel.json.lock', 'plugins/tracker/setup.lock', 'plugins/tracker/data.tmp', 'plugins/tracker/runtime.preparing-123/partial.bin', 'plugins/tracker/runtime.importing-123/partial.bin']) await f.write(name, 'in progress');
+  await f.write('yarn.lock', 'authored dependency pin');
+  const snapshot = await prepareDevSnapshot(f.options);
+  for (const name of ['xrb-plugins.json.lock', 'xrb-panel.json.lock', 'plugins/tracker/setup.lock', 'plugins/tracker/data.tmp', 'plugins/tracker/runtime.preparing-123', 'plugins/tracker/runtime.importing-123'])
+    await assert.rejects(fs.access(path.join(snapshot.workspace, name)), { code: 'ENOENT' });
+  assert.equal(await fs.readFile(path.join(snapshot.workspace, 'yarn.lock'), 'utf8'), 'authored dependency pin');
+  assert.equal(await fs.readFile(path.join(f.source, 'plugins/tracker/setup.lock'), 'utf8'), 'in progress', 'source lock is never removed');
+});
+
 test('relaunch reuses unchanged asset files and settings; changed/added/deleted plugins warn without copying', async t => {
   const f = await fixture(t), lines: string[] = [];
   const first = await prepareDevSnapshot(f.options), binary = path.join(first.workspace, 'plugins/tracker/bin/provider.dll');

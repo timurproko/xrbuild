@@ -20,7 +20,8 @@ const POLL_MS = 30000;
  * waits for Rebuild and desktop setup. An action's own job (and desktop setup for Rebuild) does not block it: clicking
  * shows that work's progress instead. A short phrase, or '' when it can run.
  */
-export function maintenanceBlockers(activeKinds = [], { appRunning = false } = {}) {
+export function maintenanceBlockers(activeKinds = [], { appRunning = false, restarting = false } = {}) {
+  if (restarting) return { restart: 'Panel is restarting', rebuild: 'Panel is restarting', update: 'Panel is restarting' };
   const has = kind => activeKinds.includes(kind);
   return {
     restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : has('mesh-setup') ? 'Install in progress' : '',
@@ -130,7 +131,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const syncBlocked = () => {
     const shared = doc.xrbConsole;
     const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
-    const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning });
+    const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     updateFailed = latestUpdateFailed(shared ? shared.jobs.values() : []);
     for (const [id, entry] of items) { entry.blocked = blockers[id] ?? ''; paint(entry); }
     syncVisible();

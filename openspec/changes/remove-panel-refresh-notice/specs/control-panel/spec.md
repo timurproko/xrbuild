@@ -192,6 +192,30 @@ While the development command prepares its snapshot, the panel address SHALL ans
 - **WHEN** preparation stops with an error while the page is open
 - **THEN** the page shows Preparation failed and one line with that error and the advice to fix it and run the command again, in place of the progress, and stops waiting
 
+### Requirement: Restart waits for rebuilding work
+
+Restart and confirmed Quit SHALL refuse active desktop setup, installs, Rebuild or Update, including after request-body awaits. Rebuild SHALL refuse admission once restart is pending. Browser maintenance actions SHALL be blocked while following Restart; transient restarting responses during Rebuild preflight SHALL NOT become failed-build dialogs. Explicit server shutdown SHALL cancel and drain its owned maintenance cleanup. Real build failure summaries SHALL remain fully readable.
+
+#### Scenario: Restart during Rebuild
+- **WHEN** the person requests Restart while Rebuild runs
+- **THEN** the panel asks to wait for Rebuild to finish and leaves the rebuild running
+
+#### Scenario: Requests during a restart
+- **WHEN** a page request is refused with the restarting response or cannot reach the restarting panel
+- **THEN** no error dialog, Retry or Failed status appears and the page reloads when the panel returns
+
+#### Scenario: Confirmed Quit during Rebuild
+- **WHEN** Quit is requested with confirmation while Rebuild is active
+- **THEN** the panel refuses rather than abandoning its build lock or owned commands
+
+#### Scenario: Rebuild races restart preflight
+- **WHEN** Restart begins while the browser is checking Rebuild prerequisites or the server has already admitted a restart
+- **THEN** Rebuild does not start a job or show a failed-build dialog for the transient restarting response
+
+#### Scenario: Real failure summary
+- **WHEN** Rebuild fails with a recovery explanation
+- **THEN** the entire summary wraps without an ellipsis, including on a narrow viewport
+
 ## ADDED Requirements
 
 ### Requirement: Hands and Debug page favicon identities
@@ -209,3 +233,27 @@ Hands and Debug SHALL use the shared SVG emoji favicon mechanism with the same g
 #### Scenario: Theme changes
 - **WHEN** explicit appearance or the active system palette changes on either page
 - **THEN** the single existing favicon link updates to the shared theme tint without starting a device
+
+### Requirement: Recover interrupted host builder ownership
+
+Explicit Rebuild SHALL reclaim only an unchanged bounded ordinary host lock whose recorded process generation is proven gone, logging recovery. Live, unknown, malformed, replaced or unsafe ownership SHALL stay protected. Discovery SHALL remain read-only. Panel native work SHALL run in a parent-bound cancellable worker that cleans owned commands, receipts and locks before ending. Snapshot copying SHALL omit process locks and partial setup state while retaining authored dependency lockfiles.
+
+#### Scenario: Dead legacy or current builder
+- **WHEN** Rebuild finds a valid unchanged host lock whose recorded owner has exited
+- **THEN** it recovers that lock automatically and continues without manual deletion
+
+#### Scenario: Live or unknown owner
+- **WHEN** the owner is alive or ownership cannot be safely established
+- **THEN** Rebuild refuses without removing the lock or stopping that builder
+
+#### Scenario: Ownership changes during recovery
+- **WHEN** a different lock replaces the stale record while liveness is being checked
+- **THEN** recovery refuses and preserves the replacement owner
+
+#### Scenario: Native worker loses its parent
+- **WHEN** the parent panel exits or cancels an active native build
+- **THEN** the worker aborts only its owned command tree and performs failure receipt and lock cleanup
+
+#### Scenario: Source contains transient state
+- **WHEN** a development snapshot copies a workspace containing process locks or partial setup generations
+- **THEN** it omits that transient state, preserves authored dependency lockfiles and never changes the source locks

@@ -29,3 +29,11 @@
 
 - [x] 5.1 Update startup and shared restart headings, documentation and requirement wording.
 - [x] 5.2 Update and run focused preparation/restart browser assertions.
+
+## 6. Rebuild recovers dead ownership and stays separate from Restart
+
+- [x] 6.1 Establish the interrupted Rebuild, lock ownership/timing and preflight/summary causes from code and live state.
+- [x] 6.2 Recover proven-dead host locks while protecting live, changed and unsafe owners; run native work in parent-bound IPC workers with shutdown cleanup.
+- [x] 6.3 Omit transient snapshot locks/state, refuse conflicting shutdown/admission and suppress restarting responses during Rebuild preflight.
+- [x] 6.4 Cover recovery, cancellation, admission races, snapshot omissions and fully readable real failures with targeted tests.
+- [x] 6.5 Run one live Rebuild to its terminal result, retain the log and report any separate compiler/dependency failure without unbounded follow-up.

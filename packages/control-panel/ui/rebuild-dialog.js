@@ -315,6 +315,7 @@ function followJobInPlace(origin, route, placeholder, options, label, setupActio
 
 /** Starts one maintenance job from a menu and follows it in the shared progress dialog. */
 async function startAndFollowJob(origin, route, placeholder, options, label, setupAction) {
+  if (globalThis.document?.xrbPanelRestarting) return null;
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
   const progress = rebuildProgressDialog();
@@ -328,6 +329,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
   try {
     progress.show(placeholder);
     if (!await desktopSetupBeforeRebuild(safe, {progress,onJob:options.onJob,action:setupAction})) { progress.close(); return null; }
+    if (globalThis.document?.xrbPanelRestarting) { progress.close({ restart: false }); return null; }
     const response = await fetch(new URL(route, safe), {method: 'POST'});
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || `${label} failed (${response.status})`);
@@ -335,6 +337,8 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     progress.render(started);
     options.onJob?.(started);
   } catch (error) {
+    // A restart racing preflight is not a failed build; the restart dialog owns recovery and fresh-document loading.
+    if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
     progress.show(placeholder, error instanceof Error ? error.message : String(error));
     return null;
   }
@@ -377,6 +381,7 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
         return job;
       }
     } catch (error) {
+      if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
       progress.render(started, error instanceof Error ? error.message : String(error));
       return null;
     }

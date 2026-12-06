@@ -54,6 +54,16 @@ Snapshot restarts already use the wrapper's exit-75 child loop under the same le
 
 Request 6 standardizes the static preparing page and the shared restart-preparation title on `Preparing workspace`. Browser assertions and the requirement delta use that exact wording; progress sentences and failure titles are otherwise unchanged.
 
+## Rebuild ownership and restart races
+
+Request 7's initial interruption was caused by this session's server switch: a confirmed Quit was accepted while Rebuild was active. That operational interruption is not attributed to the compiler or snapshot copier. The old native build ran in the panel process, and disposal did not drain its job; the exited panel left its host lock behind. The lock timestamp was later than snapshot creation, so it was not copied from the source. The old lock owner was proven absent and no compiler process using that cache remained. The first restarting response could also race client preflight and was rendered as a failed build; a shared one-line progress clamp hid its recovery summary.
+
+New host locks record PID, OS birth identity when available and a token. Explicit Rebuild reclaims only an unchanged bounded ordinary lock with a proven-dead recorded owner; unknown, malformed, linked, replaced or live records stay protected. A temporary hard-link claim prevents compliant concurrent recoverers from unlinking a new owner; unknown hard links fail closed. Discovery remains read-only. Parent-bound IPC workers own native build locks, abort their owned command trees on parent loss and perform receipt/finally cleanup. Explicit shutdown drains maintenance before exit. API Restart and confirmed Quit both refuse active maintenance, including a recheck after request-body awaits; job admission already refuses pending restart.
+
+The browser disables maintenance while following Restart, does not start Rebuild during that state, rechecks after preflight, and suppresses a transient restarting response rather than inventing a failed build. Real Rebuild summaries wrap fully. Snapshot copying excludes process locks and partial setup generations while retaining authored dependency lockfiles; existing snapshot caches are never indiscriminately deleted.
+
+Targeted checks cover dead/live/replaced/unsafe ownership, post-failure release, IPC worker selection, shutdown draining, endpoint admission and preflight races, summary wrapping and transient copy omissions. Live acceptance performs one actual native Rebuild to its terminal result and reports any separate toolchain/dependency error without unrelated repair work.
+
 ## Open Questions
 
 None.

@@ -188,7 +188,8 @@ same page URL loads fresh browser assets. Ordinary in-snapshot restarts retain t
 workspace copying; first provisioning or an explicit source refresh is different from restarting an existing snapshot.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
-paths. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
+paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
+lockfiles are retained. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
 Dangling links inside `node_modules` are reported and omitted without repairing the source; required missing
 packages still fail through their normal diagnostics. pnpm's absolute virtual-store metadata is rebased to the
 copy, and package-manager caches live under its isolated home, so later builds do not write through old store paths.
@@ -197,7 +198,14 @@ not a sandbox for arbitrary trusted plugin/project code**: review explicitly con
 before running hardware, publishing or scripts. No dependencies are implicitly installed during snapshot preparation.
 Private copies/binaries stay ignored and must never be committed or exported as public core content.
 
+Rebuild uses a parent-bound native worker. It automatically recovers an unchanged host-build lock only when its
+recorded process generation is proven gone, and logs that recovery; live or unsafe/unknown locks still block. Readers
+only report readiness and do not remove locks. Restart and confirmed Quit refuse active Rebuild/Update/installers;
+explicit shutdown cancels and drains its owned maintenance cleanup. A restart racing browser preflight is not shown
+as a failed build, and real Rebuild failures wrap their full summary.
+
 Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.
+Lock/restart checks: `node --test packages/control-panel/test/host-build-lock.test.ts packages/control-panel/test/rebuild-restart.test.ts` and the opt-in `packages/control-panel/test/rebuild-restart-browser.test.ts` with Chrome configured.
 
 ### Development reload of the panel UI
 

@@ -35,7 +35,8 @@ import { assertEditableProject, assertUserRoot, assertWritablePath } from './pro
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
-import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, rebuildHost, clearProviderCache } from './host-build.ts';
+import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
+import { rebuildHostInWorker } from './host-build-worker.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
 import { openSetupHelp } from './setup-help.ts';
@@ -550,7 +551,7 @@ export class Panel {
   }
 
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
-  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHost,
+  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHostInWorker,
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
@@ -3122,6 +3123,8 @@ export class Panel {
         const restartWait = restartBlocker(this.jobs.active().map(job => job.kind));
         if (restartWait) throw new HttpError(409, restartWait, { retryWhenIdle: true });
         const { confirm, ifIdle, expectedInstanceId } = await readJson<{ confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string }>(req);
+        const afterRead = restartBlocker(this.jobs.active().map(job => job.kind));
+        if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
         if ((confirm !== undefined && typeof confirm !== 'boolean') || (ifIdle !== undefined && typeof ifIdle !== 'boolean')) throw new HttpError(400, 'Restart flags must be boolean');
         if (ifIdle && (confirm !== false || expectedInstanceId !== this.instanceId)) throw new HttpError(409, 'Automatic restart requires the current panel instance and cannot force active work');
         const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`),
@@ -3136,8 +3139,9 @@ export class Panel {
         return true;
       }
       case 'POST quit': {
-        if (this.jobs.active().some(job => job.kind === 'desktop-setup')) throw new HttpError(409, 'Wait for desktop setup to finish; the installer must not be interrupted');
         const { confirm } = await readJson<{ confirm?: boolean }>(req);
+        const maintenance = restartBlocker(this.jobs.active().map(job => job.kind));
+        if (maintenance) throw new HttpError(409, maintenance, { retryWhenIdle: true });
         const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`)].filter(Boolean);
         if (busy.length && !confirm) throw new HttpError(409, `${busy.join('; ')}. Quit anyway? The host is stopped cleanly first.`, { needsConfirm: 'quit' });
         sendJson(res, 200, { quitting: true });
@@ -3156,6 +3160,10 @@ export class Panel {
   }
 
   async dispose(): Promise<void> {
+    // API Quit/Restart refuse active maintenance. An explicit server shutdown still drains owned builders before exit.
+    const maintenance = this.jobs.active().filter(job => ['host-rebuild', 'update'].includes(job.kind));
+    for (const job of maintenance) this.jobs.cancel(job.id);
+    await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);

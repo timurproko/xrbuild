@@ -19,6 +19,7 @@ export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { mergeProviderProbes, providerQuery } from './native-provider-validation.ts';
 import { nativeDependencyRoot } from './native-dependencies.ts';
 import { rebuildPluginContributions } from './plugin-native-rebuild.ts';
+import { acquireHostBuildLock } from './host-build-lock.ts';
 
 export const PLUGIN_BUILD_SUCCESS = '.xrb-last-successful-build';
 
@@ -529,13 +530,9 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
   await plainNativeTree(hp.buildDir);
   await validateHostCache(repo, workspace, true);
   const lockFile = path.join(hp.stateRoot, HOST_LOCK);
-  const lock = await fs.open(lockFile, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'EEXIST') throw new Error('Host rebuild lock exists; verify the previous builder stopped before manual recovery');
-    throw error;
-  });
+  const release = await acquireHostBuildLock(lockFile, ctx.line);
   let started = false;
   try {
-    await lock.writeFile(JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
     await writeHostReceipt(repo, workspace, 'building', inputs);
     started = true;
     ctx.line(`host build cache: ${hp.buildDir}`);
@@ -567,7 +564,7 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
   } catch (error) {
     if (started) await writeHostReceipt(repo, workspace, 'failed', inputs);
     throw error;
-  } finally { await lock.close(); await fs.unlink(lockFile); }
+  } finally { await release(); }
 }
 
 /** Core and embedded rebuilds never write installed product sources. */

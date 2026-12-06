@@ -12,6 +12,10 @@ export { defaultDevSnapshotRoot } from '../../../tools/dev-panel/selection.mjs';
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);
 const packageContent = new Set(['build', 'builds']);
+// Dependency lockfiles are authored inputs; process leases and partial setup output are not installed content.
+const dependencyLocks = new Set(['yarn.lock', 'bun.lock', 'Cargo.lock', 'Gemfile.lock', 'Pipfile.lock', 'poetry.lock', 'uv.lock', 'composer.lock']);
+const transientSnapshotEntry = (name: string) => name.endsWith('.lock') && !dependencyLocks.has(name)
+  || /\.(?:tmp|part)$|\.(?:preparing|importing|recover)-/i.test(name);
 const inside = (root: string, file: string) => {
   const relative = path.relative(root, file);
   return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -49,7 +53,7 @@ export async function devPluginStamp(source: string): Promise<string> {
     if (stat.isSymbolicLink()) { hash.update(`${relative}:link:${await fs.readlink(file)}\n`); return; }
     if (stat.isDirectory()) {
       for (const name of (await fs.readdir(file)).sort()) {
-        if (!skipped.has(name) && name !== 'node_modules') await visit(path.join(file, name), `${relative}/${name}`);
+        if (!skipped.has(name) && !transientSnapshotEntry(name) && name !== 'node_modules') await visit(path.join(file, name), `${relative}/${name}`);
       }
     } else hash.update(`${relative}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}\n`);
   };
@@ -80,7 +84,7 @@ async function copyTree(source: string, destination: string, boundary: string, e
     // Inside an installed package, `build` is published content (three ships its entry there), not a build cache.
     const installed = path.relative(boundary, real).split(path.sep).includes('node_modules');
     for (const name of await fs.readdir(real)) {
-      if (name === '.git' || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
+      if (name === '.git' || transientSnapshotEntry(name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
       await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.
