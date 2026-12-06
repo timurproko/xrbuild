@@ -28,6 +28,25 @@ test('a dead legacy builder lock is reclaimed automatically; the new live genera
   await assert.rejects(fs.access(f.file));
 });
 
+test('a lock its live owner has created but not yet written is reported as a running builder, not an invalid lock', async t => {
+  const f = await fixture(t);
+  // The owner's exclusive create and its write are two steps: a contender can open the lock between them and read nothing.
+  const owner = await fs.open(f.file, 'wx', 0o600);
+  const written = new Promise<void>(resolve => setTimeout(() => { void owner.writeFile(JSON.stringify({ version: 1, pid: process.pid, token: 'owner' })).then(() => resolve()); }, 800));
+  try {
+    await assert.rejects(acquireHostBuildLock(f.file, () => {}), /already running/);
+  } finally { await written; await owner.close(); }
+  assert.equal(JSON.parse(await fs.readFile(f.file, 'utf8')).token, 'owner', 'the owner keeps its lock');
+});
+
+test('an empty lock that stays empty is preserved and refused once it is no longer new', async t => {
+  const f = await fixture(t);
+  await fs.writeFile(f.file, '');
+  const old = new Date(Date.now() - 60_000); await fs.utimes(f.file, old, old);
+  await assert.rejects(acquireHostBuildLock(f.file, () => {}), /no valid owner/);
+  assert.equal(await fs.readFile(f.file, 'utf8'), '');
+});
+
 test('malformed, oversized, linked and unknown owner locks are preserved', async t => {
   const f = await fixture(t);
   for (const raw of ['{}', '{', 'x'.repeat(4097), JSON.stringify({ pid: process.pid, birth: 'unknown' })]) {

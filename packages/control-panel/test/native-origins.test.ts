@@ -283,7 +283,8 @@ test('host cache refuses linked roots, hard-linked outputs and foreign locks wit
   assert.deepEqual(await fs.readdir(outside), []); assert.equal(f.calls.length, 0);
   await fs.unlink(path.join(f.workspace, 'build')); await fs.mkdir(hp.stateRoot, { recursive: true });
   const lock = path.join(hp.stateRoot, HOST_LOCK); await fs.writeFile(lock, 'foreign writer');
-  await assert.rejects(rebuildHost(f.core, f.workspace, f.ctx, options), /lock exists/);
+  // A lock without a readable owner is never recovered (recovery of a proven-dead owner came with interrupted rebuilds).
+  await assert.rejects(rebuildHost(f.core, f.workspace, f.ctx, options), /lock has no valid owner; refusing recovery/);
   assert.equal(await fs.readFile(lock, 'utf8'), 'foreign writer'); await fs.unlink(lock);
   const data = await f.write(outside, 'data', 'unchanged'); await fs.mkdir(hp.buildDir);
   await fs.link(data, path.join(hp.buildDir, 'shared'));
@@ -310,9 +311,10 @@ test('independent host builders serialize before invoking their toolchains', asy
         await new Promise(r => setTimeout(r, 300));
         if (args[0] === '--build') await fs.writeFile(path.join(build, 'Release/app-host.exe'), 'complete');
       } }, {coreOnly:true, cmake:'fixture', generator:'fixture'}); console.log('built');
-    } catch(error) { if (!/lock exists/.test(error.message)) throw error; console.log('locked'); }`;
+    } catch(error) { if (!/Host rebuild is already running [(]builder [0-9]+[)]/.test(error.message)) throw error; console.log('locked'); }`;
   const results = await Promise.all([1, 2, 3].map(id => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, f.core, f.workspace, ready, String(id)], { timeout: 15000 })));
   assert.equal(results.filter(result => result.stdout.trim() === 'built').length, 1);
+  assert.equal(results.filter(result => result.stdout.trim() === 'locked').length, 2, 'the others are told a live builder is running');
   assert.equal((await resolvedHostPaths(f.core, f.workspace)).rebuilt, true);
   await assert.rejects(fs.access(path.join(hostCachePaths(f.core, f.workspace).stateRoot, HOST_LOCK)));
 });

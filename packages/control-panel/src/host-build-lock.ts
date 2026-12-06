@@ -4,10 +4,16 @@ import { lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { ownProcessBirth, recordedOwnerAlive } from './process-owner.ts';
 
+/** How long a just-created, still empty lock is given for its owner to write itself into it. */
+const LOCK_WRITE_MS = 2000;
+
 export async function acquireHostBuildLock(file: string, log: (line: string) => void,
   alive: (pid: number, birth?: string) => Promise<boolean> = recordedOwnerAlive): Promise<() => Promise<void>> {
   const birth = await ownProcessBirth();
   const content = JSON.stringify({ version: 1, pid: process.pid, ...(birth ? { birth } : {}), token: randomUUID(), started: new Date().toISOString() });
+  // A new owner creates the lock exclusively and only then writes itself into it, so a contender can read an empty lock
+  // for a moment. Such a lock is read again while it is new, instead of being reported as having no valid owner.
+  const settled = Date.now() + LOCK_WRITE_MS;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const handle = await fs.open(file, 'wx', 0o600);
@@ -36,6 +42,11 @@ export async function acquireHostBuildLock(file: string, log: (line: string) => 
       if (size > 4096) throw new Error('Host rebuild lock is oversized; refusing recovery');
       raw = bytes.subarray(0, size).toString('utf8');
     } finally { await reader.close(); }
+    if (!raw && Date.now() < settled && Date.now() - stat.mtimeMs < LOCK_WRITE_MS) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      attempt--;
+      continue;
+    }
     let owner: { pid?: number; birth?: string };
     try { owner = JSON.parse(raw); } catch { throw new Error('Host rebuild lock has no valid owner; refusing recovery'); }
     if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid! <= 0 || owner.birth !== undefined && !/^\d+$/.test(owner.birth))
