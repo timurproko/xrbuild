@@ -3325,26 +3325,30 @@ function renderPackages() {
   const platform = project?.packaging?.available ? project.packaging.platform : '';
   const channel = project?.packaging?.available ? project.packaging.channel : '';
   const packageId = platform ? project.manifest?.plugins?.[platform]?.id : null;
-  const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && pkg.id === packageId) : [];
+  // This app's packages in the selected platform's channel, in either layout. A package whose identity cannot be read
+  // could be any app's: it is listed by file name with its note, never hidden, so it can be seen and deleted.
+  const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && (pkg.id === packageId || pkg.id === null)) : [];
+  // Two versions may carry the same file name, each in its own version folder.
+  const rowKey = (k) => `${k.folder ?? ''}/${k.file}`;
   // Every row is this app's package, so the app title would repeat: one plain line holds the file and its size.
   const listKey = `${channel}
 ${packageId}`, now = performance.now();
   const first = !shownPackages.has(listKey), shown = shownPackages.get(listKey) ?? new Map();
   // Packages present when the list first appears are not new: only later arrivals animate.
-  for (const k of visible) if (!shown.has(k.file)) shown.set(k.file, first ? -Infinity : now);
+  for (const k of visible) if (!shown.has(rowKey(k))) shown.set(rowKey(k), first ? -Infinity : now);
   shownPackages.set(listKey, shown);
-  const arriving = (k) => now - shown.get(k.file) < PACKAGE_IN_MS;
+  const arriving = (k) => now - shown.get(rowKey(k)) < PACKAGE_IN_MS;
   const leaving = (k) => leavingPackages.get(`${listKey}
-${k.file}`);
+${rowKey(k)}`);
   // Rows shown last time that the list no longer holds slide out where they were, then go.
   const rows = [...visible];
   (renderedPackages.get(listKey) ?? []).forEach((k, index) => {
-    if (visible.some((v) => v.file === k.file)) return;
+    if (visible.some((v) => rowKey(v) === rowKey(k))) return;
     const key = `${listKey}
-${k.file}`;
+${rowKey(k)}`;
     if (!leavingPackages.has(key)) leavingPackages.set(key, now);
     if (now - leavingPackages.get(key) < PACKAGE_OUT_MS) rows.splice(Math.min(index, rows.length), 0, k);
-    else { leavingPackages.delete(key); shown.delete(k.file); }
+    else { leavingPackages.delete(key); shown.delete(rowKey(k)); }
   });
   renderedPackages.set(listKey, rows);
   const departing = rows.filter((k) => !visible.includes(k));
@@ -3354,21 +3358,21 @@ ${k.file}`;
   packages.innerHTML = rows.map((k) => item({
     tone: k.error ? 'err' : 'accent',
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
-    animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(k.file)) : null,
+    animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(rowKey(k))) : null,
     // A file named without its version (a Station archive: Title.zip) shows the version it carries after the name.
     title: `${esc(k.file)}${k.version && !k.file.includes(k.version) ? ` · ${esc(k.version)}` : ''} · ${gb(k.sizeBytes)}`,
-    detail: k.error ? esc(k.error) : '',
-    value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
+    detail: k.error ? esc(`Its title and version could not be read (${k.error})${k.folder ? `; it is in the ${k.folder} folder` : ''}.`) : '',
+    value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" data-folder="${esc(k.folder ?? '')}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
   resumeAnimations(packages);
   for (const button of packages.querySelectorAll('.package-delete')) button.addEventListener('click', action(async () => {
-    const file = button.dataset.file;
-    if (!(await ask({ title: 'Delete package?', message: `${file} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
+    const file = button.dataset.file, folder = button.dataset.folder;
+    if (!(await ask({ title: 'Delete package?', message: `${file}${folder ? ` (version ${folder})` : ''} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
     const key = `${listKey}
-${file}`;
+${folder}/${file}`;
     leavingPackages.set(key, performance.now()); renderPackages();
     try {
-      await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
+      await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${folder ? `${encodeURIComponent(folder)}/` : ''}${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
     } catch (error) { leavingPackages.delete(key); renderPackages(); throw error; }
     await loadPackages();
   }));

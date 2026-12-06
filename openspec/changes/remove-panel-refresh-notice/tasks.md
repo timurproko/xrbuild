@@ -112,3 +112,10 @@
 - [x] 17.3 Report the mesh runtime inventory, payload hashing, staging copy and its checks, the delivery scan and fingerprint, and the staged tree checks with one rate-limited line modelled on the archive line and a closing line; state the closure totals before copying.
 - [x] 17.4 Log how long each named check of the stage took, or after how long it failed.
 - [x] 17.5 Trim job lines oldest ordinary line first, on the server and in pages, so the plan, warnings, measurements and the final error survive long per-file output.
+
+## 18. Each package version gets its own folder
+
+- [x] 18.1 Establish why an earlier title-only package stopped the next version: the same-version check passed, and only the shared file name collided at publication; the earlier package was listed under its own channel only.
+- [x] 18.2 Publish each build into builds/<channel>/<version>/, refusing a version that is not a safe dotted-number segment before any job, and leave no empty version folder after a failed build.
+- [x] 18.3 List packages from version folders and the earlier flat layout without moving any, count both for the same-version refusal, list an unreadable package with a note, and delete by channel, version folder and name, removing an emptied version folder.
+- [x] 18.4 Confirm read-only that no installed packager assumes the flat channel folder; keep the source export, which is not a versioned package, where it is.

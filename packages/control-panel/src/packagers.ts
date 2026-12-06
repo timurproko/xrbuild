@@ -143,7 +143,7 @@ export interface PackagerBuildOptions {
   /** PNG icon; a default one when absent */
   icon?: string;
   iconColor?: string;
-  /** Output folder for this package channel, for example `builds/cx`. */
+  /** Output folder for this package channel, builds/<channel>/<version>, for example `builds/cx/1.0.0`. */
   out: string;
   /** Staging folder for this package channel, for example `build/cx`. */
   workDir: string;

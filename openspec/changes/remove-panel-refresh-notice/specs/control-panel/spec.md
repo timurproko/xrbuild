@@ -427,3 +427,25 @@ A job SHALL keep at most its line limit, dropping its oldest ordinary lines firs
 #### Scenario: A long Station build fails after its archive
 - **WHEN** a package build logs its plan and measurements, then 22,186 archive entries and a final error
 - **THEN** the job and its open dialog still hold the plan, warnings, measurements and the final error, with the latest archive entries
+
+### Requirement: Each package version publishes into its own folder
+A package build SHALL publish into builds/<channel>/<version>/ with the packager's own file name, so versions of one app named alike coexist. The version folder name SHALL be dotted numbers only, a safe single path segment; any other version is refused before a job starts. Existing packages SHALL never be replaced, and a build that publishes nothing SHALL leave no empty version folder.
+
+#### Scenario: Two versions with one file name
+- **WHEN** a packager that names its archive by title alone builds version 0.1.1 while 0.1.0 of the same title exists
+- **THEN** 0.1.1 publishes into its own version folder and both packages stay
+
+#### Scenario: An unsafe version is asked for
+- **WHEN** a build is requested with a version such as `../1.0.2` or `1.0.2/x`
+- **THEN** it is refused before any job starts and nothing is written
+
+### Requirement: Packages in the earlier flat layout stay listed, counted and deletable
+The package list SHALL read packages directly in builds/<channel>/ as well as in version folders, without moving them. Both layouts SHALL count for the same-version refusal. A package whose identity cannot be read SHALL be listed by file name with a note, never hidden. Delete SHALL remove exactly the chosen package, and the last package of a version SHALL take its then empty version folder with it.
+
+#### Scenario: An earlier flat package of the same version
+- **WHEN** builds/<channel>/<file>.zip carries the same id and version as the requested build
+- **THEN** the build is refused as already packaged before it starts
+
+#### Scenario: Deleting the last package of a version
+- **WHEN** the only package in a version folder is deleted from the list
+- **THEN** that file and its empty version folder go, and a flat package of the same name stays

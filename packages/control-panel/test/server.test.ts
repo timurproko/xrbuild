@@ -175,6 +175,17 @@ test('deletes only named package ZIPs from builds', async () => {
   assert.equal((await request('DELETE', '/api/packages/..%2Foutside.zip')).status, 404);
 });
 
+test('deletes a package from its version folder, which goes once empty; unsafe version folders are refused', async () => {
+  await write('builds/station/0.1.1/Demo Kit.zip', 'zip');
+  await write('builds/station/Demo Kit.zip', 'flat 0.1.0');
+  for (const unsafe of ['..', '0.1.1%2F..', '..%5C0.1.1', 'v0.1.1']) assert.equal((await request('DELETE', `/api/packages/station/${unsafe}/Demo%20Kit.zip`)).status, 404, unsafe);
+  const removed = await request('DELETE', '/api/packages/station/0.1.1/Demo%20Kit.zip');
+  assert.equal(removed.status, 200, removed.body);
+  await assert.rejects(fs.access(path.join(repo, 'builds/station/0.1.1')));
+  assert.equal(await fs.readFile(path.join(repo, 'builds/station/Demo Kit.zip'), 'utf8'), 'flat 0.1.0');
+  assert.equal((await request('DELETE', '/api/packages/station/Demo%20Kit.zip')).status, 200, 'the flat layout is deleted by channel and name');
+});
+
 test('publication API delegates verified WebXR builds and confirms removal', async () => {
   const manifest = { name: 'Published', kind: 'app', target: 'webxr', entry: 'dist', scripts: { build: 'build' }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'published' } };
   await write('projects/Apps/published/xrb-project.json', JSON.stringify(manifest));

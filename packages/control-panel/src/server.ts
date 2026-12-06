@@ -235,7 +235,9 @@ export async function describeProject(projects: string, p: Project, panel: Panel
   const iconMs = m?.icon ? await assetTime(m.icon) : null;
   const iconSource = await projectIconSource(panel.repo, p);
   const packageId = m ? identityOf(m)?.id : undefined;
-  const zipMs = typeof packageId === 'string' ? await mtime(path.join(panel.workspace, 'builds', `${packageId}.zip`)) : null;
+  // The newest package of this identity in either layout (builds/<channel>/<version>/ or the earlier flat one).
+  const built = typeof packageId === 'string' ? (await panel.packages.list()).filter(pkg => pkg.id === packageId) : [];
+  const zipMs = built.length ? Math.max(...built.map(pkg => pkg.builtMs)) : null;
   const publicationPromise = panel.publicationOf(m);
   let standalone = m;
   let publicationStandalonePromise = publicationPromise;

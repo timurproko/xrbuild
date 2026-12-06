@@ -53,7 +53,7 @@ import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, thro
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
-import { PackageList } from './packages.ts';
+import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from '../../runtime/src/launch-parameters.ts';
 import { isNativeLauncherDocument } from '../../runtime/src/launch-context.ts';
@@ -1912,6 +1912,10 @@ export class Panel {
     const str = (k: string) => baseIdentity[k];
     const entry = this.entryOf(p, m);
     const version = body.version ?? str('version') ?? '0.1.0';
+    // Each version publishes into its own folder, builds/<channel>/<version>, so it must be a safe single folder name.
+    let out: string;
+    try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
+    catch (error) { throw new HttpError(400, (error as Error).message); }
     const identity = { ...baseIdentity, version };
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
@@ -1985,14 +1989,16 @@ export class Panel {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl, publication: publication.publication,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
-        out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
+        out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
         handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: options.log };
       // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
       if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
-      const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
+      // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
+      const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir))
+        .catch(async (error) => { await fs.rmdir(out).catch(() => {}); throw error; });
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
       return { zip: r.file, sizeBytes: r.sizeBytes, version };
@@ -2640,10 +2646,11 @@ export class Panel {
       }
       return false;
     }
-    if (method === 'DELETE' && api[0] === 'packages' && (api.length === 2 || api.length === 3)) {
-      const channel = api.length === 3 ? api[1] : '';
+    // DELETE packages/<file> (root), packages/<channel>/<file> (flat layout) or packages/<channel>/<version>/<file>.
+    if (method === 'DELETE' && api[0] === 'packages' && api.length >= 2 && api.length <= 4) {
+      const channel = api.length >= 3 ? api[1] : '', folder = api.length === 4 ? api[2] : '';
       const file = api.at(-1)!;
-      if (!(await this.packages.delete(channel, file))) throw new HttpError(404, `no package ${file}`);
+      if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
       sendJson(res, 200, { deleted: file });
       return true;
     }
