@@ -100,3 +100,7 @@
 - [x] 15.4 Re-audit the pinned packaged prerequisite resources after the session's reviewed internal selector and bundle changes.
 - [x] 15.5 Identify the black box seen during the install as another browser's picture-in-picture window, outside the panel.
 
+## 16. A failed SOMA Station build explains itself
+
+- [x] 16.1 Establish that a failed Station build of a new app version finished its archive and was refused at exclusive publication by the kept previous version of the same title-only name.
+- [x] 16.2 Report that refusal with the package and folder it names, that it was kept, and what to do, instead of EEXIST; cover it in the publication tests.

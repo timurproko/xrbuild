@@ -385,3 +385,10 @@ During any panel preparation, including one a launcher refresh or relaunch start
 #### Scenario: Real failure
 - **WHEN** preparation reports a failure or no panel returns within the unavailable allowance
 - **THEN** Restart failed shows the complete reason with Close
+
+### Requirement: A kept earlier package names itself when it stops publication
+Package publication SHALL never replace an existing file of the same name. When a finished build cannot be published because a package of that name is already in the output folder, for example an earlier version from a packager that names packages without their version, the job SHALL fail with a message that names that package and folder, says it was kept, and tells the person to delete or move it and build again, instead of a raw file-system error. The existing package SHALL stay unchanged.
+
+#### Scenario: Station builds a new version while the previous one is still listed
+- **WHEN** a package of a new version is built and its packager names the archive exactly like a package already in the output folder
+- **THEN** the build fails at publication with a message naming that package, says it was kept and how to proceed, and the earlier package keeps its bytes
