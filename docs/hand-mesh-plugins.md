@@ -129,9 +129,16 @@ with:
 | `unit` | `bytes` (default) or `items`. |
 | `detail` | The current item, for example a module name; single line, up to 80 characters. |
 
-Core logs `download: 1.0 MB of 2.0 MB (50%)`, `self-check: 3 of 7 (42%) · torch` or `unpack…`, and the dialog shows the
-step with its percent, or how long it has run when there is no total. Malformed events are ignored. Report each item of
-a long step, such as each module a self-check imports, so the person can see it is still working.
+Core logs `download: 1.0 MB of 2.0 MB (50%)`, `self-check: 3 of 7 (42%) · torch` or `unpack…` in the job log. The dialog
+names the current step below its title. Percentages and times stay in the log, never in the title. Malformed events are
+ignored. Report each item of a long step, such as each module a self-check imports, so the person can see it is still
+working.
+
+To count the install in the dialog title, `plan()` may return `steps`: the install's step names in the order it reaches
+them, 1 to 16 distinct names, for example `['download', 'unpack', 'python', 'packages', 'self-check', 'receipt']`
+(include the core's `python` and `packages` steps where they run). Core logs `Step 2 of 6: unpack` when a later declared
+step starts and the title reads `Install prerequisites (2/6)`. The count never goes back, so a step reported again keeps
+it, and an undeclared step leaves it as it is. Without `steps` the title shows no counter.
 
 ## Offline package payloads
 

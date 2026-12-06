@@ -1,5 +1,6 @@
 // Authoring adapter for the shared prerequisite view. The packaged resource closure does not import this module.
 import { openSetupView } from './mesh-setup-view.js';
+import { stepProgress } from './design-system.js';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 function upload(owner, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -50,9 +51,9 @@ export function panelSetupAdapter({ owner, label }) {
     },
     async install(chosen, update) {
       cancelling = false;
-      const input = chosen ? await upload(owner, chosen, percent => update({ message: `Installing ${label}: copy…`, progress: { percent: Number(percent) } })) : undefined;
+      // Copying the chosen file comes before the counted install steps: the title shows no counter, time or percentage meanwhile.
+      const input = chosen ? await upload(owner, chosen, () => update({ message: `Installing ${label}: copy…`, progress: null })) : undefined;
       let job = await post('/api/hands/postprocessing/setup', { owner, consent: plan.consent, ...(input ? { input } : {}) });
-      let stepLine = '', stepStarted = Date.now();
       while (job.state === 'running' || job.state === 'queued') {
         await new Promise(r => setTimeout(r, 500));
         // The job itself carries every line; the jobs list sends only the last ones.
@@ -60,11 +61,10 @@ export function panelSetupAdapter({ owner, label }) {
         if (response.ok) job = await response.json();
         // Output keeps updating while cancellation drains, like the existing authoring job dialog.
         if (job.lines?.length) update({ output: job.lines.join('\n') });
-        const last = job.lines?.at(-1) ?? '';
-        if (last !== stepLine) { stepLine = last; stepStarted = Date.now(); }
-        const percent = /\((\d+)%\)/.exec(last)?.[1], step = /^([a-z-]+)(?::|…)/i.exec(last)?.[1];
-        const seconds = Math.floor((Date.now() - stepStarted) / 1000), elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-        if (!cancelling) update({ message: step ? `Installing ${label}: ${step}…` : `Installing ${label}…`, progress: percent ? { percent: Number(percent) } : step ? { text: elapsed } : null });
+        // The title counts the install's declared steps, (2/3), as builds do; the subtitle names the current step.
+        const counted = stepProgress(job.lines ?? []), last = job.lines?.at(-1) ?? '';
+        const step = /^([a-z][a-z0-9-]*)(?::|…)/.exec(last)?.[1] ?? counted?.step;
+        if (!cancelling) update({ message: step ? `Installing ${label}: ${step}…` : `Installing ${label}…`, progress: counted ? { at: counted.at, total: counted.total } : null });
       }
       const done = job.state === 'done';
       return cancelling && !done ? { done: false, retry: true, cancelled: true, message: 'Install cancelled. Install again to continue where it stopped.' }

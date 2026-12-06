@@ -92,3 +92,11 @@
 - [x] 14.4 End a failed restart as soon as its Close button is pressed, so maintenance clicked next is not ignored before the dialog's asynchronous close event; check for a preparation only when Restart got no answer at all, reporting a panel's own refusal unchanged.
 - [x] 14.5 Run the wider control-panel unit and browser set covering this session's areas and record every remaining failure against the base.
 
+## 15. Progress titles count real steps
+
+- [x] 15.1 Make the shared progress label show only the current step of a real total, (X/Y), never an elapsed time or a percentage.
+- [x] 15.2 Let a setup plan declare its steps; core logs each newly reached declared step, never backwards or past the total, and the install dialog shows it with the step named below.
+- [x] 15.3 Count the packaged prerequisite stages (checking, converting, validating) and drop percentages from package, rebuild and setup dialog titles, keeping them in the log.
+- [x] 15.4 Re-audit the pinned packaged prerequisite resources after the session's reviewed internal selector and bundle changes.
+- [x] 15.5 Identify the black box seen during the install as another browser's picture-in-picture window, outside the panel.
+

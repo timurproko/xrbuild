@@ -1,5 +1,37 @@
 ## MODIFIED Requirements
 
+### Requirement: Panel feedback conventions
+
+Dialog progress SHALL follow the title as the current step of the real total, such as (2/5), never inside the description and never as an elapsed time or a percentage; with no known total the title SHALL show no progress. Toasts SHALL stay above scrollbars and just above the status bar. Icon buttons SHALL distinguish busy (disabled), spinning and disabled states independently, so a quick refresh need not spin. Unchecked checkboxes SHALL show a visible outline that still lets hover read clearly.
+
+#### Scenario: Progress in a dialog
+- **WHEN** an install or update reaches its second of three steps
+- **THEN** the dialog title reads like "Install prerequisites (2/3)" and the description names only the step
+
+#### Scenario: Progress without a known total
+- **WHEN** a running job reports a percentage or has run for some time but declares no step total
+- **THEN** the title shows no counter, time or percentage, and the percentage stays in the job log
+
+#### Scenario: Toast over a scrolled list
+- **WHEN** a toast appears while a scrollbar overlay or the status bar is visible
+- **THEN** the toast is drawn in front of the scrollbar and sits above the status bar
+
+#### Scenario: Refreshing presets
+- **WHEN** the preset menu refreshes its list
+- **THEN** its icon does not spin, while setup refresh buttons spin only while checking
+
+### Requirement: Build dialogs show progress in their title
+
+While a package build, source export, package setup, rebuild or prerequisite install runs, its progress dialog SHALL show the step its own output reports after the title: the package pipeline stage as a step of four, or the latest counted install step. Percentages and times SHALL stay in the log. With no step of a known total the title SHALL show no progress, and a finished job SHALL show none.
+
+#### Scenario: Package build reaches a pipeline stage
+- **WHEN** a running package build logs its verify stage
+- **THEN** the dialog title reads Building package (3/4)
+
+#### Scenario: Output reports a percentage
+- **WHEN** the latest progress line of a running rebuild ends with (35%)
+- **THEN** the dialog title shows Rebuilding with no percentage, and the line stays in the log
+
 ### Requirement: Development panel reloads its browser assets
 
 In developer mode only, the panel SHALL watch its browser assets and retain the shared asset-change signal. A changed loaded stylesheet SHALL replace the loaded one without reloading the page once its replacement loads. Changes a swap cannot cover SHALL mark the existing status-bar Restart without a toast, automatic page reload or server restart. A fresh document SHALL clear this browser-asset flag. An ordinary launch SHALL NOT watch files.

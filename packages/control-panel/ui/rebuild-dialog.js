@@ -1,5 +1,5 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
-import {iconSvg, sentenceText, setProgressTitle} from './design-system.js';
+import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-system.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
@@ -121,18 +121,18 @@ function rebuildStepText(line) {
 
 const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
 /**
- * Progress a running job reports in its own recent output: the latest "(NN%)" or package pipeline stage, as
- * {percent} or {at, total} for the dialog title. Null when the recent output reports none.
+ * The step a running job reports in its own output, as {at, total} for the dialog title: the package pipeline stage among
+ * its recent lines, or the latest counted install step (`Step X of Y: name`). Percentages and times are log output only,
+ * never title progress. Null when the job reports no step of a known total.
  */
 export function jobLineProgress(lines = []) {
   for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 20; i--, seen++) {
-    const line = String(lines[i]);
-    const percent = /\((\d{1,3})%\)/.exec(line);
-    if (percent) return { percent: Math.min(100, Number(percent[1])) };
-    const stage = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(line);
+    const stage = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(String(lines[i]));
     if (stage) return { at: PIPELINE_STAGES.indexOf(stage[1]) + 1, total: PIPELINE_STAGES.length };
+    if (/^Step \d+ of \d+: /.test(String(lines[i]))) break;
   }
-  return null;
+  const step = stepProgress(lines);
+  return step ? { at: step.at, total: step.total } : null;
 }
 
 export function rebuildPresentation(job, error = '') {
