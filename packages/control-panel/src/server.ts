@@ -577,8 +577,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
-    // The development reload client asks whether assets are watched, and whether a job is active before refreshing by itself.
-    if (is('GET', 'panel-assets')) return sendJson(res, 200, { watching: assetWatcher !== null, activeJobs: panel.jobs.active().length });
     // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery. Neither does opening a
     // folder or file in the shell: it uses no plugin service, and the forced discovery scan made it wait about a second.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);

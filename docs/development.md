@@ -191,13 +191,12 @@ Only files a page loads count (stylesheets, pages, scripts and fetched data file
 dotfiles, editor temporary names (`*___jb_tmp___`, `*.swp`, `*~`) and files no page loads (`*.d.ts`, Markdown,
 fixtures) are ignored, so an editor's safe write of a stylesheet still swaps it in place.
 A saved stylesheet is swapped in place once the new copy has loaded: no page reload, open dialogs and form input stay;
-if the new copy fails to load, the page keeps the old one. A saved page or script shows a **Panel files changed**
-notice with **Refresh**. The page refreshes by itself only when no job is active, no dialog is open and no field the
-person edited differs from its value before the edit (or a page marks work as `data-dirty`/`data-saving`); otherwise
-the notice stays until **Refresh**. There is no module hot replacement. Server code (`src/`) still needs **Restart**,
-and plugin tools served from elsewhere are not watched. An ordinary launch has no watcher and no notice. The client
-module listens on the stream the page's console already uses: it opens no connection and makes no request until a
-change arrives (it then asks whether a job is active), so pages that must stay request-free stay so. A save never starts a build, install or job.
+if the new copy fails to load, the page keeps the old one. Other saved assets, including pages, scripts and data,
+produce no notice and never reload the page automatically; refresh the browser yourself to load them. There is no
+module hot replacement. Server code (`src/`) still needs **Restart**, and plugin tools served from elsewhere are not
+watched. An ordinary launch has no watcher. The shared `assets-changed` signal still names changed browser assets;
+the client uses it only for loaded stylesheets, listens on the stream the page's console already uses, and opens no
+connection or job-status request of its own. A save never starts a build, install or job.
 
 Focused regression commands: `node --test packages/control-panel/test/dev-panel-reload.test.ts` and, with
 `XRB_TEST_BROWSER` set to Chrome, `node --test packages/control-panel/test/dev-panel-reload-browser.test.ts`.

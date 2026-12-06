@@ -48,7 +48,6 @@ test('the development panel tells open pages which of its assets changed, coales
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
     assert.ok(panel.assetWatcher, 'developer mode watches the assets');
-    assert.deepEqual(await fetch(`http://127.0.0.1:${port}/api/panel-assets`).then(r => r.json()), { watching: true, activeJobs: 0 });
     const stream = await listen(port);
     await delay(50);
     await fs.writeFile(path.join(assets, 'style.css'), 'body{color:red}');
@@ -70,7 +69,6 @@ test('an ordinary launch creates no asset watcher and sends no asset event', asy
   panel.server.listen(port, '127.0.0.1'); await once(panel.server, 'listening');
   try {
     assert.equal(panel.assetWatcher, null);
-    assert.deepEqual(await fetch(`http://127.0.0.1:${port}/api/panel-assets`).then(r => r.json()), { watching: false, activeJobs: 0 });
     const stream = await listen(port);
     await delay(50);
     await fs.writeFile(path.join(assets, 'style.css'), 'body{color:red}');
