@@ -387,7 +387,6 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 .xrb-preset-menu [data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
 .xrb-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }
 .xrb-name-editor input { width: 100%; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; padding: 2px 54px 2px 6px; font: inherit; font-weight: 400; }
-.xrb-name-editor:focus-within input { outline: 2px solid var(--accent); outline-offset: 2px; }
 .xrb-name-editor-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; }
 .xrb-name-editor .xrb-name-editor-actions > button.xrb-icon-button { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; text-align: center; }
 .xrb-name-editor .xrb-name-editor-actions > button.xrb-icon-button:hover:not(:disabled),

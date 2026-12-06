@@ -93,8 +93,11 @@ test('the status bar holds Restart, Rebuild and Update on every page: coloured a
       for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
       await sleep(200);
       assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
-      // (Closing a finished Rebuild that asked for a restart restarts too: let that settle before the next case.)
-      await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close();document.querySelector('[data-xrb-restart-dialog]')?.close()`); await sleep(600);
+      // (Closing a finished Rebuild that asked for a restart restarts too, asynchronously: let that restart's dialog open and
+      // settle, then close it. Maintenance never starts while a restart dialog is up, so the next case must begin without one.)
+      await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close()`); await sleep(600);
+      await evaluate(`document.querySelector('[data-xrb-restart-dialog]')?.close()`);
+      assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'no restart is being followed before the next case');
     }
     await evaluate(`window.fetch=window.__fetch0`);
     // Shared by every mount: releasing one mount keeps the bar for the others.

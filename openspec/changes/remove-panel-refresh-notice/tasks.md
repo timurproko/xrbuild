@@ -84,3 +84,11 @@
 - [x] 13.3 Let an open page follow a preparation by itself when its event stream drops or its status poll finds no panel, keeping failure dialogs for real failures.
 - [x] 13.4 Reproduce the exact sequence in the browser (open page, external preparation, Restart clicked; and an untouched open page) with a real panel and preparer on one port, failing before and passing after.
 
+## 14. Branch test failures are corrected to the intended behaviour
+
+- [x] 14.1 Establish origins on the session base 721e3a2: the Apps rename outline assertion already fails there; the status-bar Rebuild-then-Restart case passes there and first fails at the interrupted-rebuild recovery commit.
+- [x] 14.2 Align the rename assertion with the existing one-ring focus requirement and remove the overridden name-editor outline rule.
+- [x] 14.3 Let the asynchronous restart that follows closing a finished Rebuild settle and close before the next status-bar case, since maintenance deliberately does not start while a restart is followed.
+- [x] 14.4 End a failed restart as soon as its Close button is pressed, so maintenance clicked next is not ignored before the dialog's asynchronous close event; check for a preparation only when Restart got no answer at all, reporting a panel's own refusal unchanged.
+- [x] 14.5 Run the wider control-panel unit and browser set covering this session's areas and record every remaining failure against the base.
+

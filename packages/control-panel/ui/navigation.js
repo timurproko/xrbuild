@@ -86,7 +86,7 @@ export function renderNavigationMenu(menu,{origin,tools=[],current='projects',in
 export function renderRemoteUpdate(menu, status) {
   menu.ownerDocument.xrbStatusBar?.set('update', { needed: !!status?.available, reason: updateReason(status) });
 }
-function restartDialog(){let dialog=document.querySelector('[data-xrb-restart-dialog]');if(dialog)return dialog;dialog=document.createElement('dialog');dialog.className='xrb-dialog xrb-progress-dialog';dialog.dataset.xrbRestartDialog='';dialog.setAttribute('aria-labelledby','xrb-restarting-title');dialog.setAttribute('aria-describedby','xrb-restarting-message');dialog.innerHTML='<div class="xrb-progress-status"><span class="xrb-progress-spinner" data-xrb-restart-spinner aria-hidden="true"></span><div><h3 id="xrb-restarting-title" data-xrb-restart-title>Restarting</h3><p id="xrb-restarting-message" class="muted" data-xrb-restart-message role="status">The page will reload when it is ready.</p></div></div><div class="row ask-buttons" data-xrb-restart-actions hidden><span class="spacer"></span><button type="button" data-xrb-restart-close>Close</button></div>';dialog.addEventListener('cancel',event=>event.preventDefault());dialog.querySelector('[data-xrb-restart-close]').addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>{document.xrbPanelRestarting=false;document.xrbStatusBar?.syncBlocked();});document.body.append(dialog);return dialog;}
+function restartDialog(){let dialog=document.querySelector('[data-xrb-restart-dialog]');if(dialog)return dialog;dialog=document.createElement('dialog');dialog.className='xrb-dialog xrb-progress-dialog';dialog.dataset.xrbRestartDialog='';dialog.setAttribute('aria-labelledby','xrb-restarting-title');dialog.setAttribute('aria-describedby','xrb-restarting-message');dialog.innerHTML='<div class="xrb-progress-status"><span class="xrb-progress-spinner" data-xrb-restart-spinner aria-hidden="true"></span><div><h3 id="xrb-restarting-title" data-xrb-restart-title>Restarting</h3><p id="xrb-restarting-message" class="muted" data-xrb-restart-message role="status">The page will reload when it is ready.</p></div></div><div class="row ask-buttons" data-xrb-restart-actions hidden><span class="spacer"></span><button type="button" data-xrb-restart-close>Close</button></div>';dialog.addEventListener('cancel',event=>event.preventDefault());dialog.querySelector('[data-xrb-restart-close]').addEventListener('click',()=>{/* The dialog's close event comes a task later: a failed restart ends now, so maintenance clicked next is not ignored. */document.xrbPanelRestarting=false;document.xrbStatusBar?.syncBlocked();dialog.close();});dialog.addEventListener('close',()=>{document.xrbPanelRestarting=false;document.xrbStatusBar?.syncBlocked();});document.body.append(dialog);return dialog;}
 function restartFailed(dialog,message){dialog.querySelector('[data-xrb-restart-spinner]').hidden=true;dialog.querySelector('[data-xrb-restart-title]').textContent='Restart failed';dialog.querySelector('[data-xrb-restart-message]').textContent=message;dialog.querySelector('[data-xrb-restart-actions]').hidden=false;}
 export function replaceActiveDocument(target=location){target.replace(target.href);}
 /** What the snapshot preparer reports on this origin, or null when no preparation is running there. */
@@ -118,20 +118,22 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
   const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
   const dialog=showRestarting();
   const minimumUntil=Date.now()+1500;
-  let result;
+  let result,response;
   try {
-    const response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})});
+    try{response=await fetch(new URL('/api/restart',safe),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:force})});}
+    catch(error){
+      // No answer at all: the server may be between the old process and the preparer. A preparation that answers now is
+      // followed, not failed. A panel's own refusal (an HTTP status) is reported as it is.
+      const preparing=await readPreparation(safe);
+      if(preparing)return finishRestart(dialog,safe,null,{preparing,minimumUntil});
+      throw error;
+    }
     const body=await response.json().catch(()=>({}));
     if(body?.preparing===true)return finishRestart(dialog,safe,null,{preparing:await readPreparation(safe)??{preparing:true},minimumUntil});
     if(!force&&response.status===409){dialog.close();return 'busy';}
     if(!response.ok) throw new Error(body.error||`Restart failed (${response.status})`);
     result=body;
-  } catch(error) {
-    // The server may be between the old process and the preparer: a preparation that answers now is followed, not failed.
-    const preparing=await readPreparation(safe);
-    if(preparing)return finishRestart(dialog,safe,null,{preparing,minimumUntil});
-    restartFailed(dialog,error instanceof Error?error.message:String(error)); return;
-  }
+  } catch(error) { restartFailed(dialog,error instanceof Error?error.message:String(error)); return; }
   return finishRestart(dialog,safe,result,{minimumUntil});
 }
 /** An open page whose server went into preparation (started outside the browser) shows that preparation and then
