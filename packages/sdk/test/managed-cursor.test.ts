@@ -246,3 +246,32 @@ for (const mount of [false, true]) test(`legacy runtime with auto ${mount ? 'mou
     for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
   }
 });
+
+// A packaged app has no launch parameters: its host reports the app's Cursor setting, which wins over the code default.
+test('a packaged host reports the app cursor setting, which wins over the app default', () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
+  FakeSocket.all.length = 0;
+  const host = (cursorStyle?: string) => ({
+    version: 2, stereo: false, switchable: true, mouseEnabled: true, ...(cursorStyle ? { cursorStyle } : {}),
+    display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450 },
+    eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000, setCursorStyle() {},
+  });
+  const renderer = () => ({
+    domElement: { style: { cursor: 'crosshair' }, addEventListener() {}, removeEventListener() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer);
+  try {
+    for (const [reported, expected] of [['ring', 'ring'], ['system', 'system'], ['arrow', 'arrow'], ['auto', 'auto'], [undefined, 'ring-dot']] as const) {
+      Object.assign(g, { location: { search: '' }, WebSocket: FakeSocket, __XRB_HOST__: host(reported) });
+      const app = createXrbApp(renderer(), { xrb: { mouse: true, pointer: false, cursor: 'ring-dot' }, autoStart: false });
+      try { assert.equal(app.xrb.cursorStyle, expected, `host reports ${reported}`); } finally { app.dispose(); }
+    }
+    Object.assign(g, { location: { search: '?app-cursor=system' }, __XRB_HOST__: host('ring') });
+    const app = createXrbApp(renderer(), { xrb: { mouse: true, pointer: false, cursor: 'ring-dot' }, autoStart: false });
+    try { assert.equal(app.xrb.cursorStyle, 'system', 'a launch parameter still wins'); } finally { app.dispose(); }
+  } finally {
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});

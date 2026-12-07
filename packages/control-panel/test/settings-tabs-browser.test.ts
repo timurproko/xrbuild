@@ -23,7 +23,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
       return { expanded: chevron.getAttribute('aria-expanded'), tabsShown: shown(list) && !list.hidden, titleShown: !card.querySelector('#component-settings-title').classList.contains('xrb-visually-hidden'),
         tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim()), selected: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.textContent.trim() ?? null,
         sections: [...card.querySelectorAll('#component-settings > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
-    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Run', 'Hands', 'UI Kit'], selected: 'Run', sections: ['run', 'hands', 'ui kit'] };
+    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Run', 'Cursor', 'Hands', 'UI Kit'], selected: 'Run', sections: ['run', 'cursor', 'hands', 'ui kit'] };
     assert.deepEqual(await view(), stacked, 'expanded: the SETTINGS title, every section stacked, no tabs');
     // The chips beside a dropdown (RUN values, Hands readiness): the first row's centre is the dropdown box's centre
     // (not its label), within 0.5px; wrapped rows flow down below it; what follows still clears the last row.

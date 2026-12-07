@@ -22,14 +22,13 @@ test('System is the unset cursor and Apps indicators enter/resize selected witho
     const ready = `!!document.body && !document.body.classList.contains('workspace-pending') && !!document.querySelector('.project-workflow-tabs .xrb-tab-indicator')`;
     for (const section of ['settings', 'plugins', 'settings']) {
       await navigate(server.url + section + '/', `!!document.body && !document.body.classList.contains('workspace-pending')`);
-      if (section === 'settings') assert.equal(await evaluate(`document.querySelector('#app-preferences [name="cursor"]').value`), 'system');
+      if (section === 'settings') assert.equal(await evaluate(`!!document.querySelector('#app-preferences, [name="cursor"]')`), false, 'Cursor is a per-app setting, not a global one');
       await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('[data-navigation="projects"]').click()`);
       await until(ready);
       await until('entryFrames.length >= 20');
       const frames = await evaluate('entryFrames');
       assert.ok(frames.every((frame: any) => frame.left < 1 && frame.width < 1), JSON.stringify(frames));
     }
-    await assert.rejects(fs.access(path.join(workspace, '.xrb/app-settings.json')), 'reading defaults never creates preferences');
     const geometry = `(() => {const list=document.querySelector('.project-workflow-tabs'),tab=list.querySelector('[aria-selected="true"]'),line=list.querySelector('.xrb-tab-indicator'),a=tab.getBoundingClientRect(),b=line.getBoundingClientRect();return {left:Math.abs(a.left-b.left),width:Math.abs(a.width-b.width),animations:line.getAnimations().filter(a=>a.playState==='running').length};})()`;
     // Exercise hidden layout and same-selection geometry changes, not just a static settled screenshot.
     await evaluate(`document.querySelector('#dashboard').hidden=true;new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`);

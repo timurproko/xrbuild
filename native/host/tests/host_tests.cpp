@@ -330,6 +330,12 @@ static void testHostConfig() {
   EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
   s = hostcfg::selectRoles(json::parse(R"({"view":"sideways","cameraProjection":"fisheye"})"), HostArgs{});
   EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
+  // A package records the app's cursor style for the page; anything but a style name is ignored.
+  EXPECT(hostcfg::selectRoles(json::parse(R"({"cursor":"ring-dot"})"), HostArgs{}).cursor == "ring-dot");
+  // Auto and the scene arrow (ABI 1.2) pass through: the page resolves auto, and the host accepts arrow.
+  for (const char* style : {"auto", "arrow"}) EXPECT(hostcfg::selectRoles(json{{"cursor", style}}, HostArgs{}).cursor == style);
+  EXPECT(hostcfg::selectRoles(json::object(), HostArgs{}).cursor.empty());
+  EXPECT(hostcfg::selectRoles(json::parse(R"({"cursor":"Ring<script>"})"), HostArgs{}).cursor.empty());
 
   a.pluginOptions = {{"tracker", "exposureUs", "8000"}, {"tracker", "area.size", "[0.4,0.3,0.3]"}, {"stereo", "mode", "2d"}};
   const json hp = hostcfg::pluginConfig(file, "tracker", a);

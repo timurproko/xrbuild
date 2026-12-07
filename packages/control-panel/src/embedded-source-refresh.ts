@@ -13,7 +13,7 @@ import { HttpError } from './http.ts';
 type Files = Record<string, string>;
 export interface SourceBaseline { version: 1; relative: string; files: Files; manifest: Manifest | null }
 const maximum = 4 * 1024 * 1024;
-const personal = new Set(['name', 'description', 'target', 'icon', 'iconColor', 'iconShape', 'inputs', 'input', 'handPreset', 'display', 'platform', 'plugins', 'publication', 'platformSettings']);
+const personal = new Set(['name', 'description', 'target', 'icon', 'iconColor', 'iconShape', 'inputs', 'input', 'handPreset', 'cursor', 'display', 'platform', 'plugins', 'publication', 'platformSettings']);
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const equal = isDeepStrictEqual;
 const conflict = (file: string, recovery: string): never => { throw new HttpError(409, `Cannot update ${file}: it has conflicting local changes. Your previous files are safe at ${recovery}.`); };

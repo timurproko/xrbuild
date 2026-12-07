@@ -19,6 +19,8 @@ struct Selection {
   bool mouse = true, keyboard = true;  // legacy configs leave both on
   // How the app starts: a package records its Run preset's 2D/3D view and camera projection; the command line wins.
   std::string view = "3d", cameraProjection = "perspective";
+  // The app's cursor style (the runtime's names, checked there); empty: the runtime default.
+  std::string cursor;
 };
 
 // Reads a JSON object from `path`. Missing file: false with an empty error.

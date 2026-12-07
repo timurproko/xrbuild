@@ -10,6 +10,7 @@ import { checkRequest } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
 import { APP_NAME, autoRouteSelection, createServer, ensureAutoRouteTarget, launch, recoverStaleShortcutPanel, shortcutLaunchFromArgs, shortcutRecoveryPatterns, silentRestartInvocation, type PanelServer } from '../src/server.ts';
 import { launchPreviewBrowser, Panel } from '../src/panel.ts';
+import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '../../runtime/src/cursor-style.ts';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -1148,8 +1149,9 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
 
 test('native Run reaches the host runner, while a WebXR Run must open the browser preview', async () => {
   for (const [id, target] of [['native-run', 'host'], ['browser-run', 'webxr']] as const) {
+    // Each app has its own cursor style (Settings > Cursor): two apps, two styles.
     await write(`projects/Apps/${id}/xrb-project.json`, JSON.stringify({ name: id, kind: 'app', entry: 'dist', target,
-      scripts: { dev: 'dev' }, inputs: ['mouse'], display: 'desktop' }));
+      scripts: { dev: 'dev' }, inputs: ['mouse'], display: 'desktop', cursor: id === 'browser-run' ? 'ring' : 'ring-dot' }));
     await write(`projects/Apps/${id}/dist/index.html`, `<h1>${id}</h1>`);
   }
   const browser = await request('POST', '/api/projects/browser-run/run', { body: JSON.stringify({ mode: 'built' }) });
@@ -1173,10 +1175,13 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     browserChild.emit('close', 0);
   };
   try {
-    assert.equal((await request('PUT', '/api/app-settings', { body: JSON.stringify({ cursor: 'ring' }) })).status, 200);
-    assert.equal((await request('GET', '/api/app-settings')).json.cursor, 'ring');
-    assert.equal((await request('PUT', '/api/app-settings', { body: JSON.stringify({ cursor: 'bad' }) })).status, 400);
-    assert.equal((await request('GET', '/api/app-settings')).json.cursor, 'ring');
+    // The cursor is per app now: the global preference and its API are gone; the choices come from the runtime.
+    assert.equal((await request('GET', '/api/app-settings')).status, 404);
+    assert.equal((await request('PUT', '/api/app-settings', { body: JSON.stringify({ cursor: 'ring' }) })).status, 404);
+    const choices = (await request('GET', '/api/cursor-styles')).json;
+    assert.deepEqual(choices.styles.map((style: { value: string }) => style.value), [...CURSOR_STYLES]);
+    assert.equal(choices.default, DEFAULT_CURSOR_STYLE);
+    assert.equal(choices.styles.find((style: { value: string }) => style.value === 'ring-dot').label, 'Ring with hover dot');
     const builtToken = 'built-preview-token-1234';
     const builtPreview = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', flat: true, fullscreen: true, monitor: 1, token: builtToken }) });
     assert.equal(builtPreview.status, 200, builtPreview.body);
@@ -1221,7 +1226,7 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     assert.equal((await request('POST', '/api/preview/projection', { body: JSON.stringify({ route: '/preview/browser-run/', token: builtToken, projection: 'orthographic' }) })).status, 409, 'a stopped preview cannot restore its old camera state');
     assert.equal((await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'unexpected' }) })).status, 400);
 
-    await write('projects/Apps/browser-run/xrb-project.json', JSON.stringify({ name: 'browser-run', kind: 'app', entry: 'dist', target: 'webxr', scripts: { dev: 'dev' }, inputs: ['keyboard'], display: 'desktop' }));
+    await write('projects/Apps/browser-run/xrb-project.json', JSON.stringify({ name: 'browser-run', kind: 'app', entry: 'dist', target: 'webxr', scripts: { dev: 'dev' }, inputs: ['keyboard'], display: 'desktop', cursor: 'ring' }));
     const noMouse = await request('POST', '/api/projects/browser-run/preview', { body: JSON.stringify({ mode: 'built', token: 'no-mouse-preview-1234' }) });
     assert.equal(noMouse.status, 200, noMouse.body);
     assert.equal(new URL(noMouse.json.url).searchParams.get('app-mouse'), '0', 'deselecting Mouse disables the shared cursor on the next launch');
@@ -1263,7 +1268,6 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
   } finally {
     panel.panel.launchBrowser = originalLaunchBrowser;
     (previewRunner as any).kill = originalKill;
-    await request('PUT', '/api/app-settings', { body: JSON.stringify({ cursor: 'ring-dot' }) });
   }
 
   let started: any = null;
@@ -1325,7 +1329,7 @@ test('development catalog CORS is restricted to clean loopback read origins and 
     const write = await request('POST', '/api/layout', { origin, body: '{"sections":[]}' });
     assert.equal(write.status, 403);
     assert.equal(write.headers['access-control-allow-origin'], undefined);
-    const unrelated = await request('GET', '/api/app-settings', { origin });
+    const unrelated = await request('GET', '/api/cursor-styles', { origin });
     assert.equal(unrelated.headers['access-control-allow-origin'], undefined);
   }
   for (const origin of ['https://remote.test', 'null', 'file://localhost', 'ftp://localhost', 'http://user@localhost:54321', 'http://localhost:54321/path', 'http://localhost:54321?query=1', 'http://localhost:54321#fragment', 'http://localhost:54321/', 'not-a-url']) {

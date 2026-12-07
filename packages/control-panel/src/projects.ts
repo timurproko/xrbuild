@@ -8,6 +8,7 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
+import { CURSOR_STYLES, isCursorStyle } from '../../runtime/src/cursor-style.ts';
 import { componentMetadataErrors, type ComponentMetadata } from '../../runtime/src/component-settings.ts';
 
 export const MANIFEST = 'app.json';
@@ -47,6 +48,8 @@ export interface Manifest extends ComponentMetadata {
   /** Legacy single host input (read when inputs is absent). */
   input?: string;
   handPreset?: string;
+  /** The app's mouse cursor style (the runtime's CURSOR_STYLES); unset: the runtime default. */
+  cursor?: string;
   display?: string;
   /** station runtime; "" or unset: standalone, not packaged */
   platform?: string;
@@ -120,6 +123,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
   const o = m as Record<string, unknown>;
   if (typeof o.name !== 'string' || !o.name.trim()) err('name', 'name is required');
   if (o.handPreset !== undefined && !validAppHandPreset(o.handPreset)) err('handPreset', 'handPreset must be Default, custom or a stable preset id');
+  if (o.cursor !== undefined && !isCursorStyle(o.cursor)) err('cursor', `cursor must be one of ${CURSOR_STYLES.join(', ')}`);
   if (o.catalog !== undefined && typeof o.catalog !== 'boolean') err('catalog', 'catalog must be a boolean');
   if (o.description !== undefined && (typeof o.description !== 'string' || o.description.length > 160)) err('description', 'description must be text up to 160 characters');
   if (o.kind !== 'app' && o.kind !== 'test') err('kind', 'kind must be "app" or "test"');

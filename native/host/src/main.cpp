@@ -649,6 +649,7 @@ int main() {
     info->SetBool("stereo", stereo);
     info->SetBool("fullscreen", fullscreen);
     info->SetBool("mouseEnabled", sel.mouse);
+    if (!sel.cursor.empty()) info->SetString("cursorStyle", sel.cursor);
     info->SetBool("switchable", switchable);  // the view can change at run time (see kView on the channel)
     CefRefPtr<CefDictionaryValue> panel = CefDictionaryValue::Create();
     panel->SetDouble("widthM", dinfo.width_m);

@@ -25,6 +25,8 @@ export interface HostInfo {
   /** Current native presentation mode; absent on older hosts. */
   fullscreen?: boolean;
   mouseEnabled?: boolean;
+  /** The app's cursor style recorded in a package's host configuration; a launch parameter (`app-cursor`) wins. */
+  cursorStyle?: string;
   /** Managed run binding; latest profile is retained on the authenticated host channel. */
   handProfileRunId?: string;
   /** Portable frozen package profile, encoded to preserve arrays through the native bridge. */

@@ -11,7 +11,7 @@ import { portableHostConfig } from '../src/package-content.ts';
 type Recorded = { config: any; plugins: string[]; selection: any };
 
 // Build and Export package what the RUN section shows: the same Run preset (or Custom values) gives the same display,
-// inputs, fullscreen, monitor, 2D/3D, display fallback and plugin set, through both entry points.
+// inputs, fullscreen, monitor, 2D/3D, display fallback, the app's cursor and plugin set, through both entry points.
 test('Build and Export package the same run configuration from the same Run preset or Custom values', async t => {
   const artifacts = path.join(REPO, '.artifacts'); await fs.mkdir(artifacts, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(artifacts, 'run-parity-'));
@@ -40,14 +40,14 @@ test('Build and Export package the same run configuration from the same Run pres
   };
   const project = async () => (await discoverProjectCatalog(REPO, workspace, panel.projects)).projects.find(({ project }: any) => project.id === 'sample')!.project;
   const view = (r: Recorded) => ({ display: r.config.display, inputs: r.config.inputs, platform: r.config.platform || '', fullscreen: r.config.plugins.desktop?.fullscreen, monitor: r.config.plugins.desktop?.monitor,
-    view: r.config.view, cameraProjection: r.config.cameraProjection, displayFallback: r.config.displayFallback, plugins: [...r.plugins].sort() });
+    view: r.config.view, cameraProjection: r.config.cameraProjection, displayFallback: r.config.displayFallback, cursor: r.config.cursor, plugins: [...r.plugins].sort() });
   const cases = [
-    { name: 'stereo-panel Run preset', app: { display: 'stereo-panel', inputs: ['mouse', 'keyboard'] }, run: { display: 'stereo-panel', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false },
-      expected: { display: 'stereo-panel', fullscreen: undefined, view: undefined, cameraProjection: undefined, displayFallback: 'desktop', plugins: ['stereo-panel'] } },
-    { name: 'desktop Run preset, fullscreen and 2D', app: { display: 'desktop', inputs: ['mouse'], plugins: { desktop: { monitor: 1 } } }, run: { display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true },
-      expected: { display: 'desktop', fullscreen: true, monitor: 1, view: undefined, cameraProjection: 'orthographic', displayFallback: undefined, plugins: [] } },
+    { name: 'stereo-panel Run preset', app: { display: 'stereo-panel', inputs: ['mouse', 'keyboard'], cursor: 'ring-dot' }, run: { display: 'stereo-panel', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: true, flat: false },
+      expected: { display: 'stereo-panel', cursor: 'ring-dot', fullscreen: undefined, view: undefined, cameraProjection: undefined, displayFallback: 'desktop', plugins: ['stereo-panel'] } },
+    { name: 'desktop Run preset, fullscreen and 2D', app: { display: 'desktop', inputs: ['mouse'], cursor: 'ring', plugins: { desktop: { monitor: 1 } } }, run: { display: 'desktop', monitor: 1, inputs: ['mouse'], fullscreen: true, flat: true },
+      expected: { display: 'desktop', cursor: 'ring', fullscreen: true, monitor: 1, view: undefined, cameraProjection: 'orthographic', displayFallback: undefined, plugins: [] } },
     { name: 'Custom values: desktop, windowed, 3D', app: { display: 'desktop', inputs: ['mouse', 'keyboard'] }, run: { display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: false, flat: false },
-      expected: { display: 'desktop', fullscreen: false, monitor: 0, view: undefined, cameraProjection: undefined, displayFallback: undefined, plugins: [] } },
+      expected: { display: 'desktop', cursor: undefined, fullscreen: false, monitor: 0, view: undefined, cameraProjection: undefined, displayFallback: undefined, plugins: [] } },
     { name: 'stereo-panel 2D', app: { display: 'stereo-panel', inputs: ['mouse'] }, run: { display: 'stereo-panel', monitor: 0, inputs: ['mouse'], fullscreen: true, flat: true },
       expected: { display: 'stereo-panel', view: '2d', cameraProjection: 'orthographic', displayFallback: 'desktop', plugins: ['stereo-panel'] } },
   ];
@@ -69,5 +69,7 @@ test('Build and Export package the same run configuration from the same Run pres
     const host = packaged(built) as any;
     if (c.run.display === 'desktop') assert.deepEqual([host.plugins.desktop?.fullscreen, host.plugins.desktop?.monitor], [c.run.fullscreen, c.run.monitor], `${c.name}: desktop fullscreen and monitor are packaged`);
     else assert.equal(host.plugins.desktop, undefined, `${c.name}: no desktop settings for a 3D display`);
+    // The app's own Cursor setting is packaged, so the built app starts with the cursor it runs with.
+    assert.equal(host.cursor, (c.app as { cursor?: string }).cursor, `${c.name}: the app's cursor is packaged`);
   }
 });

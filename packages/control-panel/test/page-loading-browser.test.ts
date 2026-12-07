@@ -8,7 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-const pages=[['Apps','/','/api/projects'],['Plugins','/plugins/','/api/plugins/manage'],['Settings','/settings/','/api/app-settings'],['Hands','/hands/','/api/hands'],['Debug','/debug/','/api/debug'],['Cameras','/calibration/','/api/calibration'],['Design','/design?case=main','/design-system/components.html']];
+const pages=[['Apps','/','/api/projects'],['Plugins','/plugins/','/api/plugins/manage'],['Settings','/settings/','/api/plugins/manage'],['Hands','/hands/','/api/hands'],['Debug','/debug/','/api/debug'],['Cameras','/calibration/','/api/calibration'],['Design','/design?case=main','/design-system/components.html']];
 for(const [name,route,held]of pages)test(`${name} uses delayed Loading until its page content and resources are ready`,{skip:!process.env.XRB_TEST_BROWSER,timeout:45000},async t=>{
   const root=await fs.mkdtemp(path.join(REPO,'.artifacts/page-loading-')),app=createServer({repo:REPO,workspace:root,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');

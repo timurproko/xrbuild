@@ -2,7 +2,8 @@
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { readAppSettings, saveAppSettings } from './app-settings.ts';
+import { isCursorStyle, resolveCursorStyle } from '../../runtime/src/cursor-style.ts';
+import { cursorStyleChoices } from '../../runtime/src/cursor-style-labels.ts';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -1846,10 +1847,11 @@ export class Panel {
   async sourceExport(p: Project, body: { runPreset?: unknown; run?: unknown } = {}): Promise<Job> {
     this.refuseIfBusy(p.id);
     return this.withPluginServices(async () => {
+      const cursor = await this.appCursorOf(p);
       p = await this.prepareProject(p);
       const own = this.editableManifest(p);
       if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
-      const { run, m, selection, plugins: runPlugins, config } = await this.packageRunInputs(own, body);
+      const { run, m, selection, plugins: runPlugins, config } = await this.packageRunInputs(own, body, cursor);
       return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
         await this.checkHandPackageSupport(m);
@@ -1914,7 +1916,7 @@ export class Panel {
    * selection needs, and the host configuration with the Run values' fullscreen, 2D and display fallback. The platform is
    * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
    */
-  private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }) {
+  private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }, cursor?: string) {
     const run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
     const m = withPackageRun(own, run?.values);
     const packaging = this.packagingOf(m);
@@ -1932,7 +1934,14 @@ export class Panel {
     // missing on the target machine falls back to the desktop display instead of stopping the app.
     if (config) Object.assign(config, { ...(run?.values.flat ? { cameraProjection: 'orthographic', ...(selection.display !== 'desktop' ? { view: '2d' } : {}) } : {}),
       ...(selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) });
+    // The app's cursor style starts the package as it starts a run; unset, the packaged runtime uses its default.
+    if (config && isCursorStyle(cursor)) Object.assign(config, { cursor });
     return { run, m, selection, plugins, config, packaging };
+  }
+  /** An app's cursor style: a bundled app's personal choice (its run settings), else its manifest's. */
+  private async appCursorOf(p: Project): Promise<string | undefined> {
+    const personal = p.readOnly && p.origin === 'bundled' && p.manifest ? (await readProjectRunSettings(this.repo, this.workspace, p).catch(() => null))?.values.cursor : undefined;
+    return personal ?? p.manifest?.cursor;
   }
   private async packageRun(body: { runPreset?: unknown; run?: unknown }): Promise<{ values: RunPresetValues; source: string; warning?: string } | null> {
     const current = body.run === undefined || body.run === null ? null : runPresetValues(body.run);
@@ -1957,24 +1966,26 @@ export class Panel {
       try { await packagePublication(manifest, platform, this.publishers); }
       catch (error) { throw new HttpError(409, (error as Error).message); }
     }
+    // Read before preparing: a bundled app keeps its cursor as a personal choice of the original project.
+    const cursor = await this.appCursorOf(p);
     if (await this.preparationNeeded({ action: 'package', native: buildTargetOf(this.manifestOf(p)) !== 'webxr' })) {
       p = await this.prepareProject(p);
       return this.startJob('package', p.id, `build package: ${p.manifest?.name ?? p.id}`, async ctx => {
         await this.prepareFor(ctx, { action: 'package', native: buildTargetOf(this.manifestOf(p)) !== 'webxr' });
         return this.withPluginServices(async () => {
-          const recipe = await this.preparePackageBuild(await this.prepareProject(p), body);
+          const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
           return recipe.work(ctx);
         });
       });
     }
     return this.withPluginServices(async () => {
-      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body);
+      const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
       return this.startJob('package', p.id, recipe.title, recipe.work);
     });
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }) {
+  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }, cursor?: string) {
     const own = this.editableManifest(p);
-    const { run, m, selection, plugins, config, packaging } = await this.packageRunInputs(own, body);
+    const { run, m, selection, plugins, config, packaging } = await this.packageRunInputs(own, body, cursor);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     const setup = await this.packageSetupStatus(p);
@@ -2217,7 +2228,8 @@ export class Panel {
     }
     const route = projectPreviewRoute(p, bundledOutput ?? undefined);
     if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
-    const cursor = (await readAppSettings(this.workspace)).cursor;
+    // The app's own cursor style (Settings > Cursor); unset, the runtime default.
+    const cursor = resolveCursorStyle(m.cursor);
     const session = randomUUID();
     const projection = flat ? 'orthographic' : 'perspective';
     const selection = await this.effectiveSelection(m, 'webxr');
@@ -2323,7 +2335,8 @@ export class Panel {
       if (p.workingRoot) await this.ensureEffectiveDevInstalled(p); else await this.ensureDevInstalled();
     }
     const attemptedAt = Date.now();
-    const cursor = (await readAppSettings(this.workspace)).cursor;
+    // The app's own cursor style (Settings > Cursor); unset, the runtime default.
+    const cursor = resolveCursorStyle(m.cursor);
     this.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
     this.activeHandPresetId = selection.handPresetId;
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
@@ -3132,17 +3145,10 @@ export class Panel {
         sendJson(res, 200, { closed: true });
         return true;
       }
-      case 'GET app-settings':
-        sendJson(res, 200, await readAppSettings(this.workspace));
+      case 'GET cursor-styles':
+        // The runtime's cursor styles with their names, for an app's Settings > Cursor.
+        sendJson(res, 200, cursorStyleChoices());
         return true;
-      case 'PUT app-settings': {
-        const body = await readJson(req);
-        let saved;
-        try { saved = await saveAppSettings(this.workspace, body); }
-        catch (error) { throw new HttpError(400, (error as Error).message); }
-        sendJson(res, 200, saved);
-        return true;
-      }
       case 'GET run':
         sendJson(res, 200, { state: this.runner.state(), log: this.runner.logLines() });
         return true;

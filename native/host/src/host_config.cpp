@@ -51,6 +51,11 @@ Selection selectRoles(const nlohmann::json& file, const HostArgs& args) {
     const std::string v = stringAt(file, "cameraProjection");
     if (v == "perspective" || v == "orthographic") s.cameraProjection = v;
   }
+  {
+    // A style name only (lowercase words and dashes): the runtime resolves it against its own list.
+    const std::string c = stringAt(file, "cursor");
+    if (!c.empty() && c.size() <= 32 && std::all_of(c.begin(), c.end(), [](char ch) { return (ch >= 'a' && ch <= 'z') || ch == '-'; })) s.cursor = c;
+  }
   s.input = !args.input.empty() ? args.input : stringAt(file, "input");
   s.display = !args.display.empty() ? args.display : stringAt(file, "display");
   s.platform = !args.platform.empty() ? args.platform : stringAt(file, "platform");

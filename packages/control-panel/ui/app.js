@@ -64,7 +64,6 @@ const state = {
   panel: null,
   managedPlugins: [],
   managedId: localStorage.getItem('panel.managedPlugin'),
-  appSettings: { cursor: 'auto' },
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
@@ -2529,7 +2528,15 @@ const runValueChips = (values) => {
 function runDisplayLabel(values) {
   if (values.display === 'desktop') return state.monitors.find((screen) => screen.index === values.monitor)?.name ?? (values.monitor ? `Monitor ${values.monitor + 1}` : 'Primary monitor');
   const provider = (state.plugins?.providers ?? []).find((candidate) => candidate.role === 'display' && candidate.name === values.display);
-  return provider ? `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}` : values.display;
+  // The host's provider list is not loaded before a rebuild (or for a moment after the page opens): the display's
+  // last known name stands in, so the chip never falls back to its id once it has been seen.
+  const key = `panel.displayLabel.${values.display}`;
+  if (provider) {
+    const label = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
+    try { localStorage.setItem(key, label); } catch { /* this view only */ }
+    return label;
+  }
+  try { return localStorage.getItem(key) ?? values.display; } catch { return values.display; }
 }
 /** Settings' RUN section, first on every tab: the app's Run preset (or Custom) with its values as chips beside it, like
  * the Hands preset's Ready chip; the gear opens the Run dialog. */
@@ -2541,6 +2548,33 @@ function runSettingsField(p) {
   const choice = field('Preset', 'runPreset', preset?.id ?? 'custom', { options: ['custom', ...presets.map((item) => item.id)], optionLabels: { custom: 'Custom', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, busyLabel: store ? null : 'Loading', disabled: projectRunning(p), after: chips });
   const heading = `<div class="component-settings-heading"><h2>Run</h2><button type="button" class="xrb-icon-button" data-run-adjust="${esc(p.id)}" aria-label="Adjust Run" data-tooltip="Adjust Run">${iconSvg('settings')}</button></div>`;
   return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
+}
+// The runtime's cursor styles with their names (GET /api/cursor-styles), read once.
+let cursorChoices = null, cursorChoicesLoad = null;
+const loadCursorChoices = () => cursorChoicesLoad ??= api('GET', '/api/cursor-styles')
+  .then((choices) => { cursorChoices = choices; if (selected()) renderDetail(true); })
+  .catch(() => { cursorChoicesLoad = null; });
+/**
+ * Settings' CURSOR section: the app's own cursor style, shown while Mouse is among the RUN section's inputs. Style lists
+ * the runtime's styles with one Ring entry; Ring's hover dot is the Dot switch beside it (ring / ring-dot underneath).
+ * Unset, it shows the runtime default. A bundled app keeps it as a personal choice.
+ */
+const cursorDotKey = (p) => `panel.cursorDot.${p.id}`;
+/** Ring's last Dot choice for this app, so Ring -> System -> Ring keeps it. */
+const rememberedCursorDot = (p) => { try { return localStorage.getItem(cursorDotKey(p)) === '1'; } catch { return false; } };
+const rememberCursorDot = (p, on) => { try { localStorage.setItem(cursorDotKey(p), on ? '1' : '0'); } catch { /* this view only */ } };
+function cursorSettingsField(p) {
+  const m = p.manifest;
+  if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse')) return '';
+  if (!cursorChoices) void loadCursorChoices();
+  const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
+  const stored = m.cursor ?? cursorChoices?.default ?? '', style = stored === 'ring-dot' ? 'ring' : stored;
+  const choice = field('Style', 'cursor', style, { options: styles.map((entry) => entry.value),
+    optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading', disabled: projectRunning(p) });
+  // Dot sits beside Style as Color sits beside Theme (UI KIT), with the Debug Overlay's switch; only Ring has it.
+  const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
+  const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' }) : '';
+  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Cursor</h2><div class="settings-grid">${choice}${dot}</div></div>`;
 }
 /** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
  * same values as the Run tab, so both always agree. */
@@ -2775,9 +2809,12 @@ function renderDetail(force = false) {
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
   // RUN leads Settings on every tab for apps that run on the host; a WebXR app (Browser preview or Headset) has no Run values.
   const runField = m.kind === 'app' && !headset ? runSettingsField(p) : '';
-  const appSettings = runField || handsField || debugField || componentFields;
+  // CURSOR follows RUN (Mouse is one of RUN's inputs); together they lead the card.
+  const cursorField = cursorSettingsField(p);
+  const leadField = runField + (runField ? cursorField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : cursorField);
+  const appSettings = leadField || handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${runField}${runField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${runField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${runField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${leadField}${leadField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${leadField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${leadField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -3280,6 +3317,20 @@ async function saveSettings(p, form, changedName) {
       await loadProjects(); return;
     }
     m.handPreset = get('handPreset');
+  }
+  if (changedName === 'cursor' || changedName === 'cursorDot') {
+    // The app's cursor style, used from its next run or package; a bundled app keeps it as a personal choice.
+    // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
+    if (projectRunning(p)) return;
+    const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
+    if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
+    const cursor = style === 'ring' && dot ? 'ring-dot' : style;
+    if (p.readOnly) {
+      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, cursor } });
+      await loadProjects(); return;
+    }
+    m.cursor = cursor;
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));
@@ -4411,19 +4462,9 @@ function renderGlobalSettings() {
     `<div class="card"><form id="panel-appearance" class="settings-card-fields">${field('Theme', 'theme', window.xrbTheme.get(), {
       options: ['system', 'light', 'dark'], raw: true,
       optionLabels: { system: 'System', light: 'Light', dark: 'Dark' },
-    })}</form><form id="app-preferences"><div class="settings-card-fields">${field('Cursor', 'cursor', state.appSettings.cursor, {
-      options: ['auto', 'system', 'ring', 'ring-dot', 'arrow'], raw: true,
-      optionLabels: { auto: 'Auto', system: 'System', ring: 'Ring', 'ring-dot': 'Ring with hover dot', arrow: 'Arrow' },
-      hint: 'Applies on the next run. Auto draws an arrow in the 3D scene on a 3D panel and uses the system pointer elsewhere. Mouse must be selected in the app’s Input options.',
-    })}</div></form></div>`) : '';
+    })}</form></div>`) : '';
   $('#settings-content').innerHTML = apps + shownPlugins.map(pluginSettingsSection).join('');
   $('#panel-appearance')?.addEventListener('change', event => window.xrbTheme.set(event.currentTarget.elements.namedItem('theme').value));
-  $('#app-preferences')?.addEventListener('change', action(async (event) => {
-    const form = event.currentTarget, cursor = form.elements.namedItem('cursor').value;
-    form.querySelectorAll('input,button').forEach(control => { control.disabled = true; });
-    try { state.appSettings = await api('PUT', '/api/app-settings', { cursor }); }
-    finally { renderGlobalSettings(); }
-  }));
   $('#settings-content').querySelectorAll('[data-plugin-settings]').forEach((form) => form.addEventListener('change', action((event) => {
     if (event.target.form !== form) return; // a configuration field inside a destination row
     return savePluginSettings(form);
@@ -4493,7 +4534,6 @@ async function showPage(page) {
     await loadManagedPlugins();
   } else if (page === 'settings') {
     await loadManagedPlugins();
-    state.appSettings = await api('GET', '/api/app-settings');
     state.settingsReady = true;
   }
   state.page = page;

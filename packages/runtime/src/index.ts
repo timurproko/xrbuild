@@ -233,7 +233,8 @@ export class Runtime {
     const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
     this.mouseEnabled = options.mouse !== false && this.host?.mouseEnabled !== false && launch.get('app-mouse') !== '0';
-    this.cursorStyle = resolveCursorStyle(launch.get('app-cursor') ?? options.cursor);
+    // A run from the panel passes the app's style as `app-cursor`; a package records it in its host configuration.
+    this.cursorStyle = resolveCursorStyle(launch.get('app-cursor') ?? this.host?.cursorStyle ?? options.cursor);
     this.cursorObject = new MouseCursor({ style: this.cursorStyle });
     const canvasStyle = renderer.domElement.style, previousCursor = canvasStyle?.cursor ?? '';
     // `auto` is resolved now and after every view change; the host only ever hears the resolved style.

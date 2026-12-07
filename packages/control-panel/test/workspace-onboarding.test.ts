@@ -61,7 +61,7 @@ const seeds: Seed[] = ['missing', 'empty', 'uninitialized', 'initialized'];
 test('read-only panel/catalog routes accept uninitialized roots without initialization writes', async t => {
   for (const seed of seeds) for (const embedded of [false, true]) await t.test(`${seed}, embedded=${embedded}`, async t => {
     const f = await fixture(t, seed, embedded), before = await tree(f.projects);
-    for (const route of ['/', '/plugins/', '/settings/', '/api/workspace', '/api/projects', '/api/plugins/manage', '/api/app-settings', '/api/packages', '/api/host', '/api/navigation']) {
+    for (const route of ['/', '/plugins/', '/settings/', '/api/workspace', '/api/projects', '/api/plugins/manage', '/api/cursor-styles', '/api/packages', '/api/host', '/api/navigation']) {
       const response = await f.request('GET', route);
       assert.equal(response.status, 200, `${route}: ${response.text}`);
     }
