@@ -28,7 +28,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // runtime.zip is refused beside an archive. No recipe change.
 // Reviewed after the second archive review: a mesh run that is stopped or retired (not current) no longer fails the
 // shared verified runtime, so the prerequisite store keeps waiting for the next run's copy. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '7126aef943a760c3bd0a78bbfd48d5827a65b810fb445aab435e2533916ac23d';
+// Reviewed after xrbuild-live-updates (on main with panel-scene-cursor): host.json may set the startup view and camera
+// projection, and the app's cursor style (1-32 characters of a-z and '-'; the host reports it as cursorStyle, the page
+// resolves auto and the host's existing whitelist accepts system, ring, ring-dot and arrow); host tests cover each. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '15a38e2b58676f9b7f33b85258ea4cf85c58d5fa63310cadb4e96be8602aa9a7';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -87,7 +87,7 @@ test('core Theme overrides System immediately, persists across routes and frames
     await navigate(settings,`document.querySelector('#panel-appearance [name=theme]')?.value==='system'`);
     assert.deepEqual(await evaluate(palette),dark);
     assert.equal(await evaluate(`localStorage.getItem('panel.theme')`),'invalid-theme','loading does not rewrite invalid preferences');
-    assert.equal(await evaluate(`document.querySelector('#app-preferences [name=cursor]').value`),'auto');
+    assert.equal(await evaluate(`!!document.querySelector('#app-preferences, [name=cursor]')`),false,'Cursor is a per-app setting, not on the Settings page');
   });
   assert.deepEqual(f.apiRequests.filter(request=>!request.startsWith('GET ')),[]);
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});

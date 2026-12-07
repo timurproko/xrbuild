@@ -25,10 +25,11 @@ test("Settings' MOUSE section: per app, only with Mouse, one Ring entry with a D
     await open('launcher');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .component-settings-group h2')].map(h => h.textContent)`), ['Run', 'Mouse', 'Hands', 'UI Kit'], 'MOUSE follows RUN');
     const choices = await evaluate(`(() => { const d = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown'); return { options: d.dataset.options.split('|'), labels: JSON.parse(d.dataset.labels) }; })()`) as any;
-    assert.deepEqual(choices.options, ['system', 'ring'], 'one Ring entry, no Ring with dot');
+    assert.deepEqual(choices.options, ['auto', 'system', 'ring', 'arrow'], 'Auto, System, one Ring entry and Arrow; no Ring with dot');
     assert.ok(!Object.values(choices.labels).some((label: any) => /dot/i.test(label)), JSON.stringify(choices.labels));
-    assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'system', 'unset shows the runtime default');
-    assert.equal(await evaluate(`!!${dot}`), false, 'no Dot for System');
+    assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'auto', 'unset shows the runtime default, Auto');
+    assert.equal(await evaluate(`!!${dot}`), false, 'no Dot for Auto');
+    assert.deepEqual(choices.labels, { auto: 'Auto', system: 'System', ring: 'Ring', arrow: 'Arrow' });
 
     // Ring: the Dot switch shows beside Cursor, off; Ring is stored as ring.
     await choose('ring'); await savedAs('launcher', 'ring');
@@ -46,17 +47,19 @@ test("Settings' MOUSE section: per app, only with Mouse, one Ring entry with a D
     assert.ok(Math.abs(cursorPair.dx - kitPair.dx) <= 0.5 && Math.abs(cursorPair.dy - kitPair.dy) <= 0.5 && cursorPair.dx > 0, `Dot is placed as Color is (${JSON.stringify(cursorPair)} vs ${JSON.stringify(kitPair)})`);
     assert.equal(await evaluate(`!!${dot}.closest('.settings-debug-switch')?.querySelector('.xrb-switch')`), true, 'the Debug Overlay switch control');
 
-    // Dot on: ring-dot. Ring -> System -> Ring keeps the Dot choice.
+    // Dot on: ring-dot. Ring -> System -> Arrow -> Ring keeps the Dot choice.
     await evaluate(`${dot}.click()`); await savedAs('launcher', 'ring-dot');
     assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'ring', 'ring-dot shows as Ring');
     await choose('system'); await savedAs('launcher', 'system');
     await until(`!${dot}`, 'Dot hides for System');
+    await choose('arrow'); await savedAs('launcher', 'arrow');
+    await until(`!${dot}`, 'Dot hides for Arrow');
     await choose('ring'); await savedAs('launcher', 'ring-dot');
     await until(`${dot}?.checked === true`, 'Dot is remembered');
 
     // Per app: another app keeps its own value.
     await open('plain');
-    assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'system');
+    assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'auto');
     await choose('ring'); await savedAs('plain', 'ring');
     assert.equal(await stored('launcher'), 'ring-dot', 'the other app keeps its cursor');
     await open('launcher');
