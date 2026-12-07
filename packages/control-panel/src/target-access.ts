@@ -8,6 +8,7 @@ import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import threads from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { writeFolderZip } from './zip-writer.ts';
 
 interface Access { name: string; read: string[]; write: string[]; violations: string[]; descriptors: Map<number, string>; toolProcesses?: boolean; toolActive?: boolean; toolOwner?: symbol; locks?: string[] }
 
@@ -167,14 +168,8 @@ function lstatIfPresent(file: string) {
 /** Reviewed ZIP capability: archive already staged bytes, never a target-supplied command. */
 export function archiveVerifiedFolder(folder: string, file: string): Promise<void> {
   check(folder, false); check(file, true);
-  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  // Compress-Archive silently omits Hidden-attribute files. Archive the verified directory itself,
-  // including every planned dot/hidden file, rather than applying a second shell/provider filter.
-  // Windows .NET Framework CreateFromDirectory writes backslash member names. Author
-  // canonical ZIP paths explicitly instead of teaching readers to normalize unsafe names.
-  const command = `$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression; Add-Type -AssemblyName System.IO.Compression.FileSystem; $root=[System.IO.Path]::GetFullPath(${quote(folder)}).TrimEnd([char]92,[char]47); $zip=[System.IO.Compression.ZipFile]::Open(${quote(file)},[System.IO.Compression.ZipArchiveMode]::Create); try { foreach($source in [System.IO.Directory]::EnumerateFiles($root,'*',[System.IO.SearchOption]::AllDirectories)) { $name=$source.Substring($root.Length+1).Replace([char]92,[char]47); [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$source,$name,[System.IO.Compression.CompressionLevel]::Optimal) | Out-Null } } finally { $zip.Dispose() }`;
-  return context.exit(() => new Promise((resolve, reject) => {
-    const executable = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
-    childProcess.execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true }, (error, _stdout, stderr) => error ? reject(new Error(`could not create package archive: ${stderr.trim() || error.message}`)) : resolve());
-  }));
+  // Archive the verified directory itself, including every planned dot/hidden file, with canonical
+  // forward-slash member names. Node's filesystem calls accept paths past Windows MAX_PATH, which
+  // Windows PowerShell's .NET Framework ZIP APIs refuse (or silently skip) in deep workspaces.
+  return context.exit(() => writeFolderZip(folder, file).catch(error => { throw new Error(`could not create package archive: ${(error as Error).message}`); }));
 }
