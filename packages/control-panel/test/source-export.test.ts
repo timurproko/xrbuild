@@ -262,7 +262,7 @@ test('source producer includes only selected native payloads and refuses binary 
   await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), peFixture());
   await fs.writeFile(path.join(plugin, 'xrb_tracker.dll'), peFixture([], [], 'xrb_tracker.dll'));
   await fs.writeFile(path.join(plugin, 'xrb-runtime.json'), JSON.stringify({ version: 1, files: ['xrb_tracker.dll'] }));
-  await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected-plugin')), /native\/plugins\/tracker\/app_tracker.dll: build-tool marker/);
+  await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected-plugin')), /plugins\/tracker\/xrb_tracker\.dll: build-tool marker/);
 });
 
 test('source declaration rejects injected files, linked inputs and overlapping output', async t => {

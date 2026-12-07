@@ -250,10 +250,9 @@ int main() {
     // ---- which provider runs each role, and their configuration
     nlohmann::json fileCfg = nlohmann::json::object();
     {
-      // A package names its configuration app.json; packages built before that carry xrb-app.json.
+      // A package names its configuration app.json.
       std::wstring cfgPath = args.configFile;
-      if (cfgPath.empty()) cfgPath = GetFileAttributesW((dir + L"\\app.json").c_str()) == INVALID_FILE_ATTRIBUTES
-          && GetFileAttributesW((dir + L"\\xrb-app.json").c_str()) != INVALID_FILE_ATTRIBUTES ? dir + L"\\xrb-app.json" : dir + L"\\app.json";
+      if (cfgPath.empty()) cfgPath = dir + L"\\app.json";
       std::string err;
       if (hostcfg::loadFile(cfgPath, &fileCfg, &err)) LOGI("[host] config %s", narrow(cfgPath).c_str());
       else if (!err.empty()) throw std::runtime_error("config " + narrow(cfgPath) + ": " + err);
@@ -367,7 +366,7 @@ int main() {
     if (iconRender) {
       // The app sees ?app-icon=<size> (SDK iconRender()) and shows only its icon subject.
       const size_t hash = url.find('#');
-      const std::string q = std::string(url.find('?') < hash ? "&" : "?") + "app-icon=" + std::to_string(args.iconSize) + "&xrb-icon=" + std::to_string(args.iconSize);
+      const std::string q = std::string(url.find('?') < hash ? "&" : "?") + "app-icon=" + std::to_string(args.iconSize);
       url.insert(hash == std::string::npos ? url.size() : hash, q);
     }
     LOGI("[host] page %s, view %dx%d (%s)", url.c_str(), pageW, pageH, stereo ? "side by side" : "mono");
@@ -412,7 +411,7 @@ int main() {
     std::atomic<ULONGLONG> iconReadyAt{0};
     client->onConsole = [&](const std::string& m) {
       LOGI("[page] %s", m.c_str());
-      if (iconRender && iconReadyAt == 0 && (m.find("[app-icon] ready") != std::string::npos || m.find("[xrb-icon] ready") != std::string::npos)) iconReadyAt = GetTickCount64();
+      if (iconRender && iconReadyAt == 0 && m.find("[app-icon] ready") != std::string::npos) iconReadyAt = GetTickCount64();
     };
     client->onLoadError = [](const std::string& m) { LOGI("[host] page load %s", m.c_str()); };
     client->onTitle = [&](const std::wstring& title) { if (!title.empty()) SetWindowTextW(presenter.hwnd(), title.c_str()); };
@@ -457,7 +456,7 @@ int main() {
     CefBrowserSettings bs;
     bs.windowless_frame_rate = 60;
     bs.background_color = background;
-    // ---- host channel + window.__XRB_HOST__
+    // ---- host channel + window.__APP_HOST__
     // The page's performance report (heartbeat), written on a channel thread.
     std::mutex pageMutex;
     PageReport pageReport;

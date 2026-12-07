@@ -1,6 +1,6 @@
 # User-supplied prerequisites in packages
 
-Reviewed managed native builds now support `user-prerequisite-v1` in real Desktop packages and station-style built-tree targets with final-artifact reconstruction, in both Embed modes. Missing, stale, unreviewed or unverifiable producers/targets still refuse with update guidance. Native source export remains fail-closed pending separate neutral-host and destination-provenance work. Ordinary packages and author setup are unchanged; discovery imports no plugin code.
+Reviewed managed native builds now support `user-prerequisite-v1` in real Desktop packages and station-style built-tree targets with final-artifact reconstruction, in both Embed modes. Missing, stale, unreviewed or unverifiable producers/targets still refuse with update guidance. Native source export of a prerequisite consumer remains fail-closed pending separate destination-provenance work. Ordinary packages and author setup are unchanged; discovery imports no plugin code.
 
 ## Declaration
 

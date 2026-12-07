@@ -95,7 +95,7 @@ async function fixture(withPackager: boolean, withPluginBuild = true) {
   await w('projects/Apps/nocode/dist/index.html', 'demo');
   await w('projects/Apps/solo/xrb-project.json', JSON.stringify({ name: 'Solo', kind: 'app', platform: '' }));
   await w('native/host/build/Release/app-host.exe', 'exe', core);
-  if (withPluginBuild) await w('plugins/platform-fake/bin/xrb_platform_fake.dll', peFixture());
+  if (withPluginBuild) await w('plugins/platform-fake/bin/app_platform_fake.dll', peFixture());
   const panel = new Panel(core, repo, new EventHub());
   // The host would report the plugin's name and DLL (`--list-plugins`); the fixture has no real host.
   panel.pluginDirs = async () => (withPluginBuild ? { fake: path.join(repo, 'plugins', 'platform-fake', 'bin') } : {});
@@ -213,11 +213,11 @@ test('the build job runs the packager with the app, identity, selection and the 
   const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', '1.0.0', 'D1.pkg'), 'utf8'));
   const { payload, ...metadata } = out;
   assert.deepEqual(JSON.parse(Buffer.from(payload['config.json'], 'base64').toString()), out.config);
-  assert.deepEqual(Buffer.from(payload['plugins/fake/xrb_platform_fake.dll'], 'base64'), peFixture());
+  assert.deepEqual(Buffer.from(payload['plugins/fake/app_platform_fake.dll'], 'base64'), peFixture());
   assert.equal(Buffer.from(payload['runtime/app-host.exe'], 'base64').toString(), 'exe');
   assert.ok(payload['app/index.html']); assert.ok(payload['runtime/closure-summary.json']);
   assert.deepEqual(metadata, {
-    identity: { code: 'D1', version: '1.0.0' }, plugins: ['fake'], from: 'plugins', shipped: ['xrb_platform_fake.dll'],
+    identity: { code: 'D1', version: '1.0.0' }, plugins: ['fake'], from: 'plugins', shipped: ['app_platform_fake.dll'],
     selection: { input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake' }, projectName: 'Demo',
     config: { handProfile: { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake', plugins: { fake: { code: 'D1', version: '1.0.0' }, desktop: { fullscreen: false } } }, app: 'app',
   });

@@ -271,7 +271,7 @@ path, that optional test is skipped; a skipped test is not native build evidence
 ### Hosted overlay
 
 Hosted overlay configuration is `debug: { shortcut, module, charts, preset }`. The host injects its JSON as
-`__XRB_HOST__.debugJson`; channel type `18` carries the retained one-byte visibility state (0/1), initially 0.
+`__APP_HOST__.debugJson`; channel type `18` carries the retained one-byte visibility state (0/1), initially 0.
 The SDK imports the module, its sibling `client.mjs` and the chart entry only when first shown. Packaged module
 paths are `./app-debug/cards.mjs` and `./app-debug/charts/index.js`, relative to the app document, in verified pipeline
 output; legacy publication staging keeps the compatible `./xrb-debug/` prefix. All three overlay files belong to the
@@ -606,10 +606,10 @@ Before a target runs, completeness checks every declared file and parses normal 
 DLL. Imports must resolve beside that DLL, in `runtime/`, or in the bounded Windows system-library list; compiler/device
 redistributables are not assumed installed. The leak gate checks names and streamed text/UTF-16/binary strings for
 build-tool markers and absolute author paths, plus exact declared membership and content hashes. Findings name the
-staged path and reason; no target/output write occurs on gate failure. The host image `runtime/app-host.exe` has no branding exception;
-it keeps only exact reviewed compatibility names (the deprecated `xrb_` plugin lookup and older-SDK aliases). Core plugins
-are `app_*.dll` exporting `app_plugin_query` and `app_*_create`. A plugin still built as `xrb_*.dll` passes with its
-module name and the four old exports, and the build reports it as a deprecated name to rebuild. Author-path detection uses printable binary-string context,
+staged path and reason; no target/output write occurs on gate failure. The host image `runtime/app-host.exe` and plugin DLLs have no
+branding exception: Build applies the same marker rule as source export. Plugins are `app_*.dll` exporting
+`app_plugin_query` and `app_*_create`; the host loads no other prefix or export names, and an `xrb_*` DLL or export
+fails the gate. Author-path detection uses printable binary-string context,
 not incidental drive-prefix bytes or bare `file://` protocol constants; named pipes are operating-system endpoints, not
 machine-local source files. The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES`
 retain reviewed upstream filesystem/build constants; any replacement bytes receive the full path check. These are not

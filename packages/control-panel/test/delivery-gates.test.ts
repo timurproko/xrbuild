@@ -91,47 +91,42 @@ test('large odd-offset UTF-16 resource strings are scanned without unaligned dec
   await assert.rejects(verifyDelivery(f.root, f.declared), /absolute author path/);
 });
 
-test('provider PE export-directory module names are reviewed ABI metadata, not arbitrary branding', async t => {
-  const f = await fixture(t), name = 'xrb_input_tracker.dll';
-  const provider = peFixture(['KERNEL32.dll'], [], name);
-  provider.write('xrb_plugin_query\0xrb_input_create\0', 3000);
-  await f.write(`plugins/tracker/${name}`, provider);
-  await verifyDelivery(f.root, f.declared);
-  provider.write('xrb_unrelated_private_tool\0', 3100);
-  await f.write(`plugins/tracker/${name}`, provider);
-  await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
-  await f.write(`plugins/tracker/${name}`, peFixture([], [], 'xrb_input_other.dll'));
-  await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
+test('a plugin DLL with former xrb_ module or export names fails Build and Export alike', async t => {
+  for (const profile of ['package', 'source'] as const) {
+    const f = await fixture(t), name = 'xrb_input_tracker.dll';
+    await f.write(`plugins/tracker/${name}`, peFixture(['KERNEL32.dll'], [], name));
+    assert.ok((await deliveryFindings(f.root, f.declared, profile)).some(x => x.path === `plugins/tracker/${name}` && /build-tool marker/.test(x.reason) && !x.severity));
+    const g = await fixture(t), renamed = peFixture([], [], 'app_input_tracker.dll');
+    renamed.write('xrb_plugin_query\0xrb_input_create\0', 3000);
+    await g.write('plugins/tracker/app_input_tracker.dll', renamed);
+    assert.ok((await deliveryFindings(g.root, g.declared, profile)).some(x => x.path === 'plugins/tracker/app_input_tracker.dll' && /build-tool marker/.test(x.reason)));
+  }
 });
 
-test('the host image has no branding exception, only its reviewed compatibility names', async t => {
+test('the host image has no branding exception, including its former compatibility names', async t => {
   const f = await fixture(t);
   await f.write('runtime/app-host.exe', 'XR Build host');
   assert.ok((await deliveryFindings(f.root, f.declared)).some(f => f.path === 'runtime/app-host.exe' && /marker/.test(f.reason) && !f.severity));
   await f.write('runtime/app-host.exe', 'Local\\XRBuildHost');
   await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/);
-  await f.write('runtime/app-host.exe', '__APP_HOST__ __XRB_HOST__ __XRB_HAND_POLICY__ x-xrb-mesh-state x-xrb-mesh-status [xrb-icon] ready &xrb-icon= xrb_plugin_query xrb_input_create');
-  await verifyDelivery(f.root, f.declared);
+  for (const former of ['__XRB_HOST__', '__XRB_HAND_POLICY__', 'x-xrb-mesh-state', 'x-xrb-mesh-status', '[xrb-icon] ready', '&xrb-icon=', 'xrb_plugin_query', 'xrb_input_create', 'xrb_display_create', 'xrb_platform_create', '\\xrb-app.json', '\\xrb_*.dll']) {
+    await f.write('runtime/app-host.exe', `__APP_HOST__ ${former}`);
+    await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/, former);
+  }
 });
 
-test('a deprecated xrb_ plugin DLL passes with a warning in job output', async t => {
+test('neutral host and plugin names pass without warnings', async t => {
   const f = await fixture(t), lines: string[] = [];
-  const provider = peFixture(); provider.write('xrb_plugin_query\0xrb_input_create', 3000);
-  await f.write('plugins/tracker/xrb_input_tracker.dll', provider);
+  await f.write('runtime/app-host.exe', '__APP_HOST__ __APP_HAND_POLICY__ x-app-mesh-state [app-icon] ready app_plugin_query');
+  const neutral = peFixture([], [], 'app_input_tracker.dll'); neutral.write('app_plugin_query\0app_input_create', 3000);
+  await f.write('plugins/tracker/app_input_tracker.dll', neutral);
   await verifyDelivery(f.root, f.declared, line => lines.push(line));
-  assert.deepEqual(lines, ['warning: plugins/tracker/xrb_input_tracker.dll: deprecated plugin name: rebuild this plugin with app_ names']);
-  const g = await fixture(t), neutral = peFixture([], [], 'app_input_tracker.dll'); neutral.write('app_plugin_query\0app_input_create', 3000);
-  await g.write('plugins/tracker/app_input_tracker.dll', neutral);
-  lines.length = 0; await verifyDelivery(g.root, g.declared, line => lines.push(line));
   assert.deepEqual(lines, []);
 });
 
-test('reviewed compatibility names never exempt author paths or other libraries', async t => {
+test('neutral names never exempt author paths or other libraries', async t => {
   const f = await fixture(t);
-  await f.write('runtime/app-host.exe', '__XRB_HOST__');
-  const provider = peFixture(); provider.write('xrb_plugin_query\0xrb_input_create', 3000);
-  await f.write('plugins/tracker/xrb_input_tracker.dll', provider);
-  await verifyDelivery(f.root, f.declared);
+  await f.write('runtime/app-host.exe', '__APP_HOST__');
   await f.write('runtime/other.dll', 'XRBuild');
   await f.write('runtime/app-host.exe', 'C:\\Users\\author\\host.cpp');
   const findings = await deliveryFindings(f.root, f.declared);

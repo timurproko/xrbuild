@@ -5,7 +5,7 @@
  *   app_input_create               role XRB_ROLE_INPUT    (hands)
  *   app_display_create             role XRB_ROLE_DISPLAY  (3D output, eye poses)
  *   app_platform_create            role XRB_ROLE_PLATFORM (station runtime)
- * The host still loads a plugin built with the deprecated xrb_ file prefix and export names, and reports it.
+ * The host loads no other file prefix or export names.
  *
  * Rules (the host and a plugin may use different CRTs and compilers):
  *   - plain C, __cdecl, POD structs only; no C++ object, std::string or allocation crosses the boundary

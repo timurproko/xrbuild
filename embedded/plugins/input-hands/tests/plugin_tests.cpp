@@ -93,8 +93,8 @@ int main(int argc, char** argv) {
 
     HMODULE dll = LoadLibraryA(argv[1]);
     check(dll != nullptr, "load built plugin");
-    auto query = reinterpret_cast<XrbPluginQueryFn>(GetProcAddress(dll, "xrb_plugin_query"));
-    auto create = reinterpret_cast<XrbInputCreateFn>(GetProcAddress(dll, "xrb_input_create"));
+    auto query = reinterpret_cast<XrbPluginQueryFn>(GetProcAddress(dll, "app_plugin_query"));
+    auto create = reinterpret_cast<XrbInputCreateFn>(GetProcAddress(dll, "app_input_create"));
     check(query && create, "ABI exports");
     struct Extended { XrbPluginInfo info; unsigned char guard[16]; } extended{};
     std::memset(extended.guard, 0xA5, sizeof(extended.guard));

@@ -168,8 +168,7 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
       signal?.throwIfAborted();
       const debugAsset = name.startsWith('app/app-debug/');
       if (name.startsWith('app/') && !debugAsset || name === 'app-icon.png') continue;
-      const relative = debugAsset ? `public/${name.slice(4)}` : name === 'config.json' ? name : name.replace(/^runtime\//, 'native/').replace(/^plugins\//, 'native/plugins/')
-        .replace(/^(native\/plugins\/[^/]+\/)xrb_([^/]+\.dll)$/i, '$1app_$2');
+      const relative = debugAsset ? `public/${name.slice(4)}` : name === 'config.json' ? name : name.replace(/^runtime\//, 'native/').replace(/^plugins\//, 'native/plugins/');
       await copyContent({ root: staged.stagedTree!.root, files: [{ relative, hash: staged.stagedTree!.files[name], source: path.join(staged.stagedTree!.root, name) }] }, folder, signal);
       declared[relative] = staged.stagedTree!.files[name]; mapping.set(name, relative);
     }

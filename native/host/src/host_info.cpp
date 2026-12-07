@@ -1,4 +1,4 @@
-// window.__XRB_HOST__: what the page needs synchronously at start-up.
+// window.__APP_HOST__: what the page needs synchronously at start-up.
 //
 //   {
 //     version: 1,
@@ -114,8 +114,6 @@ void HostRenderer::OnContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<Cef
   host->SetValue("requestClose", CefV8Value::CreateFunction("requestClose", shell), kFrozen);
   host->SetValue("setCursorStyle", CefV8Value::CreateFunction("setCursorStyle", shell), kFrozen);
   context->GetGlobal()->SetValue("__APP_HOST__", host, kFrozen);
-  // Deprecated bridge alias for apps built before the neutral runtime.
-  context->GetGlobal()->SetValue("__XRB_HOST__", host, kFrozen);
   if (publishedChannel) {
     CefRefPtr<CefV8Value> result; CefRefPtr<CefV8Exception> error;
     context->Eval(kPageChannelCompat, frame->GetURL(), 0, result, error);

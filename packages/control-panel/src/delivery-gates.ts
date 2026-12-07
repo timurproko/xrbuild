@@ -7,7 +7,6 @@ import { targetMachineConfigView } from './target-machine-paths.ts';
 import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path-reviews.ts';
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
 export { HOST_IMAGE } from './delivery-scan.ts';
-import { deprecatedPluginName } from './delivery-scan.ts';
 import type { ProgressSink } from './progress-report.ts';
 
 export interface DeliveryFinding { path: string; reason: string; severity?: 'warning' }
@@ -60,8 +59,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
       if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
-      if (leaks.marker && !resources.has(relative)) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside the reviewed compatibility names' });
-      else if (profile === 'package' && deprecatedPluginName(relative)) findings.push({ path: relative, reason: 'deprecated plugin name: rebuild this plugin with app_ names', severity: 'warning' });
+      if (leaks.marker && !resources.has(relative)) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker (packages have no branding exceptions)' });
       let reviewed = false;
       if (review) {
         used = relative.toLowerCase();
