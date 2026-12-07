@@ -52,7 +52,7 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
     uint32_t h[3]; if (!readAll(h, 12)) { Sleep(INFINITE); return 0; }
     std::string bytes(h[1], '\0'); if (!readAll(bytes.data(), h[1])) return 2; auto j = json::parse(bytes);
     if (j["type"] == "start") { if (slowReady) Sleep(500); start = j;
-      if (endlessProgress) { start["type"] = "preparing"; while (true) { packet(start); Sleep(20); } }
+      if (endlessProgress) { start["type"] = "preparing"; start["progress"] = 0.5; start["step"] = "models"; while (true) { packet(start); Sleep(20); } }
       start["type"] = "ready"; if (dropPrerequisite) start.erase("prerequisite"); if (badReady) start["version"] = "corrupt"; packet(start); }
     else if (j["type"] == "stop") { Sleep(INFINITE); return 0; }
     else if (j["type"] == "frame") {
@@ -245,10 +245,28 @@ int wmain(int argc, wchar_t** argv) {
       request(descriptor, L"/connect", hello, &code);
       waitFor([&] { return progress > 0; }); clock += 900; request(descriptor, L"/connect", hello, &code);
       const auto count = progress.load(); waitFor([&] { return progress > count; });
-      require(run.status() == "Preparing", "Progress within allowance stays non-ready"); clock += 101;
+      require(run.status() == "Preparing", "Progress within allowance stays non-ready");
+      const auto undeclared = json::parse(request(descriptor, L"/connect", hello, &code));
+      require(code == 200 && undeclared["state"]["progress"].is_null() && undeclared["state"]["step"].is_null(), "Progress from a processor that did not declare it is never reported");
+      clock += 101;
       waitFor([&] { return run.status().find("Skeleton fallback") == 0; });
       require(run.measurements()["timeoutCause"] == "preparation" && run.measurements()["preparationMs"] == 1001, "Observed progress never renews the hard fake-clock allowance");
       require(run.stop(), "Endless preparation progress cannot renew the allowance or leave descendants");
+    }
+    {
+      // A package's loading bar fills from this state, as it does from the panel's run.
+      auto declared = manifest; declared["args"] = {"--endless-progress"}; declared["capabilities"] = {"preparation-progress-v1"};
+      std::ofstream(root / "hand-mesh/mesh.json") << declared.dump();
+      std::atomic<int> progress{0};
+      PackagedMesh::TestHooks hooks; hooks.progress = [&] { ++progress; };
+      PackagedMesh run(hooks); const auto descriptor = run.start(root, selection); int code;
+      const json hello{{"epoch", "progress-report"}, {"protocolVersion", 2}};
+      request(descriptor, L"/connect", hello, &code);
+      waitFor([&] { return progress > 0; });
+      const auto reported = json::parse(request(descriptor, L"/connect", hello, &code));
+      require(code == 200 && reported["state"]["phase"] == "Preparing", "Reported progress keeps the run non-ready");
+      require(reported["state"]["progress"] == 0.5 && reported["state"]["step"] == "models", "Declared preparation progress must reach the page state");
+      require(run.stop(), "Progress-reporting run must drain all owned descendants");
     }
     std::ofstream(root / "hand-mesh/mesh.json") << manifest.dump();
     for (const int mode : {0, 1, 2}) {
