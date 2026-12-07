@@ -53,7 +53,7 @@ export async function verifyPortableNativeRuntime(runtime: string, roots: readon
   for (const member of plan.files.filter(member => /\.(exe|dll)$/i.test(member.relative))) {
     signal?.throwIfAborted();
     const relative = `runtime/${member.relative}`, file = path.join(runtime, member.relative);
-    const leaks = await scanDeliveryFile(file, relative, false, signal);
+    const leaks = await scanDeliveryFile(file, relative, signal);
     // Reuse only the existing exact supplier hashes. Core-authored host/helper
     // bytes never qualify; any actual author root blocks even those supplier files.
     if ((leaks.author && REVIEWED_RUNTIME_PATH_HASHES[relative] !== member.hash) || await nativeBuildRootLeak(file, roots, signal))

@@ -12,7 +12,7 @@ export function vendorPE(paths = ['R:/supplier/build/library.cpp']) {
 }
 export async function vendorBuildFixture(t: TestContext, sidecar = false) {
   const f = await reviewFixture(t, vendorPE());
-  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths);
+  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths);
   await f.write('owner/bin/provider.dll', peFixture(['library.dll']));
   f.manifest.files.unshift({ from: 'bin', include: ['provider.dll'], redistributable: true });
   const sidecarPath = 'LICENSES/vendor-path-reviews.json';

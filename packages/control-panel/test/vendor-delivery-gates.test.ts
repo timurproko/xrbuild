@@ -16,7 +16,7 @@ function supplierPE(text = 'R:/publisher/build/source.cpp', encoding: BufferEnco
 }
 async function admitted(t: TestContext, data = supplierPE(), target = 'plugins/device/library.dll', protect: string[] = []) {
   const f = await reviewFixture(t, data);
-  const scan = await scanDeliveryFile(f.source, 'library.dll', false, undefined, true);
+  const scan = await scanDeliveryFile(f.source, 'library.dll', undefined, true);
   f.review.findings = summarizePathFindings(scan.paths);
   const plan = await f.read(), root = path.join(f.root, 'staged');
   await f.write(`staged/${target}`, data);
@@ -46,7 +46,7 @@ test('wrong staged hash, extra finding, absent expected finding and unused file 
   findings = await deliveryFindings(f.root, f.declared, 'package', undefined, f.token);
   assert.ok(findings.some(f => /unused reviewed/.test(f.reason)));
   const g = await reviewFixture(t, supplierPE('R:/publisher/build/one.cpp\0S:/publisher/build/two.cpp'));
-  const scan = await scanDeliveryFile(g.source, 'library.dll', false, undefined, true);
+  const scan = await scanDeliveryFile(g.source, 'library.dll', undefined, true);
   assert.equal(scan.paths.length, 2);
   g.review.findings = summarizePathFindings(scan.paths.slice(0, 1));
   const plan = await g.read(), declared = { 'runtime/library.dll': g.hash }, root = path.join(g.root, 'staged');
@@ -77,7 +77,7 @@ test('a protected author path explicitly included in the exact hashed findings c
   const source = supplierPE(`${f.root.replaceAll('\\', '/')}/author/private.cpp`);
   await fs.writeFile(f.source, source); const hash = await digest(f.source);
   f.review.sha256 = hash; await f.write('owner/deps.lock.json', { 'supplier/library.dll': hash });
-  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', false, undefined, true)).paths);
+  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths);
   const plan = await f.read(), root = path.join(f.root, 'staged'), declared = { 'runtime/library.dll': hash };
   await f.write('staged/runtime/library.dll', source);
   const token = await createVendorReviewContext(root, declared, [{ content: plan, destinations: { 'library.dll': 'runtime/library.dll' } }], [f.root]);
@@ -91,7 +91,7 @@ test('reviewed dot-segment author aliases are blocking without rewriting exact o
     if (!text.includes('%')) assert.ok(f.scan.paths.some(p => p.value.includes('..')), 'original dot segments stay in review occurrences');
     const findings = await deliveryFindings(f.root, f.declared, 'package', undefined, f.token);
     assert.ok(findings.some(f => /protected author path/.test(f.reason)), `${encoding}@${offset}: ${text}`);
-    assert.deepEqual(summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths), expected);
+    assert.deepEqual(summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths), expected);
   }
   const upstream = await admitted(t, supplierPE('R:/Publisher/../Supplier/source.cpp'), 'runtime/library.dll', ['Q:/Author Workspace']);
   await verifyDelivery(upstream.root, upstream.declared, () => {}, 'package', undefined, upstream.token);
@@ -122,7 +122,7 @@ test('supplier reviews cannot borrow temporary host or ABI branding exemptions',
 
 test('selected graph prefixes retain proof and conflicting reviews for shared files are refused', async t => {
   const f = await reviewFixture(t, supplierPE());
-  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths);
+  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths);
   await f.write('owner/bin/LICENSE.txt', 'Supplier notices');
   await f.write('owner/notices.json', { version: 2, files: [{ from: 'bin', include: ['LICENSE.txt'], redistributable: true }] });
   await f.write('owner/library.json', f.manifest);
@@ -153,7 +153,7 @@ test('stream boundary and UTF-16 alignments produce one stable exact occurrence 
 
 test('opaque proof survives only an explicit checked graph prefix and binds later staged mapping', async t => {
   const f = await reviewFixture(t, supplierPE());
-  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', false, undefined, true)).paths);
+  f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths);
   const plan = await f.read(), mapped = prefixVendorReviewFile(plan.files[0], 'supplier/library.dll');
   const root = path.join(f.root, 'staged'), declared = { 'native/plugins/device/supplier/library.dll': f.hash };
   await f.write('staged/native/plugins/device/supplier/library.dll', await fs.readFile(f.source));

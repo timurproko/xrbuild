@@ -1,30 +1,11 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { containsProtectedAuthorPath, type UpstreamPathFinding } from './vendor-path-reviews.ts';
 import { authorRootBackstop } from './author-root-backstop.ts';
 
 /** The build tool's name as it must never appear in anything a package ships. */
 export const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
-// The host image has no branding exception. It keeps only these exact, reviewed names so that plugins and apps built
-// before the neutral names still work; the follow-up that removes the deprecated plugin names removes them too.
+// The host image and plugin DLLs have no branding exception: Build and source export apply the same marker rule.
 export const HOST_IMAGE = 'runtime/app-host.exe';
-const DEPRECATED_ABI = /xrb_(?:plugin_query|input_create|display_create|platform_create)\b/g;
-const HOST_COMPATIBILITY = /\\xrb_\*\.dll|\\xrb-app\.json|__XRB_HOST__|__XRB_HAND_POLICY__|x-xrb-mesh-(?:state|status)\b|\[xrb-icon\] ready|&xrb-icon=/g;
-/** A plugin DLL still built with the deprecated xrb_ file name; it passes, and the build reports it. */
-export const deprecatedPluginName = (relative: string) => /^plugins\/[^/]+\/xrb_[a-z0-9_]+\.dll$/i.test(relative);
-/** Text without the host image's reviewed compatibility names and deprecated ABI exports (source checks use the same list). */
-export const withoutReviewedHostNames = (text: string) => text.replace(HOST_COMPATIBILITY, '').replace(DEPRECATED_ABI, '');
-function markerText(text: string, relative: string) {
-  if (relative === HOST_IMAGE) text = withoutReviewedHostNames(text);
-  if (deprecatedPluginName(relative)) {
-    const moduleName = path.posix.basename(relative).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    text = text.replace(new RegExp(`(?<![a-z0-9_])${moduleName}(?![a-z0-9_.])`, 'gi'), '').replace(DEPRECATED_ABI, '');
-  }
-  return MARKER.test(text);
-}
-function markerName(relative: string) {
-  return MARKER.test(relative.replace(/^(plugins\/[^/]+\/)xrb_([a-z0-9_]+\.dll)$/i, '$1$2'));
-}
 
 /** Preserve positions while normalizing prefixes already recognized by the legacy gate. */
 function decodedPaths(text: string) {
@@ -52,10 +33,10 @@ export function containsDeliveryPath(text: string): boolean { return pathCandida
 const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\bAKIA[0-9A-Z]{16}\b|\b(?:password|client_secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?[a-z0-9_+\/.=-]{8,}/i;
 
 /** Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics. */
-export async function scanDeliveryFile(file: string, relative: string, strict = false, signal?: AbortSignal, detailed = false, protectedRoots: readonly string[] = []) {
+export async function scanDeliveryFile(file: string, relative: string, signal?: AbortSignal, detailed = false, protectedRoots: readonly string[] = []) {
   const backstop = detailed ? authorRootBackstop(protectedRoots) : undefined;
   const handle = await fs.open(file, 'r');
-  let marker = strict ? MARKER.test(relative) : markerName(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
+  let marker = MARKER.test(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
   const carry = Math.max(16384, backstop?.overlap ?? 0);
   let tail = Buffer.alloc(0), total = 0, processed = 0;
   const paths = new Map<string, UpstreamPathFinding>();
@@ -65,7 +46,7 @@ export async function scanDeliveryFile(file: string, relative: string, strict = 
     protectedAuthor ||= protectedAuthorBytes;
     const texts = [{ text: bytes.toString('latin1'), width: 1, start: 0 }, { text: bytes.toString('utf16le'), width: 2, start: 0 }, { text: Buffer.from(bytes.subarray(1)).toString('utf16le'), width: 2, start: 1 }];
     for (const { text, width, start } of texts) {
-      marker ||= strict ? MARKER.test(text) : markerText(text, relative);
+      marker ||= MARKER.test(text);
       if (detailed) {
         sensitive ||= SENSITIVE_CONTENT.test(text);
         protectedAuthor ||= containsProtectedAuthorPath(text, protectedRoots);

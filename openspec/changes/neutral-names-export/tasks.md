@@ -7,8 +7,8 @@
 
 ## 2. One strict leak gate
 
-- [ ] 2.1 Delete `HOST_COMPATIBILITY`, `DEPRECATED_ABI`, `withoutReviewedHostNames` and `deprecatedPluginName`, and the package-profile warning.
-- [ ] 2.2 Update gate tests so any marker in a host or plugin DLL fails Build and Export alike, and the native literal check uses the plain pattern.
+- [x] 2.1 Delete `HOST_COMPATIBILITY`, `DEPRECATED_ABI`, `withoutReviewedHostNames` and `deprecatedPluginName`, and the package-profile warning.
+- [x] 2.2 Update gate tests so any marker in a host or plugin DLL fails Build and Export alike, and the native literal check uses the plain pattern.
 
 ## 3. Neutral hand-mesh receipt
 

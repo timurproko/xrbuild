@@ -59,7 +59,7 @@ for (const kind of failures) test(`real Build refuses file-kind ${kind} before t
       : kind === 'raw-author-identity' ? `opaque[]${path.basename(f.root)}!?opaque`
       : kind === 'credential' ? 'password=actual-secret-value' : '-----BEGIN PRIVATE KEY-----';
     await f.replace(vendorPE(['R:/supplier/build/library.cpp', text]));
-    f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths);
+    f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths);
   }
   if (kind === 'key-name' || kind === 'dot-file') {
     const name = kind === 'key-name' ? 'private.key' : '.hidden.dll';

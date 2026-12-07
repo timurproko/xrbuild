@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { MARKER, withoutReviewedHostNames } from '../src/delivery-scan.ts';
+import { MARKER } from '../src/delivery-scan.ts';
 
 // Sources compiled into what a package ships: the host, the headers it includes from provider-session, the plugin SDK
 // header and core plugins. Their string literals reach the binaries, so the package check would refuse the build-tool
@@ -38,14 +38,14 @@ test('shipped native sources carry no build-tool name in string literals', async
   const findings: string[] = [];
   for (const root of roots) for (const file of await sources(root)) {
     for (const { text, line } of stringLiterals(await fs.readFile(path.join(repo, file), 'utf8')))
-      if (MARKER.test(withoutReviewedHostNames(text))) findings.push(`${file}:${line}: "${text}"`);
+      if (MARKER.test(text)) findings.push(`${file}:${line}: "${text}"`);
   }
-  assert.deepEqual(findings, [], 'use neutral app_/app- names (docs/confidentiality.md); only the reviewed compatibility names in delivery-scan.ts may stay');
+  assert.deepEqual(findings, [], 'use neutral app_/app- names (docs/confidentiality.md); there is no exception');
 });
 
 test('the literal check sees through prefixes and escapes, and ignores comments', () => {
   const found = stringLiterals('#include "xrb_plugin.h" // "xrb-comment"\nauto a = L"Local\\\\XRBuildHost"; /* "xrb_x" */ auto b = "app-host";')
-    .filter(({ text }) => MARKER.test(withoutReviewedHostNames(text)));
+    .filter(({ text }) => MARKER.test(text));
   assert.deepEqual(found, [{ text: 'Local\\XRBuildHost', line: 2 }]);
-  assert.equal(stringLiterals('auto c = L"\\\\xrb_*.dll";').some(({ text }) => MARKER.test(withoutReviewedHostNames(text))), false, 'reviewed compatibility names pass');
+  assert.equal(stringLiterals('auto c = L"\\\\xrb_*.dll";').some(({ text }) => MARKER.test(text)), true, "former compatibility names fail");
 });
