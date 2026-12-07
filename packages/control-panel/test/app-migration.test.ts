@@ -26,7 +26,8 @@ async function root(t: TestContext) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'app-migration-')));
   t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 })); return dir;
 }
-test('explicit migration logs a diff, preserves settings and builds outside core with no core variable', { timeout: 90000 }, async t => {
+// A real pnpm install and Vite build: 48-69 s on hosted Windows CI with other suites running, so 90 s left no margin.
+test('explicit migration logs a diff, preserves settings and builds outside core with no core variable', { timeout: 180000 }, async t => {
   const workspace = await root(t);
   await createProject(REPO, workspace, 'example');
   const dir = path.join(workspace, 'projects/unsorted/example');
