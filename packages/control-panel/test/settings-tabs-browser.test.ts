@@ -22,17 +22,25 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
         sections: [...card.querySelectorAll('#component-settings > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
     const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Run', 'Hands', 'UI Kit'], selected: 'Run', sections: ['run', 'hands', 'ui kit'] };
     assert.deepEqual(await view(), stacked, 'expanded: the SETTINGS title, every section stacked, no tabs');
-    // The RUN value chips start at the Preset dropdown's top edge (the box, not its label); wrapped rows flow down.
-    const chipsTop = async (state: string) => {
+    // The RUN value chips: the first row is centred on the Preset dropdown box (not its label); wrapped rows flow down
+    // below it; the next section (or the card's edge) still clears the last row.
+    const chipsTop = async (state: string, rows?: number) => {
       const m = await evaluate(`(() => { const group = document.querySelector('[data-settings-section="run"]'), box = group.querySelector('.dropdown-btn').getBoundingClientRect(), chips = [...group.querySelectorAll('.run-chips .state')].map(c => c.getBoundingClientRect());
-        return { dropdownTop: box.top, firstTop: chips[0]?.top, rows: new Set(chips.map(c => Math.round(c.top))).size, count: chips.length }; })()`) as any;
+        const tops = [...new Set(chips.map(c => Math.round(c.top)))].sort((a, b) => a - b), first = chips.filter(c => Math.round(c.top) === tops[0]);
+        let next = group.nextElementSibling; while (next && !next.getClientRects().length) next = next.nextElementSibling;
+        const after = next ? next.getBoundingClientRect().top : group.closest('.card').getBoundingClientRect().bottom;
+        return { boxCentre: box.top + box.height / 2, firstCentre: first[0] ? first[0].top + first[0].height / 2 : null, rows: tops.length, secondBelow: tops.length < 2 || tops[1] >= first[0].bottom, lastBottom: Math.max(...chips.map(c => c.bottom)), groupBottom: group.getBoundingClientRect().bottom, after, count: chips.length }; })()`) as any;
       assert.ok(m.count > 0, `${state}: the RUN chips show`);
-      assert.ok(Math.abs(m.firstTop - m.dropdownTop) <= 1, `${state}: the first chip row starts at the dropdown's top (${m.firstTop} vs ${m.dropdownTop})`);
+      assert.ok(Math.abs(m.firstCentre - m.boxCentre) <= 1, `${state}: the first chip row is centred on the dropdown box (${m.firstCentre} vs ${m.boxCentre})`);
+      if (rows) assert.equal(m.rows, rows, `${state}: ${rows} chip row(s)`);
+      assert.ok(m.secondBelow, `${state}: a wrapped row sits below the first`);
+      assert.ok(m.lastBottom <= m.groupBottom + 0.5 && m.groupBottom <= m.after + 0.5, `${state}: the chips stay inside their section, clear of what follows (${m.lastBottom} / ${m.groupBottom} / ${m.after})`);
       return m;
     };
-    await chipsTop('stacked');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1800, height: 1000, deviceScaleFactor: 1, mobile: false }); await sleep(300);
+    await chipsTop('stacked, one row', 1);
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(300);
-    const narrow = await chipsTop('stacked, narrow window');
+    const narrow = await chipsTop('stacked, narrow window', 2);
     if (process.env.SETTINGS_DEBUG) console.log('narrow chips', narrow);
     await send('Emulation.clearDeviceMetricsOverride', {}); await sleep(300);
     // Clicks on the title or the empty header row do nothing.

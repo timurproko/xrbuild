@@ -9,7 +9,7 @@
   --scrim: rgba(20, 28, 40, .35); --on-accent: #ffffff; --log-bg: #f8f9fb;
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-  --top-h: 56px; --xrb-header-control-h: 34px; --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
+  --top-h: 56px; --xrb-header-control-h: 34px; /* A dropdown box (.dropdown-btn: .9rem text, 7px padding, 1px border) and a status chip (.state: .74rem text, 3px padding), both at the 1.5 line height. */ --xrb-select-h: calc(.9rem * 1.5 + 16px); --xrb-chip-h: calc(.74rem * 1.5 + 6px); --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
   --xrb-workspace-inline: 24px; --xrb-workspace-block-start: 20px; --xrb-workspace-block-end: 20px; --xrb-workspace-gap: 20px;
   --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-card-gap: 16px; --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: 16px;
   /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
