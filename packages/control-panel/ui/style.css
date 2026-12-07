@@ -90,8 +90,9 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .xrb-dialog-header > .xrb-dialog-presets + .xrb-dialog-close-corner { margin-left: 0; }
 .xrb-dialog-presets button[data-presets-button] { width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--muted); }
 .xrb-dialog-presets button[data-presets-button]:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
-.run-adjust-dialog .run-adjust-icon { width: 32px; height: 32px; color: var(--accent); }
-.run-adjust-dialog .run-adjust-icon svg { width: 24px; height: 24px; }
+/* The same 32px box as the Hands dialog's icon (its 28px glyph), so the two headers line up. */
+.run-adjust-dialog .run-adjust-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; color: var(--accent); }
+.run-adjust-dialog .run-adjust-icon svg { width: 28px; height: 28px; }
 .run-adjust-dialog .run-adjust-form { margin-top: 16px; }
 .run-adjust-dialog .run-adjust-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 .run-adjust-dialog .run-adjust-toggles { display: flex; gap: 8px; flex-wrap: wrap; }

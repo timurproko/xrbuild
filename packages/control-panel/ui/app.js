@@ -2447,7 +2447,7 @@ function openRunAdjust(projectId) {
   const dialog = document.createElement('dialog');
   dialog.className = 'xrb-dialog hands-adjust-dialog run-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'run-adjust-title');
-  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon run-adjust-icon" aria-hidden="true">${iconSvg('play')}</span><div class="hands-adjust-heading"><h3 id="run-adjust-title">Run</h3><p class="muted" data-run-adjust-preset></p></div><span class="xrb-dialog-presets run-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><form class="run-adjust-form xrb-stack"></form>`;
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon run-adjust-icon" aria-hidden="true">${iconSvg('play-circle')}</span><div class="hands-adjust-heading"><h3 id="run-adjust-title">Run</h3><p class="muted" data-run-adjust-preset></p></div><span class="xrb-dialog-presets run-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><form class="run-adjust-form xrb-stack"></form>`;
   document.body.append(dialog);
   installIcons(dialog);
   const form = dialog.querySelector('form'), subtitle = dialog.querySelector('[data-run-adjust-preset]');
