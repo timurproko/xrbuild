@@ -16,4 +16,4 @@
 
 ## 4. Specs and docs
 
-- [ ] 4.1 Update README, docs and specs so they name only the neutral convention.
+- [x] 4.1 Update README, docs and specs so they name only the neutral convention.

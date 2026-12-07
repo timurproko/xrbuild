@@ -282,7 +282,7 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 `--plugin.<name>.<key>=<value>`, `--plugin-dir=`, `--display-fallback=desktop`, `--config=`, `--list-plugins`,
 `--view=2d` (start a stereo display in 2D), `--camera-projection=perspective|orthographic`, `--record-hands=`, `--camera-view=on`, `--exit-after=`, `--icon=`,
 `--render-icon=`, `--icon-size=`, `--status=stdout`). Without a role option the host reads `--config=`, else
-`<exe>\app.json` (packages have one; older ones `xrb-app.json`), else desktop + none, standalone. The panel runs a project with
+`<exe>\app.json` (packages have one), else desktop + none, standalone. The panel runs a project with
 `--config=` holding its manifest's `{ input, display, platform, plugins }`. Built-in provider keys:
 `--plugin.replay.file=`, `loop`; plugin keys are in each plugin's docs in the workspace.
 Logs: `%LOCALAPPDATA%\XRBuild\logs\host.log` when the panel runs the host (it passes `APP_HOST_DATA_DIR`); a packaged
@@ -317,7 +317,7 @@ app keeps its logs and browser cache in `%LOCALAPPDATA%\<app exe name>`.
 - App icon: one PNG per app (`icon.png` in the app's folder) is the package thumbnail (the packager decides its
   format) and the window icon (`app-icon.png` next to the exe, or `--icon=`); the built-in default is
   `native/host/src/app.ico` (`app-icon default-ico`). The app renders its own icon: `app-icon render --app <dist>
-  --out <png>` runs `app-host --render-icon=` (hidden square view, `?xrb-icon=<size>`, transparent); the app shows
+  --out <png>` runs `app-host --render-icon=` (hidden square view, `?app-icon=<size>`, transparent); the app shows
   only its subject and calls the SDK's `iconReady()`. The panel renders it when `icon.png` is missing (Render icon).
 - `pnpm` on PATH needs corepack shims: `corepack enable pnpm --install-directory "$APPDATA/npm"` (no admin; plain
   `corepack enable` writes them into the Node install folder, which needs admin and a Node update deletes). The panel

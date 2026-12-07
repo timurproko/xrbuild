@@ -30,8 +30,8 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
   names, HTTP headers, page globals and messages.
 - Source-only identifiers never reach a package and may keep the old prefix: `Xrb*` types, `XRB_*` macros and enum
   values, CMake variables, and workspace manifest names such as `xrb-plugin.json`.
-- The only exceptions are the exact reviewed compatibility names in `packages/control-panel/src/delivery-scan.ts`
-  (the deprecated `xrb_` plugin lookup and older-SDK aliases). They are temporary; never add one to pass a check.
+- There are no exceptions: Build and source export apply the same rule to the host and plugin DLLs. Never add one
+  to pass a check.
 - Two checks enforce this. `test/native-literal-names.test.ts` checks the string literals of the shipped native
   sources on every pull request, without a native build. The package leak gate checks the built files.
 
