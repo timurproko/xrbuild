@@ -21,8 +21,8 @@
 
 ## 5. Control panel cursor setting
 
-- [ ] 5.1 Add Auto (default) and Arrow to the Apps Cursor setting and accept them in launch contexts and parameters, with tests and fixtures.
-- [ ] 5.2 Update `docs/embedded-extensions.md` and the SDK and React notes for the new default.
+- [x] 5.1 Add Auto (default) and Arrow to the Apps Cursor setting and accept them in launch contexts and parameters, with tests and fixtures.
+- [x] 5.2 Update `docs/embedded-extensions.md` and the SDK and React notes for the new default.
 
 ## 6. Stereo display plugin reports the capability
 

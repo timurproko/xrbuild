@@ -77,7 +77,7 @@ project identity/title while updating fields and actions. Global Settings hides 
 only settings module, selecting Apps instead; All remains available when another settings-owning module exists.
 Project row provenance uses **embedded** without separate embedded-only section headings or a read-only detail screen.
 Installed source remains immutable; normal controls edit persistent user state. Sidebar focus outlines are inset and following section headings do not overlap preceding row borders.
-Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). Apps cursor preferences and unset SDK cursor options default to System; explicit saved choices are preserved.
+Settings sidebar subtitles are lowercase **settings** (All) and **core** (Apps). Apps cursor preferences and unset SDK cursor options default to Auto (the scene Arrow in 3D on a display whose window spans the panel, System elsewhere); explicit saved choices are preserved.
 Tab underlines snap to their selected position on section entry, hidden-list reveal and layout/font resizing; only
 actual visible selection changes animate, so returning to Apps does not slide the Develop/Build underline from the left.
 

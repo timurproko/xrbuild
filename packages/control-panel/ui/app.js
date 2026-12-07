@@ -63,7 +63,7 @@ const state = {
   panel: null,
   managedPlugins: [],
   managedId: localStorage.getItem('panel.managedPlugin'),
-  appSettings: { cursor: 'system' },
+  appSettings: { cursor: 'auto' },
   settingsReady: false,
   settingsFilter: new URLSearchParams(location.search).get('module') || 'all',
   page: ['plugins', 'settings'].includes(initialNavigationRequest.page) ? initialNavigationRequest.page : 'projects',
@@ -4104,9 +4104,9 @@ function renderGlobalSettings() {
       options: ['system', 'light', 'dark'], raw: true,
       optionLabels: { system: 'System', light: 'Light', dark: 'Dark' },
     })}</form><form id="app-preferences"><div class="settings-card-fields">${field('Cursor', 'cursor', state.appSettings.cursor, {
-      options: ['system', 'ring', 'ring-dot'], raw: true,
-      optionLabels: { system: 'System', ring: 'Ring', 'ring-dot': 'Ring with hover dot' },
-      hint: 'Applies on the next run. Mouse must be selected in the app’s Input options.',
+      options: ['auto', 'system', 'ring', 'ring-dot', 'arrow'], raw: true,
+      optionLabels: { auto: 'Auto', system: 'System', ring: 'Ring', 'ring-dot': 'Ring with hover dot', arrow: 'Arrow' },
+      hint: 'Applies on the next run. Auto draws an arrow in the 3D scene on a 3D panel and uses the system pointer elsewhere. Mouse must be selected in the app’s Input options.',
     })}</div></form></div>`) : '';
   $('#settings-content').innerHTML = apps + shownPlugins.map(pluginSettingsSection).join('');
   $('#panel-appearance')?.addEventListener('change', event => window.xrbTheme.set(event.currentTarget.elements.namedItem('theme').value));
