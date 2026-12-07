@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-// Cursor is the app's own setting: a CURSOR section after RUN while Mouse is a Run input, with one Ring entry and a Dot
+// Cursor is the app's own setting: a MOUSE section after RUN while Mouse is a Run input, with one Ring entry and a Dot
 // switch beside it (where UI KIT's Color sits beside Theme). Ring with Dot is stored as ring-dot.
-test("Settings' CURSOR section: per app, only with Mouse, one Ring entry with a Dot switch beside it", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test("Settings' MOUSE section: per app, only with Mouse, one Ring entry with a Dot switch beside it", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -23,18 +23,20 @@ test("Settings' CURSOR section: per app, only with Mouse, one Ring entry with a 
     const dot = `document.querySelector('#component-settings [name="cursorDot"]')`;
 
     await open('launcher');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .component-settings-group h2')].map(h => h.textContent)`), ['Run', 'Cursor', 'Hands', 'UI Kit'], 'CURSOR follows RUN');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#component-settings .component-settings-group h2')].map(h => h.textContent)`), ['Run', 'Mouse', 'Hands', 'UI Kit'], 'MOUSE follows RUN');
     const choices = await evaluate(`(() => { const d = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown'); return { options: d.dataset.options.split('|'), labels: JSON.parse(d.dataset.labels) }; })()`) as any;
     assert.deepEqual(choices.options, ['system', 'ring'], 'one Ring entry, no Ring with dot');
     assert.ok(!Object.values(choices.labels).some((label: any) => /dot/i.test(label)), JSON.stringify(choices.labels));
     assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'system', 'unset shows the runtime default');
     assert.equal(await evaluate(`!!${dot}`), false, 'no Dot for System');
 
-    // Ring: the Dot switch shows beside Style, off; Ring is stored as ring.
+    // Ring: the Dot switch shows beside Cursor, off; Ring is stored as ring.
     await choose('ring'); await savedAs('launcher', 'ring');
     await until(`!!${dot}`, 'Dot shows for Ring');
+    const labels = await evaluate(`[...document.querySelectorAll('#component-settings .cursor-settings-group .settings-grid > *')].map(cell => (cell.matches('.xrb-field-label') ? cell : cell.querySelector('.xrb-field-label'))?.firstChild?.textContent.trim())`) as string[];
+    assert.deepEqual(labels, ['Cursor', 'Dot'], 'the dropdown reads Cursor; the switch keeps Dot');
     assert.equal(await evaluate(`${dot}.checked`), false);
-    // Dot sits beside Style as Color sits beside Theme in UI KIT: the same offset from the first field, the same row.
+    // Dot sits beside Cursor as Color sits beside Theme in UI KIT: the same offset from the first field, the same row.
     await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
     const pair = (first: string, second: string) => `(() => { const cell = e => { let c = e; while (c.parentElement && !c.parentElement.classList.contains('settings-grid')) c = c.parentElement; return c.getBoundingClientRect(); }, a = cell(document.querySelector('${first}')), b = cell(document.querySelector('${second}'));
@@ -60,12 +62,12 @@ test("Settings' CURSOR section: per app, only with Mouse, one Ring entry with a 
     await open('launcher');
     assert.equal(await evaluate(`${dot}?.checked`), true);
 
-    // Without Mouse in the Run inputs there is no CURSOR section.
+    // Without Mouse in the Run inputs there is no MOUSE section.
     const p = await f.get('plain');
     const put = await f.request('PUT', '/api/projects/plain/manifest', { manifest: { ...p.manifest, inputs: ['keyboard', 'hand'] }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     assert.equal(put.status, 200, JSON.stringify(put.json));
     await open('plain');
-    assert.equal(await evaluate(`!!document.querySelector('#component-settings .cursor-settings-group')`), false, 'no CURSOR without Mouse');
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings .cursor-settings-group')`), false, 'no MOUSE section without Mouse');
 
     // The global Settings page has no Cursor.
     await navigate(`${f.server.url}settings/`, `!!document.querySelector('#panel-appearance')`);

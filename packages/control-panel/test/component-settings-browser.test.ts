@@ -13,7 +13,7 @@ test('Settings is its own card under Run on every tab, with shared dividers and 
     await until(`!document.querySelector('#settings [aria-busy="true"]') && !!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]')`);
     const run = await evaluate(`document.querySelector('#settings').innerHTML`);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card .settings-owner-heading h2').textContent`), 'Settings');
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#component-settings .component-settings-group h2')).map(h=>h.textContent)`), ['Run', 'Cursor', 'Hands', 'UI Kit'], 'RUN leads Settings; Cursor follows it for a Mouse app');
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#component-settings .component-settings-group h2')).map(h=>h.textContent)`), ['Run', 'Mouse', 'Hands', 'UI Kit'], 'RUN leads Settings; Mouse follows it for a Mouse app');
     assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#component-settings .component-settings-group'));return groups.length===4&&!groups[0].classList.contains('xrb-section-divider')&&groups.slice(1).every(g=>g.classList.contains('xrb-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
     assert.equal(await evaluate(`document.querySelectorAll('#component-settings .dropdown').length`), 4, 'the Run preset, the Cursor style, the Hands preset and the UI Kit theme');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings .xrb-help')`), false);

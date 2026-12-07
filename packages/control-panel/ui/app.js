@@ -2555,7 +2555,7 @@ const loadCursorChoices = () => cursorChoicesLoad ??= api('GET', '/api/cursor-st
   .then((choices) => { cursorChoices = choices; if (selected()) renderDetail(true); })
   .catch(() => { cursorChoicesLoad = null; });
 /**
- * Settings' CURSOR section: the app's own cursor style, shown while Mouse is among the RUN section's inputs. Style lists
+ * Settings' MOUSE section: the app's own cursor style (the Cursor field), shown while Mouse is among the RUN section's inputs. Cursor lists
  * the runtime's styles with one Ring entry; Ring's hover dot is the Dot switch beside it (ring / ring-dot underneath).
  * Unset, it shows the runtime default. A bundled app keeps it as a personal choice.
  */
@@ -2569,12 +2569,12 @@ function cursorSettingsField(p) {
   if (!cursorChoices) void loadCursorChoices();
   const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
   const stored = m.cursor ?? cursorChoices?.default ?? '', style = stored === 'ring-dot' ? 'ring' : stored;
-  const choice = field('Style', 'cursor', style, { options: styles.map((entry) => entry.value),
+  const choice = field('Cursor', 'cursor', style, { options: styles.map((entry) => entry.value),
     optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading', disabled: projectRunning(p) });
-  // Dot sits beside Style as Color sits beside Theme (UI KIT), with the Debug Overlay's switch; only Ring has it.
+  // Dot sits beside Cursor as Color sits beside Theme (UI KIT), with the Debug Overlay's switch; only Ring has it.
   const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
   const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' }) : '';
-  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Cursor</h2><div class="settings-grid">${choice}${dot}</div></div>`;
+  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid">${choice}${dot}</div></div>`;
 }
 /** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
  * same values as the Run tab, so both always agree. */
