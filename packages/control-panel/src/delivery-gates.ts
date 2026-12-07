@@ -55,7 +55,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
       const targetConfig = relative === 'config.json' && targetContext;
       const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
-      const leaks = await scanDeliveryFile(file, relative, signal, !!review || !!targetConfig, review ? reviews.protectedRoots : []);
+      const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review ? reviews.protectedRoots : []);
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
       if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });

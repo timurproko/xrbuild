@@ -62,7 +62,7 @@ for (const consumer of ['package', 'native-source'] as const) for (const kind of
       await f.replace(vendorPE(['R:/supplier/build/library.cpp', kind === 'author-path'
         ? `${f.root.replaceAll('\\', '/')}/author/private/source.cpp` : `opaque[]${path.basename(f.root)}!?opaque`]));
       // Even malicious exact review of all these bytes cannot authorize protected findings.
-      f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths);
+      f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths);
     }
     await f.save(); await f.write('out/keep.txt', 'existing publication');
     const run = consumer === 'package' ? () => packager.build(f.options) : () => prepareSourceDelivery(f.sourceOptions, path.join(f.root, 'source-stage'));

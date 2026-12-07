@@ -43,7 +43,7 @@ export async function generateVendorPathReviews(options: { sourceRoot: string; d
     const { source, key } = dependencyMember(projection, input.dependencyPath), hash = await digest(source, signal);
     if (input.sha256 !== undefined && input.sha256 !== hash) throw new Error('Supplier catalogue hash does not match the independently pinned file');
     if (!Object.hasOwn(pins, key) || pins[key] !== hash) throw new Error('Supplier review generator requires an independent matching per-file pin');
-    const scan = await scanDeliveryFile(source, input.path, signal, true, roots);
+    const scan = await scanDeliveryFile(source, input.path, true, signal, true, roots);
     if (scan.marker || scan.sensitive || scan.protectedAuthor) throw new Error(`Protected finding in ${input.path}; cannot generate an upstream path review`);
     if (await digest(source, signal) !== hash) throw new Error('Supplier bytes changed during review generation');
     if (!scan.paths.length) continue; // Clean files never get stale exception records.

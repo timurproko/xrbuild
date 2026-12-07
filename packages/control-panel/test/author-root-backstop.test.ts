@@ -16,7 +16,7 @@ async function verifier(t: TestContext) {
     const hash = createHash('sha256').update(bytes).digest('hex');
     await Promise.all([f.write('dependencies/supplier/library.dll', bytes), f.write(`staged/${target}`, bytes), f.write('owner/deps.lock.json', { 'supplier/library.dll': hash })]);
     f.review.sha256 = hash;
-    f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', undefined, true)).paths);
+    f.review.findings = summarizePathFindings((await scanDeliveryFile(f.source, 'library.dll', true, undefined, true)).paths);
     const plan = await f.read(), declared = { [target]: hash };
     const context = await createVendorReviewContext(root, declared, [{ content: plan, destinations: { 'library.dll': target } }], ['Q:/Author Workspace']);
     const findings = await deliveryFindings(root, declared, 'package', undefined, context);
@@ -25,7 +25,7 @@ async function verifier(t: TestContext) {
       files: [{ dependency: 'supplier', dependencyPath: 'library.dll', path: 'library.dll' }],
       reason: 'Supplier build metadata', protectedRoots: ['Q:/Author Workspace'],
     }), /Protected finding/, `generator: ${label}`);
-    const checked = await scanDeliveryFile(f.source, 'library.dll', undefined, true, ['Q:/Author Workspace']);
+    const checked = await scanDeliveryFile(f.source, 'library.dll', true, undefined, true, ['Q:/Author Workspace']);
     assert.equal(checked.protectedAuthorBytes, true, `raw-byte backstop: ${label}`);
   };
 }

@@ -32,8 +32,11 @@ function pathCandidates(text: string, binary: boolean): { index: number; value: 
 export function containsDeliveryPath(text: string): boolean { return pathCandidates(text, false).length > 0; }
 const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\bAKIA[0-9A-Z]{16}\b|\b(?:password|client_secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?[a-z0-9_+\/.=-]{8,}/i;
 
-/** Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics. */
-export async function scanDeliveryFile(file: string, relative: string, signal?: AbortSignal, detailed = false, protectedRoots: readonly string[] = []) {
+/**
+ * Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics.
+ * `_strict` is kept for existing callers: every marker scan is strict, with no host or plugin exception.
+ */
+export async function scanDeliveryFile(file: string, relative: string, _strict = true, signal?: AbortSignal,detailed = false, protectedRoots: readonly string[] = []) {
   const backstop = detailed ? authorRootBackstop(protectedRoots) : undefined;
   const handle = await fs.open(file, 'r');
   let marker = MARKER.test(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
