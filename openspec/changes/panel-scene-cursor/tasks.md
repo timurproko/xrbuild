@@ -26,4 +26,4 @@
 
 ## 6. Stereo display plugin reports the capability
 
-- [ ] 6.1 In the private workspace, set the capability on the stereo display plugin's 3D path and note it in the plugin's docs, in a paired workspace pull request.
+- [x] 6.1 In the private workspace, set the capability on the stereo display plugin's 3D path and note it in the plugin's docs, in a paired workspace pull request.
