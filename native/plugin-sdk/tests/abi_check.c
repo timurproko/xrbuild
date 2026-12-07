@@ -4,6 +4,7 @@
 
 _Static_assert(sizeof(XrbHand) == 456, "XrbHand layout");
 _Static_assert(offsetof(XrbHand, keypoints) == 12, "XrbHand keypoints offset");
+_Static_assert(offsetof(XrbDisplayInfo, pointer_spans_panel) == 68, "XrbDisplayInfo is append-only");
 _Static_assert(offsetof(XrbHand, pinch_positions) == 12 + XRB_NUM_KEYPOINTS * 16, "XrbHand pinch offset");
 
 size_t xrb_abi_check_c(int which) {

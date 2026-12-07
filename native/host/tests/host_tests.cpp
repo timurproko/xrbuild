@@ -236,6 +236,14 @@ static void testPluginAbi() {
                         sizeof(XrbHost),     sizeof(XrbInputApi),  sizeof(XrbDisplayApi), sizeof(XrbPlatformApi), sizeof(XrbPluginInfo)};
   for (int i = 0; i < (int)(sizeof(cpp) / sizeof(cpp[0])); i++) EXPECT(xrb_abi_check_c(i) == cpp[i]);
   EXPECT(XRB_INPUT_DEVICE_MISSING == 3 && XRB_INPUT_FAILED == 4);  // the channel's STATUS state numbers
+  // ABI 1.2 display capability: read only when the plugin's struct covers it.
+  XrbDisplayInfo d{};
+  d.size = sizeof(d);
+  EXPECT(!providers::pointerSpansPanel(d));
+  d.pointer_spans_panel = 1;
+  EXPECT(providers::pointerSpansPanel(d));
+  d.size = (uint32_t)offsetof(XrbDisplayInfo, pointer_spans_panel);  // a 1.1 plugin's struct
+  EXPECT(!providers::pointerSpansPanel(d));
 }
 
 static std::wstring testExeDir() {
@@ -268,7 +276,7 @@ static void testPluginCatalog() {
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.1\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"1.2\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;

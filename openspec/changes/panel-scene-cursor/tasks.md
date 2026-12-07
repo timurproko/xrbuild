@@ -1,8 +1,8 @@
 ## 1. Display capability in the plugin ABI and host
 
-- [ ] 1.1 Append `pointer_spans_panel` to `XrbDisplayInfo`, bump ABI minor to 1.2 and document the field.
-- [ ] 1.2 Read the field in the host only when the plugin's info size covers it, expose `display.pointerSpansPanel` in host info and whitelist `arrow` in the cursor style setter.
-- [ ] 1.3 Type `display.pointerSpansPanel` in the runtime host interface.
+- [x] 1.1 Append `pointer_spans_panel` to `XrbDisplayInfo`, bump ABI minor to 1.2 and document the field.
+- [x] 1.2 Read the field in the host only when the plugin's info size covers it, expose `display.pointerSpansPanel` in host info and whitelist `arrow` in the cursor style setter.
+- [x] 1.3 Type `display.pointerSpansPanel` in the runtime host interface.
 
 ## 2. Cursor styles arrow and auto
 
