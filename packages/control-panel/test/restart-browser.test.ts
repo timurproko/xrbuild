@@ -25,12 +25,12 @@ test('explicit Restart shows preparation past the old timeout, then replaces the
       const route=new URL(url,location.href).pathname;
       if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
       if(route==='/api/ping')return Promise.resolve(Response.json(__mode==='ready'?{app:'xrb-control-panel',instanceId:'after',pid:2}:{},{status:__mode==='ready'?200:404}));
-      if(route==='/api/preparing')return Promise.resolve(Response.json({preparing:true,at:2,total:5,files:87872,step:'Copying workspace.',failed:null}));
+      if(route==='/api/preparing')return Promise.resolve(Response.json({preparing:true,at:1,total:4,files:87872,step:'Copying workspace.',failed:null}));
       return actualFetch(url,init);
     };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `document.querySelector('[data-xrb-restart-message]')?.textContent==='Copying workspace.'`);
     const title = await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`);
-    assert.equal(title, 'Preparing workspace (2/5)');
+    assert.equal(title, 'Preparing workspace (1/4)');
     await evaluate(`__advance=45000`); await sleep(700);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`), title, 'slow preparation is not failed');
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), true);
@@ -76,7 +76,7 @@ async function externalPreparation(t: any, name: string) {
   t.after(async () => { await preparer?.close(); await panel?.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   return {
     url: panel.url as string,
-    async prepare() { await panel.close(); panel = null; preparer = await startPreparingPage({ port, ui: path.join(REPO, 'packages/control-panel/ui') }); preparer.phase(2); },
+    async prepare() { await panel.close(); panel = null; preparer = await startPreparingPage({ port, ui: path.join(REPO, 'packages/control-panel/ui') }); preparer.phase(1); },
     async finish() { await preparer.close(); preparer = null; panel = await listen(); },
   };
 }
@@ -89,7 +89,7 @@ test('Restart clicked while the panel is being prepared outside the browser foll
     await panel.prepare();
     // The open page still offers Restart (as the person saw), and the person clicks it.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.querySelector('[data-status-item="restart"]').click()`);
-    await until(evaluate, `document.querySelector('[data-xrb-restart-title]')?.textContent==='Preparing workspace (2/5)'`);
+    await until(evaluate, `document.querySelector('[data-xrb-restart-title]')?.textContent==='Preparing workspace (1/4)'`);
     assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-actions]').hidden`), true, 'no failure Close button');
     await sleep(600);
     assert.notEqual(await evaluate(`document.querySelector('[data-xrb-restart-title]').textContent`), 'Restart failed');
@@ -105,7 +105,7 @@ test('an open page whose server goes into preparation shows the progress by itse
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
     await evaluate(`window.__staleMarker=true`);
     await panel.prepare();
-    await until(evaluate, `document.querySelector('[data-xrb-restart-dialog][open] [data-xrb-restart-title]')?.textContent==='Preparing workspace (2/5)'`);
+    await until(evaluate, `document.querySelector('[data-xrb-restart-dialog][open] [data-xrb-restart-title]')?.textContent==='Preparing workspace (1/4)'`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`), 'true', 'Restart is not offered while preparing');
     await panel.finish();
     await until(evaluate, `!window.__staleMarker && document.readyState==='complete' && !!document.xrbStatusBar`);

@@ -18,23 +18,24 @@ test('preparation uses the shared build-style title counter and named steps befo
   let panel: http.Server | undefined;
   try {
     await withBrowser(async browser => {
-      await browser.navigate(`http://127.0.0.1:${page.port}/hands/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace (1/5)'`, { loading: false });
+      await browser.navigate(`http://127.0.0.1:${page.port}/hands/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace (1/4)'`, { loading: false });
       const card = await browser.evaluate(`(() => { const c = document.querySelector('.xrb-loading-card'), r = c.getBoundingClientRect(); return { centered: Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2, spinner: getComputedStyle(c.querySelector('.xrb-progress-spinner')).animationName, bar: document.querySelector('.xrb-brand').textContent }; })()`);
       assert.deepEqual(card, { centered: true, spinner: 'xrb-spin', bar: 'XR Build' });
       const shown = () => browser.evaluate(`[...document.querySelectorAll('.xrb-loading-card h3, .xrb-loading-card p:not([hidden])')].map(e => e.textContent)`);
-      await until(shown, ['Preparing workspace (1/5)', 'Checking workspace.'], 'initial real phase');
-      page.phase(2); page.files(87872);
-      await until(shown, ['Preparing workspace (2/5)', 'Copying workspace.'], 'the title shows the step counter, not a file estimate');
-      assert.equal(await browser.evaluate(`document.title`), 'XR Build · Preparing workspace (2/5)');
-      assert.equal(await browser.evaluate(`document.querySelector('#preparing-title .xrb-title-progress').textContent`), '(2/5)', 'same progress span as builds');
-      page.phase(3);
-      await until(shown, ['Preparing workspace (3/5)', 'Copying prepared runtimes.'], 'runtimes are part of preparation');
-      page.phase(4); page.step('Rebuild: compile the host and selected plugins…');
-      await until(shown, ['Preparing workspace (4/5)', 'Compile the host and selected plugins.'], 'real runtime readiness step');
-      page.phase(5);
-      await until(shown, ['Preparing workspace (5/5)', 'Starting panel.'], 'only then start the panel');
+      // The quick check is part of the first of four steps, so the count starts at 1, where a person sees it.
+      await until(shown, ['Preparing workspace (1/4)', 'Checking workspace.'], 'initial real phase');
+      page.phase(1); page.files(87872);
+      await until(shown, ['Preparing workspace (1/4)', 'Copying workspace.'], 'the title shows the step counter, not a file estimate');
+      assert.equal(await browser.evaluate(`document.title`), 'XR Build · Preparing workspace (1/4)');
+      assert.equal(await browser.evaluate(`document.querySelector('#preparing-title .xrb-title-progress').textContent`), '(1/4)', 'same progress span as builds');
+      page.phase(2);
+      await until(shown, ['Preparing workspace (2/4)', 'Copying prepared runtimes.'], 'runtimes are part of preparation');
+      page.phase(3); page.step('Rebuild: compile the host and selected plugins…');
+      await until(shown, ['Preparing workspace (3/4)', 'Compile the host and selected plugins.'], 'real runtime readiness step');
+      page.phase(4);
+      await until(shown, ['Preparing workspace (4/4)', 'Starting panel.'], 'only then start the panel');
       await page.close(); await sleep(700);
-      assert.equal(await browser.evaluate(`document.querySelector('.xrb-loading-card h3')?.textContent`), 'Preparing workspace (5/5)', 'keeps waiting through handoff');
+      assert.equal(await browser.evaluate(`document.querySelector('.xrb-loading-card h3')?.textContent`), 'Preparing workspace (4/4)', 'keeps waiting through handoff');
       panel = http.createServer((req, res) => {
         if (req.url?.startsWith('/api/')) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":"Not found"}'); return; }
         res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<title>panel</title><p id="panel">${req.url}</p>`);
@@ -49,7 +50,7 @@ test('the preparing page shows a real failure instead of progress and stops wait
   const page = await startPreparingPage({ port: 0, ui, failureHoldMs: 10_000 });
   try {
     await withBrowser(async browser => {
-      await browser.navigate(`http://127.0.0.1:${page.port}/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace (1/5)'`, { loading: false });
+      await browser.navigate(`http://127.0.0.1:${page.port}/`, `document.querySelector('.xrb-loading-card h3')?.textContent === 'Preparing workspace (1/4)'`, { loading: false });
       page.phase(4);
       const started = Date.now(); await page.fail('Snapshot runtime prerequisites are unavailable');
       assert.ok(Date.now() - started < 5000);
