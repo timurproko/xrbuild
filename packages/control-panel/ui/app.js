@@ -2143,9 +2143,9 @@ function openProjectTools(button, p) {
   closeMenu();
   const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
   menu.dataset.project = p.id;
-  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export…</button>` + (p.origin === 'bundled'
-    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON</button>'
-    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON</a>`);
+  menu.innerHTML = `<button type="button" role="menuitem" id="export-source" ${busy || p.manifest.kind !== 'app' ? 'disabled' : ''}>Export ZIP…</button>` + (p.origin === 'bundled'
+    ? '<button type="button" role="menuitem" id="open-manifest">Open JSON…</button>'
+    : `<a role="menuitem" id="open-manifest" href="${esc(vscodeLink(`${p.dir}/${p.manifestFile ?? 'app.json'}`))}">Open JSON…</a>`);
   $('#export-source').addEventListener('click', action(async () => { closeMenu(); await startSourceExport(p); }));
   $('#open-manifest').addEventListener('click', action(async () => {
     closeMenu();

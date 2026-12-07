@@ -502,7 +502,7 @@ until the consumer stops. Updates revalidate installed/working/personal inputs b
 Normal project controls now own input/display/monitor/fullscreen/projection/camera choices. Provider selection still follows
 ordinary enabled/available checks; saving a name does not install or enable it. Existing legacy personal settings remain
 readable/validated before materialization and seed the effective manifest and run defaults exactly once. Afterward, edit
-normal project settings (or Open JSON); the old run-settings API is not a second editor for an effective manifest.
+normal project settings (or Open JSON…); the old run-settings API is not a second editor for an effective manifest.
 The following legacy API/storage contract remains available for unmaterialized projects and retained user records.
 
 Settings live in `<integration-workspace>/config/projects/<core-and-project-key>/run.json`, outside product source,

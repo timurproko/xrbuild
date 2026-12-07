@@ -712,7 +712,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       let writeRevision = p.manifestMtimeMs;
       let writeManifestRevision = embeddedManifestRevision(p);
       if (rest.length === 1 && rest[0] === 'run-settings') {
-        if (p.workingRoot) throw new HttpError(409, 'Personal choices were imported into normal project settings; use the normal controls or Open JSON');
+        if (p.workingRoot) throw new HttpError(409, 'Personal choices were imported into normal project settings; use the normal controls or Open JSON…');
         if (method === 'GET') return sendJson(res, 200, await readProjectRunSettings(core, workspace, p));
         if (method === 'PUT' || method === 'DELETE') {
           const body = await readJson<{ overrides?: unknown; revision?: unknown }>(req);

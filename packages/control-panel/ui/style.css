@@ -188,7 +188,7 @@ button.publication-hero-menu.disabled .publication-status-dot { background: var(
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
 /* Display run options stay beside the platform choices while there is room. */
 .settings-toolbar .display-options { display: inline-flex; gap: 8px; }
-/* Toolbar: platform choices, display/run options and Open JSON. Open JSON keeps the top-right
+/* Toolbar: platform choices, display/run options and Open JSON…, which keeps the top-right
    corner; when the card is narrow, the run options move to a second line together, left-aligned. */
 .project-surface-content { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
