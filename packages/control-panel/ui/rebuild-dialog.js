@@ -3,7 +3,7 @@ import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-sy
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
-import {stageProgress} from './job-lines.js';
+import {displayJobLines, stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
@@ -141,7 +141,7 @@ export function jobLineProgress(lines = [], stage = null) {
 export function rebuildPresentation(job, error = '') {
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
     state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind) ? 'Run cancelled' : 'Rebuild cancelled',
-    message: job.error || 'Cancelled', output: job.lines?.join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
+    message: job.error || 'Cancelled', output: displayJobLines(job.lines).join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!error || job?.state === 'failed';
@@ -151,7 +151,7 @@ export function rebuildPresentation(job, error = '') {
     return {
       state: running ? 'running' : failed ? 'failed' : 'done',
       ...updatePresentation(job, error, running, failed, phase),
-      output: !running && job.result?.repositories ? '' : job.lines?.length ? job.lines.join('\n') : error ? error : 'Waiting for output…',
+      output: !running && job.result?.repositories ? '' : job.lines?.length ? displayJobLines(job.lines).join('\n') : error ? error : 'Waiting for output…',
       outputHidden: !running && !!job.result?.repositories,
       running,
       succeeded: !running && !failed && !job?.result?.restartRequired,
@@ -167,7 +167,7 @@ export function rebuildPresentation(job, error = '') {
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'app-host'}…`
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
-    output: job?.lines?.length ? job.lines.join('\n')
+    output: job?.lines?.length ? displayJobLines(job.lines).join('\n')
       : error ? error : 'Waiting for build output…',
     progress: running ? jobLineProgress(job?.lines, job?.stage) : null,
     running,

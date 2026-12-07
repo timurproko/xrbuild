@@ -16,7 +16,7 @@ import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatf
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
-import { progressText } from './job-lines.js';
+import { activityText, displayJobLines, progressText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
@@ -4502,8 +4502,8 @@ function renderProgressDialog() {
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
       : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
   $('#job-progress-message').textContent = progressError || (running
-    // A package build names its current activity and count, or its stage, as its own lines report them.
-    ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : progressText(job) ?? 'Preparing the package…')
+    // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
+    ? (setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
     : job?.state === 'failed' ? job.error || 'See job output below.'
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.
@@ -4511,7 +4511,8 @@ function renderProgressDialog() {
   // The whole log shows; it follows new lines only while scrolled to its end, with an arrow back to them otherwise.
   const output = followLog($('#job-progress-output'));
   if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
-  output.show(job?.lines?.length ? job.lines.join('\n') : progressError || 'Waiting for output…');
+  // Each activity's progress lines show under one header line without their `<phase>: <activity>` prefix; the stored log keeps it.
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
   $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
@@ -4537,7 +4538,8 @@ function showProgressDialog(kind, job) {
   $('#job-progress').showModal();
   renderProgressDialog();
 }
-installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(progressJobId), $('#job-progress-output').textContent));
+// Copy takes the full stored lines, phase prefixes included.
+installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(progressJobId), state.jobs.get(progressJobId)?.lines?.join('\n') ?? $('#job-progress-output').textContent));
 $('#job-progress-autoclose').checked = localStorage.getItem('panel.progressAutoclose') === '1';
 $('#job-progress-autoclose').addEventListener('change', (e) => localStorage.setItem('panel.progressAutoclose', e.target.checked ? '1' : '0'));
 /** Opens the console on Jobs with that job's output open and in view (the `?job=` link). */

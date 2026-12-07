@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { progressReport, timedCheck } from '../src/progress-report.ts';
 import { JobRunner, MAX_LINES, type Job } from '../src/jobs.ts';
-import { appendJobLine, keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/job-lines.js';
+import { activityText, appendJobLine, displayJobLine, displayJobLines, keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/job-lines.js';
 import { jobLineProgress, rebuildPresentation } from '../ui/rebuild-dialog.js';
 
 const MB = 1024 * 1024;
@@ -206,4 +206,57 @@ test('a job keeps a slow packager entry after its quiet period, by the runner cl
   }));
   assert.deepEqual(job.lines.filter(line => line.startsWith('[')).map(line => Number(/^\[(\d+)\//.exec(line)![1])), [10, 20, 30],
     'one kept every 10 s of the runner clock under one percent, ending with the latest');
+});
+
+test('the dialog log shows each piece once: one header per activity, its prefix-less progress lines and done summary under it', () => {
+  const scan = 'verify: scanning [20,846/22,907]  91%  3,066 MB  24 MB/s  ~13 s left  runtime/a.dll';
+  assert.equal(displayJobLine(scan), '[20,846/22,907]  91%  3,066 MB  24 MB/s  ~13 s left  runtime/a.dll');
+  for (const kept of ['verify: scanning done: 22,907 files, 3,780 MB in 90 s', 'warning: a.dll: build-tool marker', 'FAILED runtime/b.dll', 'pipeline: verify', '[12/137]  4.0%  a'])
+    assert.equal(displayJobLine(kept), kept, kept);
+  const p = (phase: string, n: number) => `${phase} [${n}/2]  ${n * 50}%  0 MB  1 MB/s  ~1 s left  f${n}`;
+  const lines = ['pipeline: stage', 'closure: 2 files, 10 bytes to copy', p('stage: copying', 1), p('stage: copying', 2), 'stage: copying done: 2 files, 0 MB in 1 s',
+    'check prerequisites: done in 1.0 s',
+    // Two activities at the same time: each keeps one header with its own lines under it.
+    p('stage: checking copies', 1), p('stage: checking mesh runtime', 1), p('stage: checking copies', 2), p('stage: checking mesh runtime', 2),
+    'stage: checking mesh runtime done: 2 files, 0 MB in 1 s', 'stage: checking copies done: 2 files, 0 MB in 1 s', 'measurement: stage completed in 9 ms',
+    'pipeline: target station', '[1/137]  0.7%  a', '[2/137]  1.4%  b', 'warning: slow disk'];
+  const shown = displayJobLines(lines);
+  assert.deepEqual(shown, ['pipeline: stage', 'closure: 2 files, 10 bytes to copy',
+    '', 'stage: copying', '[1/2]  50%  0 MB  1 MB/s  ~1 s left  f1', '[2/2]  100%  0 MB  1 MB/s  ~1 s left  f2', 'done: 2 files, 0 MB in 1 s',
+    'check prerequisites: done in 1.0 s',
+    '', 'stage: checking copies', '[1/2]  50%  0 MB  1 MB/s  ~1 s left  f1', '[2/2]  100%  0 MB  1 MB/s  ~1 s left  f2', 'done: 2 files, 0 MB in 1 s',
+    '', 'stage: checking mesh runtime', '[1/2]  50%  0 MB  1 MB/s  ~1 s left  f1', '[2/2]  100%  0 MB  1 MB/s  ~1 s left  f2', 'done: 2 files, 0 MB in 1 s',
+    'measurement: stage completed in 9 ms', 'pipeline: target station',
+    '', 'target: writing the archive', '[1/137]  0.7%  a', '[2/137]  1.4%  b', 'warning: slow disk']);
+  for (const header of ['stage: copying', 'stage: checking copies', 'stage: checking mesh runtime', 'target: writing the archive']) assert.equal(shown.filter(line => line === header).length, 1, header);
+  // Nothing is lost: every stored line's information is shown, and the stored lines stay whole.
+  assert.equal(shown.filter(line => line.trim() && !/^(?:stage|target): [a-z ]+$/.test(line)).length, lines.length);
+  assert.equal(lines[2], 'stage: copying [1/2]  50%  0 MB  1 MB/s  ~1 s left  f1');
+  // An activity that runs again after it was done starts a new block.
+  assert.deepEqual(displayJobLines(['pipeline: target desktop-package', p('target: checking the staged tree', 2), 'target: checking the staged tree done: 2 files, 0 MB in 1 s', 'desktop folder: x', p('target: checking the staged tree', 2)]).filter(line => line === 'target: checking the staged tree').length, 2);
+});
+
+test('the dialog description names the activity running now as a plain sentence, its count only in the log, never the generic stage text', () => {
+  const at = (stage: string, ...lines: string[]) => activityText({ stage, lines });
+  assert.equal(at('resolve', 'pipeline: resolve'), 'Resolving the package inputs…');
+  assert.equal(at('resolve', 'pipeline: resolve', 'resolve: checking payloads [7]  3 MB  3 MB/s  x'), 'Checking plugin payloads…');
+  assert.equal(at('stage', 'pipeline: stage', 'stage: copying [12,400/22,900]  37%  1 MB  1 MB/s  ~48 s left  a', 'warning: noted'), 'Staging files…', 'other lines leave the activity');
+  assert.equal(at('stage', 'pipeline: stage', 'stage: copying done: 1 files, 0 MB in 1 s', 'check prerequisites: done in 1.0 s'), 'Checking prerequisites and plugins…');
+  assert.equal(at('stage', 'pipeline: stage', 'stage: checking copies done: 1 files, 0 MB in 1 s'), 'Summarizing the package contents…');
+  assert.equal(at('verify', 'pipeline: verify', 'verify: scanning [21,991/22,907]  96%  1 MB  1 MB/s  ~1 s left  a'), 'Scanning the package…');
+  assert.equal(at('verify', 'pipeline: verify source'), 'Verifying the source…');
+  const target = ['pipeline: target desktop-package', 'target: checking the staged tree [10/22,907]  0%  1 MB  1 MB/s  ~1 s left  a'];
+  assert.equal(at('target', ...target), 'Checking the staged tree…');
+  const checked = [...target, 'target: checking the staged tree done: 22,907 files, 3,780 MB in 11 s'];
+  assert.equal(at('target', ...checked), 'Preparing the package folder…', 'not the generic Building the package…');
+  assert.equal(at('target', ...checked, 'desktop folder: C:/w/payload'), 'Writing the archive…');
+  assert.equal(at('target', ...checked, 'desktop folder: C:/w/payload', '[12/137]  4.0%  a'), 'Writing the archive…');
+  assert.equal(at('target', ...checked, 'desktop candidate: C:/w/App.zip'), 'Checking the staged tree…');
+  const built = [...checked, 'desktop candidate: C:/w/App.zip', 'target: checking the staged tree done: 22,907 files, 3,780 MB in 11 s', 'measurement: target completed in 9 ms'];
+  assert.equal(at('target', ...built), 'Checking the archive against the package…');
+  assert.equal(at('target', ...built, 'target: checking the staged tree done: 22,907 files, 3,780 MB in 11 s'), 'Publishing the package…');
+  assert.equal(at('target', ...built, 'installed payload: 1 files, 1 measured bytes; archive reconciled with closure SHA-256'), 'Finishing the package…');
+  assert.equal(at('target', 'pipeline: target source'), 'Writing the source archive…');
+  assert.equal(at('target', 'pipeline: target station'), 'Building the station package…');
+  assert.equal(at(null as unknown as string, 'installing packages'), null, 'before the pipeline the dialog keeps its own text');
 });
