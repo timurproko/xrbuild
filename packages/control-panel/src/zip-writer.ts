@@ -55,7 +55,9 @@ export async function writeFolderZip(folder: string, file: string): Promise<void
       input.on('data', chunk => { crc = crc32(chunk as Buffer, crc); size += chunk.length; });
       input.on('error', error => deflate.destroy(error));
       input.pipe(deflate);
-      for await (const chunk of deflate) { compressed += chunk.length; if (offset + chunk.length >= CLASSIC_LIMIT) fail('archive exceeds the classic ZIP size limit'); await write(chunk); }
+      // A failed write or size limit leaves the member early: close the source file as well as the deflater.
+      try { for await (const chunk of deflate) { compressed += chunk.length; if (offset + chunk.length >= CLASSIC_LIMIT) fail('archive exceeds the classic ZIP size limit'); await write(chunk); } }
+      finally { input.destroy(); deflate.destroy(); }
       if (size !== stat.size) fail(`${name} changed while it was archived`);
       const sizes = Buffer.alloc(12); sizes.writeUInt32LE(crc >>> 0, 0); sizes.writeUInt32LE(compressed, 4); sizes.writeUInt32LE(size, 8);
       await patch(sizes, local + 14);
