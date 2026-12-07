@@ -35,7 +35,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     editor?.dispose(); editor = null;
     menu.style.width = editing?.width ? `${editing.width}px` : '';
     sync();
-    menu.innerHTML = (isCustom() ? `<div class="xrb-preset-custom ${classPrefix}-preset-custom" role="menuitemradio" aria-checked="true" aria-disabled="true"><span class="xrb-preset-label">Custom</span><span class="xrb-preset-hint">not saved</span></div><hr role="separator">` : '') + state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="true" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
+    menu.innerHTML = (isCustom() ? `<button type="button" class="xrb-preset-custom ${classPrefix}-preset-custom" role="menuitemcheckbox" aria-checked="true" data-preset-custom data-preset-name="Custom"><span class="xrb-preset-label">Custom</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${iconSvg('check')}</span></button><hr role="separator">` : '') + state.presets.map(p => `<button type="button" role="menuitemcheckbox" aria-checked="${p.id === state.selected}" draggable="true" data-preset-id="${escapeHtml(p.id)}" data-preset-name="${escapeHtml(p.name)}"><span class="xrb-preset-grip" aria-hidden="true">${iconSvg('grip')}</span><span class="xrb-preset-label">${escapeHtml(p.name)}</span><span class="xrb-preset-check ${classPrefix}-preset-check" aria-hidden="true">${p.id === state.selected ? iconSvg('check') : ''}</span></button>`).join('')
       + `${state.presets.length ? '<hr role="separator">' : ''}<button type="button" role="menuitem" data-preset-store>Save preset…</button><hr role="separator"><button type="button" role="menuitem" data-preset-reset>Reset to defaults</button>`;
     if (editing) {
       const row = doc.createElement('div'); row.className = `xrb-preset-edit ${classPrefix}-preset-edit`;
@@ -183,7 +183,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     showName(); dialog.showModal(); (target.value ? dialog.querySelector('[data-preset-save-ok]') : name).focus();
   }
   doc.addEventListener('pointerdown', event => { if (!slot.contains(event.target)) close(); }, { capture: true, signal });
-  doc.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) { close(); button.focus(); } }, { signal });
+  doc.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) { event.preventDefault(); close(); button.focus(); } }, { signal });
   doc.addEventListener('scroll', () => { if (!menu.hidden) positionFloating(menu, placement()); }, { capture: true, signal });
   doc.defaultView.addEventListener('resize', close, { signal });
   void refreshRead();
