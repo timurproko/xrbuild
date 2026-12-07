@@ -80,11 +80,23 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-workflow-tabs { margin-bottom: 4px; }
 .project-hero .hero-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
-/* Run presets: the icon sits in the Run tab's actions; Build's RUN section lists the preset's values as chips. */
+/* Run presets: the icon sits in the Run tab's actions. RUN in Settings shows its values as chips beside the Preset dropdown,
+   in the Ready chip's style and place (Hands), wrapping within the second column. */
 .project-workflow-tabs .run-presets { display: flex; align-items: center; }
-.build-run-settings .run-summary { display: flex; flex-wrap: wrap; gap: 6px; }
-.build-run-settings .run-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); font: 600 .74rem/1 var(--font-sans); }
-.build-run-settings .run-summary-warning { margin: 0; color: var(--warn); font-size: .8rem; }
+.field-with-status:has(> .run-chips) { grid-template-columns: 100% 100%; }
+.run-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+/* A dialog's presets icon sits on the close X's line, right before it, in the X's look and size. */
+.xrb-dialog-header > .xrb-dialog-presets { display: flex; align-self: flex-start; margin: -7px -12px -7px auto; }
+.xrb-dialog-header > .xrb-dialog-presets + .xrb-dialog-close-corner { margin-left: 0; }
+.xrb-dialog-presets button[data-presets-button] { width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--muted); }
+.xrb-dialog-presets button[data-presets-button]:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--fg); }
+.run-adjust-dialog .run-adjust-icon { width: 32px; height: 32px; color: var(--accent); }
+.run-adjust-dialog .run-adjust-icon svg { width: 24px; height: 24px; }
+.run-adjust-dialog .run-adjust-form { margin-top: 16px; }
+.run-adjust-dialog .run-adjust-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+.run-adjust-dialog .run-adjust-toggles { display: flex; gap: 8px; flex-wrap: wrap; }
+.run-adjust-dialog .run-adjust-grid { grid-template-columns: minmax(0, 1fr); }
+.hands-adjust-dialog:focus { outline: none; }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
 /* Locked content disables each control (fieldset) so it matches every other disabled field; no extra fade. */
 .project-hero-bare { display: flex; align-items: center; min-height: 28px; }

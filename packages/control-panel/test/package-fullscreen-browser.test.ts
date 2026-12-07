@@ -27,16 +27,16 @@ test('Build takes Fullscreen from the Run values: no Build toggle, the RUN secti
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Full proof').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`!!document.querySelector('.build-run-settings .run-summary')`);
+      await until(`!!document.querySelector('.run-settings-group .run-chips')`);
       assert.equal(await evaluate(`!!document.querySelector('#act-package-fullscreen')`), false, 'Build has no Fullscreen toggle');
-      assert.equal(await evaluate(`document.querySelector('input[name="buildRunPreset"]').value`), '', 'Build starts from the current Run values');
-      assert.match(String(await evaluate(`document.querySelector('.build-run-settings .run-summary').textContent`)), /Windowed/);
+      assert.equal(await evaluate(`document.querySelector('input[name="runPreset"]').value`), 'custom', 'with no preset chosen, RUN shows Custom: the current Run values');
+      assert.match(String(await evaluate(`document.querySelector('.run-settings-group .run-chips').textContent`)), /Windowed/);
       await evaluate(`document.querySelector('[data-surface="display"]').click()`);
       await until(`!!document.querySelector('#act-fullscreen') && !!document.querySelector('.run-presets [data-presets-button]')`);
       await evaluate(`document.querySelector('#act-fullscreen').click()`);
       await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`/Fullscreen/.test(document.querySelector('.build-run-settings .run-summary')?.textContent ?? '')`);
+      await until(`/Fullscreen/.test(document.querySelector('.run-settings-group .run-chips')?.textContent ?? '')`);
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });
