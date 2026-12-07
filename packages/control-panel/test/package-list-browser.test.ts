@@ -26,7 +26,7 @@ test('builds list below the Build button; a package row is one plain line of fil
       // The package list comes from the page itself, so the test decides when a new build appears.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
-        window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.0.zip', version: '0.1.0', sizeBytes: 1.75e9 }];
+        window.__packages = [{ channel: 'desktop', folder: '0.1.0', id: 'DemoList', file: 'DemoList.zip', version: '0.1.0', sizeBytes: 1.75e9 }];
         window.fetch = async (...args) => {
           const url = String(args[0]), method = args[1]?.method ?? 'GET';
           if (url.endsWith('/api/packages') && method === 'GET') return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
@@ -47,17 +47,17 @@ test('builds list below the Build button; a package row is one plain line of fil
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(`document.querySelectorAll('#packages .item').length === 1`, 'the existing package is listed');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, !!i.querySelector('.main .detail'), getComputedStyle(i.querySelector('.title')).fontWeight])`),
-        [['DemoList-0.1.0.zip · 1.75 GB', false, '400']], 'one plain line holds the file and its size; the app title is not repeated');
+        [['DemoList.zip · 0.1.0 · 1.75 GB', false, '400']], 'one plain line holds the file, its version and its size, as Station rows do; the app title is not repeated');
       assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'packages already there do not animate');
       const buildTop = () => evaluate(`document.querySelector('#act-package').getBoundingClientRect().top`);
       const before = await buildTop();
       assert.ok(await evaluate(`document.querySelector('#packages').getBoundingClientRect().top > document.querySelector('#act-package').getBoundingClientRect().bottom`), 'the builds list sits below the Build button');
-      await evaluate(`window.__packages = [{ channel: 'desktop', id: 'DemoList', file: 'DemoList-0.1.1.zip', sizeBytes: 1.75e9 }, ...window.__packages]`);
+      await evaluate(`window.__packages = [{ channel: 'desktop', folder: '0.1.1', id: 'DemoList', file: 'DemoList.zip', version: '0.1.1', sizeBytes: 1.75e9 }, ...window.__packages]`);
       server.panel.hub.send('projects-changed', {});
       await until(`document.querySelectorAll('#packages .item').length === 2`, 'the new build is listed');
       assert.equal(await buildTop(), before, 'a new build does not move the Build button');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-new'), getComputedStyle(i).animationName])`),
-        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-in'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'only the new build animates in');
+        [['DemoList.zip · 0.1.1 · 1.75 GB', true, 'package-in'], ['DemoList.zip · 0.1.0 · 1.75 GB', false, 'none']], 'only the new build animates in');
       await sleep(600);
       server.panel.hub.send('projects-changed', {});
       await sleep(400);
@@ -74,9 +74,9 @@ test('builds list below the Build button; a package row is one plain line of fil
       await evaluate(`document.querySelector('#ask-ok').click()`);
       await until(`!!document.querySelector('#packages .package-out')`, 'the deleted row starts leaving');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-out'), getComputedStyle(i).animationName])`),
-        [['DemoList-0.1.1.zip · 1.75 GB', true, 'package-out'], ['DemoList-0.1.0.zip · 1.75 GB', false, 'none']], 'the deleted row slides out; the other stays');
+        [['DemoList.zip · 0.1.1 · 1.75 GB', true, 'package-out'], ['DemoList.zip · 0.1.0 · 1.75 GB', false, 'none']], 'the deleted row slides out; the other stays');
       await until(`document.querySelectorAll('#packages .item').length === 1`, 'the deleted row is gone after it slid out');
-      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'DemoList-0.1.0.zip · 1.75 GB');
+      assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'DemoList.zip · 0.1.0 · 1.75 GB');
       // A package removed outside the panel (Explorer) slides out too, once the folder watch reports it.
       await evaluate(`window.__packages = []`);
       server.panel.hub.send('packages-changed', {});

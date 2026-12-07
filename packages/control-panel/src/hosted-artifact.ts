@@ -121,7 +121,7 @@ export async function publishArtifact(source: string, out: string, relative: str
     if (hash.digest('hex') !== expectedHash || await digest(temporary, signal) !== expectedHash) throw new Error('Artifact changed after inspection');
     signal?.throwIfAborted();
     // Exclusive publication; never overwrite an old version. A packager that names its file without the version
-    // (Station uses the title alone) meets the previous version here: say which file stops it instead of EEXIST.
+    // (Desktop and Station use the title alone) meets an earlier build of this version here: say which file stops it instead of EEXIST.
     try { await fs.link(temporary, destination); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
