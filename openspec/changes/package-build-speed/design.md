@@ -175,7 +175,7 @@ Without a candidate's code there is no measured gain for d2 and d3; their estima
 
 ## Expected saving
 
-These are estimates from the single-pass measurements, to be confirmed by re-running the benchmark after each step:
+These were the estimates from the single-pass measurements before implementation; the measured result follows below:
 
 | Step | Benchmark build (755 s) | Guarantee |
 | --- | ---: | --- |
@@ -188,6 +188,27 @@ These are estimates from the single-pass measurements, to be confirmed by re-run
 
 With steps 1 to 5, the benchmark build should fall from about 755 s to about 150 to 250 s. For the real build, that is
 from about 814 s to about 250 to 350 s before the archive writer, which this change does not touch.
+
+## Measured saving, step by step
+
+Re-measured on top of the progress-reporting branch (#142), one full benchmark build per step, at below-normal
+priority, warm cache, Defender on. The base is 671 s rather than 755 s because #142 already changes these passes.
+
+| Step (commit) | Total | Resolve | Stage | Verify | Target | `lstat` calls | Reads per closure byte |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Base, #142 head | 671 s | 103 s | 281 s | 116 s | 114 s | 10.69 M | 21.5 |
+| 1. d1 and d3 | 625 s | 77 s | 228 s | 133 s | 124 s | 8.79 M | 20.6 |
+| 2. d2 | 463 s | 59 s | 188 s | 88 s | 86 s | 1.14 M | 20.6 |
+| 3. d4 | 378 s | 51 s | 164 s | 56 s | 72 s | 1.06 M | 19.6 |
+| 4. (a) | 334 s | 49 s | 125 s | 54 s | 72 s | 1.03 M | 17.6 |
+| 5. (c), width 4 | 184 s | 22 s | 55 s | 30 s | 53 s | 1.04 M | 17.6 |
+
+Target includes the stand-in packager (31 to 38 s in every run). Run-to-run noise is about 10 to 15 % per pass: step
+1's verify phase rose only because its fingerprint pass happened to run slower (56 s against 39 s), and step 1 does not
+touch verify. The first step 4 run was invalid because the machine slept during it; the table shows its re-run.
+
+The remaining reads are the content checks that stay content checks: three full checks of the staged tree around the
+packager (9 reads per byte in target), the leak gate, staging's copy check, and resolve's payload and mesh checks.
 
 ## Basing on the progress and versioned-folder work
 
