@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { appLaunchUrl, appResumeUrl, createXrbApp } from '../src/index.ts';
 import { FakeSocket, viewMessage } from './fixtures.ts';
 
-for (const cursorStyle of ['system', 'ring', 'ring-dot'] as const) for (const projection of ['perspective', 'orthographic'] as const) {
+for (const cursorStyle of ['auto', 'system', 'ring', 'ring-dot', 'arrow'] as const) for (const projection of ['perspective', 'orthographic'] as const) {
   for (const disabledBy of ['none', 'option', 'launch'] as const) {
     test(`managed ${projection} ${cursorStyle} cursor, mouse disabled by ${disabledBy}`, () => {
       const g = globalThis as typeof globalThis & Record<string, unknown>;
@@ -26,11 +26,13 @@ for (const cursorStyle of ['system', 'ring', 'ring-dot'] as const) for (const pr
         assert.equal(app.xrb.cursorObject.parent, app.scene, 'no per-app cursor setup');
         assert.equal(app.xrb.mouseEnabled, disabledBy === 'none');
         assert.equal(app.xrb.cursorStyle, cursorStyle);
-        assert.equal(renderer.domElement.style.cursor, disabledBy === 'none' && cursorStyle === 'system' ? 'auto' : 'none');
+        const system = cursorStyle === 'system' || cursorStyle === 'auto';  // auto in a browser is the system pointer
+        assert.equal(app.xrb.effectiveCursorStyle, cursorStyle === 'auto' ? 'system' : cursorStyle);
+        assert.equal(renderer.domElement.style.cursor, disabledBy === 'none' && system ? 'auto' : 'none');
         app.xrb.render(app.scene, app.camera);
         handlers.get('pointermove')?.({ clientX: 800, clientY: 450 } as PointerEvent);
         app.xrb.render(app.scene, app.camera);
-        assert.equal(app.xrb.cursorObject.visible, disabledBy === 'none' && cursorStyle !== 'system');
+        assert.equal(app.xrb.cursorObject.visible, disabledBy === 'none' && !system);
         if (disabledBy === 'none') {
           assert.ok(app.xrb.cursorObject.position.length() < 1e-8, 'ring follows mouse onto the glass');
           handlers.get('pointerleave')?.({} as PointerEvent);
@@ -52,7 +54,7 @@ for (const cursorStyle of ['system', 'ring', 'ring-dot'] as const) for (const pr
   }
 }
 
-for (const style of ['system', 'ring', 'ring-dot'] as const) for (const disabled of ['none', 'host', 'option']) test(`native ${style} cursor survives view switches; disabled by ${disabled}`, () => {
+for (const style of ['system', 'ring', 'ring-dot', 'arrow'] as const) for (const disabled of ['none', 'host', 'option']) test(`native ${style} cursor survives view switches; disabled by ${disabled}`, () => {
   const g = globalThis as typeof globalThis & Record<string, any>;
   const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
   const styles: string[] = [];
@@ -89,6 +91,93 @@ for (const style of ['system', 'ring', 'ring-dot'] as const) for (const disabled
   }
 });
 
+for (const spans of [true, false]) for (const disabled of [false, true]) test(`auto cursor follows the view; pointer spans panel ${spans}, mouse disabled ${disabled}`, () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
+  const styles: string[] = [];
+  FakeSocket.all.length = 0;
+  Object.assign(g, { location: { search: disabled ? '?app-mouse=0' : '' }, WebSocket: FakeSocket, __XRB_HOST__: {
+    version: 2, stereo: true, switchable: true, mouseEnabled: true,
+    display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450, pointerSpansPanel: spans },
+    eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000,
+    setCursorStyle: (value: string) => styles.push(value),
+  } });
+  const renderer = {
+    domElement: { style: { cursor: 'crosshair' }, addEventListener() {}, removeEventListener() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  let app: ReturnType<typeof createXrbApp> | undefined;
+  try {
+    app = createXrbApp(renderer, { xrb: { pointer: false }, autoStart: false });
+    assert.equal(app.xrb.cursorStyle, 'auto', 'auto is the default');
+    assert.equal(app.xrb.pointerSpansPanel, spans);
+    const shown = (stereo: boolean) => (stereo && spans ? 'arrow' : 'system');
+    const native = (stereo: boolean) => (disabled ? 'ring-dot' : shown(stereo));
+    assert.equal(app.xrb.effectiveCursorStyle, shown(true));
+    assert.equal(app.xrb.cursorObject.style, shown(true));
+    assert.deepEqual(styles, [native(true)]);
+    const expected = [native(true)];
+    for (const stereo of [false, true, false]) {
+      FakeSocket.all[0].receive(viewMessage(stereo, true, 800, 450));
+      assert.equal(app.xrb.effectiveCursorStyle, shown(stereo));
+      assert.equal(app.xrb.cursorObject.style, shown(stereo));
+      assert.equal(renderer.domElement.style.cursor, !disabled && shown(stereo) === 'system' ? 'auto' : 'none');
+      if (expected.at(-1) !== native(stereo)) expected.push(native(stereo));
+      assert.deepEqual(styles, expected, 'the host hears each resolved style once');
+    }
+    app.dispose(); app = undefined;
+    assert.equal(styles.at(-1), 'system');
+  } finally {
+    app?.dispose();
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});
+
+for (const spans of [true, false]) test(`stereo mouse mapping when the pointer spans the panel: ${spans}`, () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location', 'innerWidth', 'innerHeight'].map(key => [key, g[key]]));
+  FakeSocket.all.length = 0;
+  const display = { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450, pointerSpansPanel: spans };
+  Object.assign(g, { innerWidth: 1600, innerHeight: 450, location: { search: '?app-cursor=ring' }, WebSocket: FakeSocket, __XRB_HOST__: {
+    version: 2, stereo: true, switchable: true, mouseEnabled: true, display,
+    eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000, setCursorStyle() {},
+  } });
+  const handlers = new Map<string, (event: PointerEvent) => void>();
+  const renderer = {
+    domElement: {
+      style: { cursor: '' }, addEventListener: (name: string, handler: (event: PointerEvent) => void) => handlers.set(name, handler),
+      removeEventListener: (name: string) => handlers.delete(name),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1600, height: 450 }),
+    },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  let app: ReturnType<typeof createXrbApp> | undefined;
+  try {
+    app = createXrbApp(renderer, { xrb: { pointer: false }, autoStart: false });
+    app.xrb.render(app.scene, app.camera);
+    assert.equal(app.xrb.stereo, true);
+    const panel = app.xrb.view.panel, eyes = app.xrb.currentEyes;
+    const centre = [0, 1, 2].map(i => (eyes.left[i] + eyes.right[i]) / 2);
+    for (const u of [0.05, 0.3, 0.5, 0.7, 0.95]) {
+      handlers.get('pointermove')!({ clientX: u * 1600, clientY: 225 } as PointerEvent);
+      const ray = app.xrb.interaction.pointer!.ray.clone().applyMatrix4(panel.toPanel);
+      const t = -ray.origin.z / ray.direction.z;
+      const glassX = ray.origin.x + ray.direction.x * t;
+      // With the capability the physical pointer is on the panel: u across the whole window is u across the
+      // panel, seen from the centre eye. Without it each half of the page is one eye's view.
+      const right = u >= 0.5, panelU = spans ? u : Math.min(1, right ? (u - 0.5) * 2 : u * 2);
+      const eye = spans ? centre : (right ? eyes.right : eyes.left);
+      assert.ok(Math.abs(glassX - (panelU - 0.5) * display.widthM) < 1e-6, `u=${u}: glass x ${glassX}`);
+      assert.ok(ray.origin.distanceTo(new THREE.Vector3(eye[0], eye[1], eye[2])) < 1e-6, `u=${u}: ray from the ${spans ? 'centre' : right ? 'right' : 'left'} eye`);
+    }
+  } finally {
+    app?.dispose();
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});
+
 test('Mouse input selection follows launcher destinations and returns', () => {
   for (const mouse of ['0', '1']) {
     const launcher = `http://127.0.0.1:5181/preview/launcher/?app-mouse=${mouse}`;
@@ -96,4 +185,15 @@ test('Mouse input selection follows launcher destinations and returns', () => {
     assert.equal(new URL(destination).searchParams.get('app-mouse'), mouse);
     assert.equal(new URL(appResumeUrl(launcher, 'perspective')).searchParams.get('app-mouse'), mouse);
   }
+});
+
+test('every cursor style follows launcher destinations and returns', () => {
+  for (const cursor of ['auto', 'system', 'ring', 'ring-dot', 'arrow']) {
+    const launcher = `http://127.0.0.1:5181/preview/launcher/?app-cursor=${cursor}`;
+    const destination = appLaunchUrl('http://127.0.0.1:5181/preview/test/', { returnUrl: launcher });
+    assert.equal(new URL(destination).searchParams.get('app-cursor'), cursor);
+    assert.equal(new URL(appResumeUrl(launcher, 'perspective')).searchParams.get('app-cursor'), cursor);
+  }
+  const unknown = appLaunchUrl('http://127.0.0.1:5181/preview/test/', { returnUrl: 'http://127.0.0.1:5181/preview/launcher/?app-cursor=bad' });
+  assert.equal(new URL(unknown).searchParams.get('app-cursor'), null);
 });

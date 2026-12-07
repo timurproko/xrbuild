@@ -6,18 +6,18 @@
 
 ## 2. Cursor styles arrow and auto
 
-- [ ] 2.1 Add `arrow` and `auto` to the cursor styles, make `auto` the default and add `resolveEffectiveStyle` with a resolution-table test (desktop, panel stereo, panel 2D, fallback, explicit styles).
-- [ ] 2.2 Resolve at start and on every view switch, set the canvas cursor and send the resolved style to the host, with a managed-cursor test.
+- [x] 2.1 Add `arrow` and `auto` to the cursor styles, make `auto` the default and add `resolveEffectiveStyle` with a resolution-table test (desktop, panel stereo, panel 2D, fallback, explicit styles).
+- [x] 2.2 Resolve at start and on every view switch, set the canvas cursor and send the resolved style to the host, with a managed-cursor test.
 
 ## 3. Procedural arrow scene cursor
 
-- [ ] 3.1 Draw the arrow procedurally into a canvas texture and render it as a tip-anchored, panel-parallel quad about 12 mm tall, on top of the scene.
-- [ ] 3.2 Place it on the glass or 2 mm in front of a hit target, pulse on click and hide after 2 s idle, with tests; allow the style to change at run time.
-- [ ] 3.3 Check the arrow's look in a browser screenshot.
+- [x] 3.1 Draw the arrow procedurally into a canvas texture and render it as a tip-anchored, panel-parallel quad about 12 mm tall, on top of the scene.
+- [x] 3.2 Place it on the glass or 2 mm in front of a hit target, pulse on click and hide after 2 s idle, with tests; allow the style to change at run time.
+- [x] 3.3 Check the arrow's look in a browser screenshot.
 
 ## 4. Whole-panel mouse mapping
 
-- [ ] 4.1 Map a real mouse in stereo through the centre eye across the whole panel when the display's pointer spans the panel, with a test, keeping the eye-half tests unchanged.
+- [x] 4.1 Map a real mouse in stereo through the centre eye across the whole panel when the display's pointer spans the panel, with a test, keeping the eye-half tests unchanged.
 
 ## 5. Control panel cursor setting
 

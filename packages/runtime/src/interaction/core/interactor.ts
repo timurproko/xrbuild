@@ -130,12 +130,13 @@ export class Interactor {
   /**
    * The mouse: its last ray, the target under it or held by it, and - only while it holds a target -
    * the world point it drags (a cursor sits on the glass otherwise, and moves onto an object only
-   * once the button takes it).
+   * once the button takes it). `hit` is where the ray meets the hovered target, for a cursor that sits on it.
    */
-  get pointer(): { ray: THREE.Ray; target: AnyTarget | null; world: THREE.Vector3 | null; down: boolean } | null {
+  get pointer(): { ray: THREE.Ray; target: AnyTarget | null; world: THREE.Vector3 | null; hit: THREE.Vector3 | null; down: boolean } | null {
     if (!this.mouseRay) return null;
     const c = this.captures.get(MOUSE_ID);
-    return { ray: this.mouseRay, target: c?.target ?? this.mouseTarget, world: c ? c.world.clone() : null, down: this.mouseDown };
+    return { ray: this.mouseRay, target: c?.target ?? this.mouseTarget, world: c ? c.world.clone() : null,
+      hit: c ? c.world.clone() : this.mouseHit?.clone() ?? null, down: this.mouseDown };
   }
 
   /** Pointer left the canvas: no hover, no cursor. */
@@ -269,10 +270,12 @@ export class Interactor {
    * Returns an unbind function.
    */
   bindMouse(canvas: HTMLElement, rayAt: (u: number, v: number, event?: PointerEvent) => THREE.Ray, {
-    systemCursor = true, observe, accept = () => true, interact = true,
-  }: { systemCursor?: boolean; observe?: MouseObserver; accept?: (event: PointerEvent) => boolean; interact?: boolean } = {}): () => void {
+    systemCursor: systemCursorOption = true, observe, accept = () => true, interact = true,
+  }: { systemCursor?: boolean | (() => boolean); observe?: MouseObserver; accept?: (event: PointerEvent) => boolean; interact?: boolean } = {}): () => void {
     const previousCursor = canvas.style?.cursor ?? '';
-    if (interact && canvas.style && !systemCursor) canvas.style.cursor = 'none';
+    // A function: the cursor style can change while bound (an automatic style follows the view).
+    const systemCursorNow = typeof systemCursorOption === 'function' ? systemCursorOption : () => systemCursorOption;
+    if (interact && canvas.style && !systemCursorNow()) canvas.style.cursor = 'none';
     const ray = (e: PointerEvent) => {
       const r = canvas.getBoundingClientRect();
       return rayAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, e);
@@ -294,7 +297,7 @@ export class Interactor {
         this.mouseTarget = hit?.target ?? null;
         this.mouseHit = hit?.world ?? null;
         for (const t of this.targets) t.state.mouseOver = this.mouseTarget === t;
-        if (canvas.style) canvas.style.cursor = systemCursor ? (this.mouseTarget ? 'pointer' : 'auto') : 'none';
+        if (canvas.style) canvas.style.cursor = systemCursorNow() ? (this.mouseTarget ? 'pointer' : 'auto') : 'none';
       }
       observe?.('pointermove', r, e, this.captures.has(MOUSE_ID) || !!this.mouseTarget);
     };
