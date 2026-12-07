@@ -108,20 +108,37 @@ test('portable config keeps only selected providers and refuses secrets, raw opt
 });
 
 test('input changes during staging fail instead of completing a mixed snapshot', async t => {
-  // Change the app's index.html once its staged copy has been written and closed.
-  const f = await fixture(t), open = fs.open, appIndex = await fs.realpath(path.join(f.app, 'index.html'));
-  let changed = false;
-  fs.open = (async (file: Parameters<typeof open>[0], flags?: Parameters<typeof open>[1], ...rest: unknown[]) => {
-    const handle = await (open as (...args: unknown[]) => ReturnType<typeof open>)(file, flags, ...rest);
-    if (flags === 'wx' && path.basename(String(file)) === 'index.html' && !changed) {
-      const close = handle.close.bind(handle);
-      handle.close = async () => { await close(); if (!changed) { changed = true; await fs.writeFile(appIndex, 'changed'); } };
+  // Staging copies with fs.open (hashing while it copies), so the change is made once the app's staged index.html has
+  // been written and closed. A change of size is refused by the copy's own check of the open source; a change that keeps
+  // size and modification time is refused only by staging's content re-check, which must stay a content check.
+  for (const [content, refusal] of [['changed', /Package inputs changed during copying/], [null, /Package input changed during staging/]] as const) {
+    const f = await fixture(t), open = fs.open, appIndex = await fs.realpath(path.join(f.app, 'index.html'));
+    const time = new Date('2026-01-02T03:04:05.000Z');
+    await fs.utimes(appIndex, time, time);
+    const original = await fs.readFile(appIndex);
+    let changed = false;
+    fs.open = (async (file: Parameters<typeof open>[0], flags?: Parameters<typeof open>[1], ...rest: unknown[]) => {
+      const handle = await (open as (...args: unknown[]) => ReturnType<typeof open>)(file, flags, ...rest);
+      if (flags === 'wx' && path.basename(String(file)) === 'index.html' && !changed) {
+        const close = handle.close.bind(handle);
+        handle.close = async () => {
+          await close();
+          if (changed) return;
+          changed = true;
+          await fs.writeFile(appIndex, content ?? Buffer.from(original).map(byte => byte ^ 1));
+          if (content === null) await fs.utimes(appIndex, time, time);
+        };
+      }
+      return handle;
+    }) as typeof open;
+    try { await assert.rejects(stageDesktopPackage(f.options, f.stage), refusal); }
+    finally { fs.open = open; }
+    assert.ok(changed, 'the source was changed during staging');
+    if (content === null) {
+      const after = await fs.stat(appIndex);
+      assert.equal(after.size, original.length); assert.equal(after.mtime.getTime(), time.getTime());
     }
-    return handle;
-  }) as typeof open;
-  try { await assert.rejects(stageDesktopPackage(f.options, f.stage), /changed/); }
-  finally { fs.open = open; }
-  assert.ok(changed, 'the source was changed during staging');
+  }
 });
 
 test('desktop target ships a concrete hand provider with its pinned runtime, model and configuration', async t => {
