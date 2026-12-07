@@ -1372,6 +1372,27 @@ document.addEventListener('click', (event) => {
     button.dataset.tooltip = next ? 'Expand' : 'Collapse';
   });
 });
+// A dropdown's status chips (the RUN values, the Hands readiness): the first chip row is centred on the dropdown box as
+// rendered. Page zoom rounds the box and chip heights away from their nominal sizes, so the offset is measured.
+const statusCentring = new ResizeObserver((entries) => { for (const field of new Set(entries.map((entry) => entry.target.closest('.field-with-status')))) centreStatus(field); });
+function centreStatus(field) {
+  const box = field?.querySelector(':scope > .dropdown .dropdown-btn'), chip = field?.querySelector(':scope > .state:not([hidden]), :scope > :not(.dropdown) .state:not([hidden])');
+  const boxHeight = box?.getBoundingClientRect().height, chipHeight = chip?.getBoundingClientRect().height;
+  // A hidden section (Settings' tabbed view) measures nothing: keep the last offset until it shows again.
+  if (!boxHeight || !chipHeight) return;
+  // Rects are in zoomed pixels under CSS zoom; the offset applies before it.
+  field.style.setProperty('--status-offset', `${(boxHeight - chipHeight) / 2 / (field.currentCSSZoom || 1)}px`);
+}
+function watchStatusFields(root) {
+  // The Settings card is rendered anew each time: its earlier fields are gone.
+  statusCentring.disconnect();
+  for (const field of root.querySelectorAll('.field-with-status')) {
+    const box = field.querySelector(':scope > .dropdown .dropdown-btn');
+    if (box) statusCentring.observe(box);
+    for (const chip of field.querySelectorAll('.state')) statusCentring.observe(chip);
+    centreStatus(field);
+  }
+}
 const SETTINGS_TAB_KEY = 'panel.appSettingsTab';
 /**
  * Settings' compact view: each section the card holds becomes a tab on the header row (built from the sections
@@ -1394,6 +1415,7 @@ function mountSettingsTabs(card) {
   });
   heading.insertBefore(list, heading.querySelector('[data-collapse]'));
   applySettingsView(card);
+  watchStatusFields(card);
   // The dots follow the sections' status badges as they change, without a re-render.
   new MutationObserver(() => syncSettingsTabDots(card)).observe(card.querySelector('#component-settings'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
 }

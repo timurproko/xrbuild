@@ -14,6 +14,9 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
       await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]') && !!document.querySelector('.settings-section-tabs')`);
     };
+    // A Hands preset, so the Hands section shows its preset with the readiness chip beside it.
+    const handPresets = await f.request('GET', '/api/hands/presets');
+    await f.request('POST', '/api/hands/presets', { name: 'Centred', revision: handPresets.json.revision });
     await open();
     const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card'), chevron = card.querySelector('[data-collapse="settings"]'), list = card.querySelector('.settings-section-tabs');
       const shown = e => !!e && e.getClientRects().length > 0;
@@ -22,25 +25,36 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
         sections: [...card.querySelectorAll('#component-settings > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
     const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Run', 'Hands', 'UI Kit'], selected: 'Run', sections: ['run', 'hands', 'ui kit'] };
     assert.deepEqual(await view(), stacked, 'expanded: the SETTINGS title, every section stacked, no tabs');
-    // The RUN value chips: the first row is centred on the Preset dropdown box (not its label); wrapped rows flow down
-    // below it; the next section (or the card's edge) still clears the last row.
-    const chipsTop = async (state: string, rows?: number) => {
-      const m = await evaluate(`(() => { const group = document.querySelector('[data-settings-section="run"]'), box = group.querySelector('.dropdown-btn').getBoundingClientRect(), chips = [...group.querySelectorAll('.run-chips .state')].map(c => c.getBoundingClientRect());
+    // The chips beside a dropdown (RUN values, Hands readiness): the first row's centre is the dropdown box's centre
+    // (not its label), within 0.5px; wrapped rows flow down below it; what follows still clears the last row.
+    const showReady = () => evaluate(`(() => { const badge = document.querySelector('[data-settings-section="hands"] .field-with-status > .state'); if (badge?.hidden) { badge.hidden = false; badge.textContent = 'Ready'; } return !!badge; })()`);
+    const chipsTop = async (state: string, rows?: number, section = 'run') => {
+      const m = await evaluate(`(() => { const group = document.querySelector('[data-settings-section="${section}"]'), field = group.querySelector('.field-with-status'), box = field.querySelector('.dropdown-btn').getBoundingClientRect(), chips = [...field.querySelectorAll(':scope > .state:not([hidden]), .run-chips .state')].map(c => c.getBoundingClientRect());
         const tops = [...new Set(chips.map(c => Math.round(c.top)))].sort((a, b) => a - b), first = chips.filter(c => Math.round(c.top) === tops[0]);
         let next = group.nextElementSibling; while (next && !next.getClientRects().length) next = next.nextElementSibling;
         const after = next ? next.getBoundingClientRect().top : group.closest('.card').getBoundingClientRect().bottom;
         return { boxCentre: box.top + box.height / 2, firstCentre: first[0] ? first[0].top + first[0].height / 2 : null, rows: tops.length, secondBelow: tops.length < 2 || tops[1] >= first[0].bottom, lastBottom: Math.max(...chips.map(c => c.bottom)), groupBottom: group.getBoundingClientRect().bottom, after, count: chips.length }; })()`) as any;
-      assert.ok(m.count > 0, `${state}: the RUN chips show`);
-      assert.ok(Math.abs(m.firstCentre - m.boxCentre) <= 1, `${state}: the first chip row is centred on the dropdown box (${m.firstCentre} vs ${m.boxCentre})`);
-      if (rows) assert.equal(m.rows, rows, `${state}: ${rows} chip row(s)`);
-      assert.ok(m.secondBelow, `${state}: a wrapped row sits below the first`);
-      assert.ok(m.lastBottom <= m.groupBottom + 0.5 && m.groupBottom <= m.after + 0.5, `${state}: the chips stay inside their section, clear of what follows (${m.lastBottom} / ${m.groupBottom} / ${m.after})`);
+      assert.ok(m.count > 0, `${state}, ${section}: the chips show`);
+      assert.ok(Math.abs(m.firstCentre - m.boxCentre) <= 0.5, `${state}, ${section}: the first chip row is centred on the dropdown box (${m.firstCentre} vs ${m.boxCentre})`);
+      if (rows) assert.equal(m.rows, rows, `${state}, ${section}: ${rows} chip row(s)`);
+      assert.ok(m.secondBelow, `${state}, ${section}: a wrapped row sits below the first`);
+      assert.ok(m.lastBottom <= m.groupBottom + 0.5 && m.groupBottom <= m.after + 0.5, `${state}, ${section}: the chips stay inside their section, clear of what follows (${m.lastBottom} / ${m.groupBottom} / ${m.after})`);
       return m;
     };
     await send('Emulation.setDeviceMetricsOverride', { width: 1800, height: 1000, deviceScaleFactor: 1, mobile: false }); await sleep(300);
+    assert.ok(await showReady(), 'the Hands preset shows its readiness chip');
     await chipsTop('stacked, one row', 1);
+    await chipsTop('stacked', 1, 'hands');
+    // Zoomed (125% page zoom on 150% display scaling), the box renders shorter than its nominal 37.6px; an offset from the
+    // nominal heights put the chips 0.87px low there. The first row stays centred.
+    await evaluate(`document.documentElement.style.zoom = '1.875'`); await sleep(400);
+    assert.ok(await evaluate(`document.querySelector('[data-settings-section="run"] .dropdown-btn').getBoundingClientRect().height / 1.875 < 37.3`), 'zoom renders the box shorter than its nominal height');
+    await chipsTop('stacked, zoomed 188%');
+    await chipsTop('stacked, zoomed 188%', undefined, 'hands');
+    await evaluate(`document.documentElement.style.zoom = ''`); await sleep(400);
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(300);
     const narrow = await chipsTop('stacked, narrow window', 2);
+    await chipsTop('stacked, narrow window', 1, 'hands');
     if (process.env.SETTINGS_DEBUG) console.log('narrow chips', narrow);
     await send('Emulation.clearDeviceMetricsOverride', {}); await sleep(300);
     // Clicks on the title or the empty header row do nothing.
@@ -83,6 +97,8 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
     await until(`document.activeElement?.textContent.trim() === 'Hands' && document.activeElement.getAttribute('aria-selected') === 'true'`, 'ArrowLeft selects and focuses Hands');
+    await showReady(); await sleep(200);
+    await chipsTop('tabbed', 1, 'hands');
     assert.deepEqual((await view()).sections, ['hands']);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
