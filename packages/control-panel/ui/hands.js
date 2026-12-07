@@ -3,7 +3,7 @@ import { IDLE_RATE, headerRateText, headerRateTone } from './header-rates.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
-import { openColorPopover, closeColorPopover, installNumberSteppers } from './design-system.js';
+import { openColorPopover, closeColorPopover, installNumberSteppers, setTabDot } from './design-system.js';
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandLayers, shortLayerName } from './hands-layers.js';
@@ -384,7 +384,8 @@ const correctionRequest = async (method, body, suffix = '') => {
   return result;
 };
 // The Layers tab (filters and hand meshes behind one Add layer picker) is the shared module the Apps dialog mounts too.
-const { correction, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { correction: {
+// Its tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
+const { correction, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
   onLayer: layer => { if (JSON.stringify(layer) === JSON.stringify(displayCorrection)) return; displayCorrection = layer; renderDisplayChoices(); },
   load: presetId => correctionRequest('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''),
   save: body => correctionRequest('PUT', body), retry: body => correctionRequest('POST', body, '/retry'),

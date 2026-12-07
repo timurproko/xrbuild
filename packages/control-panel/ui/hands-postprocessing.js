@@ -198,6 +198,8 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       : state === 'applying' ? ['Starting', 'busy'] : state === 'applied' ? ['Running', 'ok'] : state === 'failed' ? ['Failed', 'err']
       : state === 'saving' ? ['Saving', 'neutral'] : ['Ready', 'neutral'];
     badge.textContent = label; badge.className = `state ${tone}`; badge.hidden = !label || layer.hidden;
+    // The Layers tab's dot follows this chip.
+    badge.dataset.prerequisite = String(label === 'Prerequisite');
     // The layer's state (Ready, Preparing, Running, Failed…) shows after its name in the viewport's Display box.
     const shown = !layer.hidden && p && label;
     onActivity(shown ? { text: label, tone } : null);

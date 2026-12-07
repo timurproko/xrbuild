@@ -8,6 +8,7 @@ export function resumeAnimations(root?:Document|Element):Element[];
 export function installIcons(root?:Document|Element):()=>void;
 export function installTooltips(root?:Document|Element):()=>void;
 export function installTabs(root?:Document|Element):()=>void;
+export function setTabDot(tab:HTMLElement|null|undefined,tone:'neutral'|'warning'|null,label?:string):void;
 export function setRevealed(element:HTMLElement,visible:boolean,options?:{elapsed?:number}):void;
 export function emojiFavicon(emoji:string,filter?:string):string;
 export function setPageIdentity(product:string,emoji:string,filter?:string):void;

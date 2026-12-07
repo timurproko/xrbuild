@@ -107,6 +107,11 @@ export function installTooltips(root=document){
  root.addEventListener('pointerover',enter,true);root.addEventListener('pointerout',leave,true);root.addEventListener('focusin',focus);root.addEventListener('focusout',hide);root.addEventListener('pointerdown',hide,true);root.addEventListener('keydown',key);root.addEventListener('close',hide,true);addEventListener('scroll',hide,true);addEventListener('resize',hide);
  return()=>{observer.disconnect();hide();root.removeEventListener('pointerover',enter,true);root.removeEventListener('pointerout',leave,true);root.removeEventListener('focusin',focus);removeEventListener('keydown',keyed,true);removeEventListener('pointerdown',pointed,true);root.removeEventListener('focusout',hide);root.removeEventListener('pointerdown',hide,true);root.removeEventListener('keydown',key);root.removeEventListener('close',hide,true);removeEventListener('scroll',hide,true);removeEventListener('resize',hide);};
 }
+/**
+ * A tab's notification dot, the presets icon's small dot at the top-right of the tab's text label or icon. `tone` is
+ * 'neutral' or 'warning' (the Prerequisite chip's amber), or null to clear it; `label` is announced with the tab.
+ */
+export function setTabDot(tab,tone,label=''){if(!tab)return;if(!tone){delete tab.dataset.dot;tab.removeAttribute('aria-description');return;}if(!tab.querySelector(':scope > .xrb-tab-label, :scope > .xrb-tab-icon')){const text=tab.ownerDocument.createElement('span');text.className='xrb-tab-label';text.append(...tab.childNodes);tab.append(text);}tab.dataset.dot=tone;if(label)tab.setAttribute('aria-description',label);else tab.removeAttribute('aria-description');}
 export function installTabs(root=document){
  // Every tab strip can be reordered by dragging its tabs; the order is remembered per page and strip.
  const offReorder=installTabReorder(root);

@@ -533,6 +533,10 @@ button.xrb-search-close { margin-left: auto; }
 .xrb-tabs[data-icon-tabs] > .xrb-tab { display: inline-flex; align-items: center; justify-content: center; width: var(--xrb-tab-icon-hit); min-width: var(--xrb-tab-icon-hit); padding-inline: 0; }
 .xrb-tabs[data-icon-tabs] > .xrb-tab:nth-child(1 of [role="tab"]:not([hidden])) { margin-inline-start: var(--xrb-tab-icon-outset); }
 .xrb-tabs[data-icon-tabs] .xrb-tab-icon { display: flex; }
+/* A tab's notification dot (setTabDot): the presets icon's 6px dot at the top-right of the tab's visible text label or icon. */
+.xrb-tab[data-dot] .xrb-tab-icon, :where(.xrb-tab[data-dot]) .xrb-tab-label { position: relative; }
+.xrb-tab[data-dot] :is(.xrb-tab-icon, .xrb-tab-label)::after { content: ""; position: absolute; top: -2px; right: -6px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); pointer-events: none; }
+.xrb-tab[data-dot="warning"] :is(.xrb-tab-icon, .xrb-tab-label)::after { background: var(--warn); }
 .xrb-tab-icon > svg { width: var(--xrb-tab-icon-size); height: var(--xrb-tab-icon-size); }
 .xrb-tabs[data-icon-tabs] .xrb-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .xrb-tab-action { display: flex; align-items: center; margin-inline-start: auto; margin-inline-end: var(--xrb-tab-icon-outset); }
