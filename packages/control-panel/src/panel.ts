@@ -1839,17 +1839,24 @@ export class Panel {
     });
   }
 
-  /** Source delivery is independent of any platform packager or publication identity. */
-  async sourceExport(p: Project): Promise<Job> {
+  /**
+   * Source delivery is independent of any platform packager or publication identity. It runs with what the RUN section
+   * shows, exactly as Build packages it (packageRunInputs): the chosen Run preset, else the current Run values.
+   */
+  async sourceExport(p: Project, body: { runPreset?: unknown; run?: unknown } = {}): Promise<Job> {
     this.refuseIfBusy(p.id);
     return this.withPluginServices(async () => {
       p = await this.prepareProject(p);
-      const m = this.editableManifest(p);
-      if (m.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
+      const own = this.editableManifest(p);
+      if (own.kind !== 'app') throw new HttpError(409, 'Only apps can be exported');
+      const { run, m, selection, plugins: runPlugins, config } = await this.packageRunInputs(own, body);
       return this.startJob('source-export', p.id, `export source: ${m.name}`, async ctx => {
         await this.checkEffectiveManifest(p);
         await this.checkHandPackageSupport(m);
-        const selection = await this.effectiveSelection(m, buildTargetOf(m) === 'webxr' ? 'webxr' : 'native');
+        if (run?.warning) ctx.line(`Warning: ${run.warning}`);
+        if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
+        // The platform is the app's own Build tab choice (Desktop: none; Station: station), never a Run preset's.
+        ctx.line(`Platform: ${selection.platform || 'none (Desktop)'}, from the app's Build tab`);
         const hosted = buildTargetOf(m) !== 'webxr' && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
         let native: import('./packagers.ts').PackagerBuildOptions | undefined;
         const out = path.join(this.workspace, 'builds', 'source'), workDir = path.join(this.workspace, 'build', 'source');
@@ -1857,7 +1864,7 @@ export class Panel {
           const fresh = await resolvedHostFreshness(this.repo, this.workspace);
           if (!fresh.exists || fresh.outdated) throw new HttpError(409, 'Rebuild the host and selected providers before exporting native source');
           const built = await this.pluginDirs();
-          const plugins = [...new Set([...(selection.inputs ?? [selection.input]), selection.display, selection.platform].filter(name => name && !BUILTIN_PROVIDERS.has(name)))];
+          const plugins = [...new Set(runPlugins)];
           if (plugins.some(name => !built[name])) throw new HttpError(409, 'A selected provider is not built; rebuild the host first');
           const pluginDirs = Object.fromEntries(plugins.map(name => [name, built[name]]));
           const catalog = await resolvePluginCatalog(this.workspace, this.repo);
@@ -1870,7 +1877,7 @@ export class Panel {
           const entry = p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m);
           native = { workspace: this.workspace, app: entry, runtimeDir: fresh.runtimeDir, plugins, pluginDirs, pluginPayloads, selection,
             handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
-            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config: await this.runtimeConfig(m, selection),
+            handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, deliveryContext: 'desktop-export', config,
             mesh: selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined,
             projectName: m.name, identity: {}, out, workDir, signal: ctx.signal, log: ctx.line };
         }
@@ -1901,6 +1908,32 @@ export class Panel {
    * What a package runs with: the chosen Run preset, else the current Run values the page sent (also when the chosen
    * preset was deleted, with a warning). Without either the app's own settings are packaged, as before.
    */
+  /**
+   * What a package runs with, exactly as the RUN section shows it, for Build and Export alike: the app with the chosen Run
+   * preset's values (else the current Run values the page sent) applied, its effective selection, the plugins that
+   * selection needs, and the host configuration with the Run values' fullscreen, 2D and display fallback. The platform is
+   * the app's own (its Build tab: Desktop has none, Station is `station`); it is never taken from a Run preset.
+   */
+  private async packageRunInputs(own: Manifest, body: { runPreset?: unknown; run?: unknown }) {
+    const run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
+    const m = withPackageRun(own, run?.values);
+    const packaging = this.packagingOf(m);
+    const found = packaging.available ? packagerFor(this.packagers, packaging.platform)?.packager : undefined;
+    const headset = buildTargetOf(m) === 'webxr';
+    const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
+    const plugins = headset ? [] : [...selection.inputs ?? [], selection.display, selection.platform].filter((n): n is string => !!n && !BUILTIN_PROVIDERS.has(n));
+    const config = headset ? undefined : await this.runtimeConfig(m, selection);
+    if (config && found?.standalone) delete config.plugins[packaging.platform];
+    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as its Run values say
+    // (a request from an older page without them keeps the platform's own choice); its other settings are kept.
+    if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
+      fullscreen: found?.fullscreen === true || (run ? run.values.fullscreen : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true') };
+    // 2D starts the package in the orthographic camera (and in 2D on a 3D display), as Run does. A 3D display that is
+    // missing on the target machine falls back to the desktop display instead of stopping the app.
+    if (config) Object.assign(config, { ...(run?.values.flat ? { cameraProjection: 'orthographic', ...(selection.display !== 'desktop' ? { view: '2d' } : {}) } : {}),
+      ...(selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) });
+    return { run, m, selection, plugins, config, packaging };
+  }
   private async packageRun(body: { runPreset?: unknown; run?: unknown }): Promise<{ values: RunPresetValues; source: string; warning?: string } | null> {
     const current = body.run === undefined || body.run === null ? null : runPresetValues(body.run);
     if (typeof body.runPreset === 'string' && body.runPreset) {
@@ -1940,9 +1973,8 @@ export class Panel {
     });
   }
   private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }) {
-    const own = this.editableManifest(p), run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
-    const m = withPackageRun(own, run?.values);
-    const packaging = this.packagingOf(m);
+    const own = this.editableManifest(p);
+    const { run, m, selection, plugins, config, packaging } = await this.packageRunInputs(own, body);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
     const setup = await this.packageSetupStatus(p);
@@ -1970,9 +2002,8 @@ export class Panel {
     }
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
-    let runtimeDir = '', pluginDirs: Record<string, string> = {}, plugins: string[] = [];
+    let runtimeDir = '', pluginDirs: Record<string, string> = {};
     const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
-    const selection = await this.effectiveSelection(m, headset ? 'webxr' : 'native');
     if (!headset) {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
       if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
@@ -1980,7 +2011,6 @@ export class Panel {
         throw new HttpError(409, `Host sources or plugins changed (${fresh.newestSource ?? 'source membership'}): the package would ship outdated artifacts. Rebuild the host first?`, { needsConfirm: 'host' });
       runtimeDir = fresh.runtimeDir;
       const built = await this.pluginDirs();
-      plugins = [...selection.inputs ?? [], selection.display, selection.platform].filter((n) => n && !BUILTIN_PROVIDERS.has(n));
       const missing = plugins.filter((n) => !built[n]);
       if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
       pluginDirs = Object.fromEntries(plugins.map((n) => [n, built[n]]));
@@ -1992,16 +2022,6 @@ export class Panel {
     }
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
-    const config = headset ? undefined : await this.runtimeConfig(m, selection);
-    if (config && packager.standalone) delete config.plugins[packaging.platform];
-    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as its Run values say
-    // (a package from an older page without them keeps the platform's own choice); its other settings are kept.
-    if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
-      fullscreen: packager.fullscreen === true || (run ? run.values.fullscreen : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true') };
-    // 2D starts the package in the orthographic camera (and in 2D on a 3D display), as Run does. A 3D display that is
-    // missing on the target machine falls back to the desktop display instead of stopping the app.
-    if (config) Object.assign(config, { ...(run?.values.flat ? { cameraProjection: 'orthographic', ...(selection.display !== 'desktop' ? { view: '2d' } : {}) } : {}),
-      ...(selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) });
     let publication: Awaited<ReturnType<typeof packagePublication>>;
     try { publication = await packagePublication(m, packaging.platform, this.publishers); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
@@ -2464,7 +2484,7 @@ export class Panel {
         sendJson(res, 202, jobSummary(this.rebuildApp(p)));
         return true;
       case 'export-source':
-        sendJson(res, 202, jobSummary(await this.sourceExport(p)));
+        sendJson(res, 202, jobSummary(await this.sourceExport(p, await readJson(req))));
         return true;
       case 'package':
         sendJson(res, 202, jobSummary(await this.packageBuild(p, await readJson(req))));

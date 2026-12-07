@@ -2032,7 +2032,9 @@ async function startSourceExport(p) {
   const pending = settingsWriter.entry(p.id);
   await pending?.running;
   if (pending?.error) throw pending.error;
-  const job = await api('POST', `${projectUrl(p.id)}/export-source`);
+  // Export packages what RUN shows, as Build does: the app's Run preset, or Custom (the current Run values).
+  const current = allProjects().find((project) => project.id === p.id) ?? p, runPreset = appRunPreset(current);
+  const job = await api('POST', `${projectUrl(p.id)}/export-source`, { ...(runPreset ? { runPreset: runPreset.id } : {}), run: currentRunValues(current) });
   showProgressDialog('source', job);
 }
 
