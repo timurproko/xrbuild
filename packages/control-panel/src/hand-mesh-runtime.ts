@@ -7,7 +7,7 @@ import { containedModule, containedPath, withinRoot } from './extension-catalog.
 import type { HandMeshDeclaration } from './hand-mesh-contract.ts';
 import { inPool } from './package-content.ts';
 import { progressReport, type ProgressPhase, type ProgressSink } from './progress-report.ts';
-export const MESH_RUNTIME_RECEIPT = '.xrb-hand-mesh-runtime.json';
+export const MESH_RUNTIME_RECEIPT = '.app-hand-mesh-runtime.json';
 export const meshUserRoot = () => path.join(os.homedir(), '.xrbuild');
 export interface MeshRuntimeOwner { owner: string; sourceRoot: string; declaration: HandMeshDeclaration }
 export interface VerifiedMeshGeneration { root: string; sourceRoot: string; owner: string; generation: string; receipt: string; inputs: string; declaration: string; files: MeshRuntimeReceipt['files'] }

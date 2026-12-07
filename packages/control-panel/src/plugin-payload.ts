@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { dependencyProjection, dependencyMember, type DependencyProjection } from './dependency-payload.ts';
-import { verifiedMeshGeneration } from './hand-mesh-runtime.ts';
+import { MESH_RUNTIME_RECEIPT, verifiedMeshGeneration } from './hand-mesh-runtime.ts';
 import { loadVendorPathExceptions, resolveVendorPathReviews } from './vendor-path-reviews.ts';
 import { digest, inPool, plainPath, portableFile, runtimePortableFile, withPathPass, type ContentFile, type ContentPlan, type PluginPayloadContext } from './package-content.ts';
 import type { ProgressSink } from './progress-report.ts';
@@ -97,7 +97,7 @@ async function readPluginPayloadPass(bin: string, value: any, context?: PluginPa
           const stat = await fs.lstat(await plainPath(path.join(root, dependency.file)));
           if (!stat.isFile()) throw new Error('File dependency must be a regular unlinked file');
         }
-        const available = (dependency?.file !== undefined ? [dependency.file] : await inventory(root, '', options.signal)).filter(file => !meshRuntime || file !== '.xrb-hand-mesh-runtime.json');
+        const available = (dependency?.file !== undefined ? [dependency.file] : await inventory(root, '', options.signal)).filter(file => !meshRuntime || file !== MESH_RUNTIME_RECEIPT);
         // Destination checks depend on earlier files, so they run in order first, stopping at the first refusal. Then the
         // files before it are hashed in a bounded pool; a hashing refusal there comes first, as it would one file at a time.
         const candidates: { file: string; destination: string; privileged: boolean; source: string }[] = [];

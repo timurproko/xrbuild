@@ -12,7 +12,7 @@
 
 ## 3. Neutral hand-mesh receipt
 
-- [ ] 3.1 Rename the hand-mesh runtime receipt to `.app-hand-mesh-runtime.json` in the panel, payload staging and tests.
+- [x] 3.1 Rename the hand-mesh runtime receipt to `.app-hand-mesh-runtime.json` in the panel, payload staging and tests.
 
 ## 4. Specs and docs
 
