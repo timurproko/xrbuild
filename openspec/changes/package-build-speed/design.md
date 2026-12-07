@@ -212,12 +212,9 @@ packager (9 reads per byte in target), the leak gate, staging's copy check, and 
 
 ## Basing on the progress and versioned-folder work
 
-The unmerged feature branch adds a progress reporter inside the copy, inventory and verify passes and versioned
-build folders, in the same files. This plan's branch so far adds only the benchmark and this change. After the
-plan is approved, wait until that branch's pull request is open. Then rebase this branch onto it, or onto the
-default branch once it has merged, and implement every step on top of its progress calls. The shared pool and the
-hash-while-copy helper take that progress callback, including its pending change to the reporting cadence, so passes keep reporting per file. If the benchmark's
-instrumentation conflicts with the progress module, it is updated then.
+The progress reporter and versioned build folders (#142) change the same passes. Every step was implemented on top
+of them and measured there; #142 has since merged into the default branch with the same tree, and this change is
+based on it. The shared pool and the hash-while-copy helper pass progress on per file, in inventory order.
 
 ## Risks / Trade-offs
 

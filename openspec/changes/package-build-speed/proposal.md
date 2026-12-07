@@ -40,5 +40,5 @@ None.
 - `packages/control-panel/src`: `package-content.ts`, `package-staging.ts`, `hand-mesh-package.ts`,
   `hand-mesh-runtime.ts`, `plugin-payload.ts`, `delivery-gates.ts`, `delivery-report.ts`, `build-pipeline.ts`.
 - `packages/control-panel/test/fixtures/package-build-bench.ts`: the benchmark (not part of the test suite).
-- The implementation is based on the unmerged progress-reporting and versioned-folder work that changes the same
+- The implementation is built on the progress-reporting and versioned-folder work (#142) that changes the same
   passes; see `design.md`.
