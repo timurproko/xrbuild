@@ -138,9 +138,12 @@ test('builds list below the Build button; a package row is one plain line of fil
       };
       await openBuildTab();
       assert.deepEqual(await sectionState(), { ...folded, title: 'BUILDS 1' }, 'still folded after a reload');
-      // A click on the header row itself (not only the chevron) unfolds it; the choice is kept again.
-      await evaluate(`${heading}.querySelector('h2').click()`);
-      await until(`!document.querySelector('#packages').hidden`, 'the header unfolds the list');
+      // Only the chevron toggles: a click on the title or the empty header row does nothing, and the row shows no pointer.
+      await evaluate(`${heading}.querySelector('h2').click()`); await evaluate(`${heading}.click()`); await sleep(300);
+      assert.deepEqual(await sectionState(), { ...folded, title: 'BUILDS 1' }, 'the title and empty header space do not toggle');
+      assert.equal(await evaluate(`getComputedStyle(${heading}).cursor`), 'auto');
+      await evaluate(`${chevron}.click()`);
+      await until(`!document.querySelector('#packages').hidden`, 'the chevron unfolds the list');
       await openBuildTab();
       assert.deepEqual(await sectionState(), { ...open, title: 'BUILDS 1' }, 'still open after a reload');
       // The keyboard works through the native button: Enter on the focused chevron folds it.

@@ -389,8 +389,20 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 /* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */
 [data-collapsible][data-collapsed] > [data-collapse-heading] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
-[data-collapse-heading] { cursor: pointer; }
-.component-settings-card[data-collapsed] > .settings-owner-heading { border-bottom-color: transparent; margin-bottom: -16px; }
+/* Compact Settings: the section tabs fill the header row up to the chevron, like the RUN / PUBLISH / BUILD tabs; only
+   the selected section shows, without its own heading text (the tab names it) or a divider above it. */
+.component-settings-card { position: relative; }
+/* The list is the shared .xrb-tabs component as is (underline on the header's bottom border); only its placement in
+   the row changes: it fills the space up to the selected section's gear and the chevron. */
+.component-settings-card > .settings-owner-heading > .settings-section-tabs { flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; margin: 0 36px 0 0; padding: 0; border: 0; }
+.settings-section-tabs[hidden], .component-settings-group[hidden] { display: none; }
+.component-settings-card[data-collapsed] #component-settings > .component-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
+/* The tab names the section, so its own heading row goes; a section's gear (Run, Hands) moves onto the header row,
+   just left of the chevron, so no empty band is left above the section's first field. */
+.component-settings-card[data-collapsed] .component-settings-group > h2 { display: none; }
+.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
+.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .xrb-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 28px + 8px); margin: 0; }
 .run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside

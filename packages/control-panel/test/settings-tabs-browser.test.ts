@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+
+// Settings' chevron switches between every section stacked (expanded) and one section at a time under tabs on the
+// header row (compact). Only the chevron toggles: the title, empty header space and the tabs never do.
+test('Settings folds to tabs of its sections, one section at a time; only the chevron toggles; the view and tab survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    const until = async (expr: string, message = expr) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
+    const open = async () => {
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+      await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]') && !!document.querySelector('.settings-section-tabs')`);
+    };
+    await open();
+    const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card'), chevron = card.querySelector('[data-collapse="settings"]'), list = card.querySelector('.settings-section-tabs');
+      const shown = e => !!e && e.getClientRects().length > 0;
+      return { expanded: chevron.getAttribute('aria-expanded'), tabsShown: shown(list) && !list.hidden, titleShown: !card.querySelector('#component-settings-title').classList.contains('xrb-visually-hidden'),
+        tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim()), selected: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.textContent.trim() ?? null,
+        sections: [...card.querySelectorAll('#component-settings > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
+    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Run', 'Hands', 'UI Kit'], selected: 'Run', sections: ['run', 'hands', 'ui kit'] };
+    assert.deepEqual(await view(), stacked, 'expanded: the SETTINGS title, every section stacked, no tabs');
+    // Clicks on the title or the empty header row do nothing.
+    await evaluate(`document.querySelector('#component-settings-title').click()`);
+    await evaluate(`document.querySelector('.component-settings-card .settings-owner-heading').click()`);
+    await sleep(300);
+    assert.deepEqual(await view(), stacked, 'the title and empty header space do not toggle');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.component-settings-card .settings-owner-heading')).cursor`), 'auto', 'the header row shows no pointer cursor');
+    // The chevron folds Settings to tabs: exactly one section shows.
+    await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
+    await until(`document.querySelector('[data-collapse="settings"]').getAttribute('aria-expanded') === 'false'`);
+    assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, sections: ['run'] }, 'compact: tabs on the header row, one section');
+    // The tabs share the header row with the chevron, on the RUN / BUILD tabs' style (uppercase).
+    const row = await evaluate(`(() => { const box = e => e.getBoundingClientRect(), tab = box(document.querySelector('.settings-section-tabs [role="tab"]')), chevron = box(document.querySelector('[data-collapse="settings"]')), heading = box(document.querySelector('.component-settings-card .settings-owner-heading'));
+      return { tabInRow: tab.top >= heading.top && tab.bottom <= heading.bottom + 1, chevronInRow: chevron.top >= heading.top && chevron.bottom <= heading.bottom, upper: getComputedStyle(document.querySelector('.settings-section-tabs [role="tab"]')).textTransform }; })()`);
+    assert.deepEqual(row, { tabInRow: true, chevronInRow: true, upper: 'uppercase' });
+    // The selected tab's underline is the panel tabs' own: the same indicator, colour and thickness, on the header's
+    // bottom border, and the same text colour and weight for selected and unselected tabs.
+    await sleep(400);
+    const underline = (list: string) => evaluate(`(() => { const l = document.querySelector('${list}'), i = l.querySelector('.xrb-tab-indicator'), s = i && getComputedStyle(i), on = getComputedStyle(l.querySelector('[role="tab"][aria-selected="true"]')), off = getComputedStyle(l.querySelector('[role="tab"][aria-selected="false"]'));
+      const head = l.closest('.settings-owner-heading') ?? l;
+      return { shown: !!i && !i.hidden && i.getBoundingClientRect().width > 0, onBorder: !!i && Math.round(i.getBoundingClientRect().bottom) === Math.round(head.getBoundingClientRect().bottom), background: s?.backgroundColor, height: s?.height, radius: s?.borderRadius, on: [on.color, on.fontWeight, on.fontSize, on.letterSpacing, on.textTransform], off: [off.color, off.fontWeight, off.fontSize, off.letterSpacing, off.textTransform] }; })()`);
+    assert.deepEqual(await underline('.component-settings-card .settings-section-tabs'), await underline('.project-workflow-tabs'), 'the selected settings tab looks like the selected RUN / BUILD tab');
+    assert.equal((await underline('.component-settings-card .settings-section-tabs') as any).shown, true);
+    // No empty band: the Run section's gear sits on the header row beside the chevron, and its first field starts right under the row.
+    const band = await evaluate(`(() => { const box = e => e.getBoundingClientRect(), head = box(document.querySelector('.component-settings-card .settings-owner-heading')), gear = box(document.querySelector('[data-settings-section="run"] [data-run-adjust]')), chevron = box(document.querySelector('[data-collapse="settings"]')), first = box(document.querySelector('[data-settings-section="run"] .settings-grid'));
+      return { gearInRow: gear.top >= head.top && gear.bottom <= head.bottom, gearLeftOfChevron: gear.right <= chevron.left, gap: Math.round(first.top - head.bottom) }; })()`) as any;
+    assert.deepEqual([band.gearInRow, band.gearLeftOfChevron], [true, true], 'the gear is on the header row, left of the chevron');
+    assert.ok(band.gap <= 20, `the first field follows the header row without an empty band (${band.gap}px)`);
+    // Switching tabs swaps the section, and never toggles the view.
+    await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].find(t => t.textContent.trim() === 'UI Kit').click()`);
+    await until(`document.querySelector('.settings-section-tabs [aria-selected="true"]').textContent.trim() === 'UI Kit'`);
+    assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, selected: 'UI Kit', sections: ['ui kit'] }, 'UI Kit alone shows');
+    assert.equal(await evaluate(`document.querySelector('[data-settings-section="ui kit"]').getAttribute('role')`), 'tabpanel');
+    // The section's controls keep working inside its tab.
+    assert.equal(await evaluate(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.component-settings-group:not([hidden])')`), true);
+    // Arrow keys move between tabs, as the other tabs do.
+    await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await until(`document.activeElement?.textContent.trim() === 'Hands' && document.activeElement.getAttribute('aria-selected') === 'true'`, 'ArrowLeft selects and focuses Hands');
+    assert.deepEqual((await view()).sections, ['hands']);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await until(`document.activeElement?.textContent.trim() === 'UI Kit'`, 'ArrowRight selects UI Kit');
+    // A section that needs attention marks its tab with the warning dot.
+    // (No Hands preset exists here, so the section's status badge is added as the preset status would show it.)
+    await evaluate(`(() => { const badge = document.createElement('span'); badge.className = 'state busy'; badge.dataset.handsPresetStatus = 'test'; badge.textContent = 'Prerequisite'; document.querySelector('[data-settings-section="hands"] .settings-grid').append(badge); })()`);
+    await until(`document.querySelector('.settings-section-tabs [data-tab="hands"]').dataset.dot === 'warning'`, 'the Hands tab shows the warning dot');
+    assert.equal(await evaluate(`document.querySelector('.settings-section-tabs [data-tab="hands"]').getAttribute('aria-description')`), 'Needs attention');
+    await evaluate(`document.querySelector('[data-hands-preset-status]').hidden = true`);
+    await until(`!document.querySelector('.settings-section-tabs [data-tab="hands"]').dataset.dot`, 'the dot goes with the badge');
+    // The compact view and its tab survive a reload.
+    await open();
+    assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, selected: 'UI Kit', sections: ['ui kit'] }, 'still compact on UI Kit after a reload');
+    // Expanding shows every section again, and that survives a reload too.
+    await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
+    await until(`document.querySelector('[data-collapse="settings"]').getAttribute('aria-expanded') === 'true'`);
+    assert.deepEqual(await view(), { ...stacked, selected: 'UI Kit' });
+    await open();
+    assert.deepEqual(await view(), { ...stacked, selected: 'UI Kit' }, 'still expanded after a reload');
+  });
+});

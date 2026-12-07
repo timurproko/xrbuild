@@ -1346,7 +1346,8 @@ const isHeadset = (m) => m?.target === 'webxr';
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
 // Collapsible sections (the Settings card and the Build tab's builds list): a header with an uppercase title and a
-// chevron; the chevron or the header itself folds the content away, and the choice is remembered in this browser.
+// chevron. Only the chevron toggles; the choice is remembered in this browser. The builds list folds away; Settings
+// folds to its compact view, one section at a time under tabs on the header row.
 const COLLAPSIBLE = { settings: { key: 'panel.appSettingsCollapsed', label: 'settings' }, builds: { key: 'panel.buildsCollapsed', label: 'builds' } };
 const sectionCollapsed = (name) => { try { return localStorage.getItem(COLLAPSIBLE[name].key) === '1'; } catch { return false; } };
 const settingsCollapsed = () => sectionCollapsed('settings');
@@ -1356,24 +1357,87 @@ const collapseButton = (name, controls) => {
   return `<button type="button" class="xrb-icon-button card-collapse" data-collapse="${name}" aria-controls="${controls}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button>`;
 };
 document.addEventListener('click', (event) => {
-  let button = event.target.closest?.('[data-collapse]');
-  if (!button) {
-    // The header row is a target too, outside any other control it holds.
-    const heading = event.target.closest?.('[data-collapse-heading]');
-    if (!heading || event.target.closest('a, button, input, select, textarea, label')) return;
-    button = heading.querySelector('[data-collapse]');
-    if (!button) return;
-  }
+  const button = event.target.closest?.('[data-collapse]');
+  if (!button) return;
   const name = button.dataset.collapse;
   const next = !sectionCollapsed(name);
   try { localStorage.setItem(COLLAPSIBLE[name].key, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
   animateDetailHeights(() => {
-    button.closest('[data-collapsible]').toggleAttribute('data-collapsed', next);
-    document.getElementById(button.getAttribute('aria-controls')).hidden = next;
+    const section = button.closest('[data-collapsible]');
+    section.toggleAttribute('data-collapsed', next);
+    if (section.dataset.collapseMode === 'tabs') applySettingsView(section);
+    else document.getElementById(button.getAttribute('aria-controls')).hidden = next;
     button.setAttribute('aria-expanded', String(!next));
     button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}`);
     button.dataset.tooltip = next ? 'Expand' : 'Collapse';
   });
+});
+const SETTINGS_TAB_KEY = 'panel.appSettingsTab';
+/**
+ * Settings' compact view: each section the card holds becomes a tab on the header row (built from the sections
+ * present, labelled by their own headings), and only the selected section shows. Expanded, every section stacks.
+ */
+function mountSettingsTabs(card) {
+  const heading = card.querySelector(':scope > .settings-owner-heading');
+  heading.querySelector('.settings-section-tabs')?.remove();
+  const list = document.createElement('div');
+  list.className = 'xrb-tabs settings-section-tabs';
+  list.setAttribute('role', 'tablist'); list.setAttribute('aria-label', 'Settings sections'); list.dataset.xrbTabsId = 'settings-sections';
+  [...card.querySelectorAll('#component-settings > .component-settings-group')].forEach((section, index) => {
+    const label = section.querySelector('h2')?.textContent.trim() || `Section ${index + 1}`;
+    const tab = document.createElement('button');
+    tab.type = 'button'; tab.className = 'xrb-tab'; tab.id = `settings-tab-${index}`; tab.dataset.tab = label.toLowerCase();
+    tab.setAttribute('role', 'tab'); tab.textContent = label;
+    section.id = `settings-section-${index}`; section.dataset.settingsSection = tab.dataset.tab;
+    tab.setAttribute('aria-controls', section.id);
+    list.append(tab);
+  });
+  heading.insertBefore(list, heading.querySelector('[data-collapse]'));
+  applySettingsView(card);
+  // The dots follow the sections' status badges as they change, without a re-render.
+  new MutationObserver(() => syncSettingsTabDots(card)).observe(card.querySelector('#component-settings'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+}
+/** Shows Settings expanded (every section) or compact (the tabs, and the remembered tab's section alone). */
+function applySettingsView(card) {
+  const compact = card.hasAttribute('data-collapsed');
+  const list = card.querySelector('.settings-section-tabs'), tabs = [...list.querySelectorAll('[role="tab"]')];
+  let stored = null; try { stored = localStorage.getItem(SETTINGS_TAB_KEY); } catch { /* storage unavailable */ }
+  const current = tabs.find(tab => tab.dataset.tab === stored) ?? tabs[0];
+  list.hidden = !compact;
+  // Compact, the tabs take the title's place on the header row; the title still names the card for assistive tech.
+  card.querySelector('#component-settings-title').classList.toggle('xrb-visually-hidden', compact);
+  for (const tab of tabs) {
+    const section = document.getElementById(tab.getAttribute('aria-controls')), active = tab === current;
+    tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
+    section.hidden = compact && !active;
+    if (compact) { section.setAttribute('role', 'tabpanel'); section.setAttribute('aria-labelledby', tab.id); }
+    else { section.removeAttribute('role'); section.removeAttribute('aria-labelledby'); }
+  }
+  syncSettingsTabDots(card);
+}
+/** A section that needs attention (its Hands preset needs prerequisites or failed) marks its tab with the tab dot. */
+function syncSettingsTabDots(card = document.querySelector('.component-settings-card')) {
+  for (const tab of card?.querySelectorAll('.settings-section-tabs [role="tab"]') ?? []) {
+    const section = document.getElementById(tab.getAttribute('aria-controls'));
+    const needs = [...section?.querySelectorAll('.state:not([hidden])') ?? []].some(badge => badge.classList.contains('err') || badge.textContent.trim() === 'Prerequisite');
+    setTabDot(tab, needs ? 'warning' : null, 'Needs attention');
+  }
+}
+const selectSettingsTab = (tab) => {
+  try { localStorage.setItem(SETTINGS_TAB_KEY, tab.dataset.tab); } catch { /* storage unavailable: this view only */ }
+  applySettingsView(tab.closest('.component-settings-card'));
+};
+document.addEventListener('click', (event) => {
+  const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
+  if (tab) selectSettingsTab(tab);
+});
+document.addEventListener('keydown', (event) => {
+  const tab = event.target.closest?.('.settings-section-tabs [role="tab"]');
+  if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = tabs.indexOf(tab);
+  event.preventDefault();
+  const next = tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+  selectSettingsTab(next); next.focus();
 });
 /**
  * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
@@ -2691,7 +2755,7 @@ function renderDetail(force = false) {
   const runField = m.kind === 'app' && !headset ? runSettingsField(p) : '';
   const appSettings = runField || handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${runField}${runField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${runField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${runField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible data-collapse-mode="tabs" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack">${runField}${runField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${runField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${runField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -2730,7 +2794,7 @@ function renderDetail(force = false) {
     : lock ? `<fieldset class="xrb-locked-group" disabled>${settings}${buildSettings}${actionRow}${builds}</fieldset>` : `${settings}${buildSettings}${actionRow}${builds}`;
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
-  if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
+  if (settingsCard) { el.insertAdjacentHTML('beforeend', settingsCard); mountSettingsTabs(el.querySelector(':scope > .component-settings-card')); }
   syncRunPresets(el, p, displaySurface && !headset);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
