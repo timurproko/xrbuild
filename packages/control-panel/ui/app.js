@@ -1498,8 +1498,9 @@ async function openHandsAdjust(presetId, presetName) {
         if (operation === 'reorder') { const order = state.presets.map((item) => item.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); await presetApi('PUT', '/order', { order: ['default', ...order], revision }); return listed(); }
         if (operation === 'rename') { await presetApi('PATCH', `/${args.id}`, { name: args.name, revision }); if (args.id === presetId) dialog.querySelector('[data-hands-adjust-preset]').textContent = args.name; return listed(); }
         if (operation === 'delete') {
-          await presetApi('DELETE', `/${args.id}`, { revision });
-          if (args.id === presetId) { const next = (await listed()).presets[0]; await usePreset(next?.id ?? 'default', next?.name); }
+          // Deleting the app's preset keeps its values: they become Custom, and the app stays on them.
+          await presetApi('DELETE', `/${args.id}`, { revision, ...(args.id === presetId ? { keepValues: true } : {}) });
+          if (args.id === presetId) await usePreset('default');
           return listed();
         }
         if (operation === 'save' && args.id) { await presetApi('PUT', `/${args.id}/values`, { from: presetId, revision }); await usePreset(args.id, name(args.id)); return listed(); }

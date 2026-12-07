@@ -35,7 +35,9 @@ test('passive Default, stable ids, copies, missing fallback and revision conflic
   assert.equal(store.selected, 'default');
   const missing = await readHandPreset(core, workspace, id);
   assert.equal(missing.missing, true); assert.equal(missing.id, 'default'); assert.equal(missing.profile.sizeFactor, 1.2);
-  assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), original);
+  // Deleting the selected preset keeps its values as Custom (the same values here, so Custom still reads 1.2).
+  assert.equal((await readSelectedHandPreset(core, workspace)).profile.sizeFactor, 1.2);
+  assert.notEqual(original, '');
 });
 test('preset order is revisioned, preserves selection and makes the first preset the app fallback', async t => {
   const {core,workspace}=await fixture(t);
@@ -142,4 +144,23 @@ test('editing a selected preset moves to Custom and leaves the preset; Save pres
   const custom = await resolveAppHandPreset(core, workspace, { handPreset: 'custom' });
   assert.equal(custom.presetId, 'default'); assert.equal(custom.presetName, 'Custom'); assert.equal(custom.profile.sizeFactor, 0.7);
   assert.notEqual((await resolveAppHandPreset(core, workspace, { handPreset: 'default' })).presetId, 'default');
+});
+
+test('deleting the preset in use keeps its values as Custom, and the last preset can be deleted', async t => {
+  const { core, workspace } = await fixture(t);
+  await saveHandAdjustments(core, workspace, { sizeFactor: 1.3 }, (await readHandsState(core, workspace)).revision);
+  let store = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Only', revision: (await readHandPresetsState(core, workspace)).revision });
+  const only = store.selected;
+  await saveHandAdjustments(core, workspace, { sizeFactor: 0.6 }, (await readHandsState(core, workspace)).revision);
+  store = await mutateHandPresets(core, workspace, 'delete', only, { revision: (await readHandPresetsState(core, workspace)).revision });
+  assert.equal(store.selected, 'default');
+  assert.deepEqual(store.presets.filter(p => p.id !== 'default'), [], 'no saved preset is left');
+  assert.equal((await readSelectedHandPreset(core, workspace)).profile.sizeFactor, 1.3, 'Custom holds the deleted preset values');
+  // An app's preset (keepValues) is kept the same way, even when the workspace uses another one.
+  store = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'App', revision: store.revision });
+  const app = store.selected;
+  await saveHandAdjustments(core, workspace, { sizeFactor: 0.8 }, (await readHandsState(core, workspace)).revision);
+  store = await mutateHandPresets(core, workspace, 'delete', app, { keepValues: true, revision: (await readHandPresetsState(core, workspace)).revision });
+  assert.equal((await readSelectedHandPreset(core, workspace)).profile.sizeFactor, 1.3);
+  await assert.rejects(mutateHandPresets(core, workspace, 'delete', app, { revision: store.revision }), /missing/);
 });

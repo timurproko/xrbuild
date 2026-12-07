@@ -93,7 +93,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     if (store.problem) notify(store.problem, 'warn');
     let saved = null; try { saved = localStorage.getItem(activeKey); } catch { /* storage may be unavailable */ }
     const wanted = active ?? saved;
-    active = wanted === CUSTOM && store.document.custom ? CUSTOM : store.document.presets.find(p => p.id === wanted)?.id ?? store.document.defaultPreset;
+    active = wanted === CUSTOM && store.document.custom ? CUSTOM : store.document.presets.find(p => p.id === wanted)?.id ?? store.document.defaultPreset ?? CUSTOM;
     render();
   }
   /** Saves a new document; a concurrent change elsewhere reloads instead of overwriting it. */
@@ -105,7 +105,9 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     });
     return saving;
   }
-  const preset = () => active === CUSTOM ? (store.document.custom ? { id: CUSTOM, name: 'Custom', ...store.document.custom } : null) : store.document.presets.find(p => p.id === active);
+  // Custom is always there: with no saved preset, it is what the board shows and edits.
+  const preset = () => active === CUSTOM ? (store.document.custom || !store.document.presets.length ? { id: CUSTOM, name: 'Custom', cards: [], ...store.document.custom } : null) : store.document.presets.find(p => p.id === active);
+  const fallback = () => store.document.defaultPreset ?? CUSTOM;
   /**
    * Every board edit lands in the custom values: the first one while a preset is in use copies that preset there and
    * drops its check, so a saved preset only changes through Save preset.
@@ -234,7 +236,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       const next = await api('GET', '/api/debug/presets');
       const changed = JSON.stringify(next.document) !== JSON.stringify(store.document);
       store = next;
-      if (!preset()) active = store.document.defaultPreset;
+      if (!preset()) active = fallback();
       if (changed) render();
       return menuState();
     },
@@ -248,8 +250,9 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
         active = result.id; await save(result.document); select(active);
       }
       else if (operation === 'delete') {
-        const next = deletePreset(store.document, args.id);
-        if (active === args.id) active = next.defaultPreset;
+        // Deleting the preset in use keeps what the board shows: its values become Custom.
+        const inUse = active === args.id, next = deletePreset(inUse ? forkCustom(store.document, args.id) : store.document, args.id);
+        if (inUse) active = CUSTOM;
         await save(next); select(active);
       } else {
         const result = operation === 'duplicate' ? duplicatePreset(store.document, args.id) : addPreset(store.document, args.name);
@@ -261,7 +264,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     reset: async () => {
       await saving;
       store = await api('POST', '/api/debug/presets/reset', { revision: store.revision });
-      if (!preset()) active = store.document.defaultPreset;
+      if (!preset()) active = fallback();
       select(active);
     },
   });
@@ -300,7 +303,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   }
   function render() {
     if (disposed || !store) return;
-    if (!preset()) active = store.document.defaultPreset;
+    if (!preset()) active = fallback();
     root.dataset.debugPreset = active;
     renderPresets(); renderBoard(); renderLibrary(); renderOverlay();
   }

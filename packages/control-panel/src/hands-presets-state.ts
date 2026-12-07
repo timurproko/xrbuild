@@ -131,6 +131,15 @@ function uniqueName(state: HandPresetsState, base: string) {
 export async function mutateHandPresets(core: string, workspace: string, action: 'add' | 'rename' | 'delete' | 'select' | 'import' | 'reorder' | 'overwrite', id: string | undefined, body: Record<string, unknown>) {
   if (id && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
   if (id === 'default' && (action === 'rename' || action === 'delete' || action === 'overwrite')) throw new HttpError(400, 'Default cannot be renamed, deleted or overwritten');
+  // Deleting the preset in use (the workspace's, or an app's with `keepValues`) keeps its values: they become the
+  // Custom values first, so what runs does not change. The last preset can go too; Custom stays.
+  if (action === 'delete' && id) {
+    const store = await readHandPresetsState(core, workspace);
+    if (store.revision === body.revision && store.presets.some(p => p.id === id) && (store.selected === id || body.keepValues === true)) {
+      await detachHandPreset(core, workspace, id, body.revision);
+      body = { ...body, revision: (await readHandPresetsState(core, workspace)).revision };
+    }
+  }
   const source = action === 'add' ? await readHandPreset(core, workspace, body.from ?? 'default') : action === 'overwrite' ? await readHandPreset(core, workspace, body.from ?? 'default') : null;
   if (source?.missing) throw new HttpError(404, 'Preset to copy is missing');
   return writeHandPresetsState(core, workspace, body.revision, state => {
@@ -178,7 +187,7 @@ export async function mutateHandPresets(core: string, workspace: string, action:
         const name = nameOf(body.name);
         if (name === 'Default' || state.presets.some(p => p.id !== id && p.name === name)) throw new HttpError(400, 'Preset name is already used');
         preset.name = name;
-      } else { state.presets = state.presets.filter(p => p.id !== id); if (state.order) state.order = state.order.filter(entry => entry !== id); if (state.selected === id) state.selected = state.order?.[0] ?? 'default'; }
+      } else { state.presets = state.presets.filter(p => p.id !== id); if (state.order) state.order = state.order.filter(entry => entry !== id); if (state.selected === id) state.selected = 'default'; }
     }
     if (state.order) { const known = new Set(state.order); for (const p of state.presets) if (!known.has(p.id)) state.order.push(p.id); }
   });

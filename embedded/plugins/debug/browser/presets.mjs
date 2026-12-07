@@ -50,7 +50,8 @@ export function validatePresets(value) {
     if (c.camera !== undefined && !validCamera(c.camera)) fail('invalid custom camera options');
     custom = { cards: copyCards(c.cards), ...(c.camera ? { camera: { ...c.camera } } : {}) };
   }
-  if (!Array.isArray(value.presets) || !value.presets.length || value.presets.length > MAX_PRESETS) fail('presets must be a list of 1 to 64');
+  // No saved preset is valid: the board and every app then use the custom values.
+  if (!Array.isArray(value.presets) || value.presets.length > MAX_PRESETS) fail('presets must be a list of up to 64');
   const ids = new Set(), presets = [];
   for (const preset of value.presets) {
     if (!preset || typeof preset !== 'object' || Array.isArray(preset)) fail('a preset is not an object');
@@ -69,14 +70,14 @@ export function validatePresets(value) {
       typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid overlay options');
     presets.push({ ...copy(preset), name: preset.name.trim() });
   }
-  if (!validPresetId(value.defaultPreset) || !ids.has(value.defaultPreset)) fail('the default preset does not exist');
+  if (presets.length && (!validPresetId(value.defaultPreset) || !ids.has(value.defaultPreset))) fail('the default preset does not exist');
   const selected = presets.find(p => p.id === value.defaultPreset);
-  const overlay = value.overlay ?? selected.overlay;
+  const overlay = value.overlay ?? selected?.overlay ?? DEFAULT_OVERLAY;
   if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'opacity', 'size'].includes(key)) ||
     overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid shared overlay options');
   // Preserve an older explicit default by moving it to the newly implicit first position.
-  if (presets[0].id !== value.defaultPreset) presets.unshift(...presets.splice(presets.findIndex(p => p.id === value.defaultPreset), 1));
-  return { version: PRESETS_VERSION, defaultPreset: presets[0].id, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position }, ...(custom ? { custom } : {}) };
+  if (presets.length && presets[0].id !== value.defaultPreset) presets.unshift(...presets.splice(presets.findIndex(p => p.id === value.defaultPreset), 1));
+  return { version: PRESETS_VERSION, defaultPreset: presets[0]?.id ?? null, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position }, ...(custom ? { custom } : {}) };
 }
 
 /** Restores the built-in presets' names and cards, keeps every user preset, and keeps a valid default. */
@@ -116,7 +117,7 @@ export function forkCustom(doc, id) {
 }
 /** Save preset: the shown values (custom, or a preset's) replace preset `target.id`, or become a new preset named `target.name`. */
 export function savePresetFrom(doc, sourceId, target) {
-  const source = sourceId === CUSTOM ? doc.custom : doc.presets.find(p => p.id === sourceId);
+  const source = sourceId === CUSTOM ? doc.custom ?? { cards: [] } : doc.presets.find(p => p.id === sourceId);
   if (!source) throw new Error('Nothing to save.');
   if (target.id) {
     if (!doc.presets.some(p => p.id === target.id)) throw new Error('No such preset.');
@@ -140,10 +141,10 @@ export function renamePreset(doc, id, name) {
   if (!validName(name)) throw new Error('Enter a name of up to 60 characters.');
   return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, name: name.trim() } : p));
 }
+/** Any preset can be deleted, the last one too; the board keeps the deleted preset's values as Custom (forkCustom). */
 export function deletePreset(doc, id) {
-  if (doc.presets.length <= 1) throw new Error('Keep at least one preset.');
   const presets = doc.presets.filter(p => p.id !== id);
-  return withPresets(doc, presets, doc.defaultPreset === id ? presets[0].id : doc.defaultPreset);
+  return withPresets(doc, presets, doc.defaultPreset === id ? presets[0]?.id : doc.defaultPreset);
 }
 export function reorderPreset(doc, id, index) {
   const from = doc.presets.findIndex(p => p.id === id);
@@ -187,12 +188,14 @@ export function moveCard(cards, topic, target, placement = null) {
 
 /**
  * The preset an app uses: its own choice, `none`, or the global default when it chose nothing or its choice
- * was deleted. `fallback` tells the settings UI that a stale choice was replaced.
+ * was deleted; with no saved preset, the custom values (id CUSTOM). `fallback` tells the settings UI that a stale
+ * choice was replaced.
  */
 export function resolveAppPreset(doc, choice) {
   if (choice === NONE) return { id: NONE, preset: null, fallback: false };
   const own = typeof choice === 'string' && choice ? doc.presets.find(p => p.id === choice) : null;
   if (own) return { id: own.id, preset: { ...own, overlay: { ...overlayDefaults(doc) } }, fallback: false };
-  const preset = doc.presets.find(p => p.id === doc.defaultPreset) ?? doc.presets[0];
+  const preset = doc.presets.find(p => p.id === doc.defaultPreset) ?? doc.presets[0]
+    ?? { id: CUSTOM, name: 'Custom', cards: copyCards(doc.custom?.cards ?? []), ...(doc.custom?.camera ? { camera: { ...doc.custom.camera } } : {}) };
   return { id: preset.id, preset: { ...preset, overlay: { ...overlayDefaults(doc) } }, fallback: typeof choice === 'string' && !!choice };
 }

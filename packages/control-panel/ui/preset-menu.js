@@ -45,7 +45,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
       const edit = editing;
       editor = mountNameEditor(row, { value: edit.value, label: 'Preset name', maxLength: maxName, font: edit.font, reference: menu.querySelector('[data-preset-id]') ?? menu, height: Math.max(24, (edit.height || 36) - 8),
         onCommit: name => { if (editing !== edit) return; editing = null; if (name) void perform(edit.mode, { id: edit.id, name }); else render(); },
-        onCancel: () => { editing = null; render(); menu.querySelector('[data-preset-add]')?.focus(); } });
+        onCancel: () => { editing = null; render(); menu.querySelector('[data-preset-store]')?.focus(); } });
       editor.input.dataset.presetInput = ''; editor.apply.dataset.presetApply = ''; editor.cancel.dataset.presetCancel = '';
     }
     if (!menu.hidden) positionFloating(menu, placement());
@@ -140,7 +140,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     const item = event.target.closest('[data-preset-id]'); if (!item || busy) return;
     event.preventDefault(); contextId = item.dataset.presetId;
     const locked = contextId === protectedId;
-    context.innerHTML = `<button type="button" role="menuitem" data-preset-action="rename" ${locked ? 'hidden' : ''}>Rename</button><button type="button" role="menuitem" data-preset-action="duplicate">Duplicate</button><button type="button" role="menuitem" data-preset-action="delete" ${locked ? 'hidden' : ''} ${state.presets.length <= 1 ? 'disabled' : ''}>Delete</button>`;
+    context.innerHTML = `<button type="button" role="menuitem" data-preset-action="rename" ${locked ? 'hidden' : ''}>Rename</button><button type="button" role="menuitem" data-preset-action="duplicate">Duplicate</button><button type="button" role="menuitem" data-preset-action="delete" ${locked ? 'hidden' : ''}>Delete</button>`;
     context.hidden = false; positionFloating(context, { x: event.clientX, y: event.clientY }); context.querySelector('button:not(:disabled):not([hidden])')?.focus();
   }, { signal });
   context.addEventListener('keydown', event => keys(event, context), { signal });

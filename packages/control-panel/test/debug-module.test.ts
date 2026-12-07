@@ -80,8 +80,17 @@ test('presets menu edits: add, rename, duplicate, delete', () => {
   doc = presets.setDefaultPreset(doc, 'cameras-copy');
   doc = presets.deletePreset(doc, 'cameras-copy');
   assert.equal(doc.defaultPreset, 'performance', 'deleting the default falls back to the first preset');
-  let one = presets.validatePresets({ version: 1, defaultPreset: 'a', presets: [{ id: 'a', name: 'A', cards: [] }] });
-  assert.throws(() => presets.deletePreset(one, 'a'), /at least one/);
+  // The last preset can go too: no saved preset is a valid document, and apps then use the custom values.
+  const one = presets.validatePresets({ version: 1, defaultPreset: 'a', presets: [{ id: 'a', name: 'A', cards: ['core.frame'] }] });
+  const none = presets.deletePreset(presets.forkCustom(one, 'a'), 'a');
+  assert.deepEqual(none.presets, []); assert.equal(none.defaultPreset, null);
+  assert.deepEqual(presets.validatePresets(JSON.parse(JSON.stringify(none))), none, 'an empty list stores and reads back');
+  const custom = presets.resolveAppPreset(none, '');
+  assert.equal(custom.id, presets.CUSTOM); assert.deepEqual(custom.preset.cards, ['core.frame'], 'the deleted preset values stay as Custom');
+  assert.equal(presets.resolveAppPreset(none, 'a').fallback, true);
+  assert.deepEqual(presets.resolveAppPreset(presets.validatePresets({ version: 1, presets: [] }), '').preset.cards, []);
+  const saved = presets.savePresetFrom(presets.validatePresets({ version: 1, presets: [] }), presets.CUSTOM, { name: 'Again' });
+  assert.equal(saved.document.defaultPreset, saved.id, 'Save preset from an empty list works');
 });
 
 test('preset ordering makes the first entry default while preserving widget instances and old explicit defaults',()=>{
