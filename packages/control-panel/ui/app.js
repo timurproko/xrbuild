@@ -1345,20 +1345,33 @@ const isHeadset = (m) => m?.target === 'webxr';
  * `app-host --list-plugins`); the platform also lists the platforms a packager plugin packages for.
  * A name the project uses but the host lacks stays selectable (marked missing), so nothing is lost.
  */
-const SETTINGS_COLLAPSED_KEY = 'panel.appSettingsCollapsed';
-const settingsCollapsed = () => { try { return localStorage.getItem(SETTINGS_COLLAPSED_KEY) === '1'; } catch { return false; } };
-// The Settings card folds to its header for more room; the choice is remembered for every app in this browser.
+// Collapsible sections (the Settings card and the Build tab's builds list): a header with an uppercase title and a
+// chevron; the chevron or the header itself folds the content away, and the choice is remembered in this browser.
+const COLLAPSIBLE = { settings: { key: 'panel.appSettingsCollapsed', label: 'settings' }, builds: { key: 'panel.buildsCollapsed', label: 'builds' } };
+const sectionCollapsed = (name) => { try { return localStorage.getItem(COLLAPSIBLE[name].key) === '1'; } catch { return false; } };
+const settingsCollapsed = () => sectionCollapsed('settings');
+/** A collapsible section's chevron button, for the content element `controls` names. */
+const collapseButton = (name, controls) => {
+  const collapsed = sectionCollapsed(name);
+  return `<button type="button" class="xrb-icon-button card-collapse" data-collapse="${name}" aria-controls="${controls}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button>`;
+};
 document.addEventListener('click', (event) => {
-  const button = event.target.closest?.('[data-settings-collapse]');
-  if (!button) return;
-  const next = !settingsCollapsed();
-  try { localStorage.setItem(SETTINGS_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
+  let button = event.target.closest?.('[data-collapse]');
+  if (!button) {
+    // The header row is a target too, outside any other control it holds.
+    const heading = event.target.closest?.('[data-collapse-heading]');
+    if (!heading || event.target.closest('a, button, input, select, textarea, label')) return;
+    button = heading.querySelector('[data-collapse]');
+    if (!button) return;
+  }
+  const name = button.dataset.collapse;
+  const next = !sectionCollapsed(name);
+  try { localStorage.setItem(COLLAPSIBLE[name].key, next ? '1' : '0'); } catch { /* storage unavailable: this view only */ }
   animateDetailHeights(() => {
-    const card = button.closest('.component-settings-card');
-    card.toggleAttribute('data-collapsed', next);
-    card.querySelector('#component-settings').hidden = next;
+    button.closest('[data-collapsible]').toggleAttribute('data-collapsed', next);
+    document.getElementById(button.getAttribute('aria-controls')).hidden = next;
     button.setAttribute('aria-expanded', String(!next));
-    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} settings`);
+    button.setAttribute('aria-label', `${next ? 'Expand' : 'Collapse'} ${COLLAPSIBLE[name].label}`);
     button.dataset.tooltip = next ? 'Expand' : 'Collapse';
   });
 });
@@ -2678,7 +2691,7 @@ function renderDetail(force = false) {
   const runField = m.kind === 'app' && !headset ? runSettingsField(p) : '';
   const appSettings = runField || handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${runField}${runField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${runField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${runField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" data-collapsible ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading" data-collapse-heading><h2 id="component-settings-title">Settings</h2>${collapseButton('settings', 'component-settings')}</div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${runField}${runField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${runField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${runField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -2691,7 +2704,9 @@ function renderDetail(force = false) {
     </label></div>
   </div><div class="package-extra-fields">${identityFields(p)}</div>${packageControl.details ?? ''}` : '';
   const publication = publicationControl.fields ?? '';
-  const packageHistory = packageFields ? `<div class="package-history"><div id="packages" class="list"></div></div>` : '';
+  // The builds list folds under its BUILDS header, as Settings does; the header shows how many builds it holds.
+  const buildsCollapsed = sectionCollapsed('builds');
+  const packageHistory = packageFields ? `<section class="package-history" aria-labelledby="packages-title" data-collapsible ${buildsCollapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="packages-title">Builds <span class="xrb-tab-count" id="packages-count"></span></h2>${collapseButton('builds', 'packages')}</div><div id="packages" class="list" ${buildsCollapsed ? 'hidden' : ''}></div></section>` : '';
   const buildSettings = !displaySurface && (packageFields || publication) ? `<form id="build-settings" class="xrb-stack ${packageFields ? 'has-package' : ''}">
         ${packageFields}
         ${publication}
@@ -3561,6 +3576,7 @@ ${rowKey(k)}`;
   clearTimeout(packageDepartureTimer);
   if (departing.length) packageDepartureTimer = setTimeout(renderPackages, Math.max(...departing.map((k) => PACKAGE_OUT_MS - (now - leaving(k)))) + 20);
   packages.closest('.package-history').hidden = rows.length === 0;
+  $('#packages-count').textContent = String(visible.length);
   packages.innerHTML = rows.map((k) => item({
     tone: k.error ? 'err' : 'accent',
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',

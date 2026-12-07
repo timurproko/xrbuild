@@ -108,6 +108,50 @@ test('builds list below the Build button; a package row is one plain line of fil
       assert.deepEqual(await evaluate(`window.__deleted`), ['/api/packages/desktop/0.2.1/Demo%20List.zip']);
       await until(`document.querySelectorAll('#packages .item').length === 2`, 'only that version leaves');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item .title')].map(t => t.textContent)`), ['Odd.zip · 1.0 MB', 'Demo List.zip · 0.2.0 · 1.75 GB']);
+      // The list folds under its BUILDS header, as Settings does: the same chevron button, aria-expanded, a count badge,
+      // and the choice survives a reload.
+      const heading = `document.querySelector('.package-history [data-collapse-heading]')`, chevron = `document.querySelector('.package-history [data-collapse="builds"]')`;
+      const sectionState = () => evaluate(`({ title: ${heading}.querySelector('h2').innerText.replace(/\\s+/g, ' ').trim(), expanded: ${chevron}.getAttribute('aria-expanded'), label: ${chevron}.getAttribute('aria-label'), listHidden: document.querySelector('#packages').hidden, collapsed: document.querySelector('.package-history').hasAttribute('data-collapsed'), sameChevron: !!${chevron}.querySelector('.card-chevron') && ${chevron}.classList.contains('card-collapse'), controls: ${chevron}.getAttribute('aria-controls') })`);
+      const open = { title: 'BUILDS 2', expanded: 'true', label: 'Collapse builds', listHidden: false, collapsed: false, sameChevron: true, controls: 'packages' };
+      const folded = { ...open, expanded: 'false', label: 'Expand builds', listHidden: true, collapsed: true };
+      // The chevron sits on the header row, centred with the title, its right edge on the Settings chevron's line.
+      const geometry = () => evaluate(`(() => { const box = e => e.getBoundingClientRect(), h = document.querySelector('.package-history'), title = box(h.querySelector('h2')), chevron = box(h.querySelector('[data-collapse]')), heading = box(h.querySelector('[data-collapse-heading]')), settings = box(document.querySelector('.component-settings-card [data-collapse]'));
+        return { titleCentre: Math.round(title.top + title.height / 2), chevronCentre: Math.round(chevron.top + chevron.height / 2), chevronRight: Math.round(chevron.right), settingsRight: Math.round(settings.right), headingBottom: Math.round(heading.bottom), sectionBottom: Math.round(box(h).bottom) }; })()`) as Promise<any>;
+      const sameRow = (g: any, state: string) => {
+        assert.ok(Math.abs(g.titleCentre - g.chevronCentre) <= 1, `${state}: the chevron is centred on the BUILDS title's row (${g.titleCentre} vs ${g.chevronCentre})`);
+        assert.equal(g.chevronRight, g.settingsRight, `${state}: the chevron's right edge lines up with the Settings chevron`);
+      };
+      sameRow(await geometry(), 'expanded');
+      assert.deepEqual(await sectionState(), open, 'an uppercase BUILDS header with the count and the Settings chevron');
+      await evaluate(`${chevron}.click()`);
+      await until(`document.querySelector('#packages').hidden`, 'the chevron folds the list');
+      assert.deepEqual(await sectionState(), folded);
+      const foldedGeometry = await geometry();
+      sameRow(foldedGeometry, 'collapsed');
+      assert.equal(foldedGeometry.sectionBottom, foldedGeometry.headingBottom, 'collapsed, the section is its header row alone: no empty band under it');
+      const openBuildTab = async () => {
+        await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
+        await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Demo list').click()`);
+        await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+        // A reload lists the page's starting package again: one build.
+        await until(`document.querySelector('#packages-count')?.textContent === '1'`, 'the list is back after the reload');
+      };
+      await openBuildTab();
+      assert.deepEqual(await sectionState(), { ...folded, title: 'BUILDS 1' }, 'still folded after a reload');
+      // A click on the header row itself (not only the chevron) unfolds it; the choice is kept again.
+      await evaluate(`${heading}.querySelector('h2').click()`);
+      await until(`!document.querySelector('#packages').hidden`, 'the header unfolds the list');
+      await openBuildTab();
+      assert.deepEqual(await sectionState(), { ...open, title: 'BUILDS 1' }, 'still open after a reload');
+      // The keyboard works through the native button: Enter on the focused chevron folds it.
+      await evaluate(`${chevron}.focus()`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await until(`document.querySelector('#packages').hidden`, 'Enter on the chevron folds the list');
+      // No header without builds.
+      await evaluate(`window.__packages = []`);
+      server.panel.hub.send('packages-changed', {});
+      await until(`document.querySelector('.package-history').hidden`, 'no header when the list is empty');
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

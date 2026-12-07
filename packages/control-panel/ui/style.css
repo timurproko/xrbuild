@@ -158,6 +158,11 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .package-history .item.package-out { animation: package-out .32s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }
 .package-history .item .title { font-weight: 400; font-family: var(--font-mono); font-size: .84rem; }
+/* The builds list's header reads like the Settings card's: uppercase muted title, count badge, chevron at the right edge. */
+.package-history > .collapse-heading { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.package-history > .collapse-heading > h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
+.package-history[data-collapsed] { gap: 0; }
 .package-history { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
 .publication-hero-link { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: 8px; overflow: hidden; color: var(--muted); font: .76rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-hero-link:hover, .publication-hero-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; outline: none; }
@@ -382,7 +387,9 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card > .settings-owner-heading { margin-bottom: 4px; }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
-.component-settings-card[data-collapsed] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
+/* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */
+[data-collapsible][data-collapsed] > [data-collapse-heading] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
+[data-collapse-heading] { cursor: pointer; }
 .component-settings-card[data-collapsed] > .settings-owner-heading { border-bottom-color: transparent; margin-bottom: -16px; }
 .run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
 
