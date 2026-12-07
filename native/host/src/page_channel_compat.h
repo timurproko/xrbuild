@@ -6,7 +6,7 @@ inline constexpr char kPageChannelCompat[] = R"JS(
 (()=>{
   const host=globalThis.__APP_HOST__, Original=globalThis.WebSocket;
   if(!host?.channelListen || !Original) return;
-  for(const key of ['__APP_HAND_POLICY__','__XRB_HAND_POLICY__'])Object.defineProperty(globalThis,key,{get:()=> 'native',set:()=>{},configurable:false});
+  Object.defineProperty(globalThis,'__APP_HAND_POLICY__',{get:()=> 'native',set:()=>{},configurable:false});
   class PageSocket extends EventTarget {
     constructor(){super();this.url='wss://app-channel.invalid/';this.readyState=0;this.binaryType='arraybuffer';this.bufferedAmount=0;this.protocol='';this.extensions='';this.queue=new Map();setTimeout(()=>{if(this.readyState!==3)this.subscription=host.channelListen(reply=>this.receive(reply));},0);}
     event(name,data){const e=name==='message'?new MessageEvent(name,{data}):new Event(name);this.dispatchEvent(e);this['on'+name]?.(e);}

@@ -23,11 +23,9 @@ HMODULE loadWithOwnDir(const std::wstring& path) {
 }
 
 FARPROC providerCreateExport(HMODULE module, int role) {
-  const char* neutral[] = {nullptr, "app_input_create", "app_display_create", "app_platform_create"};
-  const char* legacy[] = {nullptr, "xrb_input_create", "xrb_display_create", "xrb_platform_create"};
+  const char* exports[] = {nullptr, "app_input_create", "app_display_create", "app_platform_create"};
   if (role < XRB_ROLE_INPUT || role > XRB_ROLE_PLATFORM) return nullptr;
-  FARPROC fn = GetProcAddress(module, neutral[role]);
-  return fn ? fn : GetProcAddress(module, legacy[role]);
+  return GetProcAddress(module, exports[role]);
 }
 
 static std::string lastErrorText() {
@@ -61,17 +59,13 @@ void Catalog::scan(const std::vector<std::wstring>& roots) {
 }
 
 void Catalog::scanDir(const std::wstring& dir) {
-  // Neutral names first: when both conventions name the same provider, the app_ build wins and the deprecated
-  // xrb_ copy is rejected as a duplicate.
-  for (const wchar_t* pattern : {L"\\app_*.dll", L"\\xrb_*.dll"}) {
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((dir + pattern).c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) continue;
-    do {
-      if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) tryDll(dir + L"\\" + fd.cFileName);
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-  }
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW((dir + L"\\app_*.dll").c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE) return;
+  do {
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) tryDll(dir + L"\\" + fd.cFileName);
+  } while (FindNextFileW(h, &fd));
+  FindClose(h);
 }
 
 void Catalog::tryDll(const std::wstring& path) {
@@ -83,12 +77,8 @@ void Catalog::tryDll(const std::wstring& path) {
   if (!m) return reject("cannot load: " + lastErrorText());
   auto query = (XrbPluginQueryFn)GetProcAddress(m, "app_plugin_query");
   if (!query) {
-    query = (XrbPluginQueryFn)GetProcAddress(m, "xrb_plugin_query");
-    if (query) LOGI("[plugins] %s uses deprecated plugin names; rebuild it", narrow(path).c_str());
-  }
-  if (!query) {
     FreeLibrary(m);
-    return reject("no app_plugin_query or legacy query export");
+    return reject("no app_plugin_query export");
   }
   XrbPluginInfo info{};
   info.size = sizeof(info);

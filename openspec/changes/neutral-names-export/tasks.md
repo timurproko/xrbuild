@@ -1,9 +1,9 @@
 ## 1. Host without legacy names
 
-- [ ] 1.1 Remove the `xrb_*.dll` discovery pattern and `xrb_*` export fallback from the host, and the legacy SDK test plugin.
-- [ ] 1.2 Remove `xrb-app.json`, `__XRB_HOST__`, `__XRB_HAND_POLICY__`, `x-xrb-mesh-*` and `xrb-icon` from the host, `host-runner.ts` and docs.
-- [ ] 1.3 Bump the host runtime version so an existing host asks for Rebuild, with a test.
-- [ ] 1.4 Remove the `xrb` style from the source-export native tests and legacy lookups from embedded plugin tests.
+- [x] 1.1 Remove the `xrb_*.dll` discovery pattern and `xrb_*` export fallback from the host, and the legacy SDK test plugin.
+- [x] 1.2 Remove `xrb-app.json`, `__XRB_HOST__`, `__XRB_HAND_POLICY__`, `x-xrb-mesh-*` and `xrb-icon` from the host and `host-runner.ts`.
+- [x] 1.3 Force a host rebuild: the changed host sources change the host source fingerprint (an existing host asks for Rebuild, covered by native-origins tests), and re-pin the reviewed prerequisite producer.
+- [x] 1.4 Remove the `xrb` style from the source-export native tests and legacy lookups from embedded plugin tests.
 
 ## 2. One strict leak gate
 

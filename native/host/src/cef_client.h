@@ -25,7 +25,7 @@
 #include "mesh_page_bridge.h"
 #include "prerequisite_dialog.h"
 
-// Renderer side: puts a read-only window.__XRB_HOST__ in every main frame before
+// Renderer side: puts a read-only window.__APP_HOST__ in every main frame before
 // any page script runs. Built from the dictionary the browser process passes as
 // CreateBrowser's extra_info (keys documented in host_info.h).
 class HostRenderer : public CefRenderProcessHandler {

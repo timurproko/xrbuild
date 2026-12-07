@@ -7,9 +7,9 @@ import { hostPaths, resolvedHostPaths } from './host-artifacts.ts';
 import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 
 // Deliberate source/recipe review pin. Do not refresh it at build time.
-// Reviewed after host-build.ts took its lock through acquireHostBuildLock (interrupted rebuild recovery): only lock
-// ownership changed; native sources, CMake inputs, dependency locks and compile steps are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '8045858feb0beaa1c4ae211101a302a07fad09141ff4626d49580babd0dfe352';
+// Reviewed after neutral-names-export: the host and provider-session loader dropped the legacy xrb plugin pattern,
+// exports, page globals, mesh headers, icon query and xrb-app.json; the frozen ABI test fixture exports app_ names.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'a8c49d456ccbd4e9f44b29ec618c7da2150a0eb2c0fcb8afe9fbb7248c6feda9';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

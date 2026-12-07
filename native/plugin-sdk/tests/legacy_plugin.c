@@ -31,11 +31,11 @@ static int32_t __cdecl start(void* self) {
 }
 static void __cdecl stop(void* self) { (void)self; }
 static const InputApi api = { sizeof(InputApi), error, start, stop, stop };
-__declspec(dllexport) int32_t __cdecl xrb_plugin_query(Info* info) {
+__declspec(dllexport) int32_t __cdecl app_plugin_query(Info* info) {
   info->major = 1; info->minor = 0; info->role = 1;
   strcpy(info->name, "legacy"); strcpy(info->version, "1.0"); strcpy(info->description, "Frozen ABI fixture"); return 0;
 }
-__declspec(dllexport) void* __cdecl xrb_input_create(const LegacyHost* host, const char* config, const InputApi** out) {
+__declspec(dllexport) void* __cdecl app_input_create(const LegacyHost* host, const char* config, const InputApi** out) {
   (void)config;
   if (host->size < sizeof(LegacyHost)) return NULL;
   *out = &api; return (void*)host;

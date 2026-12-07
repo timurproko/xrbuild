@@ -313,7 +313,7 @@ struct PackagedMesh::Impl {
     if (running) fail("Mesh processor exited");
   }
   void reply(SOCKET s, int code, const std::string& body, const std::string& origin, const std::string& extra = "") {
-    const auto header = "HTTP/1.1 " + std::to_string(code) + " OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: " + std::to_string(body.size()) + "\r\nAccess-Control-Allow-Origin: " + origin + "\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: authorization, content-type\r\nAccess-Control-Expose-Headers: x-app-mesh-state, x-app-mesh-status, x-xrb-mesh-state, x-xrb-mesh-status\r\n" + extra + "\r\n";
+    const auto header = "HTTP/1.1 " + std::to_string(code) + " OK\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: " + std::to_string(body.size()) + "\r\nAccess-Control-Allow-Origin: " + origin + "\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: authorization, content-type\r\nAccess-Control-Expose-Headers: x-app-mesh-state, x-app-mesh-status\r\n" + extra + "\r\n";
     socketWrite(s, header.data(), header.size()); socketWrite(s, body.data(), body.size());
   }
   void serve(SOCKET s) {
@@ -333,7 +333,7 @@ struct PackagedMesh::Impl {
     const auto response = exchange(connect, parseMeshControl(body));
     const auto extra = connect ? std::string("Content-Type: application/json\r\n")
       : "x-app-mesh-state: " + response.state + "\r\nx-app-mesh-status: " + response.statusText
-        + "\r\nx-xrb-mesh-state: " + response.state + "\r\nx-xrb-mesh-status: " + response.statusText + "\r\nContent-Type: application/octet-stream\r\n";
+        + "\r\nContent-Type: application/octet-stream\r\n";
     reply(s, response.status, std::string(response.body.begin(), response.body.end()), origin, extra);
   }
   Response exchange(bool connect, const json& request) {
