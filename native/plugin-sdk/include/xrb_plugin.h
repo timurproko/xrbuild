@@ -30,7 +30,7 @@ extern "C" {
 #endif
 
 #define XRB_ABI_MAJOR 1
-#define XRB_ABI_MINOR 1
+#define XRB_ABI_MINOR 2
 
 #define XRB_CALL __cdecl
 #ifdef XRB_PLUGIN_BUILD
@@ -153,6 +153,11 @@ typedef struct XrbDisplayInfo {
   int32_t presentation;     /* XRB_PRESENT_* */
   int32_t mono_left_half;   /* with stereo off the runtime shows the frame's LEFT half stretched to full width:
                                the host draws the mono page into the left half */
+  /* ABI 1.2: the window shows the whole panel, so the mouse and its cursor live on the panel and the system
+     pointer is not part of the 3D picture: the page draws its own cursor in stereo and maps the mouse across
+     the whole panel. A plugin writes it only when info->size >= offsetof(XrbDisplayInfo, pointer_spans_panel)
+     + sizeof(int32_t); the host treats a shorter struct as 0. */
+  int32_t pointer_spans_panel;
 } XrbDisplayInfo;
 
 typedef struct XrbEyes {

@@ -89,12 +89,16 @@ through `runtime-mouse=0|1`, including launcher destinations and returns. Input 
 it does not hot-swap native input providers. `pointer: false` separately disables hand-to-pointer emulation, not the mouse.
 Component handlers still receive SDK-marked hand-pointer events when Mouse is disabled, without enabling Mouse
 capture, cursor or unmarked native input. Stereo hand-pointer coordinates span the whole panel and use the
-centre-viewer ray; native Mouse picking still selects an eye and its half of the canvas.
+centre-viewer ray; native Mouse picking still selects an eye and its half of the canvas, except on a display whose
+window shows the whole panel (`host.display.pointerSpansPanel`), where the mouse also spans the panel from the centre eye.
 
-Settings → Apps → Cursor selects `system` (default), `ring`, or `ring-dot` for the next launch. The managed
-`runtime-cursor` preference overrides `runtime: { cursor: ... }` and survives launcher navigation. System hides the scene
-cursor; Ring has no dot; Ring with hover dot adds its center only over an enabled interaction target. Mouse disabled
-always wins. Ring modes hide the native/browser pointer in mono and stereo; disposal restores cursor styles.
+Settings → Apps → Cursor selects `auto` (default), `system`, `ring`, `ring-dot` or `arrow` for the next launch. The managed
+`runtime-cursor` preference overrides `runtime: { cursor: ... }` and survives launcher navigation. Auto is the Arrow in 3D
+on a display whose window shows the whole panel and System everywhere else, re-resolved on every view switch
+(`effectiveCursorStyle`). System hides the scene cursor; Ring has no dot; Ring with hover dot adds its center only over
+an enabled interaction target; Arrow is a procedurally drawn arrow parallel to the panel, its tip on the glass or 2 mm in
+front of the target under it, pulsing on click and hidden after 2 s idle. Mouse disabled always wins. Scene cursors hide
+the native/browser pointer in mono and stereo; disposal restores cursor styles.
 
 Escape has one SDK owner and only returns an app with a validated launcher destination. Direct apps and Launcher
 remain open in both fullscreen and windowed sessions; Escape never requests session closure. Use panel Stop or the

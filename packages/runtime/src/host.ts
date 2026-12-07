@@ -1,6 +1,8 @@
 // What the native host injects before any page script runs (native/host/src/host_info.cpp).
 // Absent in a normal browser: the SDK then falls back to emulation.
 
+import type { EffectiveCursorStyle } from './cursor-style.ts';
+
 export interface DisplayInfo {
   /** active panel area in metres */
   widthM: number;
@@ -9,6 +11,11 @@ export interface DisplayInfo {
   tiltRad: number;
   pixelsW: number;
   pixelsH: number;
+  /**
+   * The window shows the whole panel (a woven 3D panel): the mouse lives on the panel, so the page draws its own
+   * cursor in stereo and maps the mouse across the whole panel. Absent on older hosts and ordinary displays.
+   */
+  pointerSpansPanel?: boolean;
 }
 
 export interface NativeMeshReply { status: number; state: string; statusText: string; body?: ArrayBuffer }
@@ -37,7 +44,8 @@ export interface HostInfo {
   debugJson?: string;
   /** Page-scoped native shell bridge; the host rejects non-fullscreen close requests. */
   requestClose?(): void;
-  setCursorStyle?(style: 'system' | 'ring' | 'ring-dot'): void;
+  /** The style the page shows; the host hides the system pointer over the window unless it is `system`. */
+  setCursorStyle?(style: EffectiveCursorStyle): void;
   /** true: the page is 2 x eye.width wide, left eye in the left half (the view at start-up; see Runtime.stereo for the live value) */
   stereo: boolean;
   /** the display has a switchable session: the view can switch between 2D and 3D while the app runs (absent in older hosts) */

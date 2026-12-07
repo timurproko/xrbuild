@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { isCursorStyle, resolveCursorStyle, type CursorStyle } from '../../runtime/src/cursor-style.ts';
+import { CURSOR_STYLES, isCursorStyle, resolveCursorStyle, type CursorStyle } from '../../runtime/src/cursor-style.ts';
 
 export interface AppSettings { cursor: CursorStyle }
 const file = (workspace: string) => path.join(workspace, '.xrb', 'app-settings.json');
@@ -19,7 +19,7 @@ export async function readAppSettings(workspace: string): Promise<AppSettings> {
 }
 export async function saveAppSettings(workspace: string, value: unknown): Promise<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !isCursorStyle((value as AppSettings).cursor)
-    || Object.keys(value).some(key => key !== 'cursor')) throw new Error('cursor must be system, ring, or ring-dot');
+    || Object.keys(value).some(key => key !== 'cursor')) throw new Error(`cursor must be one of ${CURSOR_STYLES.join(', ')}`);
   const settings = { cursor: (value as AppSettings).cursor };
   const destination = file(workspace), temporary = `${destination}.${randomUUID()}.tmp`;
   await fs.mkdir(path.dirname(destination), { recursive: true });

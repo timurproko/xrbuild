@@ -149,7 +149,7 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
       if (shell_.mayClose(fullscreen, current, url, nonce) && onShellClose) onShellClose();
     } else if (values->GetSize() == 3 && values->GetType(2) == VTYPE_STRING) {
       const std::string style = values->GetString(2).ToString();
-      if ((style == "system" || style == "ring" || style == "ring-dot") && onCursorStyle) onCursorStyle(style);
+      if ((style == "system" || style == "ring" || style == "ring-dot" || style == "arrow") && onCursorStyle) onCursorStyle(style);
     }
     return true;
   }

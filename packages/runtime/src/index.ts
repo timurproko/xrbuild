@@ -20,9 +20,9 @@ export { AppDebug, type AppDebugDeclaration } from './debug.ts';
 import { RendererTopic } from './debug-renderer.ts';
 import { DebugOverlay, type DebugOverlayConfig } from './debug-overlay.ts';
 import { watchLiveOverlay, liveOverlayPresets } from './debug-overlay-live.ts';
-import { resolveCursorStyle, type CursorStyle } from './cursor-style.ts';
+import { resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle } from './cursor-style.ts';
 import { installAppShell } from './app-shell.ts';
-export { CURSOR_STYLES, DEFAULT_CURSOR_STYLE, resolveCursorStyle, isCursorStyle, type CursorStyle } from './cursor-style.ts';
+export { CURSOR_STYLES, DEFAULT_CURSOR_STYLE, resolveCursorStyle, resolveEffectiveStyle, isCursorStyle, type CursorStyle, type EffectiveCursorStyle } from './cursor-style.ts';
 import { HandVisual } from './hand-visual.ts';
 import { HandInput, isValidHand, type Hand, type HandEvent, type HandInputOptions } from './hands.ts';
 import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client.ts';
@@ -84,7 +84,10 @@ export interface RuntimeOptions {
   pointer?: boolean;
   /** Enable mouse interaction and the managed app's round cursor; default true, subject to launch input selection. */
   mouse?: boolean;
-  /** Mouse cursor appearance; managed launch preference takes precedence. Default: system. */
+  /**
+   * Mouse cursor appearance; managed launch preference takes precedence. Default: auto (the scene arrow in 3D on a
+   * display whose window spans the panel, the system pointer otherwise).
+   */
   cursor?: CursorStyle;
   hands?: HandInputOptions;
   /** shared interaction core: tuning overrides (see DEFAULT_TUNING) */
@@ -147,9 +150,11 @@ export class Runtime {
   readonly handsObject = new HandVisual();
   /** Managed apps mount this automatically. Legacy createRuntime apps can add it to their scene. */
   readonly cursorObject: MouseCursor;
+  /** The requested cursor style, possibly `auto`; effectiveCursorStyle is the one shown now. */
   readonly cursorStyle: CursorStyle;
   readonly mouseEnabled: boolean;
   private readonly restoreCursor: () => void;
+  private readonly applyCursorStyle: () => void;
   private readonly disposeShell: () => void;
   /** hands of the current frame (panel frame, metres) */
   currentHands: Hand[] = [];
@@ -231,18 +236,33 @@ export class Runtime {
     this.cursorStyle = resolveCursorStyle(launch.get('app-cursor') ?? options.cursor);
     this.cursorObject = new MouseCursor({ style: this.cursorStyle });
     const canvasStyle = renderer.domElement.style, previousCursor = canvasStyle?.cursor ?? '';
-    if (canvasStyle) canvasStyle.cursor = this.mouseEnabled && this.cursorStyle === 'system' ? 'auto' : 'none';
+    // `auto` is resolved now and after every view change; the host only ever hears the resolved style.
+    let sent: EffectiveCursorStyle | null = null, applied: EffectiveCursorStyle | null = null, restored = false;
+    this.applyCursorStyle = () => {
+      if (restored) return;  // after disposal the element and the host keep the restored cursor
+      const style = this.effectiveCursorStyle;
+      if (style === applied) return;
+      applied = style;
+      this.cursorObject.setStyle(style);
+      if (canvasStyle) canvasStyle.cursor = this.mouseEnabled && style === 'system' ? 'auto' : 'none';
+      const native = this.mouseEnabled ? style : 'ring-dot';  // disabled Mouse: no system pointer either
+      if (native !== sent) { sent = native; this.host?.setCursorStyle?.(native); }
+    };
     this.restoreCursor = () => {
+      restored = true;
       if (canvasStyle) canvasStyle.cursor = previousCursor;
       this.host?.setCursorStyle?.('system'); // Native Mouse selection still gates visibility.
     };
-    this.host?.setCursorStyle?.(this.mouseEnabled ? this.cursorStyle : 'ring-dot');
+    // Mounting or unmounting the scene cursor changes what `auto` may show.
+    this.cursorObject.addEventListener('added', () => this.applyCursorStyle());
+    this.cursorObject.addEventListener('removed', () => this.applyCursorStyle());
     this.disposeShell = this.icon ? () => {} : installAppShell({ host: this.host,
       projection: () => this.projection,
       returnToLauncher: () => { if (!this.returnControl) return false; this.returnControl.leave(); return true; },
     });
     this.resumeCover = resumedPageCover();
     this._stereo = !!this.host?.stereo;
+    this.applyCursorStyle();
     this.xrOptions = options.xr ?? {};
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
@@ -503,7 +523,20 @@ export class Runtime {
     this.emitView();
   }
 
+  /** The cursor style shown now: `auto` resolved for this display and the current view. */
+  get effectiveCursorStyle(): EffectiveCursorStyle {
+    const style = resolveEffectiveStyle(this.cursorStyle, { stereo: this.stereo, pointerSpansPanel: this.pointerSpansPanel });
+    // A legacy app that never mounts cursorObject keeps the system pointer instead of showing none at all.
+    return this.cursorStyle === 'auto' && style !== 'system' && !inScene(this.cursorObject) ? 'system' : style;
+  }
+
+  /** The display's window shows the whole panel (host capability); false in a browser and on ordinary displays. */
+  get pointerSpansPanel(): boolean {
+    return this.host?.display?.pointerSpansPanel === true;
+  }
+
   private emitView(): void {
+    this.applyCursorStyle();
     const view: RuntimeView = { stereo: this.stereo, switchable: this.switchable };
     for (const fn of this.viewListeners) fn(view);
   }
@@ -645,8 +678,10 @@ export class Runtime {
       if (!this.stereo && isOrthographicCamera(this.appCamera)) return pointerRayFromCamera(this.appCamera, u, v);
       // Emulated hands map the WHOLE panel across the canvas, not one eye-half.
       // Only provenance (not pointerType, which is 'mouse' for both) distinguishes them.
+      // So does a real mouse when the window shows the whole panel (the display weaves the side-by-side page):
+      // the physical pointer is on the panel, seen from between the eyes.
       const hand = !!event && !!pointerProvenance(event);
-      const eyeHalf = this.stereo && !hand;
+      const eyeHalf = this.stereo && !hand && !this.pointerSpansPanel;
       const d = this.display;
       const rightEye = eyeHalf && u >= 0.5;
       const panelU = eyeHalf ? Math.min(1, rightEye ? (u - 0.5) * 2 : u * 2) : u;
@@ -656,7 +691,7 @@ export class Runtime {
       const eye = this.view.panel.pointToWorld(e, new THREE.Vector3());
       return new THREE.Ray(eye, glass.sub(eye).normalize());
     }, {
-      systemCursor: this.cursorStyle === 'system',
+      systemCursor: () => this.effectiveCursorStyle === 'system',
       accept: (event) => this.mouseEnabled || !!pointerProvenance(event),
       interact: this.mouseEnabled,
       observe: (type, ray, event, blocked) => {
@@ -717,6 +752,7 @@ export class Runtime {
     }
     this.interaction.update(this.sceneHands, this.metre);
     this.returnControl?.update(now);
+    this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     if (!this.mouseEnabled) this.cursorObject.visible = false;
     if (this.mouseEnabled && this.cursorObject.parent) {
       const l = this.currentEyes.left, r = this.currentEyes.right;
@@ -1106,6 +1142,12 @@ export function coverViewSize(width: number, height: number, aspect: number): { 
   return w / h > a
     ? { width: Math.ceil(w), height: Math.ceil(w / a) }
     : { width: Math.ceil(h * a), height: Math.ceil(h) };
+}
+
+/** The object is attached under a THREE.Scene (so a render can draw it). */
+function inScene(object: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = object.parent; o; o = o.parent) if ((o as THREE.Scene).isScene) return true;
+  return false;
 }
 
 function isOrthographicCamera(camera: AppCamera | null): camera is THREE.OrthographicCamera {

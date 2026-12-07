@@ -9,7 +9,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Deliberate source/recipe review pin. Do not refresh it at build time.
 // Reviewed after neutral-names-export: the host and provider-session loader dropped the legacy xrb plugin pattern,
 // exports, page globals, mesh headers, icon query and xrb-app.json; the frozen ABI test fixture exports app_ names.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'a8c49d456ccbd4e9f44b29ec618c7da2150a0eb2c0fcb8afe9fbb7248c6feda9';
+// Reviewed after panel-scene-cursor (merged with main's packaged hand-mesh progress): plugin ABI 1.2 appends the display
+// capability pointer_spans_panel (size-checked read, host info display.pointerSpansPanel, ABI layout assert and host
+// test); the host accepts the arrow cursor style; packaged_mesh.cpp reports loading progress. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '33e4dd3c03eb0e1fd2e38db2c06692ee0b86e1c408d1f5c298bad5c3e8cea393';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -90,6 +90,12 @@ bool openDisplay(const std::string& name, const std::string& fallback, plugins::
                  const std::function<std::string(const std::string&)>& configFor, Sink* sink, Display* out,
                  XrbDisplayInfo* info, std::string* error);
 
+// The ABI 1.2 capability "the window shows the whole panel", false when the plugin's struct predates it.
+inline bool pointerSpansPanel(const XrbDisplayInfo& info) {
+  return info.size >= offsetof(XrbDisplayInfo, pointer_spans_panel) + sizeof(info.pointer_spans_panel) &&
+         info.pointer_spans_panel != 0;
+}
+
 // All built-in providers, for --list-plugins.
 std::vector<plugins::Builtin> builtins();
 

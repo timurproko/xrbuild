@@ -1,4 +1,5 @@
 import { launchParameters, compatibleLaunchUrl } from './launch-parameters.ts';
+import { isCursorStyle } from './cursor-style.ts';
 const params = (url: URL) => launchParameters(url.searchParams);
 export type CameraProjection = 'perspective' | 'orthographic';
 
@@ -167,7 +168,7 @@ export function appLaunchUrl(launchHref: string | URL, context: AppLaunchContext
     if (params(launch).has('app-preview-token') && params(target).has(key)) params(launch).set(key, params(target).get(key)!);
   }
   const cursor = params(target).get('app-cursor');
-  if (cursor === 'system' || cursor === 'ring' || cursor === 'ring-dot') params(launch).set('app-cursor', cursor);
+  if (isCursorStyle(cursor)) params(launch).set('app-cursor', cursor);
   const hand = params(target).get('app-hand');
   if (!params(launch).has('app-hand') && (hand === 'off' || hand === 'native' || hand === 'webxr')) params(launch).set('app-hand', hand);
   const mouse = params(target).get('app-mouse');

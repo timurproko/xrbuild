@@ -5,14 +5,28 @@ import { MouseCursor } from '../src/interaction/core/cursor.ts';
 import { Interactor } from '../src/interaction/core/interactor.ts';
 import { PokeTarget } from '../src/interaction/core/targets.ts';
 import { PanelFrame } from '../src/stereo.ts';
-import { CURSOR_STYLES, resolveCursorStyle } from '../src/cursor-style.ts';
+import { CURSOR_STYLES, resolveCursorStyle, resolveEffectiveStyle } from '../src/cursor-style.ts';
+import { ARROW_HOVER_OFFSET, ARROW_TEXTURE_SIZE } from '../src/interaction/core/cursor.ts';
 
-test('cursor parser defaults unknown styles safely', () => {
-  for (const value of [null, undefined, 'bad', {}, 1]) assert.equal(resolveCursorStyle(value), 'system');
+test('cursor parser defaults unknown styles to auto', () => {
+  for (const value of [null, undefined, 'bad', {}, 1]) assert.equal(resolveCursorStyle(value), 'auto');
   for (const style of CURSOR_STYLES) assert.equal(resolveCursorStyle(style), style);
 });
 
-for (const style of CURSOR_STYLES) test(`${style} cursor respects hover, disabled targets and idle hiding`, () => {
+test('auto resolves per display and view; explicit styles never change', () => {
+  const table = [
+    { name: 'desktop', stereo: false, pointerSpansPanel: false, auto: 'system' },
+    { name: 'side-by-side display without the capability', stereo: true, pointerSpansPanel: false, auto: 'system' },
+    { name: 'panel in 3D', stereo: true, pointerSpansPanel: true, auto: 'arrow' },
+    { name: 'panel in 2D', stereo: false, pointerSpansPanel: true, auto: 'system' },
+  ] as const;
+  for (const row of table) {
+    assert.equal(resolveEffectiveStyle('auto', row), row.auto, row.name);
+    for (const style of ['system', 'ring', 'ring-dot', 'arrow'] as const) assert.equal(resolveEffectiveStyle(style, row), style, `${row.name}: ${style}`);
+  }
+});
+
+for (const style of ['system', 'auto', 'ring', 'ring-dot'] as const) test(`${style} cursor respects hover, disabled targets and idle hiding`, () => {
   const cursor = new MouseCursor({ style }), interaction = new Interactor(), panel = new PanelFrame();
   const target = interaction.add(new PokeTarget(new THREE.Group(), { inside: (x, y) => Math.abs(x) < 0.04 && Math.abs(y) < 0.04, top: 0.01, travel: 0.003 }));
   const move = (x: number, time: number) => {
@@ -21,18 +35,19 @@ for (const style of CURSOR_STYLES) test(`${style} cursor respects hover, disable
     cursor.update(interaction, panel, new THREE.Vector3(0, 0, 0.6), time, 1 / 60);
   };
   move(0.1, 10);
-  assert.equal(cursor.visible, style !== 'system');
-  if (style !== 'system') {
+  const shown = style !== 'system' && style !== 'auto';  // auto alone (no stereo panel) is the system pointer
+  assert.equal(cursor.visible, shown);
+  if (shown) {
     assert.equal(cursor.children[1].visible, false);
     panel.scale = 2; move(0.2, 15);
     assert.ok(Math.abs(cursor.scale.x - 0.012) < 1e-9, '6 mm radius follows physical panel scale');
     panel.scale = 1;
   }
   move(0, 20);
-  if (style !== 'system') assert.equal(cursor.children[1].visible, style === 'ring-dot');
+  if (shown) assert.equal(cursor.children[1].visible, style === 'ring-dot');
   target.enabled = false;
   move(0, 30);
-  if (style !== 'system') assert.equal(cursor.children[1].visible, false);
+  if (shown) assert.equal(cursor.children[1].visible, false);
   move(0, 4000);
   assert.equal(cursor.visible, false);
 });
@@ -49,5 +64,102 @@ test('rendered mouse binding never writes a second system pointer and restores s
     dispose();
     assert.equal(canvas.style.cursor, 'crosshair');
     assert.equal(callbacks.size, 0);
+  }
+});
+
+test('arrow lies on the glass, sits in front of a target, pulses on click and hides after 2 s', () => {
+  const cursor = new MouseCursor({ style: 'arrow' }), interaction = new Interactor(), panel = new PanelFrame();
+  const eye = new THREE.Vector3(0, 0, 0.6);
+  interaction.add(new PokeTarget(new THREE.Group(), { inside: (x, y) => Math.abs(x) < 0.04 && Math.abs(y) < 0.04, top: 0.01, travel: 0.003 }));
+  const ray = (x: number) => new THREE.Ray(new THREE.Vector3(x, 0.02, 0.6), new THREE.Vector3(0, 0, -1));
+  const frame = (time: number) => { interaction.update([], 1); cursor.update(interaction, panel, eye, time, 1 / 60); };
+  const move = (x: number, time: number) => { interaction.pointerMove(ray(x)); frame(time); };
+  const base = 0.012 * (ARROW_TEXTURE_SIZE / 153);
+  assert.equal(cursor.style, 'arrow');
+  assert.deepEqual(cursor.children.map(c => c.visible), [false, false, true], 'only the arrow quad is shown');
+
+  move(0.1, 10);  // over nothing: tip on the glass under the pointer, parallel to the panel
+  assert.equal(cursor.visible, true);
+  assert.ok(cursor.position.distanceTo(new THREE.Vector3(0.1, 0.02, 0)) < 1e-9);
+  assert.ok(cursor.quaternion.equals(panel.quaternion));
+  assert.ok(Math.abs(cursor.scale.x - base) < 1e-9, '12 mm arrow');
+  panel.scale = 2; move(0.11, 12);
+  assert.ok(Math.abs(cursor.scale.x - 2 * base) < 1e-9, 'constant size on the panel');
+  panel.scale = 1;
+
+  move(0.01, 20);  // over the target: the hit moved toward the viewer
+  const hit = interaction.pointer!.hit!;
+  assert.ok(hit, 'hover hit is exposed');
+  const expected = hit.clone().add(eye.clone().sub(hit).normalize().multiplyScalar(ARROW_HOVER_OFFSET));
+  assert.ok(cursor.position.distanceTo(expected) < 1e-9);
+  assert.ok(cursor.position.z > hit.z);
+
+  interaction.pointerDown(ray(0.01));
+  frame(100);
+  assert.ok(Math.abs(cursor.scale.x - 0.8 * base) < 1e-9, 'pulse starts at 0.8');
+  frame(200);
+  assert.ok(Math.abs(cursor.scale.x - 0.95 * base) < 1e-9, 'ease-out half way');
+  frame(300);
+  assert.ok(Math.abs(cursor.scale.x - base) < 1e-9, 'pulse ends at full size after 0.2 s');
+  interaction.pointerUp();
+  frame(2000);
+  assert.equal(cursor.visible, true, 'still shown 1.9 s after the click');
+  frame(2200);
+  assert.equal(cursor.visible, false, 'hidden after 2 s idle');
+  move(0.2, 2500);
+  assert.equal(cursor.visible, true, 'moving shows it again');
+});
+
+test('the shown style changes at run time', () => {
+  const cursor = new MouseCursor({ style: 'auto' }), interaction = new Interactor(), panel = new PanelFrame();
+  const eye = new THREE.Vector3(0, 0, 0.6);
+  interaction.pointerMove(new THREE.Ray(new THREE.Vector3(0, 0, 0.6), new THREE.Vector3(0, 0, -1)));
+  assert.equal(cursor.style, 'system');
+  cursor.update(interaction, panel, eye, 0, 1 / 60);
+  assert.equal(cursor.visible, false);
+  cursor.setStyle('arrow');
+  cursor.update(interaction, panel, eye, 10, 1 / 60);
+  assert.equal(cursor.visible, true);
+  assert.deepEqual(cursor.children.map(c => c.visible), [false, false, true]);
+  cursor.setStyle('ring');
+  cursor.update(interaction, panel, eye, 20, 1 / 60);
+  assert.deepEqual(cursor.children.map(c => c.visible), [true, false, false]);
+  cursor.setStyle('system');
+  cursor.update(interaction, panel, eye, 30, 1 / 60);
+  assert.equal(cursor.visible, false);
+});
+
+test('a cursor is constructed under partial or broken DOM shims, falling back to an untextured arrow', () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['document', 'Path2D'].map(key => [key, g[key]]));
+  const calls: string[] = [];
+  const recording = new Proxy({}, { get: (_t, name) => (typeof name === 'string' && !['canvas'].includes(name) ? (...args: unknown[]) => { calls.push(name); return args; } : undefined), set: () => true });
+  const contexts: Record<string, unknown> = {
+    'empty context object': {},
+    'no context': null,
+    'throwing context': { beginPath() { throw new Error('shim'); }, moveTo() {}, lineTo() {}, closePath() {}, clearRect() {}, save() {}, restore() {}, stroke() {}, fill() {} },
+    'recording context': recording,
+  };
+  try {
+    g.Path2D = class { constructor(_d?: string) {} };  // an empty Path2D, as test DOM shims provide
+    for (const [name, context] of Object.entries(contexts)) {
+      calls.length = 0;
+      g.document = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+      const cursor = new MouseCursor({ style: 'arrow' });
+      const material = (cursor.children[2] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>).material;
+      if (name === 'recording context') {
+        assert.ok(material.map, 'a usable context draws the texture');
+        assert.ok(calls.includes('moveTo') && calls.includes('lineTo') && calls.filter(c => c === 'fill').length === 2, name);
+      } else {
+        assert.equal(material.map, null, `${name}: untextured fallback`);
+        assert.equal(material.color.getHexString(), '000000', `${name}: plain black arrow`);
+      }
+    }
+    g.document = { createElement: () => { throw new Error('no canvas'); } };
+    assert.doesNotThrow(() => new MouseCursor({ style: 'arrow' }));
+    g.document = {};
+    assert.doesNotThrow(() => new MouseCursor({ style: 'arrow' }));
+  } finally {
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
   }
 });

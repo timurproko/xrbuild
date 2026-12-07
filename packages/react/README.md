@@ -68,7 +68,8 @@ emulated-hand echoes and cancelled/retired gestures cannot activate mesh handler
 for OrbitControls are unchanged. Existing SDK Mouse/Hand-pointer policies apply independently:
 Mouse-off excludes unmarked native input but still delivers SDK-provenance hand-pointer events when
 hand emulation is enabled. Hand events use whole-panel coordinates and the centre-viewer ray in stereo;
-native Mouse events retain the selected-eye half-canvas rays. Neither hand delivery nor observation
+native Mouse events retain the selected-eye half-canvas rays, except on a display whose window shows the whole
+panel, where they use whole-panel coordinates and the centre-viewer ray too. Neither hand delivery nor observation
 re-enables Mouse targets, the Mouse cursor or native pointer capture when Mouse is off.
 
 `ComponentPointerEvent` has `type`, hit `object`, receiving `eventObject`, world `point`, SDK `ray`,

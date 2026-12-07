@@ -638,6 +638,7 @@ int main() {
     panel->SetDouble("tiltRad", dinfo.tilt_rad);
     panel->SetInt("pixelsW", eyeW);
     panel->SetInt("pixelsH", eyeH);
+    panel->SetBool("pointerSpansPanel", providers::pointerSpansPanel(dinfo));
     info->SetDictionary("display", panel);
     CefRefPtr<CefDictionaryValue> eye = CefDictionaryValue::Create();
     eye->SetInt("width", eyeW);
