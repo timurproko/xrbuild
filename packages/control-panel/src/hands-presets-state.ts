@@ -126,10 +126,10 @@ function uniqueName(state: HandPresetsState, base: string) {
   while (name === 'Default' || state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, 40 - suffix.length) + suffix; }
   return name;
 }
-export async function mutateHandPresets(core: string, workspace: string, action: 'add' | 'rename' | 'delete' | 'select' | 'import' | 'reorder', id: string | undefined, body: Record<string, unknown>) {
+export async function mutateHandPresets(core: string, workspace: string, action: 'add' | 'rename' | 'delete' | 'select' | 'import' | 'reorder' | 'overwrite', id: string | undefined, body: Record<string, unknown>) {
   if (id && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
-  if (id === 'default' && (action === 'rename' || action === 'delete')) throw new HttpError(400, 'Default cannot be renamed or deleted');
-  const source = action === 'add' ? await readHandPreset(core, workspace, body.from ?? 'default') : null;
+  if (id === 'default' && (action === 'rename' || action === 'delete' || action === 'overwrite')) throw new HttpError(400, 'Default cannot be renamed, deleted or overwritten');
+  const source = action === 'add' ? await readHandPreset(core, workspace, body.from ?? 'default') : action === 'overwrite' ? await readHandPreset(core, workspace, 'default') : null;
   if (source?.missing) throw new HttpError(404, 'Preset to copy is missing');
   return writeHandPresetsState(core, workspace, body.revision, state => {
     if (action === 'add') {
@@ -166,7 +166,11 @@ export async function mutateHandPresets(core: string, workspace: string, action:
     } else {
       const preset = state.presets.find(p => p.id === id);
       if (!preset) throw new HttpError(404, 'Preset is missing');
-      if (action === 'rename') {
+      if (action === 'overwrite') {
+        // Save preset: the custom values (the base settings) replace this preset's, and it becomes the one in use.
+        preset.provider = source!.provider; preset.profile = source!.profile; preset.postprocessing = source!.postprocessing; preset.correction = source!.correction;
+        state.selected = preset.id;
+      } else if (action === 'rename') {
         const name = nameOf(body.name);
         if (name === 'Default' || state.presets.some(p => p.id !== id && p.name === name)) throw new HttpError(400, 'Preset name is already used');
         preset.name = name;
@@ -174,4 +178,19 @@ export async function mutateHandPresets(core: string, workspace: string, action:
     }
     if (state.order) { const known = new Set(state.order); for (const p of state.presets) if (!known.has(p.id)) state.order.push(p.id); }
   });
+}
+
+/**
+ * A Hands page edit never overwrites the selected preset: the first one copies that preset into the base settings
+ * (shown as Custom) and selects them, so the edit lands there and the stored preset stays as it was saved.
+ */
+export async function detachHandPreset(core: string, workspace: string, id: string, revision: unknown): Promise<HandsState> {
+  const store = await readHandPresetsState(core, workspace);
+  if (store.revision !== revision) throw new HttpError(409, 'Hands presets changed; reload before saving');
+  const preset = store.presets.find(p => p.id === id);
+  if (!preset) throw new HttpError(409, 'Hand preset was deleted; reload before saving');
+  const base = await readHandsState(core, workspace);
+  const saved = await writeHandsState(core, workspace, base.revision, () => ({ ...structuredClone(preset.profile), provider: preset.provider, postprocessing: structuredClone(preset.postprocessing), correction: structuredClone(preset.correction) }));
+  await writeHandPresetsState(core, workspace, store.revision, state => { state.selected = 'default'; });
+  return saved;
 }

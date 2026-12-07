@@ -43,7 +43,7 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
   const runState = () => ({ presets: [{ id: runContext.presetId, name: runContext.presetName }], selected: runContext.presetId });
   const ensureImported=()=>{if(imported)return Promise.resolve();return importing??=(async()=>{if(!await canImport())return;await importBrowserPresets(api,storage);imported=true;})().finally(()=>{importing=null;});};
   const menu = mountPresetMenu(slot, {
-    classPrefix: 'hands', confirmDelete: true, onSelected, onError: fail,
+    classPrefix: 'hands', noun: 'Hands', confirmDelete: true, onSelected, onError: fail,
     load: async () => { if (runContext) return runState(); await ensureImported(); return listedPresets(await api()); },
     mutate: async (operation, args, state) => {
       await beforeChange();
@@ -53,6 +53,8 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
       if (operation === 'reorder') { const order = state.presets.map(p => p.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); return listedPresets(await api('PUT', '/order', { order: [BASE_PRESET, ...order], revision })); }
       if (operation === 'rename') return listedPresets(await api('PATCH', `/${args.id}`, { name: args.name, revision }));
       if (operation === 'delete') return listedPresets(await api('DELETE', `/${args.id}`, { revision }));
+      // Save preset: the custom values (the base settings) replace the chosen preset, or become a new one.
+      if (operation === 'save' && args.id) return listedPresets(await api('PUT', `/${args.id}/values`, { revision }));
       return listedPresets(await api('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : state.selected, revision }));
     },
     reset: async () => {

@@ -6,6 +6,8 @@ export const PRESETS_VERSION = 1;
 export const MAX_PRESETS = 64;
 export const MAX_CARDS = 64;
 export const NONE = 'none';
+/** The board's custom values: edits land here, never in a saved preset, until Save preset. Not a valid preset id. */
+export const CUSTOM = '~custom';
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const TOPIC = /^(core|app|plugin)\.[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)*$/;
 
@@ -39,7 +41,15 @@ export function validatePresets(value) {
   const fail = (reason) => { throw Object.assign(new Error(`Invalid debug presets: ${reason}`), { code: 'invalid-presets' }); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('not an object');
   if (value.version !== PRESETS_VERSION) fail('unsupported version');
-  if (Object.keys(value).some(key => !['version', 'defaultPreset', 'presets', 'overlay'].includes(key))) fail('unknown field');
+  if (Object.keys(value).some(key => !['version', 'defaultPreset', 'presets', 'overlay', 'custom'].includes(key))) fail('unknown field');
+  let custom;
+  if (value.custom !== undefined) {
+    const c = value.custom;
+    if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).some(key => !['cards', 'camera'].includes(key))) fail('invalid custom values');
+    if (!Array.isArray(c.cards) || c.cards.length > MAX_CARDS || !c.cards.every(validCard) || new Set(c.cards.map(cardKey)).size !== c.cards.length) fail('custom cards must have valid topics and distinct instance ids');
+    if (c.camera !== undefined && !validCamera(c.camera)) fail('invalid custom camera options');
+    custom = { cards: copyCards(c.cards), ...(c.camera ? { camera: { ...c.camera } } : {}) };
+  }
   if (!Array.isArray(value.presets) || !value.presets.length || value.presets.length > MAX_PRESETS) fail('presets must be a list of 1 to 64');
   const ids = new Set(), presets = [];
   for (const preset of value.presets) {
@@ -66,7 +76,7 @@ export function validatePresets(value) {
     overlay.align !== undefined && !['center','left','right'].includes(overlay.align) || !['top', 'bottom', 'left', 'right', 'center', 'fill'].includes(overlay.position) || !['small', 'medium', 'large'].includes(overlay.size) || typeof overlay.opacity !== 'number' || !Number.isFinite(overlay.opacity) || overlay.opacity < 0 || overlay.opacity > 1) fail('invalid shared overlay options');
   // Preserve an older explicit default by moving it to the newly implicit first position.
   if (presets[0].id !== value.defaultPreset) presets.unshift(...presets.splice(presets.findIndex(p => p.id === value.defaultPreset), 1));
-  return { version: PRESETS_VERSION, defaultPreset: presets[0].id, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position } };
+  return { version: PRESETS_VERSION, defaultPreset: presets[0].id, presets, overlay: { ...overlay, position: overlay.position === 'fill' ? 'center' : overlay.position }, ...(custom ? { custom } : {}) };
 }
 
 /** Restores the built-in presets' names and cards, keeps every user preset, and keeps a valid default. */
@@ -77,7 +87,7 @@ export function resetPresets(document) {
   for (const p of BUILTIN_PRESETS) if (!presets.some(existing => existing.id === p.id)) presets.push(copy(p));
   presets.splice(MAX_PRESETS);
   const defaultPreset = presets[0].id;
-  return { version: PRESETS_VERSION, defaultPreset, presets, overlay: { ...current.overlay } };
+  return { version: PRESETS_VERSION, defaultPreset, presets, overlay: { ...current.overlay }, ...(current.custom ? { custom: current.custom } : {}) };
 }
 
 /** A new preset id from a name, distinct from the existing ones. */
@@ -95,7 +105,26 @@ export function uniqueName(name, presets) {
 
 // ---- edits: each returns a new valid document
 
-const withPresets = (doc, presets, defaultPreset = presets[0]?.id) => validatePresets({ version: PRESETS_VERSION, defaultPreset, presets, overlay: doc.overlay });
+const withPresets = (doc, presets, defaultPreset = presets[0]?.id) => validatePresets({ version: PRESETS_VERSION, defaultPreset, presets, overlay: doc.overlay, ...(doc.custom ? { custom: doc.custom } : {}) });
+const editCustom = (doc, fn) => validatePresets({ ...doc, custom: fn(doc.custom ?? { cards: [] }) });
+const mapCard = (cards, instanceId, patch) => cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), ...patch } : card);
+/** The first edit of a saved preset copies it into the custom values; the preset itself stays as saved. */
+export function forkCustom(doc, id) {
+  const source = doc.presets.find(p => p.id === id);
+  if (!source) throw new Error('No such preset.');
+  return validatePresets({ ...doc, custom: { cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}) } });
+}
+/** Save preset: the shown values (custom, or a preset's) replace preset `target.id`, or become a new preset named `target.name`. */
+export function savePresetFrom(doc, sourceId, target) {
+  const source = sourceId === CUSTOM ? doc.custom : doc.presets.find(p => p.id === sourceId);
+  if (!source) throw new Error('Nothing to save.');
+  if (target.id) {
+    if (!doc.presets.some(p => p.id === target.id)) throw new Error('No such preset.');
+    return { document: withPresets(doc, doc.presets.map(p => p.id === target.id ? { ...p, cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}) } : p), doc.defaultPreset), id: target.id };
+  }
+  const existing = doc.presets.find(p => p.id === doc.defaultPreset)?.overlay;
+  return addPreset(doc, target.name, copyCards(source.cards), existing ?? DEFAULT_OVERLAY, source.camera);
+}
 export function addPreset(doc, name, cards = [], overlay = DEFAULT_OVERLAY, camera) {
   if (doc.presets.length >= MAX_PRESETS) throw new Error('At most 64 presets.');
   const label = uniqueName(String(name).trim() || 'Preset', doc.presets);
@@ -124,11 +153,11 @@ export function reorderPreset(doc, id, index) {
 }
 // Compatibility for older callers; default selection is now expressed by list order.
 export function setDefaultPreset(doc, id) { return reorderPreset(doc, id, 0); }
-export function setCards(doc, id, cards) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: [...cards] } : p)); }
+export function setCards(doc, id, cards) { if (id === CUSTOM) return editCustom(doc, c => ({ ...c, cards: [...cards] })); return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: [...cards] } : p)); }
 
-export function setCamera(doc, id, instanceId, camera) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), camera: { ...camera } } : card) } : p)); }
+export function setCamera(doc, id, instanceId, camera) { if (id === CUSTOM) return editCustom(doc, c => ({ ...c, cards: mapCard(c.cards, instanceId, { camera: { ...camera } }) })); return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), camera: { ...camera } } : card) } : p)); }
 
-export function setWidth(doc, id, instanceId, width) { return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), width } : card) } : p)); }
+export function setWidth(doc, id, instanceId, width) { if (id === CUSTOM) return editCustom(doc, c => ({ ...c, cards: mapCard(c.cards, instanceId, { width }) })); return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), width } : card) } : p)); }
 
 export const overlayDefaults = doc => doc.overlay ?? doc.presets.find(p => p.id === doc.defaultPreset)?.overlay ?? DEFAULT_OVERLAY;
 export function setOverlay(doc, id, overlay) { return validatePresets({ ...doc, overlay: { ...overlay } }); }

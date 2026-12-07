@@ -385,6 +385,13 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 .xrb-preset-menu [data-dragging] { opacity: .4; }
 .xrb-preset-menu [data-drop=before] { box-shadow: inset 0 2px var(--accent); }
 .xrb-preset-menu [data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
+/* Custom values: no preset in use. The menu heads with a Custom row and the presets button carries a dot. */
+.xrb-preset-menu .xrb-preset-custom, .xrb-preset-custom { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 5px; color: var(--warn); background: var(--warn-soft); font-weight: 600; cursor: default; }
+.xrb-preset-hint { margin-left: auto; font-size: .72rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+[data-presets-button].xrb-presets-custom { position: relative; }
+[data-presets-button].xrb-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+dialog.xrb-preset-save { width: min(420px, calc(100vw - 32px)); }
+dialog.xrb-preset-save [data-preset-save-name-field][hidden] { display: none; }
 .xrb-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }
 .xrb-name-editor input { width: 100%; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; padding: 2px 54px 2px 6px; font: inherit; font-weight: 400; }
 .xrb-name-editor-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; }

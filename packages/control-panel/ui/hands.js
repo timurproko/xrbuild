@@ -39,8 +39,19 @@ function message(text = '') {
 }
 const request = handsRuntimeRequests(sendRequest);
 async function sendRequest(method, body, endpoint = '/api/hands') {
-  const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; } return data;
+  // Edits made here are custom values: the server never writes them into the selected preset (Save preset does).
+  const res = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(body) } : {}) });
+  const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }
+  // The first edit of a preset moved the page to Custom: every section follows it, and the presets menu drops its check.
+  const edited = body?.presetId ?? snapshot?.presetId;
+  if (method !== 'GET' && data?.presetId === 'default' && edited && edited !== 'default' && !snapshot?.runtime) queueMicrotask(() => void followCustom());
+  return data;
+}
+async function followCustom() {
+  await enqueue(async () => {});
+  if (disposed) return;
+  await reloadPreset().catch(() => {});
+  presetsMenu?.refresh();
 }
 function renderSource() {
   if (!snapshot) return;
@@ -455,7 +466,7 @@ listenForToasts(events);
 // The console (status bar) shares this page's event stream, and opens on Hands lines here (see console.js sourcePreset).
 document.xrbConsole?.useEvents(events);
 document.xrbConsole?.configure({ sourcePreset: ['hands'] });
-events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); });
+events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); presetsMenu?.refresh(); });
 events.addEventListener('plugins-changed', () => { void load(); });
 events.addEventListener('run', () => { void load(); });
 // A newer read retires an older one, so a poll must never start while a read is still in flight: when the read takes

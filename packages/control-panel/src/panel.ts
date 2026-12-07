@@ -68,7 +68,7 @@ import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
 import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets } from './hands-presets-state.ts';
+import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets, detachHandPreset } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
@@ -323,6 +323,17 @@ export class Panel {
   private async handsPreset(id?: unknown) {
     if (isRunHandsId(id)) return this.requireRunHands(id).read();
     return id === undefined ? readSelectedHandPreset(this.repo, this.workspace) : readHandPreset(this.repo, this.workspace, id);
+  }
+  /**
+   * The Hands page marks its edits as custom: an edit to the selected preset first copies it into the base settings
+   * (Custom) and selects those, so the stored preset only changes through Save preset. Other editors are unaffected.
+   */
+  private async customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> {
+    if (req.headers['x-xrb-preset-edit'] !== 'custom' || preset.id === 'default' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
+    const base = await detachHandPreset(this.repo, this.workspace, preset.id, body.revision);
+    if (this.sessionHandPresetId === preset.id) this.sessionHandPresetId = 'default';
+    body.revision = base.revision;
+    return await this.handsPreset('default') as unknown as P;
   }
   private presetWriter(id: string): typeof import('./hands-state.ts').writeHandsState {
     return async (core, workspace, revision, update) => {
@@ -2658,14 +2669,14 @@ export class Panel {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, handPresetsList(await readHandPresetsState(this.repo, this.workspace))); return true; }
       const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'selected' && method === 'PUT' ? 'select'
         : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
-        : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
+        : api.length === 3 && api[2] === 'import' && method === 'POST' ? 'import' : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
       if (!action) return false;
       if (this.currentRunHands()) throw new HttpError(409, 'Stop the app before editing workspace presets');
       if (this.savingHands || this.handSessions.preparing || this.preparingNativeRun || this.preparingPreview) throw new HttpError(409, 'Wait for Hands preparation before saving presets');
       this.savingHands = true;
       try {
         const previous = await readHandPresetsState(this.repo, this.workspace);
-        const saved = await mutateHandPresets(this.repo, this.workspace, action, action === 'rename' || action === 'delete' ? api[2] : undefined, await readJson<Record<string, unknown>>(req));
+        const saved = await mutateHandPresets(this.repo, this.workspace, action, action === 'rename' || action === 'delete' || action === 'overwrite' ? api[2] : undefined, await readJson<Record<string, unknown>>(req));
         if (previous.selected !== saved.selected && this.handSessions.live) {
           const selected = await readHandPreset(this.repo, this.workspace, saved.selected);
           this.sessionHandPresetId = selected.id;
@@ -2697,7 +2708,8 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown; runId?: unknown }>(req);
-          const preset = await this.handsPreset(body.presetId); if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          let preset = await this.handsPreset(body.presetId); if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          if (method === 'PUT') preset = await this.customHandsEdit(req, preset, body);
           const registry = await liveCorrectionRegistry(this.repo, this.workspace);
           let saved = preset.state;
           if (method === 'PUT') {
@@ -2820,8 +2832,9 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; selected?: unknown; enabled?: unknown; values?: unknown; revision?: unknown; registryRevision?: unknown }>(req);
-          const preset = await this.handsPreset(body.presetId);
+          let preset = await this.handsPreset(body.presetId);
           if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          preset = await this.customHandsEdit(req, preset, body);
           const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
           const state = preset.state;
           const initial = state.exists ? state.provider : selectedHandProvider(state, await discoverHandProviders(this.repo, this.workspace, this.nativeProviders), 'native').key;
@@ -2850,8 +2863,9 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; profile?: unknown; revision?: string; registryRevision?: string }>(req);
-          const preset = await this.handsPreset(body.presetId);
+          let preset = await this.handsPreset(body.presetId);
           if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          preset = await this.customHandsEdit(req, preset, body);
           const state = preset.state;
           let initial = null;
           if (!state.exists) {
@@ -2879,8 +2893,9 @@ export class Panel {
         this.savingHands = true;
         try {
           const body = await readJson<{ presetId?: unknown; provider?: unknown; revision?: string; registryRevision?: string }>(req);
-          const preset = await this.handsPreset(body.presetId);
+          let preset = await this.handsPreset(body.presetId);
           if (preset.missing) throw new HttpError(409, 'Hand preset was deleted');
+          preset = await this.customHandsEdit(req, preset, body);
           const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
           if (body.registryRevision !== registry.revision) throw new HttpError(409, 'Hand providers changed; reload before saving');
           if (body.provider !== null && (!validHandProviderKey(body.provider) || !registry.providers.some(p => p.available && sameHandProvider(p, body.provider as import('./hand-providers.ts').HandProviderKey))))

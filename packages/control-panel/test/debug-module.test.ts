@@ -589,3 +589,21 @@ test('with the Debug plugin disabled or absent there is no page module, menu ent
     await tools.close();
   } finally { await fs.rm(empty, { recursive: true, force: true }); }
 });
+test('board edits fork a preset into custom values; only Save preset writes a preset', () => {
+  let doc = presets.defaultPresets();
+  const before = structuredClone(doc.presets.find(p => p.id === 'performance'));
+  doc = presets.forkCustom(doc, 'performance');
+  doc = presets.setCards(doc, presets.CUSTOM, [...doc.custom.cards, 'core.cameras']);
+  doc = presets.setWidth(doc, presets.CUSTOM, 'core.frame', 'fill');
+  assert.deepEqual(doc.presets.find(p => p.id === 'performance'), before);
+  assert.equal(doc.custom.cards.length, before.cards.length + 1);
+  assert.deepEqual(presets.validatePresets(JSON.parse(JSON.stringify(doc))).custom, doc.custom);
+  assert.equal(presets.validPresetId(presets.CUSTOM), false);
+  const overwrite = presets.savePresetFrom(doc, presets.CUSTOM, { id: 'performance' });
+  assert.equal(overwrite.id, 'performance');
+  assert.deepEqual(overwrite.document.presets.find(p => p.id === 'performance').cards, doc.custom.cards);
+  const added = presets.savePresetFrom(doc, presets.CUSTOM, { name: 'Mine' });
+  assert.deepEqual(added.document.presets.find(p => p.id === added.id).cards, doc.custom.cards);
+  assert.deepEqual(presets.resetPresets(doc).custom, doc.custom);
+  assert.throws(() => presets.validatePresets({ ...doc, custom: { cards: ['bad topic'] } }), /custom/);
+});
