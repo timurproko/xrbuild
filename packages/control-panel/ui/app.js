@@ -16,7 +16,7 @@ import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatf
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
-import { activityText, displayJobLines, progressText } from './job-lines.js';
+import { activityText, displayJobLines, failureSummary, progressText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
@@ -4506,7 +4506,8 @@ function renderProgressDialog() {
   $('#job-progress-message').textContent = progressError || (running
     // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
     ? (setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
-    : job?.state === 'failed' ? job.error || 'See job output below.'
+    // A failure shows its short summary; the full error is the log's FAILED line.
+    : job?.state === 'failed' ? failureSummary(job.error, 'See job output below.')
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.
   $('#job-progress-message').title = $('#job-progress-message').textContent;

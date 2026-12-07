@@ -12,3 +12,4 @@ export function progressText(job: { stage?: string | null; progress?: JobProgres
 export function displayJobLine(text: unknown): string;
 export function activityText(job: { stage?: string | null; lines?: readonly unknown[] } | null | undefined): string | null;
 export function displayJobLines(lines?: readonly unknown[]): string[];
+export function failureSummary(error: unknown, fallback?: string): string;

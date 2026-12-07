@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { progressReport, timedCheck } from '../src/progress-report.ts';
 import { JobRunner, MAX_LINES, type Job } from '../src/jobs.ts';
-import { activityText, appendJobLine, displayJobLine, displayJobLines, keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/job-lines.js';
+import { activityText, failureSummary, appendJobLine, displayJobLine, displayJobLines, keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/job-lines.js';
 import { jobLineProgress, rebuildPresentation } from '../ui/rebuild-dialog.js';
 
 const MB = 1024 * 1024;
@@ -259,4 +259,21 @@ test('the dialog description names the activity running now as a plain sentence,
   assert.equal(at('target', 'pipeline: target source'), 'Writing the source archive…');
   assert.equal(at('target', 'pipeline: target station'), 'Building the station package…');
   assert.equal(at(null as unknown as string, 'installing packages'), null, 'before the pipeline the dialog keeps its own text');
+});
+
+test('a failed job dialog shows the short summary of its failure, never raw exception text', () => {
+  const cases: Array<[string, string]> = [
+    ["could not create package archive: Exception calling \"CreateEntryFromFile\" with \"4\" argument(s): \"The process cannot access the file because it is being used by another process.\"", 'Could not create package archive'],
+    ['version 0.1.3 is already packaged: delete that package first, or use 0.1.4?', 'Version 0.1.3 is already packaged'],
+    ['Rebuild the host and selected providers before exporting native source', 'Rebuild the host and selected providers before exporting native source'],
+    ['Error: could not read the lockfile: EACCES', 'Could not read the lockfile'],
+    ['exit code 1', 'A command failed (exit code 1)'],
+    ['Error: ENOENT: no such file or directory, open C:\\w\\x', 'fallback'],
+    ['Pull: Incoming source changes would overwrite local work in a.txt; preserve or reconcile that file and retry Update.', 'Incoming source changes would overwrite local work in a.txt; preserve or reconcile that file and retry Update'],
+    ["TypeError: Cannot read properties of undefined (reading 'x')", 'fallback'],
+    ['runtime/a.dll: build-tool marker\nplugins/b.dll: absolute author path', 'fallback'],
+    ['', 'fallback'],
+  ];
+  for (const [error, summary] of cases) assert.equal(failureSummary(error, 'fallback'), summary, error);
+  assert.equal(failureSummary('x: y'), 'The job failed; the log below shows why.');
 });

@@ -206,3 +206,25 @@ export function displayJobLines(lines = []) {
   }
   return shown;
 }
+
+/**
+ * A failed job's short summary for a job dialog's description: the failure's first clause (the text before its first
+ * `: `), as a sentence with a capital first letter and no trailing detail, e.g. `could not create package archive:
+ * Exception calling …` → `Could not create package archive`. A leading `Error:`/`FAILED:` label is skipped. When the
+ * first clause is not a readable sentence (a path, a code like ENOENT, exception text), it is `fallback`. The full
+ * error stays in the log (`FAILED: …`).
+ */
+export function failureSummary(error, fallback = 'The job failed; the log below shows why.') {
+  let text = String(error ?? '').split(/\r?\n/)[0].trim();
+  // A program fault (TypeError, RangeError…) is raw exception text, never a summary.
+  if (/^(?!Error\b)[A-Z][A-Za-z]*Error\s*:/.test(text)) return fallback;
+  const exit = /^exit code (-?\d+)$/i.exec(text);
+  if (exit) return `A command failed (exit code ${exit[1]})`;
+  text = text.replace(/^(?:(?:[A-Za-z]*Error|Exception|FAILED|error|failed|Warning|warning)\s*:\s*)+/, '');
+  // A one-word step label (`Pull: …`, `ENOENT: …`) names where it failed; the summary is what follows it.
+  text = text.replace(/^[A-Za-z]+:\s+(?=\S)/, '');
+  const clause = text.split(/:\s/)[0].replace(/[\s.:;,]+$/u, '').trim();
+  const readable = clause.length >= 3 && clause.length <= 120 && /\s/.test(clause) && /^[\p{L}"'(]/u.test(clause)
+    && !/[\\/{}<>|`]|\bexception\b|\bat\s+\S+\s*\(|^[A-Z0-9_]+$/i.test(clause);
+  return readable ? `${clause[0].toLocaleUpperCase()}${clause.slice(1)}` : fallback;
+}

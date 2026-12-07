@@ -23,11 +23,12 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   // The build job is the panel's own job runner, fed the lines a real Station build writes, one step at a time.
-  let context!: JobContext, finish!: () => void;
+  let context!: JobContext, finish!: () => void, failWith = '';
   const started = new Promise<void>(resolve => {
     server.panel.jobs.start('package', null, 'build and package (Station): progress 0.1.1', async ctx => {
       context = ctx; resolve();
       await new Promise<void>(done => { finish = done; });
+      if (failWith) throw new Error(failWith);
     });
   });
   await started;
@@ -82,6 +83,12 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       assert.equal(log.filter(line => line === 'target: writing the archive').length, 1, 'the entries sit under one header');
       const after = log.slice(log.indexOf('target: writing the archive'));
       assert.equal(after.filter(line => !line.trim()).length, 0, 'no blank lines between the entries');
+      // A failure: the description is its short summary, the log keeps the whole error on its FAILED line.
+      failWith = "could not create package archive: Exception calling \"CreateEntryFromFile\" with \"4\" argument(s): \"The process cannot access the file because it is being used by another process.\"";
+      finish();
+      await shows('Package build failed', 'Could not create package archive');
+      await until(`${output}.includes(${JSON.stringify(`FAILED: ${failWith}`)})`, 'the full error stays in the log');
+      assert.equal(await evaluate(`document.querySelector('#job-progress-message').textContent.includes('…')`), false, 'no ellipsis');
     });
   } finally { finish?.(); await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

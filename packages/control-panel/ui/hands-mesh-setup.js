@@ -1,7 +1,7 @@
 // Authoring adapter for the shared prerequisite view. The packaged resource closure does not import this module.
 import { openSetupView } from './mesh-setup-view.js';
 import { stepProgress } from './design-system.js';
-import { displayJobLines } from './job-lines.js';
+import { displayJobLines, failureSummary } from './job-lines.js';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 function upload(owner, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -69,7 +69,7 @@ export function panelSetupAdapter({ owner, label }) {
       }
       const done = job.state === 'done';
       return cancelling && !done ? { done: false, retry: true, cancelled: true, message: 'Install cancelled. Install again to continue where it stopped.' }
-        : { done, retry: !done, cancelled: job.cancelled === true || job.state === 'cancelled', message: done ? `${label} is ready.` : job.error || 'Install failed; review the output and try again.' };
+        : { done, retry: !done, cancelled: job.cancelled === true || job.state === 'cancelled', message: done ? `${label} is ready.` : failureSummary(job.error, 'Install failed; review the output and try again.') };
     },
     error(error, phase) {
       if (phase === 'plan') return { message: 'Could not read the setup plan.', output: error.message };

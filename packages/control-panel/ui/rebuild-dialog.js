@@ -3,7 +3,7 @@ import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-sy
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
-import {displayJobLines, stageProgress} from './job-lines.js';
+import {displayJobLines, failureSummary, stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
@@ -84,7 +84,7 @@ function updatePresentation(job, error, running, failed, phase) {
     progress: running && !error ? { at: at + 1, total: UPDATE_STEPS.length } : null,
     message: error || (running ? `${doing}…`
       : repositoryLines?.length ? [...repositoryLines, ...(nextAction ? [nextAction] : [])].join('\n')
-      : result?.summary || job?.error || (failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
+      : result?.summary || (job?.error ? failureSummary(job.error, `${step.title} failed: see the output below.`) : failed ? `${step.title} failed: see the output below.` : 'Update completed.')),
   };
 }
 
@@ -164,9 +164,9 @@ export function rebuildPresentation(job, error = '') {
   return {
     state: running ? 'running' : failed ? 'failed' : 'done',
     title: panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
-    message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? job.error || 'Review setup output and retry explicitly.' : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
+    message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'app-host'}…`
-      : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
+      : failed ? failureSummary(job?.error, 'See build output below.') : 'The host and workspace plugins are ready.'),
     output: job?.lines?.length ? displayJobLines(job.lines).join('\n')
       : error ? error : 'Waiting for build output…',
     progress: running ? jobLineProgress(job?.lines, job?.stage) : null,
