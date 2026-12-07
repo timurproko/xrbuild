@@ -33,6 +33,15 @@ import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
+import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
+
+/** The app as a package runs it: display with its monitor and inputs from the Run values Build uses. */
+function withPackageRun(m: Manifest, run: RunPresetValues | undefined): Manifest {
+  if (!run) return m;
+  const next: Manifest = { ...m, display: run.display, inputs: [...run.inputs], plugins: { ...m.plugins, desktop: { ...(m.plugins?.desktop as Record<string, unknown> | undefined), monitor: run.monitor } } };
+  delete (next as { input?: unknown }).input;
+  return next;
+}
 import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
@@ -1885,12 +1894,27 @@ export class Panel {
     if (reason) throw new HttpError(409, reason);
   }
 
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }): Promise<Job> {
+  /**
+   * What a package runs with: the chosen Run preset, else the current Run values the page sent (also when the chosen
+   * preset was deleted, with a warning). Without either the app's own settings are packaged, as before.
+   */
+  private async packageRun(body: { runPreset?: unknown; run?: unknown }): Promise<{ values: RunPresetValues; source: string; warning?: string } | null> {
+    const current = body.run === undefined || body.run === null ? null : runPresetValues(body.run);
+    if (typeof body.runPreset === 'string' && body.runPreset) {
+      const preset = (await readRunPresets(this.repo, this.workspace)).presets.find(entry => entry.id === body.runPreset);
+      if (preset) return { values: runPresetValues(preset), source: `Run preset "${preset.name}"` };
+      if (current) return { values: current, source: 'current Run values', warning: 'The chosen Run preset no longer exists; packaging the current Run values instead.' };
+      throw new HttpError(409, 'The chosen Run preset no longer exists; choose another one');
+    }
+    return current ? { values: current, source: 'current Run values' } : null;
+  }
+  async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }): Promise<Job> {
     validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
+    const run = await this.packageRun(body);
     // During refresh the service catalogs are deliberately empty: refuse admission before
     // inspecting project or publication state, just as the other service consumers do.
     if (this.changingPlugins || this.preparingRebuild) throw this.servicesRefusal('Plugin services are changing; retry after the update');
-    const manifest = this.manifestOf(p);
+    const own = this.manifestOf(p), manifest = own && buildTargetOf(own) !== 'webxr' ? withPackageRun(own, run?.values) : own;
     if (manifest) {
       const platform = this.packagingOf(manifest).platform;
       await this.checkHandPackageSupport(manifest);
@@ -1912,8 +1936,9 @@ export class Panel {
       return this.startJob('package', p.id, recipe.title, recipe.work);
     });
   }
-  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string }) {
-    const m = this.editableManifest(p);
+  private async preparePackageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }) {
+    const own = this.editableManifest(p), run = buildTargetOf(own) === 'webxr' ? null : await this.packageRun(body);
+    const m = withPackageRun(own, run?.values);
     const packaging = this.packagingOf(m);
     if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
     const packager = packagerFor(this.packagers, packaging.platform)!.packager;
@@ -1966,10 +1991,14 @@ export class Panel {
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     const config = headset ? undefined : await this.runtimeConfig(m, selection);
     if (config && packager.standalone) delete config.plugins[packaging.platform];
-    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as chosen for this
-    // platform (Desktop, windowed by default), whatever the author last ran with; its other settings are kept.
+    // The package's desktop display opens fullscreen when its platform fixes that (Station) or as its Run values say
+    // (a package from an older page without them keeps the platform's own choice); its other settings are kept.
     if (config && selection.display === 'desktop') config.plugins.desktop = { ...(config.plugins.desktop as Record<string, unknown> | undefined),
-      fullscreen: packager.fullscreen === true || (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true' };
+      fullscreen: packager.fullscreen === true || (run ? run.values.fullscreen : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.fullscreen === 'true') };
+    // 2D starts the package in the orthographic camera (and in 2D on a 3D display), as Run does. A 3D display that is
+    // missing on the target machine falls back to the desktop display instead of stopping the app.
+    if (config) Object.assign(config, { ...(run?.values.flat ? { cameraProjection: 'orthographic', ...(selection.display !== 'desktop' ? { view: '2d' } : {}) } : {}),
+      ...(selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) });
     let publication: Awaited<ReturnType<typeof packagePublication>>;
     try { publication = await packagePublication(m, packaging.platform, this.publishers); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
@@ -1983,6 +2012,8 @@ export class Panel {
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
       await this.ensureBrowserBuild(p, m, ctx);
+      if (run?.warning) ctx.line(`Warning: ${run.warning}`);
+      if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);
       ctx.line(headset
         ? `${packager.name} package of ${p.id} ${version}: WebXR headset app (no host)`
         : `${packager.name} package of ${p.id} ${version}: ${selection.display} + ${(selection.inputs ?? []).join(', ')} + ${selection.platform}; plugins ${plugins.join(', ') || 'none'}`);
@@ -2663,6 +2694,16 @@ export class Panel {
       const file = api.at(-1)!;
       if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
       sendJson(res, 200, { deleted: file });
+      return true;
+    }
+    if (api[0] === 'run' && api[1] === 'presets') {
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await readRunPresets(this.repo, this.workspace)); return true; }
+      const action = api.length === 2 && method === 'POST' ? 'add' : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
+        : api.length === 4 && api[3] === 'values' && method === 'PUT' ? 'overwrite' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
+      if (!action) return false;
+      const saved = await mutateRunPresets(this.repo, this.workspace, action, action === 'add' || action === 'reorder' ? undefined : api[2], await readJson<Record<string, unknown>>(req));
+      this.hub.send('run-presets-changed', {});
+      sendJson(res, 200, saved);
       return true;
     }
     if (api[0] === 'hands' && api[1] === 'presets') {
