@@ -6,8 +6,8 @@ The maintainer integration decision accepts these scenarios:
 - The host contains none of the former compatibility names and loads only app_ plugin files with app_ exports.
 - Build rejects any build-tool name in the host or a plugin DLL, with the same rule as source export and no warning path.
 - Source export no longer renames xrb_ plugin files; a plugin with former names fails verification.
-- A native source export of StarKit with the rnd4 tracker passes verify source and writes a ZIP whose host and tracker DLL are clean.
-- A Desktop build of StarKit with the tracker passes verification and its job output has no warning or deprecated-name line.
+- A native source export of the core sample project with the rnd4 tracker passes verify source and writes a ZIP whose host and tracker DLL are clean.
+- A Desktop build of the core sample project with the tracker passes verification and its job output has no warning or deprecated-name line.
 - The hand-mesh runtime receipt is .app-hand-mesh-runtime.json; runtimes prepared before this must be prepared again.
 
 ```openspec-delivery
@@ -24,8 +24,8 @@ The maintainer integration decision accepts these scenarios:
     "The host contains none of the former compatibility names and loads only app_ plugin files with app_ exports.",
     "Build rejects any build-tool name in the host or a plugin DLL, with the same rule as source export and no warning path.",
     "Source export no longer renames xrb_ plugin files; a plugin with former names fails verification.",
-    "A native source export of StarKit with the rnd4 tracker passes verify source and writes a ZIP whose host and tracker DLL are clean.",
-    "A Desktop build of StarKit with the tracker passes verification and its job output has no warning or deprecated-name line.",
+    "A native source export of the core sample project with the rnd4 tracker passes verify source and writes a ZIP whose host and tracker DLL are clean.",
+    "A Desktop build of the core sample project with the tracker passes verification and its job output has no warning or deprecated-name line.",
     "The hand-mesh runtime receipt is .app-hand-mesh-runtime.json; runtimes prepared before this must be prepared again."
   ],
   "archiveDigest": "96bb8c4a92c80e987ee6558defae30b3a7818725267b7e8b9464aa058349e5f8",
