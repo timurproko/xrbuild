@@ -1878,7 +1878,10 @@ export class Panel {
         assertWritablePath(this.repo, this.workspace, inputRoot); await fs.mkdir(inputRoot, { recursive: true });
         const generation = await fs.mkdtemp(path.join(inputRoot, 's-'));
         if (native) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(native) }, DELIVERY_PREPARATIONS);
-        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
+        // Named like the app's package: its package title, else the app name.
+        const packageTitle = m.plugins?.[this.packagingOf(m).platform]?.title;
+        const title = typeof packageTitle === 'string' && packageTitle.trim() ? packageTitle : m.name;
+        const result = await exportSource({ sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects, native, title, handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: ctx.line }, path.join(generation, 'inputs'), out, workDir);
         this.openInShell(out);
         return { zip: result.file, sizeBytes: result.sizeBytes };
       });

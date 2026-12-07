@@ -175,7 +175,7 @@ test('panel supplies effective source to a source-requesting platform target wit
   found.packager = { ...found.packager, needs: { built: true, source: true }, async build(o) {
     assert.equal('sourceDir' in o.source!, false); assert.equal('app' in o, false);
     assert.equal(await fs.readFile(path.join(o.source!.root, 'src/main.js'), 'utf8'), 'export const value = 42;');
-    assert.ok(o.source!.files['vendor/runtime/src/index.js']); assert.ok(o.source!.files['start.cmd']);
+    assert.ok(o.source!.files['vendor/runtime/src/index.js']); assert.ok(o.source!.files[`${o.source!.name}.cmd`] && o.source!.name !== 'app');
     await fs.mkdir(o.out, { recursive: true }); const file = path.join(o.out, 'source-requested.app');
     await fs.writeFile(file, JSON.stringify({ files: Object.keys(o.source!.files), title: o.project.projectName }));
     return { file, sizeBytes: (await fs.stat(file)).size };

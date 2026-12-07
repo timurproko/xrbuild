@@ -11,13 +11,15 @@ import { verifyDelivery } from './delivery-gates.ts';
 import { writeSourceStart } from './source-start.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { sourceInputs, assertSourceEntries } from './source-inputs.ts';
-import { planSourcePayload, packagePayloadPaths } from './source-payload.ts';
+import { planSourcePayload, packagePayloadPaths, sourceAppName } from './source-payload.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 
 export interface StagedSourceTree {
   readonly root: string;
   readonly files: Readonly<Record<string, string>>;
   readonly fingerprint: string;
+  /** The app's file name (sourceAppName): its launchers, and the archive a source export writes. */
+  readonly name: string;
 }
 export interface SourceDeliveryOptions {
   sourceDir: string;
@@ -28,6 +30,8 @@ export interface SourceDeliveryOptions {
   native?: PackagerBuildOptions;
   handPolicy?: PackagerBuildOptions['handPolicy'];
   handProfile?: PackagerBuildOptions['handProfile'];
+  /** The app's title (the Desktop package title, else its name); the export's file name follows it. Default: app.json name. */
+  title?: string;
   /** Optional target destinations checked against every resolved source package. */
   outputFolders?: readonly string[];
   log(message: string): void;
@@ -126,7 +130,9 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   };
   await add(source, '.');
   if (!packages.some(item => item.pkg.name === '@app/runtime')) throw new Error('Migrate the app to a local @app/runtime dependency before exporting');
-  const payload = planSourcePayload(packages);
+  const title = options.title ?? await readJson(path.join(source, 'app.json')).then(m => typeof m?.name === 'string' ? m.name : '', () => '');
+  const name = sourceAppName(title);
+  const payload = planSourcePayload(packages, name);
   for (const item of packages) await assertSourceEntries(item.pkg, packagePayloadPaths(payload.paths, item.to), item.from);
   // Prune unrelated workspace packages and their resolved registry closure, without re-resolving versions.
   const snapshots: Record<string, any> = {}, resolutions: Record<string, any> = {};
@@ -190,16 +196,16 @@ export async function prepareSourceDelivery(options: SourceDeliveryOptions, fold
   }
   if (await digest(lockFile) !== lockHash) throw new Error('Lockfile changed during staging; retry');
   const nativeRequired = !!options.native && (options.native.handPolicy === 'native' || options.native.selection.display !== 'desktop' || !!options.native.selection.platform || (options.native.selection.inputs ?? [options.native.selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input)));
-  Object.assign(declared, await writeSourceStart(folder, nativeRequired, !!options.native));
+  Object.assign(declared, await writeSourceStart(folder, nativeRequired, !!options.native, name));
   // Audit the paths actually materialized, not a pre-transform inventory or a second filter.
   for (const item of packages) await assertSourceEntries(item.pkg, packagePayloadPaths(Object.keys(declared), item.to), item.from);
-  return verifySourceTree(folder, declared, options.log, signal, nativeReviews);
+  return verifySourceTree(folder, name, declared, options.log, signal, nativeReviews);
 }
 
-async function verifySourceTree(root: string, declared: Record<string, string>, log: (message: string) => void, signal?: AbortSignal, reviews?: { bindings: VendorReviewBinding[]; roots: string[]; targetMachinePaths: object }): Promise<Readonly<StagedSourceTree>> {
+async function verifySourceTree(root: string, name: string, declared: Record<string, string>, log: (message: string) => void, signal?: AbortSignal, reviews?: { bindings: VendorReviewBinding[]; roots: string[]; targetMachinePaths: object }): Promise<Readonly<StagedSourceTree>> {
   log('pipeline: verify source');
   const files = Object.freeze({ ...declared });
   const context = reviews ? await createVendorReviewContext(root, files, reviews.bindings, reviews.roots, signal) : undefined;
   const targetContext = reviews ? await bindTargetMachinePaths(root, files, reviews.targetMachinePaths, reviews.roots) : undefined;
-  return Object.freeze({ root, files, fingerprint: await verifyDelivery(root, files, log, 'source', signal, context, undefined, targetContext) });
+  return Object.freeze({ root, name, files, fingerprint: await verifyDelivery(root, files, log, 'source', signal, context, undefined, targetContext) });
 }

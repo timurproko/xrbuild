@@ -50,7 +50,10 @@ test('source producer vendors only the frozen app closure and does not change so
   const tree = await prepareSourceDelivery(f.options, f.folder);
   assert.ok(Object.isFrozen(tree)); assert.ok(Object.isFrozen(tree.files));
   assert.ok(tree.files['src/main.js']); assert.ok(tree.files['vendor/runtime/src/index.js']);
-  for (const name of ['start.cmd', 'start.sh', 'start.mjs', 'README.md']) assert.ok(tree.files[name]);
+  // Without a title the launchers follow app.json's name; this fixture has none.
+  assert.equal(tree.name, 'app');
+  for (const name of ['app.cmd', 'app.sh', 'start.mjs', 'README.md']) assert.ok(tree.files[name], name);
+  assert.ok(!tree.files['start.cmd'] && !tree.files['start.sh']);
   assert.ok(!Object.keys(tree.files).some(name => /node_modules|dist|\.env/.test(name)));
   const lock = parse(await fs.readFile(path.join(tree.root, 'pnpm-lock.yaml'), 'utf8'));
   assert.deepEqual(Object.keys(lock.importers).sort(), ['.', 'vendor/runtime']);
@@ -66,13 +69,16 @@ test('source target archives verified input and refuses changed trees', { skip: 
   const out = path.join(f.root, 'out'), work = path.join(f.root, 'work');
   const zip = await archiveSourceDelivery(tree, out, work, () => {});
   assert.ok(zip.sizeBytes > 0);
+  // Named after the app, with the generation suffix that keeps every export.
+  assert.match(path.basename(zip.file), /^app-[A-Za-z0-9]{6}\.zip$/);
   assert.match(await readZipEntry(zip.file, 'vendor/runtime/package.json'), /@app\/runtime/);
   await fs.writeFile(path.join(tree.root, 'src/main.js'), 'changed');
   await assert.rejects(archiveSourceDelivery(tree, out, work, () => {}), /changed/);
 });
 
 test('generated Windows launcher installs frozen dependencies and selects browser/native paths', async t => {
-  const f = await sourceFixture(t), tree = await prepareSourceDelivery(f.options, f.folder);
+  const f = await sourceFixture(t), tree = await prepareSourceDelivery({ ...f.options, title: 'My App: Demo' }, f.folder);
+  assert.equal(tree.name, 'My App- Demo');
   const calls: Array<{ command: string; args: string[] }> = [];
   const run = (command: string, args: string[]) => { calls.push({ command, args }); return { status: 0 }; };
   const browser = await import(pathToFileURL(path.join(tree.root, 'start.mjs')).href);
@@ -81,18 +87,26 @@ test('generated Windows launcher installs frozen dependencies and selects browse
   assert.throws(() => browser.runStart(['--native'], run, 'win32'), /no native runtime/);
   assert.throws(() => browser.runStart(['--bad'], run, 'win32'), /Use/);
   assert.throws(() => browser.runStart([], () => ({ status: 1 }), 'win32'), /failed/);
-  const cmd = await fs.readFile(path.join(tree.root, 'start.cmd'), 'utf8');
+  const cmd = await fs.readFile(path.join(tree.root, 'My App- Demo.cmd'), 'utf8');
   assert.match(cmd, /where node/); assert.match(cmd, /node "%~dp0start.mjs" %\*/); assert.match(cmd, /exit \/b %errorlevel%/);
-  assert.match(await fs.readFile(path.join(tree.root, 'start.sh'), 'utf8'), /node \.\/start.mjs --browser/);
+  assert.match(await fs.readFile(path.join(tree.root, 'My App- Demo.sh'), 'utf8'), /cd -- "\$\(dirname -- "\$0"\)"\nexec node \.\/start.mjs --browser "\$@"/);
+  const readme = await fs.readFile(path.join(tree.root, 'README.md'), 'utf8');
+  assert.match(readme, /Run `My App- Demo\.cmd` on Windows, or `sh "My App- Demo\.sh"`/); assert.doesNotMatch(readme, /start\.(?:cmd|sh)/);
+  assert.throws(() => browser.runStart(['--native'], run, 'linux'), /no native runtime/);
+  if (process.platform === 'win32') {
+    // A name with spaces runs: the launcher finds its helper through a quoted path.
+    const launched = spawnSync('cmd.exe', ['/d', '/s', '/c', `""${path.join(tree.root, 'My App- Demo.cmd')}" --bad"`], { encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true });
+    assert.equal(launched.status, 1, launched.stdout + launched.stderr); assert.match(launched.stderr, /Use --native or --browser/);
+  }
   const nativeRoot = path.join(f.root, 'native-script'); await fs.mkdir(nativeRoot);
   await fs.copyFile(path.join(tree.root, 'package.json'), path.join(nativeRoot, 'package.json'));
-  await writeSourceStart(nativeRoot, true, true);
+  await writeSourceStart(nativeRoot, true, true, 'My App');
   const native = await import(pathToFileURL(path.join(nativeRoot, 'start.mjs')).href);
   calls.length = 0; native.runStart([], run, 'win32');
   assert.match(calls[1].args.at(-1)!, /run build$/);
   assert.equal(calls[2].command, path.join(nativeRoot, 'native', 'app-host.exe'));
   assert.deepEqual(calls[2].args, [`--app-dir=${path.join(nativeRoot, 'dist')}`, `--config=${path.join(nativeRoot, 'config.json')}`]);
-  assert.throws(() => native.runStart([], run, 'linux'), /requires Windows/);
+  assert.throws(() => native.runStart([], run, 'linux'), /requires Windows\. Use sh "My App\.sh" for browser mode/);
   calls.length = 0; native.runStart(['--browser'], run, 'linux');
   assert.deepEqual(calls.at(-1), { command: 'corepack', args: ['pnpm', 'run', 'dev', '--open'] });
 });
