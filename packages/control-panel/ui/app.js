@@ -1,6 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
+import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
 import { SettingsWriter } from './settings-writer.js';
@@ -14,6 +15,7 @@ import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatf
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
+import { progressText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
@@ -2463,7 +2465,7 @@ function renderDetail(force = false) {
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;
-  const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`)}</div></div>` : '';
+  const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
   const appSettings = handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
   const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${debugField}${handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
@@ -3270,17 +3272,12 @@ function renderStatsDock(running) {
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
   const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
   // Values update in place; rebuilding the dock several times a second made its hover tooltip flash.
-  if (dock.dataset.shape !== String(handsOff)) {
-    dock.dataset.shape = String(handsOff);
-    dock.innerHTML = `<span class="stat" data-stat="page"><b></b><small>fps</small></span>`
-      + (handsOff ? '' : `<span class="stat" data-stat="hands"><b></b><small>Hz</small></span>`);
-  }
-  const page = dock.querySelector('[data-stat="page"]'), hands = dock.querySelector('[data-stat="hands"]');
-  page.className = `stat ${fpsCls}`; page.querySelector('b').textContent = num(s.pageFps, 1);
+  const { page, hands } = mountHeaderRates(dock, { hands: !handsOff });
+  page.className = `stat ${fpsCls}`; page.querySelector('b').textContent = headerRateText(s.pageFps, 1);
   const pageTip = `App render rate\n${s.frameMs != null ? `${num(s.frameMs, 1)} ms per frame` : 'No frames yet'}`;
   if (page.dataset.tooltip !== pageTip) page.dataset.tooltip = pageTip;
   if (hands) {
-    hands.className = `stat ${handsCls}`; hands.querySelector('b').textContent = num(s.handsHz, 0);
+    hands.className = `stat ${handsCls}`; hands.querySelector('b').textContent = headerRateText(s.handsHz, 0);
     const state = String(s.handState ?? '').replace(/-/g, ' ');
     const tip = `Hand tracking\n${state.charAt(0).toUpperCase()}${state.slice(1)}`; if (hands.dataset.tooltip !== tip) hands.dataset.tooltip = tip;
   }
@@ -3328,26 +3325,30 @@ function renderPackages() {
   const platform = project?.packaging?.available ? project.packaging.platform : '';
   const channel = project?.packaging?.available ? project.packaging.channel : '';
   const packageId = platform ? project.manifest?.plugins?.[platform]?.id : null;
-  const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && pkg.id === packageId) : [];
+  // This app's packages in the selected platform's channel, in either layout. A package whose identity cannot be read
+  // could be any app's: it is listed by file name with its note, never hidden, so it can be seen and deleted.
+  const visible = packageId && channel ? state.packages.filter((pkg) => pkg.channel === channel && (pkg.id === packageId || pkg.id === null)) : [];
+  // Two versions may carry the same file name, each in its own version folder.
+  const rowKey = (k) => `${k.folder ?? ''}/${k.file}`;
   // Every row is this app's package, so the app title would repeat: one plain line holds the file and its size.
   const listKey = `${channel}
 ${packageId}`, now = performance.now();
   const first = !shownPackages.has(listKey), shown = shownPackages.get(listKey) ?? new Map();
   // Packages present when the list first appears are not new: only later arrivals animate.
-  for (const k of visible) if (!shown.has(k.file)) shown.set(k.file, first ? -Infinity : now);
+  for (const k of visible) if (!shown.has(rowKey(k))) shown.set(rowKey(k), first ? -Infinity : now);
   shownPackages.set(listKey, shown);
-  const arriving = (k) => now - shown.get(k.file) < PACKAGE_IN_MS;
+  const arriving = (k) => now - shown.get(rowKey(k)) < PACKAGE_IN_MS;
   const leaving = (k) => leavingPackages.get(`${listKey}
-${k.file}`);
+${rowKey(k)}`);
   // Rows shown last time that the list no longer holds slide out where they were, then go.
   const rows = [...visible];
   (renderedPackages.get(listKey) ?? []).forEach((k, index) => {
-    if (visible.some((v) => v.file === k.file)) return;
+    if (visible.some((v) => rowKey(v) === rowKey(k))) return;
     const key = `${listKey}
-${k.file}`;
+${rowKey(k)}`;
     if (!leavingPackages.has(key)) leavingPackages.set(key, now);
     if (now - leavingPackages.get(key) < PACKAGE_OUT_MS) rows.splice(Math.min(index, rows.length), 0, k);
-    else { leavingPackages.delete(key); shown.delete(k.file); }
+    else { leavingPackages.delete(key); shown.delete(rowKey(k)); }
   });
   renderedPackages.set(listKey, rows);
   const departing = rows.filter((k) => !visible.includes(k));
@@ -3357,21 +3358,21 @@ ${k.file}`;
   packages.innerHTML = rows.map((k) => item({
     tone: k.error ? 'err' : 'accent',
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
-    animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(k.file)) : null,
+    animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(rowKey(k))) : null,
     // A file named without its version (a Station archive: Title.zip) shows the version it carries after the name.
     title: `${esc(k.file)}${k.version && !k.file.includes(k.version) ? ` · ${esc(k.version)}` : ''} · ${gb(k.sizeBytes)}`,
-    detail: k.error ? esc(k.error) : '',
-    value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
+    detail: k.error ? esc(`Its title and version could not be read (${k.error})${k.folder ? `; it is in the ${k.folder} folder` : ''}.`) : '',
+    value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" data-folder="${esc(k.folder ?? '')}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
   resumeAnimations(packages);
   for (const button of packages.querySelectorAll('.package-delete')) button.addEventListener('click', action(async () => {
-    const file = button.dataset.file;
-    if (!(await ask({ title: 'Delete package?', message: `${file} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
+    const file = button.dataset.file, folder = button.dataset.folder;
+    if (!(await ask({ title: 'Delete package?', message: `${file}${folder ? ` (version ${folder})` : ''} will be permanently deleted.`, ok: 'Delete', danger: true }))) return;
     const key = `${listKey}
-${file}`;
+${folder}/${file}`;
     leavingPackages.set(key, performance.now()); renderPackages();
     try {
-      await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
+      await Promise.all([api('DELETE', `/api/packages/${encodeURIComponent(channel)}/${folder ? `${encodeURIComponent(folder)}/` : ''}${encodeURIComponent(file)}`), new Promise((r) => setTimeout(r, PACKAGE_OUT_MS))]);
     } catch (error) { leavingPackages.delete(key); renderPackages(); throw error; }
     await loadPackages();
   }));
@@ -4295,9 +4296,10 @@ function renderProgressDialog() {
   setProgressTitle($('#job-progress-title'), running
     ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
-      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines) : null);
+      : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
   $('#job-progress-message').textContent = progressError || (running
-    ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : 'Preparing the package…')
+    // A package build names its current activity and count, or its stage, as its own lines report them.
+    ? (setup ? 'Installing prerequisites…' : source ? 'Preparing the source archive…' : progressText(job) ?? 'Preparing the package…')
     : job?.state === 'failed' ? job.error || 'See job output below.'
       : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');
   // The subtitle shows two lines at most; its tooltip keeps the whole message.

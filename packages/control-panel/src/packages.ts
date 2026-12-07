@@ -1,5 +1,6 @@
-// Built packages in builds/ (design D8). The identity is read from each zip's package.json with
-// Windows' own tar (bsdtar): .NET's ZipArchive rejects the DotNetZip zips, bsdtar reads them.
+// Built packages in builds/ (design D8): builds/<channel>/<version>/<file>.zip, so versions named alike never collide,
+// and the earlier flat builds/<channel>/<file>.zip, which stays listed, deletable and counted where it is. The identity
+// is read from each zip's package.json with Windows' own tar (bsdtar): .NET's ZipArchive rejects the DotNetZip zips.
 import { execFile } from 'node:child_process';
 import { watch, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -8,6 +9,8 @@ import path from 'node:path';
 export interface BuiltPackage {
   /** Package channel folder under builds/ (`desktop`, `cx`, `quest`, ...); empty for legacy root files. */
   channel: string;
+  /** Version folder inside the channel (`0.1.1`); empty for a package in the earlier flat layout. */
+  folder: string;
   file: string;
   path: string;
   id: string | null;
@@ -16,6 +19,18 @@ export interface BuiltPackage {
   sizeBytes: number;
   builtMs: number;
   error: string | null;
+}
+
+const CHANNEL = /^[a-z0-9-]+$/;
+/** A version folder name: dotted numbers as package versions use them, so never a separator or a dots-only name. */
+const VERSION_FOLDER = /^\d{1,9}(?:\.\d{1,9}){1,3}$/;
+export const versionFolder = (value: unknown): value is string => typeof value === 'string' && VERSION_FOLDER.test(value);
+
+/** The folder a build of this version publishes into: builds/<channel>/<version>. */
+export function packageOutput(builds: string, channel: string, version: string): string {
+  if (!CHANNEL.test(channel)) throw new Error(`Unsafe package channel ${JSON.stringify(channel)}`);
+  if (!versionFolder(version)) throw new Error(`Unsafe package version folder ${JSON.stringify(version)}: use dotted numbers, e.g. 1.0.0`);
+  return path.join(builds, channel, version);
 }
 
 const TAR = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
@@ -41,21 +56,26 @@ export class PackageList {
   }
 
   async list(): Promise<BuiltPackage[]> {
-    const files: Array<{ channel: string; name: string; file: string }> = [];
+    const files: Array<{ channel: string; folder: string; name: string; file: string }> = [];
     let entries;
     try { entries = await fs.readdir(this.outDir, { withFileTypes: true }); }
     catch { return []; }
     for (const entry of entries) {
-      if (entry.isFile() && entry.name.toLowerCase().endsWith('.zip')) files.push({ channel: '', name: entry.name, file: path.join(this.outDir, entry.name) });
-      if (!entry.isDirectory() || !/^[a-z0-9-]+$/.test(entry.name)) continue;
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.zip')) files.push({ channel: '', folder: '', name: entry.name, file: path.join(this.outDir, entry.name) });
+      if (!entry.isDirectory() || !CHANNEL.test(entry.name)) continue;
       const channel = entry.name;
-      const folder = path.join(this.outDir, channel);
-      for (const name of await fs.readdir(folder).catch(() => [] as string[])) {
-        if (name.toLowerCase().endsWith('.zip')) files.push({ channel, name, file: path.join(folder, name) });
+      const root = path.join(this.outDir, channel);
+      for (const item of await fs.readdir(root, { withFileTypes: true }).catch(() => [])) {
+        if (item.isFile() && item.name.toLowerCase().endsWith('.zip')) files.push({ channel, folder: '', name: item.name, file: path.join(root, item.name) });
+        // A version folder holds that version's packages; other folders (.delivery-*, .verified-*) are not packages.
+        if (!item.isDirectory() || !versionFolder(item.name)) continue;
+        for (const name of await fs.readdir(path.join(root, item.name)).catch(() => [] as string[])) {
+          if (name.toLowerCase().endsWith('.zip')) files.push({ channel, folder: item.name, name, file: path.join(root, item.name, name) });
+        }
       }
     }
     const out: BuiltPackage[] = [];
-    for (const { channel, name, file } of files) {
+    for (const { channel, folder, name, file } of files) {
       const st = await fs.stat(file).catch(() => null);
       if (!st?.isFile()) continue;
       const key = `${st.size}:${st.mtimeMs}`;
@@ -64,7 +84,7 @@ export class PackageList {
         out.push(hit.pkg);
         continue;
       }
-      const pkg: BuiltPackage = { channel, file: name, path: file, id: null, title: null, version: null, sizeBytes: st.size, builtMs: st.mtimeMs, error: null };
+      const pkg: BuiltPackage = { channel, folder, file: name, path: file, id: null, title: null, version: null, sizeBytes: st.size, builtMs: st.mtimeMs, error: null };
       try {
         const j = JSON.parse(await this.read(file, 'package.json')) as { id?: string; title?: string; version?: string };
         pkg.id = j.id ?? null;
@@ -79,16 +99,21 @@ export class PackageList {
     return out.sort((a, b) => b.builtMs - a.builtMs);
   }
 
-  /** Deletes one package by channel and listed file name, never a path outside builds/. */
-  async delete(channel: string, file: string): Promise<boolean> {
-    if ((channel && !/^[a-z0-9-]+$/.test(channel)) || path.basename(file) !== file || !file.toLowerCase().endsWith('.zip')) return false;
-    const target = path.join(this.outDir, channel, file);
+  /**
+   * Deletes one package by channel, version folder (empty for the flat layout) and listed file name, never a path
+   * outside builds/. The last package of a version takes its then empty version folder with it.
+   */
+  async delete(channel: string, file: string, folder = ''): Promise<boolean> {
+    if ((channel && !CHANNEL.test(channel)) || (folder && (!channel || !versionFolder(folder))) || path.basename(file) !== file || !file.toLowerCase().endsWith('.zip')) return false;
+    const target = path.join(this.outDir, channel, folder, file);
     try { await fs.unlink(target); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
       throw error;
     }
     this.cache.delete(target);
+    // Removing a folder that still holds anything fails, and that is the intent: only an empty version folder goes.
+    if (folder) await fs.rmdir(path.join(this.outDir, channel, folder)).catch(() => {});
     return true;
   }
 

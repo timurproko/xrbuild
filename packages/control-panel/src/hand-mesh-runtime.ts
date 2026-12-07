@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { containedModule, containedPath, withinRoot } from './extension-catalog.ts';
 import type { HandMeshDeclaration } from './hand-mesh-contract.ts';
+import { progressReport, type ProgressPhase, type ProgressSink } from './progress-report.ts';
 export const MESH_RUNTIME_RECEIPT = '.xrb-hand-mesh-runtime.json';
 export const meshUserRoot = () => path.join(os.homedir(), '.xrbuild');
 export interface MeshRuntimeOwner { owner: string; sourceRoot: string; declaration: HandMeshDeclaration }
@@ -16,7 +17,9 @@ export function verifiedMeshGeneration(proof: object | undefined): VerifiedMeshG
   return value ? structuredClone(value) : undefined;
 }
 /** `inputs` passively compares only the receipt's source fingerprint (a plugin update), without hashing the runtime output. */
-export interface MeshRuntimeOptions { userRoot?: string; verify?: boolean; inputs?: boolean; signal?: AbortSignal }
+export interface MeshRuntimeOptions { userRoot?: string; verify?: boolean; inputs?: boolean; signal?: AbortSignal;
+  /** Where a verifying package pass reports its running count of the runtime files it hashes. */
+  progress?: { log: (line: string) => void; phase: ProgressPhase } }
 /** The plugin source changed since its runtime was prepared, for example after a plugin update. */
 export class MeshRuntimeStale extends Error {}
 export interface MeshRuntimeReceipt {
@@ -48,7 +51,7 @@ async function hashFile(root: string, relative: string, signal?: AbortSignal, ma
     return { file: relative, bytes: before.size, sha256: hash.digest('hex') };
   } finally { await handle.close(); }
 }
-async function inventory(root: string, source: boolean, signal?: AbortSignal) {
+async function inventory(root: string, source: boolean, signal?: AbortSignal, progress?: ProgressSink) {
   await plainAncestors(root);
   const files: { file: string; bytes: number; sha256: string }[] = [];
   let sourceBytes = 0;
@@ -62,7 +65,7 @@ async function inventory(root: string, source: boolean, signal?: AbortSignal) {
       else {
         if (files.length >= 32768) throw new Error('Too many mesh runtime/input files');
         const item = await hashFile(root, file, signal, source ? 64 * 1024 * 1024 - sourceBytes : Infinity);
-        sourceBytes += item.bytes; files.push(item);
+        sourceBytes += item.bytes; files.push(item); progress?.add(item.bytes, file);
       }
     }
   };
@@ -77,6 +80,14 @@ export async function meshRuntimeReceipt(owner: MeshRuntimeOwner, root: string, 
   if (withinRoot(source, runtime) || withinRoot(runtime, source)) throw new Error('Mesh runtime must be outside its source tree');
   return { version: 1, status: 'complete', owner: owner.owner, id: owner.declaration.id, source: await fs.realpath(owner.sourceRoot),
     inputs: await meshSourceFingerprint(owner.sourceRoot, signal), declaration: meshDeclarationFingerprint(owner.declaration), files: await inventory(root, false, signal) };
+}
+/** The runtime's files hashed again, counted against the receipt's totals when a package pass asks for progress. */
+async function runtimeInventory(root: string, receipt: MeshRuntimeReceipt, options: MeshRuntimeOptions) {
+  if (!options.progress) return inventory(root, false, options.signal);
+  const report = progressReport({ ...options.progress, activity: 'checking mesh runtime', files: receipt.files.length, bytes: receipt.files.reduce((sum, f) => sum + f.bytes, 0) });
+  const files = await inventory(root, false, options.signal, report);
+  report.finish();
+  return files;
 }
 async function readMeshReceipt(root: string): Promise<Buffer> {
   const file = await containedModule(root, root, MESH_RUNTIME_RECEIPT), before = await fs.lstat(file);
@@ -118,7 +129,7 @@ export async function resolveMeshRuntime(owner: MeshRuntimeOwner, options: MeshR
   if (options.inputs && !options.verify && r.inputs !== await meshSourceFingerprint(owner.sourceRoot, options.signal)) throw new MeshRuntimeStale('Mesh runtime was prepared for another plugin version');
   if (options.verify) {
     if (r.inputs !== await meshSourceFingerprint(owner.sourceRoot, options.signal)
-      || JSON.stringify(r.files) !== JSON.stringify(await inventory(root, false, options.signal))) throw new Error('Mesh runtime inputs/output changed; prepare explicitly');
+      || JSON.stringify(r.files) !== JSON.stringify(await runtimeInventory(root, r, options))) throw new Error('Mesh runtime inputs/output changed; prepare explicitly');
     if (r.inputs !== await meshSourceFingerprint(owner.sourceRoot, options.signal)) throw new Error('Mesh source changed during verification');
     if (digest(raw) !== digest(await readMeshReceipt(root))) throw new Error('Mesh runtime receipt changed during verification');
     if (program !== await containedModule(root, root, d.program)) throw new Error('Mesh runtime program changed');

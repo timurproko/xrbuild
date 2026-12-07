@@ -387,7 +387,6 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 .xrb-preset-menu [data-drop=after] { box-shadow: inset 0 -2px var(--accent); }
 .xrb-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }
 .xrb-name-editor input { width: 100%; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; padding: 2px 54px 2px 6px; font: inherit; font-weight: 400; }
-.xrb-name-editor:focus-within input { outline: 2px solid var(--accent); outline-offset: 2px; }
 .xrb-name-editor-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; }
 .xrb-name-editor .xrb-name-editor-actions > button.xrb-icon-button { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; text-align: center; }
 .xrb-name-editor .xrb-name-editor-actions > button.xrb-icon-button:hover:not(:disabled),
@@ -707,6 +706,9 @@ dialog.xrb-progress-dialog { overflow-x: hidden; }
 dialog.xrb-progress-dialog :is(.xrb-progress-status > div, .xrb-copy-block, .log, .xrb-setup-list) { min-width: 0; }
 .xrb-progress-status p { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 dialog.xrb-progress-dialog .xrb-progress-status p { -webkit-line-clamp: 1; line-clamp: 1; }
+/* Restart progress and recovery must be readable in full, including a real preparation failure. */
+dialog[data-xrb-restart-dialog] .xrb-progress-status p,
+dialog[data-xrb-rebuild-dialog] [data-xrb-rebuild-message] { display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset; }
 /* Update's result lists one short line per repository plus the next step. */
 .xrb-progress-status p[style*="pre-line"], dialog.xrb-progress-dialog .xrb-progress-status p[style*="pre-line"] { -webkit-line-clamp: 4; line-clamp: 4; }
 dialog.xrb-progress-dialog .log { overflow-wrap: anywhere; }

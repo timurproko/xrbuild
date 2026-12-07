@@ -10,6 +10,7 @@ import { iconSvg } from './design-system.js';
 import { followLog, installJobLogCopy, readJobLog } from './job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
 import { applyTabOrder } from './tab-reorder.js';
+import { MAX_JOB_LINES, appendJobLine, pipelineStage } from './job-lines.js';
 
 /**
  * Resolves once the page has loaded and shown its own content (the page loader's pending mark is gone), or after
@@ -608,8 +609,11 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       let j = jobs.get(id);
       if (!j) { j = { id, state: 'running', lines: [] }; jobs.set(id, j); }
       if (!Array.isArray(j.lines)) j.lines = [];
-      j.lines.push(text);
-      if (j.lines.length > 2000) j.lines.splice(0, j.lines.length - 2000);
+      // The server's rules: per-file output never pushes out the plan, warnings, measurements or the final error, and a
+      // packager's per-entry lines keep one per whole percent. The stage comes from the lines themselves, as they arrive.
+      const stage = pipelineStage(text);
+      if (stage) j.lineStage = stage;
+      appendJobLine(j.lines, text, j.lineStage ?? j.stage ?? null, MAX_JOB_LINES);
       jobsChanged();
     });
     on('run-log', (text) => {

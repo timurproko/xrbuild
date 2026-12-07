@@ -14,8 +14,10 @@ export function setPageIdentity(product:string,emoji:string,filter?:string):void
 export function updateRebuildChip(chip:HTMLElement,status:{exists:boolean;outdated:boolean},readyLabel?:string):boolean;
 export function updateRestartChip(chip:HTMLElement,outdated:boolean):boolean;
 export function renderField(labelHtml:string,controlHtml:string,options?:{hint?:string;error?:string|null;tag?:'label'|'div'}):string;
-export type XrbProgress={percent:number}|{at:number,total:number}|{text:string};
+/** The current step of the total; titles never show an elapsed time or a percentage. */
+export type XrbProgress={at:number,total:number};
 export function progressLabel(progress:XrbProgress|null|undefined):string;
+export function stepProgress(lines?:readonly unknown[]):{at:number,total:number,step:string}|null;
 export function setProgressTitle(title:HTMLElement,text:string,progress?:XrbProgress|null):void;
 export function sentenceText(value:unknown):string;
 export function enhanceHelpText(root?:Document|Element):()=>void;

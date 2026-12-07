@@ -1,4 +1,5 @@
 import { handsActivity } from './hands-activity.js';
+import { IDLE_RATE, headerRateText } from './header-rates.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast, closeToast } from './toast.js';
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from './design-system.js';
@@ -54,11 +55,11 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     const running = active && status.source && key(status.source) !== provider.value ? status.source.label : '';
     setRunStatus(state, label, running);
     setPauseButton(pause, { paused: !!session.paused, enabled: session.active && !stoppingNow && !cleanupPending });
-    const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? status.trackingFps.toFixed(1) : '—';
+    const fps = Number.isFinite(status.trackingFps) && ['running', 'no-hands'].includes(phase) ? headerRateText(status.trackingFps) : IDLE_RATE;
     if (rates.textContent !== fps) rates.textContent = fps;
     globalThis.xrbRateTone?.(rates, fps, 45, 25);
     // One short fact per line (the tooltip keeps line breaks), so it reads at a glance.
-    rates.parentElement.dataset.tooltip = fps === '—' ? 'Hand tracking\nNo live frames' : `Hand tracking\nAge ${status.frameAgeMs?.toFixed(1)} ± ${status.uncertaintyMs?.toFixed(1)} ms\nGaps ${status.dropped ?? 0}\nProvider ${status.reportedHz ?? '—'} Hz`;
+    rates.parentElement.dataset.tooltip = fps === IDLE_RATE ? 'Hand tracking\nNo live frames' : `Hand tracking\nAge ${status.frameAgeMs?.toFixed(1)} ± ${status.uncertaintyMs?.toFixed(1)} ms\nGaps ${status.dropped ?? 0}\nProvider ${status.reportedHz ?? '—'} Hz`;
   }
   // Why Start cannot run right now. Start stays clickable; a click shows the reason as a toast with Open Setup, which
   // closes by itself once Start can run.

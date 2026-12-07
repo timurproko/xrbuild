@@ -5,12 +5,21 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonicalFuturePath, nativeArtifacts, writeNativeReceipt } from './plugin-artifacts.ts';
-import { resolvePluginCatalog } from './extension-catalog.ts';
+import { containedPath, discoverProjectCatalog, resolvePluginCatalog } from './extension-catalog.ts';
+import { embeddedProjectRoot } from './embedded-project-state.ts';
+import { buildJson, inputHash, metadataText } from './embedded-inputs.ts';
+import { projectManifest } from './projects.ts';
+import { projectStateKey } from './project-run-settings.ts';
 import { MESH_RUNTIME_RECEIPT, meshUserRoot } from './hand-mesh-runtime.ts';
+export { defaultDevSnapshotRoot } from '../../../tools/dev-panel/selection.mjs';
 
 const RECEIPT = 'snapshot.json';
 const skipped = new Set(['.git', 'build', 'builds', '.xrb', '__pycache__', '.cache', '.vite']);
 const packageContent = new Set(['build', 'builds']);
+// Dependency lockfiles are authored inputs; process leases and partial setup output are not installed content.
+const dependencyLocks = new Set(['yarn.lock', 'bun.lock', 'Cargo.lock', 'Gemfile.lock', 'Pipfile.lock', 'poetry.lock', 'uv.lock', 'composer.lock']);
+const transientSnapshotEntry = (name: string) => name.endsWith('.lock') && !dependencyLocks.has(name)
+  || /\.(?:tmp|part)$|\.(?:preparing|importing|recover)-/i.test(name);
 const inside = (root: string, file: string) => {
   const relative = path.relative(root, file);
   return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -48,7 +57,7 @@ export async function devPluginStamp(source: string): Promise<string> {
     if (stat.isSymbolicLink()) { hash.update(`${relative}:link:${await fs.readlink(file)}\n`); return; }
     if (stat.isDirectory()) {
       for (const name of (await fs.readdir(file)).sort()) {
-        if (!skipped.has(name) && name !== 'node_modules') await visit(path.join(file, name), `${relative}/${name}`);
+        if (!skipped.has(name) && !transientSnapshotEntry(name) && name !== 'node_modules') await visit(path.join(file, name), `${relative}/${name}`);
       }
     } else hash.update(`${relative}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}\n`);
   };
@@ -58,7 +67,7 @@ export async function devPluginStamp(source: string): Promise<string> {
 }
 
 /** Materialize internal package-manager links as independent files; no writable links survive copying. */
-async function copyTree(source: string, destination: string, boundary: string, excludeCaches = true, ancestors = new Set<string>(), log: (line: string) => void = () => {}, copied: () => void = () => {}): Promise<void> {
+async function copyTree(source: string, destination: string, boundary: string, excludeCaches = true, ancestors = new Set<string>(), log: (line: string) => void = () => {}, copied: () => void = () => {}, omit: (directory: string, name: string) => boolean = () => false): Promise<void> {
   const real = await fs.realpath(source).catch(async (error: NodeJS.ErrnoException) => {
     // pnpm can retain dangling aliases for packages no longer installed. Do not repair the live workspace.
     if (error.code === 'ENOENT' && path.relative(boundary, source).split(path.sep).includes('node_modules') && (await fs.lstat(source)).isSymbolicLink()) {
@@ -79,11 +88,11 @@ async function copyTree(source: string, destination: string, boundary: string, e
     // Inside an installed package, `build` is published content (three ships its entry there), not a build cache.
     const installed = path.relative(boundary, real).split(path.sep).includes('node_modules');
     for (const name of await fs.readdir(real)) {
-      if (name === '.git' || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
-      await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied);
+      if (name === '.git' || transientSnapshotEntry(name) || omit(real, name) || excludeCaches && skipped.has(name) && !(installed && packageContent.has(name))) continue;
+      await copyTree(path.join(real, name), path.join(destination, name), boundary, excludeCaches, next, log, copied, omit);
     }
     // After the package itself exists, so mutually dependent packages find each other already copied.
-    if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log, copied);
+    if (real !== source) await copyStoreSiblings(real, destination, boundary, excludeCaches, next, log, copied, omit);
   } else {
     if (!stat.isFile()) throw new Error(`Snapshot refuses a special file: ${source}`);
     await fs.copyFile(real, destination, constants.COPYFILE_EXCL);
@@ -99,7 +108,7 @@ async function copyTree(source: string, destination: string, boundary: string, e
  * Materializing a linked package elsewhere drops them (`Cannot find module`), so they go into the copy's own `node_modules`,
  * which Node searches first; copies inside `.pnpm` already keep the store layout and need nothing extra.
  */
-async function copyStoreSiblings(real: string, destination: string, boundary: string, excludeCaches: boolean, ancestors: Set<string>, log: (line: string) => void, copied: () => void): Promise<void> {
+async function copyStoreSiblings(real: string, destination: string, boundary: string, excludeCaches: boolean, ancestors: Set<string>, log: (line: string) => void, copied: () => void, omit: (directory: string, name: string) => boolean): Promise<void> {
   const parts = real.split(path.sep), at = parts.lastIndexOf('node_modules');
   if (at < 0 || !parts.slice(0, at).includes('.pnpm') || destination.split(path.sep).includes('.pnpm')) return;
   const store = parts.slice(0, at + 1).join(path.sep), own = parts[at + 1], nested = path.join(destination, 'node_modules');
@@ -107,12 +116,12 @@ async function copyStoreSiblings(real: string, destination: string, boundary: st
     if (name === own || name === '.bin') continue;
     const into = path.join(nested, name);
     if (await fs.lstat(into).then(() => true, () => false)) continue;
-    await copyTree(path.join(store, name), into, boundary, excludeCaches, ancestors, log, copied);
+    await copyTree(path.join(store, name), into, boundary, excludeCaches, ancestors, log, copied, omit);
   }
 }
 
 // Rebase only saved JSON state/manifests, never plugin source or arbitrary executable code.
-async function rebaseSavedPaths(workspace: string, mappings: Array<[string, string]>): Promise<void> {
+async function rebaseSavedPaths(workspace: string, mappings: Array<[string, string]>, entries = ['xrb-plugins.json', 'xrb-panel.json', 'config', 'projects']): Promise<void> {
   const rebase = (value: unknown): unknown => {
     if (typeof value === 'string' && path.isAbsolute(value)) {
       for (const [from, to] of mappings) if (inside(from, value)) return path.join(to, path.relative(from, value));
@@ -134,7 +143,7 @@ async function rebaseSavedPaths(workspace: string, mappings: Array<[string, stri
       if (JSON.stringify(value) !== JSON.stringify(rebased)) await fs.writeFile(file, JSON.stringify(rebased, null, 2) + '\n');
     }
   };
-  for (const name of ['xrb-plugins.json', 'xrb-panel.json', 'config', 'projects']) await visit(path.join(workspace, name));
+  for (const name of entries) await visit(path.join(workspace, name));
 }
 
 // pnpm records absolute virtual-store paths even when all package links are relative.
@@ -200,6 +209,44 @@ async function mirrorPreparedRuntimes(o: { from: string; to: string; source: str
   }
 }
 
+/** .xrb also owns durable edits: copy only this source core's validated current projects, not its caches/leases. */
+async function copyEmbeddedWorkingProjects(o: { source: string; core: string; physical: string; workspace: string; sourceUserRoot: string; home: string; log: (line: string) => void; copied: () => void }): Promise<void> {
+  const sourceCore = path.dirname(o.source);
+  if (!await fs.lstat(path.join(sourceCore, 'embedded')).catch(absent)) return;
+  const [normal, development] = await Promise.all([
+    discoverProjectCatalog(sourceCore, o.source), discoverProjectCatalog(o.core, o.physical),
+  ]);
+  const problems = [...normal.problems, ...development.problems].filter(problem => problem.startsWith('bundled:'));
+  if (problems.length) throw new Error(`Embedded project catalog needs attention: ${problems.join('; ')}`);
+  for (const item of normal.projects.filter(item => item.origin === 'bundled')) {
+    const p = item.project;
+    if (p.stateProblem) throw new Error(p.stateProblem);
+    if (!p.workingRoot) continue;
+    const target = development.projects.find(candidate => candidate.origin === 'bundled' && candidate.key === item.key)?.project;
+    if (!target) continue;
+    const sourceWork = path.dirname(p.workingRoot), sourceRoot = path.dirname(sourceWork);
+    const stateFile = await containedPath(o.source, path.relative(o.source, path.join(sourceRoot, 'state.json')).split(path.sep).join('/'));
+    const original = await metadataText(stateFile), state = await buildJson(stateFile);
+    const manifestFile = path.join(p.dir, projectManifest(p)), originalManifest = await metadataText(manifestFile);
+    const root = embeddedProjectRoot(o.core, o.workspace, o.workspace, target);
+    const physicalRoot = path.join(o.physical, path.relative(o.workspace, root));
+    const work = path.join(physicalRoot, state.working), finalWork = path.join(root, state.working);
+    o.log(`[dev-panel] Copying saved embedded project ${item.key} (no dependency/build caches or leases)…`);
+    await copyTree(sourceWork, work, o.source, true, new Set(), o.log, o.copied,
+      (directory, name) => name === 'node_modules' || directory === sourceWork && name === 'store');
+    // Editable JSON may move; the immutable source baseline keeps its digest for normal three-way merges.
+    await rebaseSavedPaths(work, [[sourceRoot, root], [o.source, o.workspace], [sourceCore, o.core], [o.sourceUserRoot, path.join(o.home, '.xrbuild')]], ['workspace']);
+    const markerFile = path.join(work, '.xrb-working.json'), marker = await buildJson(markerFile);
+    await fs.writeFile(markerFile, JSON.stringify({ ...marker, core: o.core, workspace: o.workspace, cacheRoot: root, source: path.join(o.core, 'embedded') }));
+    state.scope = { ...state.scope, core: o.core, workspace: o.workspace, projects: o.workspace, source: path.join(o.core, 'embedded', state.scope.relative) };
+    state.previous = [];
+    state.outputKey = projectStateKey(o.core, { ...target, dir: path.join(finalWork, 'workspace', state.scope.relative), workingRoot: path.join(finalWork, 'workspace') });
+    state.initialManifest = inputHash(JSON.stringify(JSON.parse(await metadataText(path.join(work, 'workspace', state.scope.relative, projectManifest(p))))));
+    await fs.writeFile(path.join(physicalRoot, 'state.json'), JSON.stringify(state));
+    if (original !== await metadataText(stateFile) || originalManifest !== await metadataText(manifestFile)) throw new Error(`Saved embedded project changed while copying: ${item.key}; retry when source work is idle`);
+  }
+}
+
 export interface DevSnapshotOptions {
   core: string;
   source: string;
@@ -209,11 +256,13 @@ export interface DevSnapshotOptions {
   log?: (line: string) => void;
   /** Called after each copied file with the number of files copied so far. */
   progress?: (files: number) => void;
+  /** Actual startup phase: validation, workspace copy/reuse, then prepared runtimes. */
+  phase?: (at: number) => void;
 }
 export interface DevSnapshot {
   root: string; workspace: string; home: string; stale: boolean; reused: boolean; backup?: string;
 }
-interface SnapshotReceipt { version: 1; source: string; sourceUserRoot: string; plugins: string; created: string; packageMetadata?: 1 }
+interface SnapshotReceipt { version: 1; source: string; sourceUserRoot: string; plugins: string; created: string; packageMetadata?: 1; embeddedProjects?: 1 }
 const locations = (root: string) => ({ root, workspace: path.join(root, 'workspace'), home: path.join(root, 'home') });
 
 export async function devSnapshotPaths(options: DevSnapshotOptions) {
@@ -233,6 +282,7 @@ export async function devSnapshotPaths(options: DevSnapshotOptions) {
 }
 
 export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<DevSnapshot> {
+  options.phase?.(1);
   const { source, root, sourceUserRoot, core } = await devSnapshotPaths(options);
   const log = options.log ?? (() => {});
   let files = 0;
@@ -246,6 +296,7 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     const receipt = JSON.parse(await fs.readFile(receiptFile, 'utf8')) as SnapshotReceipt;
     if (receipt.version !== 1 || receipt.source !== source || receipt.sourceUserRoot !== sourceUserRoot) throw new Error('Snapshot belongs to another source; use a different --workspace destination');
     if (!options.refresh) {
+      options.phase?.(2);
       await plainParents(path.join(root, 'workspace'));
       await plainParents(path.join(root, 'home'));
       if (receipt.packageMetadata !== 1) {
@@ -253,10 +304,12 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         await rebasePackageMetadata(path.join(root, 'workspace'), path.join(root, 'workspace'), source, path.join(root, 'home'));
         await fs.writeFile(receiptFile, JSON.stringify({ ...receipt, packageMetadata: 1 }, null, 2));
       }
+      if (receipt.embeddedProjects !== 1) log('[dev-panel] WARNING: this snapshot predates saved embedded project copying; use --refresh to adopt source project settings. Existing development edits are kept until then.');
       const stale = receipt.plugins !== plugins;
       log(stale ? '[dev-panel] WARNING: snapshot is older than/different from the source plugins; rerun with --refresh to adopt them.' : '[dev-panel] Source plugins unchanged.');
       log(`[dev-panel] Reusing ${root}; no asset copies. Development settings kept.`);
       // Prepared runtimes are not development state: they follow the regular user root on every start.
+      options.phase?.(3);
       await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(root, 'home', '.xrbuild'), source, workspace: path.join(root, 'workspace'), log, copied });
       return { ...locations(root), stale, reused: true };
     }
@@ -264,9 +317,11 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
   const stage = `${root}.preparing-${randomUUID()}`, staged = locations(stage), final = locations(root);
   let backup: string | undefined;
   try {
+    options.phase?.(2);
     log(`[dev-panel] Copying workspace to ${stage} (Git and build caches excluded)…`);
     await copyTree(source, staged.workspace, source, true, new Set(), log, copied);
     await fs.mkdir(staged.home, { recursive: true });
+    await copyEmbeddedWorkingProjects({ source, core, physical: staged.workspace, workspace: final.workspace, sourceUserRoot, home: final.home, log, copied });
     // Metadata only; selecting/importing modules would execute private workspace code during preparation.
     const catalog = await resolvePluginCatalog(source, core, true);
     if (catalog.problems.length) throw new Error(`Source plugin catalog needs attention: ${catalog.problems.join('; ')}`);
@@ -296,11 +351,12 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
         }
       }
     }
+    options.phase?.(3);
     await mirrorPreparedRuntimes({ from: sourceUserRoot, to: path.join(staged.home, '.xrbuild'), source, workspace: final.workspace, log, copied });
     await rebaseSavedPaths(staged.workspace, [[source, final.workspace], [sourceUserRoot, path.join(final.home, '.xrbuild')]]);
     await rebasePackageMetadata(staged.workspace, final.workspace, source, final.home);
     if (plugins !== await devPluginStamp(source)) throw new Error('Source plugins changed during snapshot preparation; retry when source work is idle');
-    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1 };
+    const receipt: SnapshotReceipt = { version: 1, source, sourceUserRoot, plugins, created: new Date().toISOString(), packageMetadata: 1, embeddedProjects: 1 };
     await fs.writeFile(path.join(stage, RECEIPT), JSON.stringify(receipt, null, 2));
     if (existing) { backup = `${root}.backup-${Date.now()}-${randomUUID().slice(0, 8)}`; await fs.rename(root, backup); }
     try { await fs.rename(stage, root); }
@@ -309,17 +365,6 @@ export async function prepareDevSnapshot(options: DevSnapshotOptions): Promise<D
     if (backup) log(`[dev-panel] Previous development settings/files retained at ${backup}`);
     return { ...final, stale: false, reused: false, ...(backup ? { backup } : {}) };
   } finally { await fs.rm(stage, { recursive: true, force: true }); }
-}
-
-/**
- * Where a development panel keeps its snapshot by default: outside every Git checkout, one folder per core. Plugins
- * may refuse runtime files inside a checkout (MANO keeps licensed models out of Git), so a snapshot inside this
- * checkout would leave them unable to run.
- */
-export function defaultDevSnapshotRoot(core: string, home: string = os.homedir()): string {
-  const resolved = path.resolve(core);
-  const id = createHash('sha256').update(process.platform === 'win32' ? resolved.toLowerCase() : resolved).digest('hex').slice(0, 8);
-  return path.join(home, '.xrbuild-dev', `${path.basename(resolved)}-${id}`);
 }
 
 /** The nearest folder at or above `dir` holding `.git` (a checkout or linked worktree), or null outside Git. */

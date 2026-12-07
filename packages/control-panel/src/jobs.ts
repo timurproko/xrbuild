@@ -2,6 +2,7 @@
 // kept per job (last lines, so a reloaded page shows the history) and streamed to the UI.
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { appendJobLine, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/job-lines.js';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -52,10 +53,16 @@ export interface Job {
   cancelled?: boolean;
   /** Update's current step (its last `step <id>` line), kept because /api/jobs sends only the last lines. */
   step?: string | null;
+  /** The package pipeline stage (its last `pipeline: <stage>` line), kept apart from the trimmed lines. */
+  stage?: string | null;
+  /** The current activity's count, from its latest progress line; null once that activity is done. */
+  progress?: JobProgress | null;
   lines: string[];
 }
 
-export const MAX_LINES = 2000;
+export const MAX_LINES = MAX_JOB_LINES;
+/** Progress-only changes reach pages at most this often; stage changes and ends at once. */
+const PROGRESS_CHANGE_MS = 1000;
 
 export class JobRefused extends Error {}
 
@@ -213,6 +220,9 @@ export class JobRunner extends EventEmitter {
   private readonly work = new Map<number, JobWork>();
   private nextId = 1;
   private readonly keep: number;
+  /** How long a packager's per-entry lines may go without one being kept; and the clock it is measured by (tests). */
+  lineQuietMs = JOB_LINE_QUIET_MS;
+  now: () => number = () => Date.now();
 
   constructor(keep = 30) {
     super();
@@ -328,12 +338,22 @@ export class JobRunner extends EventEmitter {
       id: this.nextId++, kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null,
       startedMs: now, endedMs: null, exitCode: null, error: null, operation, publication, release: release ? { ...release } : null, result: null, lines: [],
     };
+    let progressChangedMs = 0, progressTimer: NodeJS.Timeout | undefined;
+    // The latest progress always reaches pages: a throttled one is sent when its interval ends, unless the job has.
+    const sendProgress = () => { clearTimeout(progressTimer); progressTimer = undefined; progressChangedMs = Date.now(); if (!terminal(job)) this.emit('change', job); };
     const line = (raw: string) => {
       const text = stripAnsi(raw);  // tools like vite colour their output even into a pipe
-      job.lines.push(text);
+      // A packager's per-entry lines keep one per whole percent; the progress below still reads every line.
+      appendJobLine(job.lines, text, job.stage, MAX_LINES, this.now(), this.lineQuietMs);
       if (kind === 'update' && /^step [a-z]+$/.test(text)) job.step = text.slice('step '.length);
-      if (job.lines.length > MAX_LINES) job.lines.splice(0, job.lines.length - MAX_LINES);
       this.emit('line', job, text);
+      const stage = pipelineStage(text), progress = lineProgress(text, stage ?? job.stage);
+      if (stage && stage !== job.stage) { job.stage = stage; job.progress = null; clearTimeout(progressTimer); progressTimer = undefined; this.emit('change', job); return; }
+      if (progress === undefined) return;
+      job.progress = progress;
+      const wait = PROGRESS_CHANGE_MS - (Date.now() - progressChangedMs);
+      if (!progress || progress.at === progress.total || wait <= 0) { sendProgress(); return; }
+      if (!progressTimer) { progressTimer = setTimeout(sendProgress, wait); progressTimer.unref?.(); }
     };
     const abort = new AbortController();
     const ctx: JobContext = {

@@ -35,7 +35,8 @@ import { assertEditableProject, assertUserRoot, assertWritablePath } from './pro
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
-import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, rebuildHost, clearProviderCache } from './host-build.ts';
+import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
+import { rebuildHostInWorker } from './host-build-worker.ts';
 import { DesktopSetup } from './desktop-setup.ts';
 import { setPanelNotifier } from './plugin-service.ts';
 import { openSetupHelp } from './setup-help.ts';
@@ -52,7 +53,7 @@ import { JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, thro
 import { runUpdate, updateStatus, type UpdateDeps, type UpdateStatus } from './update.ts';
 import { RemoteUpdates } from './remote-updates.ts';
 import { discoverPackagers, packagerFor, platformsFor, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
-import { PackageList } from './packages.ts';
+import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from '../../runtime/src/launch-parameters.ts';
 import { isNativeLauncherDocument } from '../../runtime/src/launch-context.ts';
@@ -550,7 +551,7 @@ export class Panel {
   }
 
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
-  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHost,
+  rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHostInWorker,
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
@@ -592,10 +593,10 @@ export class Panel {
     return new PreparationList<JobContext, DeliveryNeeds>([
       {
         id: 'workspace-packages', label: 'workspace packages', exclusive: true,
-        check: async request => ['notice', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
+        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
           ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
-        // Only an explicit Rebuild installs them; a failed packager import stays cached until a restart.
-        preparedBy: request => request.action === 'rebuild',
+        // Rebuild or an explicit isolated startup installs them; startup exits before the serving child loads modules.
+        preparedBy: request => request.action === 'rebuild' || request.action === 'startup',
         prepare: async (_request, ctx) => {
           ctx.line('Rebuild: install workspace packages…');
           await this.rebuildDeps.installWorkspace(ctx);
@@ -611,28 +612,29 @@ export class Panel {
           const services = await embeddedServiceReadiness(this.repo, this.workspace).catch((error: Error) => error);
           if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
           if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
-          if (request.force && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
+          if ((request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
           // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
-          if ((request.action === 'notice' || request.action === 'rebuild') && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
+          if (['notice', 'startup', 'rebuild'].includes(request.action) && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
           return READY;
         },
         preparedBy: request => request.action !== 'notice',
         prepare: async (request, ctx) => {
           const services = await embeddedServiceReadiness(this.repo, this.workspace);
-          const build = services.needsBuild || !!request.force && !services.installed && await this.embeddedServicesDeclared();
+          const build = services.needsBuild || !!(request.force || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared();
+          const freshProcessAfter = request.force || request.action === 'startup';
           ctx.line('Rebuild: prepare application components…');
           this.changingPlugins = true;
           try {
             if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
             throwIfJobCancelled(ctx);
             // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
-            await this.refreshPluginServices().catch((error: unknown) => { if (!(request.force && this.servicesPending && this.servicesNeedRestart)) throw error; });
+            await this.refreshPluginServices().catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
             this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
           } finally { this.changingPlugins = false; }
           ctx.line('Application components are ready.');
           if (!this.servicesPending) return {};
           // Rebuild does what it can and then restarts by itself to load changed plugin code, instead of failing with Restart.
-          if (!(request.force && this.servicesNeedRestart)) throw this.servicesRefusal();
+          if (!(freshProcessAfter && this.servicesNeedRestart)) throw this.servicesRefusal();
           ctx.line('Plugin code changed since the panel started: the panel restarts after the rebuild to load it.');
           return { restart: true };
         },
@@ -1910,6 +1912,10 @@ export class Panel {
     const str = (k: string) => baseIdentity[k];
     const entry = this.entryOf(p, m);
     const version = body.version ?? str('version') ?? '0.1.0';
+    // Each version publishes into its own folder, builds/<channel>/<version>, so it must be a safe single folder name.
+    let out: string;
+    try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
+    catch (error) { throw new HttpError(400, (error as Error).message); }
     const identity = { ...baseIdentity, version };
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
@@ -1983,14 +1989,16 @@ export class Panel {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, launchUrl, publication: publication.publication,
         icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal,
-        out: path.join(this.workspace, 'builds', packaging.channel), workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
+        out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
         native: !headset && (selection.handPolicy === 'native' || selection.display !== 'desktop' || !!selection.platform || (selection.inputs ?? [selection.input]).some(input => !['', 'none', 'mouse', 'keyboard'].includes(input))) ? { ...options } : undefined,
         handPolicy: selection.handPolicy, handProfile: selection.handProfile, log: options.log };
       // What the package needs that was never prepared on this machine: runtimes, then declared plugin dependencies, by their plugins.
       if (!headset) await this.prepareFor(ctx, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS);
-      const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir));
+      // A build that publishes nothing leaves no empty version folder behind; one holding anything stays.
+      const r = await buildDelivery(packager, options, path.join(inputGeneration, 'inputs'), path.resolve(entry) === path.resolve(p.dir))
+        .catch(async (error) => { await fs.rmdir(out).catch(() => {}); throw error; });
       await this.updateManifest(p.id, (cur) => ({ ...cur, plugins: { ...cur.plugins, [platform]: { ...cur.plugins?.[platform], ...identity, lastPackaged: version, version: nextVersion(version) } } }));
       ctx.line(`package ${label} ${version}: ${r.file} (${(r.sizeBytes / 1e9).toFixed(2)} GB). Next version: ${nextVersion(version)}`);
       return { zip: r.file, sizeBytes: r.sizeBytes, version };
@@ -2638,10 +2646,11 @@ export class Panel {
       }
       return false;
     }
-    if (method === 'DELETE' && api[0] === 'packages' && (api.length === 2 || api.length === 3)) {
-      const channel = api.length === 3 ? api[1] : '';
+    // DELETE packages/<file> (root), packages/<channel>/<file> (flat layout) or packages/<channel>/<version>/<file>.
+    if (method === 'DELETE' && api[0] === 'packages' && api.length >= 2 && api.length <= 4) {
+      const channel = api.length >= 3 ? api[1] : '', folder = api.length === 4 ? api[2] : '';
       const file = api.at(-1)!;
-      if (!(await this.packages.delete(channel, file))) throw new HttpError(404, `no package ${file}`);
+      if (!(await this.packages.delete(channel, file, folder))) throw new HttpError(404, `no package ${file}`);
       sendJson(res, 200, { deleted: file });
       return true;
     }
@@ -2779,7 +2788,7 @@ export class Panel {
         const kind = plan.kind;
         const abort = new AbortController(); this.meshSetupAbort = abort;
         const job = this.startJob('mesh-setup', null, 'install post-processing prerequisites', async ctx => {
-          try { await installMeshSetup(this.repo, this.workspace, owner, consent, ctx, abort.signal, kind, plan.refresh, input?.file ?? null, plan.python); }
+          try { await installMeshSetup(this.repo, this.workspace, owner, consent, ctx, abort.signal, kind, plan.refresh, input?.file ?? null, plan.python, plan.steps); }
           catch (error) {
             if (abort.signal.aborted) { ctx.line('Install cancelled. Downloaded files are kept, so Install continues where it stopped.'); throw new Error('Install cancelled'); }
             throw error;
@@ -3122,6 +3131,8 @@ export class Panel {
         const restartWait = restartBlocker(this.jobs.active().map(job => job.kind));
         if (restartWait) throw new HttpError(409, restartWait, { retryWhenIdle: true });
         const { confirm, ifIdle, expectedInstanceId } = await readJson<{ confirm?: boolean; ifIdle?: boolean; expectedInstanceId?: string }>(req);
+        const afterRead = restartBlocker(this.jobs.active().map(job => job.kind));
+        if (afterRead) throw new HttpError(409, afterRead, { retryWhenIdle: true });
         if ((confirm !== undefined && typeof confirm !== 'boolean') || (ifIdle !== undefined && typeof ifIdle !== 'boolean')) throw new HttpError(400, 'Restart flags must be boolean');
         if (ifIdle && (confirm !== false || expectedInstanceId !== this.instanceId)) throw new HttpError(409, 'Automatic restart requires the current panel instance and cannot force active work');
         const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`),
@@ -3136,8 +3147,9 @@ export class Panel {
         return true;
       }
       case 'POST quit': {
-        if (this.jobs.active().some(job => job.kind === 'desktop-setup')) throw new HttpError(409, 'Wait for desktop setup to finish; the installer must not be interrupted');
         const { confirm } = await readJson<{ confirm?: boolean }>(req);
+        const maintenance = restartBlocker(this.jobs.active().map(job => job.kind));
+        if (maintenance) throw new HttpError(409, maintenance, { retryWhenIdle: true });
         const busy = [this.runner.busy ? `${this.runner.projectId} is running` : '', ...this.jobs.active().map((j) => `${j.title} is ${j.state}`)].filter(Boolean);
         if (busy.length && !confirm) throw new HttpError(409, `${busy.join('; ')}. Quit anyway? The host is stopped cleanly first.`, { needsConfirm: 'quit' });
         sendJson(res, 200, { quitting: true });
@@ -3156,6 +3168,10 @@ export class Panel {
   }
 
   async dispose(): Promise<void> {
+    // API Quit/Restart refuse active maintenance. An explicit server shutdown still drains owned builders before exit.
+    const maintenance = this.jobs.active().filter(job => ['host-rebuild', 'update'].includes(job.kind));
+    for (const job of maintenance) this.jobs.cancel(job.id);
+    await Promise.all(maintenance.map(job => this.jobs.wait(job)));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);

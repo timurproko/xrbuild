@@ -201,7 +201,9 @@ test('failed admission assertions release pending requests and queued work befor
     const child = error as { code: number; killed?: boolean; stdout: string };
     assert.equal(child.code, 1); assert.ok(!child.killed);
     assert.match(child.stdout, /intentional admission assertion failure/);
-    assert.match(child.stdout, /\[job 1\] done/);
+    // The queued update ends before the fixture goes: it finishes, or the closing server cancels and drains it (shutdown
+    // cleanup of owned maintenance since interrupted rebuild recovery); it is never left running.
+    assert.match(child.stdout, /\[job 1\] (?:done|cancelled: Update cancelled)/);
     assert.doesNotMatch(child.stdout, /hookFailed|event loop has already resolved/);
     return true;
   });

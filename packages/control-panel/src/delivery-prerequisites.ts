@@ -6,6 +6,7 @@ import { digest, plainPath, portableFile, type ContentPlan } from './package-con
 import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
 import { prefixVendorReviewFile, vendorReviewIdentity } from './vendor-path-reviews.ts';
+import type { ProgressSink } from './progress-report.ts';
 
 
 export const DELIVERY_MANIFEST = 'xrb-delivery.json';
@@ -128,9 +129,10 @@ export function exclusion(node: DeliveryNode, settings: Record<string, unknown>[
   return null;
 }
 export interface ResolvedDeliveryNode { content: ContentPlan; generation?: string; identity?: string; verify?(): Promise<void> }
-export type RuntimeNodeResolver = (owner: DeliveryOwner, node: DeliveryNode, dependencies: ReadonlyMap<string, ResolvedDeliveryNode>) => Promise<ResolvedDeliveryNode>;
+/** `progress` hears of each payload file the first resolution hashes; later re-checks pass none. */
+export type RuntimeNodeResolver = (owner: DeliveryOwner, node: DeliveryNode, dependencies: ReadonlyMap<string, ResolvedDeliveryNode>, progress?: ProgressSink) => Promise<ResolvedDeliveryNode>;
 
-export async function resolvePrerequisites(owners: DeliveryOwner[], use: DeliveryUse, runtime?: RuntimeNodeResolver, signal?: AbortSignal) {
+export async function resolvePrerequisites(owners: DeliveryOwner[], use: DeliveryUse, runtime?: RuntimeNodeResolver, signal?: AbortSignal, progress?: ProgressSink) {
   const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode; settings: Record<string, unknown>[] }>(), manifests: { file: string; hash: string | null }[] = [];
   for (const { owner, settings } of normalizeOwners(owners)) {
     signal?.throwIfAborted();
@@ -175,10 +177,10 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
       const file = path.join(owner.sourceRoot, node.payload!);
       const payload = await readDeliveryJson(file); manifests.push({ file, hash: payload.hash });
       if (!deliveryObject(payload.value) || payload.value.version !== 2 || !Array.isArray(payload.value.files) || payload.value.files.some((f: any) => f?.redistributable !== true)) throw new Error('payload needs version 2 and explicit redistribution approval for every entry');
-      const read = async (): Promise<ResolvedDeliveryNode> => node.kind === 'runtime'
-        ? runtime ? runtime(owner, node, resolved) : resolveDeclaredRuntime(owner, node, resolved, signal)
-        : { content: await readPluginPayload(owner.bin, payload.value, owner, undefined, { assetsOnly: true, signal }) };
-      const result = await read();
+      const read = async (counted?: ProgressSink): Promise<ResolvedDeliveryNode> => node.kind === 'runtime'
+        ? runtime ? runtime(owner, node, resolved, counted) : resolveDeclaredRuntime(owner, node, resolved, signal, counted)
+        : { content: await readPluginPayload(owner.bin, payload.value, owner, undefined, { assetsOnly: true, signal, progress: counted }) };
+      const result = await read(progress);
       if (!result.content.files.length) throw new Error('empty required payload');
       let bytes = 0;
       for (const item of result.content.files) {

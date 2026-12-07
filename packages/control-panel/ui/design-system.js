@@ -174,8 +174,11 @@ export function renderField(labelHtml,controlHtml,{hint='',error='',tag='label'}
   // tag:'div' groups several controls whose own labels name them, so hovering one never highlights another.
   return `<${tag} class="xrb-field-label">${labelHtml}${controlHtml}${hint?`<span class="xrb-help">${escape(hint)}</span>`:''}${error?`<span class="xrb-help field-error">${escape(error)}</span>`:''}</${tag}>`;
 }
-/** Progress sits after a dialog's title in brackets, never in its description: (42%), (4/6) or another short value. */
-export function progressLabel(progress){if(!progress)return'';if(Number.isFinite(progress.percent))return`(${Math.max(0,Math.min(100,Math.round(progress.percent)))}%)`;if(Number.isFinite(progress.at)&&Number.isFinite(progress.total)&&progress.total>0)return`(${progress.at}/${progress.total})`;return progress.text?`(${progress.text})`:'';}
+/** Progress sits after a dialog's title in brackets as the current step of the total, (2/5), as builds and Preparing workspace show it;
+ * never an elapsed time or a percentage, and nothing when the total is unknown. */
+export function progressLabel(progress){const at=progress?.at,total=progress?.total;return Number.isInteger(at)&&Number.isInteger(total)&&total>0&&at>=1&&at<=total?`(${at}/${total})`:'';}
+/** The latest `Step X of Y: name` line a job logged (core counts declared install steps that way), or null. */
+export function stepProgress(lines=[]){for(let i=lines.length-1;i>=0;i--){const match=/^Step (\d+) of (\d+): ([a-z][a-z0-9-]*)$/.exec(String(lines[i]));if(match)return{at:Number(match[1]),total:Number(match[2]),step:match[3]};}return null;}
 export function setProgressTitle(title,text,progress=null){const label=progressLabel(progress);title.textContent=text;if(!label)return;const value=title.ownerDocument.createElement('span');value.className='xrb-title-progress';value.textContent=label;title.append(' ',value);}
 export function sentenceText(value){let text=String(value??'').trim();if(!text)return'';text=text.replace(/\p{L}/u,letter=>letter.toLocaleUpperCase());text=text.replace(/[.!?…,;:]*$/u,'')+'.';return text;}
 function normalizeHelp(element){const next=sentenceText(element.textContent);if(element.textContent!==next)element.textContent=next;}

@@ -114,19 +114,33 @@ start-repo.vbs                                    # this checkout's .xrbuild wor
 
 ### Development panel with an existing workspace
 
-For a worktree preview with **all installed workspace integrations**, use the isolated development launcher,
-not `--workspace=<your-live-workspace>` or a junction to that workspace:
+Fresh linked worktrees automatically use the existing isolated development launcher when started with
+`pnpm panel:repo`, `start-repo.vbs`, or the direct server's `--workspace=.xrbuild` (including its absolute task-local
+path). The main checkout's private workspace is selected **read-only** as the snapshot source, never as the running
+panel's writable workspace. There is no separate copy/install step and no private source enters core Git.
+
+The direct development command also discovers that source automatically:
 
 ```bash
-XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --open
+XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --open
 ```
 
-While the snapshot is being prepared, the panel address already answers with a **Preparing** page that names the
-current step and counts the copied files; it moves into the panel on its own, or shows why preparation failed.
+For an independent fresh checkout, explicitly configure `XRB_DEV_SOURCE=<existing-workspace>` for the launch or pass
+`--from=<existing-workspace>` to this command. Precedence is `--from`, then `XRB_DEV_SOURCE`, then the linked main
+checkout's private workspace, then this checkout's own private workspace. Missing configuration refuses with guidance
+rather than silently opening a core-only environment. Never point the running panel directly at your live workspace
+or junction it into a task. A checkout with its own independent private clone and arbitrary explicit workspaces keep
+their normal direct launch behavior; ordinary user mode is unchanged.
+
+While the snapshot is being prepared, the panel address already answers with a **Preparing workspace** page that names the
+current step, using the same build-style title suffix: **Preparing workspace (X/5)**. Its real phases are Checking
+workspace, Copying workspace, Copying prepared runtimes, Preparing application runtime, and Starting panel. The line
+below names the phase (or the existing Rebuild recipe's current named step), not a file-count estimate. File counts
+remain available in diagnostics. It moves into the panel only after every phase succeeds, or shows why preparation failed.
 `--open` still opens the browser once the panel is ready.
 
-Run from the development checkout (equivalently `pnpm panel:dev --from=... --open`). `--from` selects the
-existing workspace **read-only**. The server/core always come from this checkout. Port 5192 is the default;
+Run from the development checkout (equivalently `pnpm panel:dev --open`). An optional `--from` overrides the
+read-only source selection. The server/core always come from this checkout. Port 5192 is the fresh-copy/snapshot default;
 choose another free `XRB_PANEL_PORT` to keep existing panels running. An occupied port is refused: this command
 never stops or switches another panel. Device/host capture still has the normal single-owner limits.
 
@@ -144,10 +158,23 @@ home under the snapshot's `home` folder isolates runtime/setup state and logs, i
 Missing, stale or invalid runtimes are reported by their consumer rather than installed/downloaded or silently
 accepted. Every launch, also an ordinary relaunch, copies generations prepared or re-prepared in `~/.xrbuild` since
 the last one; unchanged generations are not copied again.
-The current core still needs its own host build when running native apps; workspace plugin binaries are reused
-only with valid existing ownership/compatibility. Rebuilds run against the copied workspace, never the source.
+Before opening the panel, an isolated worker runs the same ordered preparation recipe as Rebuild, readiness-driven
+rather than forced: copied workspace dependencies, declared application components, then the current core's host and
+selected native plugins when missing/outdated. Compatible workspace binaries are reused. The serving child starts
+fresh only after preparation succeeds, so no additional Rebuild is needed just to finish a fresh snapshot. Missing
+system/optional SDK prerequisites remain explicit failures or normal optional warnings; startup never starts devices,
+installs system tools without consent, or writes to the source. Rebuilds also stay in the copied workspace.
 
 **Settings are isolated copies**, including `xrb-plugins.json`, panel/Hands configuration and project settings.
+Embedded apps keep their personal choices in durable `.xrb/embedded-projects` working generations, not just
+`config/`. A first copy or explicit refresh carries the source checkout's validated current working projects,
+rebinding their ownership, paths and output namespace to this checkout and snapshot. Other checkouts' records,
+old generations, leases, package-manager stores and installed working dependencies are not copied. The existing
+baseline-aware source refresh still preserves personal choices when product sources change. A snapshot made
+before this copying was supported warns to use `--refresh`; ordinary reuse never replaces development edits.
+App Settings follow project input/platform choices, not the enabled-plugin inventory: selecting Hand shows
+Hands and its workspace presets on host platforms; packaged Headset uses its own tracking instead. Global
+plugin settings and Hands mesh controls remain on their normal pages.
 Development changes survive relaunch; there is no automatic write-back. Ordinary relaunch does **not recopy**
 workspace payloads (prepared runtimes follow `~/.xrbuild` as described above). It checks source plugin file stamps (including native binaries and plugin preferences)
 and prints a warning with `--refresh` if the snapshot is older/different. Edits made while the panel is already
@@ -167,21 +194,41 @@ accepted with a warning, since plugins like MANO will not run from it. Each root
 reuse with another source. Preparation/running panels hold a sibling `.lock`; refresh refuses while in use.
 After a crash, inspect the PID recorded in that lock and remove it only once its panel is stopped.
 
+On Windows, the launcher starts its serving child and every in-place replacement hidden without creating a new
+visible console. Output still goes to the originating terminal or redirected log. Preparation/native workers use the
+same hidden, cancellable process runner. Updating launcher code requires a clean Quit and relaunch of the wrapper;
+a normal in-panel Restart intentionally replaces only its serving child and keeps the snapshot lease.
+
 The panel's **Update** action is disabled in this mode. Update the source yourself through its ordinary workflow,
 then explicitly refresh this snapshot. **Restart** keeps the snapshot lease and restarts the development child.
 Use **Quit** in this panel (or Ctrl+C in its terminal, which requests clean quit); never stop a different panel.
+An explicit Restart follows a responsive snapshot preparer's real (X/5) phase and named step even if initial provisioning takes
+longer than 30 seconds. Only an explicit preparation failure or a missing replacement/preparer for the unavailable
+allowance shows Restart failed, with its recovery sentence fully wrapped. Once the new panel instance answers, the
+same page URL loads fresh browser assets. Ordinary in-snapshot restarts retain the wrapper lease and never re-enter
+workspace copying; first provisioning or an explicit source refresh is different from restarting an existing snapshot.
 
 Git metadata and build caches are excluded; CMake caches are not copied because they retain absolute source/output
-paths. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
+paths. Process locks and partial temporary/preparing/importing generations are omitted too; authored dependency
+lockfiles are retained. The source's active leases are never removed or adopted by the snapshot. Internal package-manager links are materialized as independent files; escaping/cyclic links are refused.
 Dangling links inside `node_modules` are reported and omitted without repairing the source; required missing
 packages still fail through their normal diagnostics. pnpm's absolute virtual-store metadata is rebased to the
 copy, and package-manager caches live under its isolated home, so later builds do not write through old store paths.
 Saved JSON paths into the source workspace/runtime home are rebased only in the copy. This is **storage isolation,
 not a sandbox for arbitrary trusted plugin/project code**: review explicitly configured external paths and services
-before running hardware, publishing or scripts. No dependencies are implicitly installed during snapshot preparation.
+before running hardware, publishing or scripts. The copy phase never installs dependencies. The explicit development launch's isolated runtime phase prepares
+missing workspace/public dependencies and builds through the existing recipe before exposing the panel; it does not
+install system prerequisites or acquire devices.
 Private copies/binaries stay ignored and must never be committed or exported as public core content.
 
-Focused regression command: `node --test packages/control-panel/test/dev-workspace.test.ts`.
+Rebuild uses a parent-bound native worker. It automatically recovers an unchanged host-build lock only when its
+recorded process generation is proven gone, and logs that recovery; live or unsafe/unknown locks still block. Readers
+only report readiness and do not remove locks. Restart and confirmed Quit refuse active Rebuild/Update/installers;
+explicit shutdown cancels and drains its owned maintenance cleanup. A restart racing browser preflight is not shown
+as a failed build, and real Rebuild failures wrap their full summary.
+
+Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.
+Lock/restart checks: `node --test packages/control-panel/test/host-build-lock.test.ts packages/control-panel/test/rebuild-restart.test.ts` and the opt-in `packages/control-panel/test/rebuild-restart-browser.test.ts` with Chrome configured.
 
 ### Development reload of the panel UI
 
@@ -191,13 +238,18 @@ Only files a page loads count (stylesheets, pages, scripts and fetched data file
 dotfiles, editor temporary names (`*___jb_tmp___`, `*.swp`, `*~`) and files no page loads (`*.d.ts`, Markdown,
 fixtures) are ignored, so an editor's safe write of a stylesheet still swaps it in place.
 A saved stylesheet is swapped in place once the new copy has loaded: no page reload, open dialogs and form input stay;
-if the new copy fails to load, the page keeps the old one. A saved page or script shows a **Panel files changed**
-notice with **Refresh**. The page refreshes by itself only when no job is active, no dialog is open and no field the
-person edited differs from its value before the edit (or a page marks work as `data-dirty`/`data-saving`); otherwise
-the notice stays until **Refresh**. There is no module hot replacement. Server code (`src/`) still needs **Restart**,
-and plugin tools served from elsewhere are not watched. An ordinary launch has no watcher and no notice. The client
-module listens on the stream the page's console already uses: it opens no connection and makes no request until a
-change arrives (it then asks whether a job is active), so pages that must stay request-free stay so. A save never starts a build, install or job.
+if the new copy fails to load, the page keeps the old one and marks **Restart** in the existing bottom-left status
+bar. Other saved assets, including pages, scripts, data and stylesheets not loaded by this page, mark that same
+**Restart** item with **Panel files changed** on hover: no toast and no automatic page reload or server restart.
+It takes priority over Update/Rebuild until the new browser files are loaded, while the usual job/install blockers
+still disable it with their reasons. Status polls cannot clear this document's pending flag. Clicking Restart uses
+the existing action, which restarts the server and replaces the browser document to load fresh files; the new
+document clears the browser-asset flag and normal maintenance priority resumes. A manual browser refresh also loads
+the new UI files. Other open tabs keep their own flag until they load fresh files.
+There is no module hot replacement. Server code (`src/`) still needs **Restart**, and plugin tools served from
+elsewhere are not watched. An ordinary launch has no watcher. The shared `assets-changed` signal still names changed
+browser assets; the client listens on the stream the page's console already uses and opens no connection or job-status
+request of its own. A save never starts a build, install or job.
 
 Focused regression commands: `node --test packages/control-panel/test/dev-panel-reload.test.ts` and, with
 `XRB_TEST_BROWSER` set to Chrome, `node --test packages/control-panel/test/dev-panel-reload-browser.test.ts`.

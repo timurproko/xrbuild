@@ -209,14 +209,19 @@ pnpm panel
 
 Those user-mode entry points resolve `XRB_HOME`, else `%USERPROFILE%\.xrbuild`. For private repository
 development, `start-repo.vbs` or `pnpm panel:repo` explicitly selects the current checkout's `.xrbuild/`,
-even when `XRB_HOME` points elsewhere. No separate project checkout is needed for the repository's local apps. An optional `--projects=<path>` (or `XRB_PROJECTS_HOME`) selects another project root; without it, projects remain in the selected workspace. User mode defaults to `http://127.0.0.1:5180`; explicit workspace
+even when `XRB_HOME` points elsewhere. In a fresh linked worktree without its own private clone, these launches
+instead provision an isolated snapshot of the main checkout's installed workspace automatically, defaulting to port
+5192. **Preparing workspace (X/5)** includes copying installed content/runtimes and preparing missing application/native
+runtime through the normal recipe before the panel opens. No source files or settings are written back; independent
+fresh checkouts configure `XRB_DEV_SOURCE`.
+See [isolated development](docs/development.md#development-panel-with-an-existing-workspace). No separate project checkout is needed for the repository's local apps. An optional `--projects=<path>` (or `XRB_PROJECTS_HOME`) selects another project root; without it, projects remain in the selected workspace. User mode defaults to `http://127.0.0.1:5180`; explicit workspace
 launches, including repository mode, default to `http://127.0.0.1:5181`. The two panels can run together.
-`XRB_PANEL_PORT` overrides either default for that invocation. If another checkout already owns that port,
+`XRB_PANEL_PORT` overrides the selected default for that invocation. If another checkout already owns that port,
 the shortcut cleanly closes its idle panel before switching. A busy panel or another program requires **Stop and switch**;
 **Keep it running** leaves it untouched. A panel that accepted quit but remains open after 30 seconds is closed after
 rechecking its process. Terminal launches refuse a different core/workspace; use a different `XRB_PANEL_PORT` to keep both.
 
-The header's **update** label and Update menu dot notice new commits on either repository's remote default branch. A lightweight read-only check runs at panel start and every five minutes while idle; it never fetches or pulls, skips active jobs, and stays silent offline. Local settings/project edits do not affect the notice. Click the label or **Update** to start the existing explicit update and safety checks. The status bar offers one maintenance step at a time: **Update**, else **Rebuild**, else **Restart**, since each completes the steps after it; after a failed Update the next step shows beside it.
+The header's **update** label and Update menu dot notice new commits on either repository's remote default branch. A lightweight read-only check runs at panel start and every five minutes while idle; it never fetches or pulls, skips active jobs, and stays silent offline. Local settings/project edits do not affect the notice. Click the label or **Update** to start the existing explicit update and safety checks. The status bar offers one maintenance step at a time: **Update**, else **Rebuild**, else **Restart**, since each completes the steps after it; after a failed Update the next step shows beside it. In development mode, changed browser files that cannot be swapped as stylesheets show **Restart** first to load the new UI, without a toast or automatic refresh; see [development reload](docs/development.md#development-reload-of-the-panel-ui).
 
 The panel lists the selected project root's projects while loading plugins and generated state from the integration workspace. It builds projects, runs them with their providers and live status, switches a 3D display between 2D
 and 3D, shows the input provider's camera view and renders app icons.
@@ -296,7 +301,7 @@ Pinned third-party files can declare [exact reviewed upstream-path exceptions](d
 Desktop uses the built-in portable Windows packager;
 other targets use the packager of the project's platform plugin. [Platform targets](docs/packager-setup.md#pipeline-target-contract) receive only verified read-only trees and one output folder; a target may request the same staged source as Export. The headset target embeds that source before signing, using an explicitly provisioned toolchain and existing identity through its reviewed tool operation. A host package holds the built app,
 the host (`app-host.exe`, renamed `<package ID>.exe` in Desktop and Station packages), the selected plugins (from their `bin/`) and `app.json` with the providers and settings
-it starts with. Extract a Desktop package and run `<package ID>.exe` (for example `Demo App.exe`). A declared optional [user-supplied prerequisite](docs/user-prerequisites.md) uses the same local setup in Desktop and supported station-style packages, in both Embed modes. Its centred dialog has an opaque full-window background while the app/input keep running; compatible data is validated and reused across apps for that Windows user. It requires a reviewed current host build and target; native source export remains unsupported pending separate neutral-host work. Packages land in a channel-specific workspace folder such as `builds/desktop/`, `builds/cx/`, or `builds/quest/`; the Build-card folder action opens the selected channel.
+it starts with. Extract a Desktop package and run `<package ID>.exe` (for example `Demo App.exe`). A declared optional [user-supplied prerequisite](docs/user-prerequisites.md) uses the same local setup in Desktop and supported station-style packages, in both Embed modes. Its centred dialog has an opaque full-window background while the app/input keep running; compatible data is validated and reused across apps for that Windows user. It requires a reviewed current host build and target; native source export remains unsupported pending separate neutral-host work. Packages land in a version folder of their channel, such as `builds/desktop/0.1.1/` or `builds/station/0.1.1/`, so versions that share a file name sit side by side; packages built earlier straight into `builds/<channel>/` stay where they are and are still listed, counted and deletable. The Build-card folder action opens the selected channel.
 
 The project header's **gear → Export…** creates a [source ZIP](docs/source-export.md) in `builds/source/` and opens that folder after a successful job. It includes the app's frozen dependency closure, vendored neutral runtime and root `start.cmd`/`start.sh` launchers. Native input/display exports also include their checked runtime payloads under neutral filenames; any remaining build-tool marker blocks the ZIP, including markers inside binaries. **Open JSON** remains in the same menu.
 
@@ -360,7 +365,8 @@ Each task works in its own checkout under `.worktrees/`. The helper creates it o
 private integration work, provision an independent `.xrbuild/` clone in that checkout; never junction the primary
 workspace into it. To preview this worktree's core with an existing workspace's installed plugins, native assets,
 hand-processing runtimes and projects, use the [isolated development launcher](docs/development.md#development-panel-with-an-existing-workspace):
-`XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --from=D:/Projects/xrbuild/.xrbuild --open`.
+`XRB_PANEL_PORT=5192 node tools/dev-panel/dev-panel.mjs --open` (automatic main-workspace source in linked worktrees;
+`--from` or `XRB_DEV_SOURCE` selects a source elsewhere).
 It reuses a local snapshot with separate settings; `--refresh` explicitly adopts source changes and retains a backup.
 It never updates the original workspace or switches another running panel. Private source, plugin builds, app output and packages stay local to the task.
 

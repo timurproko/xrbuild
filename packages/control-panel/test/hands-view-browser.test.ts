@@ -21,7 +21,7 @@ test('core Hands opens the real SDK scene without optional tools, generated data
     assert.equal(await evaluate(`document.title`), 'XR Build · Hands');
     assert.equal(await evaluate(`!!document.querySelector('canvas')`), true);
     assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true);
-    assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '—');
+    assert.equal(await evaluate(`document.querySelector('#hands-tracking-fps').textContent`), '–');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role="tab"]:not(#xrb-console *)')].map(tab=>tab.textContent)`), ['Setup', 'Transform', 'Display', 'Layers'], 'only the side panel tabs exist (Logs live in the console)');
     assert.equal(await evaluate(`!!document.querySelector('#hands-recording-actions')`), false);
     await evaluate(`document.querySelector('#hands-view-reset').click()`); await sleep(100);

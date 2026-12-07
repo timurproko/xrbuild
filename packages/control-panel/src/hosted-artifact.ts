@@ -120,7 +120,13 @@ export async function publishArtifact(source: string, out: string, relative: str
     } finally { await input.close(); await output.close(); }
     if (hash.digest('hex') !== expectedHash || await digest(temporary, signal) !== expectedHash) throw new Error('Artifact changed after inspection');
     signal?.throwIfAborted();
-    await fs.link(temporary, destination); // Exclusive publication; never overwrite an old version.
+    // Exclusive publication; never overwrite an old version. A packager that names its file without the version
+    // (Station uses the title alone) meets the previous version here: say which file stops it instead of EEXIST.
+    try { await fs.link(temporary, destination); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      throw new Error(`A package named "${relative}" already exists in ${out}; it was kept, so this build was not published. Delete or move that package, then build again.`, { cause: error });
+    }
     return destination;
   } finally { await fs.rm(generation, { recursive: true, force: true }); }
 }

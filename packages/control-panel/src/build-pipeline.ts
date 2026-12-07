@@ -3,11 +3,12 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { PrerequisiteError } from './delivery-prerequisites.ts';
 import { logDeliveryDecisions } from './delivery-report.ts';
-import type { DeliveryTarget, PackagerBuildOptions, PackagerBuildResult, TargetBuildOptions } from './packagers.ts';
+import type { DeliveryTarget, PackagerBuildOptions, PackagerBuildResult, StagedTree, TargetBuildOptions } from './packagers.ts';
 import { packagerHandUse, resolvePackagerInputs, stageResolvedInputs } from './package-staging.ts';
 import { assertPackageDestination, plainPath, stagedContentFingerprint, digest } from './package-content.ts';
 import { artifactInventory, reconcileArtifact, publishArtifact, installedPath } from './hosted-artifact.ts';
-import { verifyDelivery } from './delivery-gates.ts';
+import { HOST_IMAGE, verifyDelivery } from './delivery-gates.ts';
+import { progressReport } from './progress-report.ts';
 import { bindTargetTools, withTargetAccess } from './target-access.ts';
 import { prepareSourceDelivery } from './source-staging.ts';
 import { createVendorReviewContext, type VendorReviewBinding } from './vendor-path-reviews.ts';
@@ -57,8 +58,14 @@ export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, 
   const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal);
   const resources = closure.mesh?.resources ? await bindPrerequisiteResources(closure.mesh.resources, folder, staged.stagedTree!.files) : undefined;
   const targetContext = await bindTargetMachinePaths(folder, staged.stagedTree!.files, closure.targetMachinePaths);
-  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources, targetContext);
-  const fingerprint = await stagedContentFingerprint(folder, options.signal);
+  // Both passes go over the staged tree, whose files the staged inventory lists before they start.
+  const files = Object.keys(staged.stagedTree!.files).length;
+  const scanning = progressReport({ log: options.log, phase: 'verify', activity: 'scanning', files });
+  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources, targetContext, scanning);
+  scanning.finish();
+  const fingerprinting = progressReport({ log: options.log, phase: 'verify', activity: 'fingerprinting', files });
+  const fingerprint = await stagedContentFingerprint(folder, options.signal, fingerprinting);
+  fingerprinting.finish();
   options.log(`measurement: verify completed in ${Math.round(performance.now() - started)} ms`);
   return { staged: { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) }, reviews: { bindings, roots }, targetMachinePaths: closure.targetMachinePaths };
 }
@@ -70,6 +77,35 @@ function immutable<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
+}
+
+/** Explain stale adapter filenames without inventing aliases or weakening the verified inventory. */
+async function artifactPlan(target: DeliveryTarget, input: TargetBuildOptions, trees: StagedTree[]) {
+  const missing = new Map<string, { root: string; name: string; label: string }>();
+  const trace = (tree: StagedTree, label: string): StagedTree => {
+    const note = (key: PropertyKey) => {
+      if (typeof key !== 'string' || key.length > 240 || ['then', 'toJSON'].includes(key) || Reflect.has(tree.files, key) || missing.size >= 8) return;
+      try { installedPath(key); } catch { return; }
+      missing.set(`${label}:${key}`, { root: tree.root, name: key, label });
+    };
+    return Object.freeze({ ...tree, files: new Proxy(tree.files, {
+      get(files, key, receiver) { note(key); return Reflect.get(files, key, receiver); },
+      has(files, key) { note(key); return Reflect.has(files, key); },
+      getOwnPropertyDescriptor(files, key) { note(key); return Reflect.getOwnPropertyDescriptor(files, key); },
+    }) });
+  };
+  const traced = Object.freeze({ ...input, built: trace(input.built, 'built'), ...(input.source ? { source: trace(input.source, 'source') } : {}) });
+  try {
+    return await withTargetAccess(target.name, trees.map(tree => tree.root), [], () => Promise.resolve(target.artifact!.plan(traced)));
+  } catch (error) {
+    if (!missing.size) throw error;
+    const details = [...missing.values()].map(({ root, name, label }) =>
+      `Unlisted ${label} input lookup ${JSON.stringify(name)}: missing from the verified inventory; looked for ${path.join(root, name)}.`);
+    const available = [HOST_IMAGE, 'config.json'].filter(name => Object.hasOwn(input.built.files, name));
+    if (available.length) details.push(`Available verified built inputs at ${input.built.root}: ${available.join(', ')}.`);
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${reason}\nTarget ${target.name} artifact planning failed.\n${details.join('\n')}`, { cause: error });
+  }
 }
 
 export async function buildDelivery(target: DeliveryTarget, options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildResult> {
@@ -97,10 +133,12 @@ export async function buildDelivery(target: DeliveryTarget, options: PackagerBui
   const input: TargetBuildOptions = Object.freeze({ built: staged.stagedTree!, ...(source ? { source } : {}), out: staged.out, log: staged.log,
     project: immutable(structuredClone({ projectName: staged.projectName, identity: staged.identity,
       selection: staged.selection, config: staged.config, embed: staged.embed !== false, launchUrl: staged.launchUrl, iconColor: staged.iconColor })) });
-  const expected = target.artifact ? artifactInventory(input, await withTargetAccess(target.name, trees.map(tree => tree.root), [], () => Promise.resolve(target.artifact!.plan(input)))) : undefined;
+  const expected = target.artifact ? artifactInventory(input, await artifactPlan(target, input, trees)) : undefined;
   const checkTrees = async (phase: string) => {
     const findings = await Promise.all(trees.map(async tree => {
-      try { if (await stagedContentFingerprint(tree.root) === tree.fingerprint) return ''; } catch { /* missing or unreadable is changed too */ }
+      const checking = progressReport({ log: options.log, phase: 'target', activity: 'checking the staged tree', files: Object.keys(tree.files).length });
+      try { if (await stagedContentFingerprint(tree.root, undefined, checking) === tree.fingerprint) return ''; } catch { /* missing or unreadable is changed too */ }
+      finally { checking.finish(); }
       return `Target ${target.name} ${phase}changed the verified ${tree === source ? 'source' : 'built'} tree`;
     }));
     if (findings.some(Boolean)) throw new Error(findings.filter(Boolean).join('\n'));

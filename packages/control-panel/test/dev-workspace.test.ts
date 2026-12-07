@@ -37,8 +37,9 @@ async function fixture(t: TestContext) {
 
 test('snapshot copies plugins, native output, settings and projects without Git/build caches or hard links', async t => {
   const f = await fixture(t), stamp = await devPluginStamp(f.source);
-  const counts: number[] = [];
-  const snapshot = await prepareDevSnapshot({ ...f.options, progress: files => counts.push(files) });
+  const counts: number[] = [], phases: number[] = [];
+  const snapshot = await prepareDevSnapshot({ ...f.options, progress: files => counts.push(files), phase: at => phases.push(at) });
+  assert.deepEqual(phases, [1, 2, 3], 'validation, workspace and prepared runtimes are real preparation phases');
   // One call per copied file, counting up: the preparing page shows the latest.
   assert.ok(counts.length >= 3);
   assert.deepEqual(counts, counts.map((_, index) => index + 1));
@@ -51,6 +52,17 @@ test('snapshot copies plugins, native output, settings and projects without Git/
   assert.match(await fs.readFile(path.join(f.source, 'xrb-plugins.json'), 'utf8'), /quality/);
   assert.equal((await fs.stat(path.join(snapshot.workspace, 'plugins/tracker/bin/provider.dll'))).nlink, 1);
   assert.equal(await devPluginStamp(f.source), stamp);
+});
+
+test('snapshot omits process locks and partial setup state but keeps authored dependency lockfiles', async t => {
+  const f = await fixture(t);
+  for (const name of ['xrb-plugins.json.lock', 'xrb-panel.json.lock', 'plugins/tracker/setup.lock', 'plugins/tracker/data.tmp', 'plugins/tracker/runtime.preparing-123/partial.bin', 'plugins/tracker/runtime.importing-123/partial.bin']) await f.write(name, 'in progress');
+  await f.write('yarn.lock', 'authored dependency pin');
+  const snapshot = await prepareDevSnapshot(f.options);
+  for (const name of ['xrb-plugins.json.lock', 'xrb-panel.json.lock', 'plugins/tracker/setup.lock', 'plugins/tracker/data.tmp', 'plugins/tracker/runtime.preparing-123', 'plugins/tracker/runtime.importing-123'])
+    await assert.rejects(fs.access(path.join(snapshot.workspace, name)), { code: 'ENOENT' });
+  assert.equal(await fs.readFile(path.join(snapshot.workspace, 'yarn.lock'), 'utf8'), 'authored dependency pin');
+  assert.equal(await fs.readFile(path.join(f.source, 'plugins/tracker/setup.lock'), 'utf8'), 'in progress', 'source lock is never removed');
 });
 
 test('relaunch reuses unchanged asset files and settings; changed/added/deleted plugins warn without copying', async t => {
@@ -123,7 +135,7 @@ test('a materialized pnpm package keeps its virtual-store dependencies resolvabl
   await fs.symlink(path.join(store, 'zip@1.0.0/node_modules/zip'), path.join(f.source, 'plugins/station/node_modules/zip'), 'junction');
   const snapshot = await prepareDevSnapshot(f.options), modules = path.join(snapshot.workspace, 'plugins/station/node_modules');
   assert.equal((await fs.lstat(path.join(modules, 'zip/node_modules/pend'))).isSymbolicLink(), false);
-  const run = spawnSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(path.join(modules, 'zip'))}))`], { encoding: 'utf8' });
+  const run = spawnSync(process.execPath, ['-e', `console.log(require(${JSON.stringify(path.join(modules, 'zip'))}))`], { encoding: 'utf8', windowsHide: true });
   assert.equal(run.stdout.trim(), '42', run.stderr);
 });
 
@@ -175,7 +187,7 @@ test('isolated child environment redirects plugin home/runtime state and ignores
   const env = devSnapshotEnv(snapshot, { XRB_HOME: f.source, XRB_PROJECTS_HOME: f.source, XRB_CORE: f.source, LOCALAPPDATA: f.source });
   assert.equal(env.XRB_HOME, snapshot.workspace); assert.equal(env.XRB_PROJECTS_HOME, snapshot.workspace);
   assert.equal(env.XRB_CORE, undefined); assert.equal(env.LOCALAPPDATA, path.join(snapshot.home, 'AppData/Local'));
-  const child = spawnSync(process.execPath, ['-e', 'console.log(require("os").homedir())'], { env, encoding: 'utf8' });
+  const child = spawnSync(process.execPath, ['-e', 'console.log(require("os").homedir())'], { env, encoding: 'utf8', windowsHide: true });
   assert.equal(child.status, 0); assert.equal(child.stdout.trim(), snapshot.home);
 });
 
@@ -199,7 +211,7 @@ test('snapshot Update is refused before plugin services/Git; another panel remai
   assert.equal((await fetch(other.url + 'api/ping')).status, 200);
   assert.equal(own.panel.jobs.active().length, 0);
   const child = spawn(process.execPath, [path.join(REPO, 'tools/dev-panel/dev-panel.mjs'), `--from=${f.source}`, `--workspace=${f.root}`, '--refresh'],
-    { env: { ...process.env, XRB_PANEL_PORT: String(other.port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: { ...process.env, XRB_PANEL_PORT: String(other.port) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; });
   const code = await new Promise(resolve => child.once('exit', resolve));

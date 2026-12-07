@@ -25,11 +25,14 @@ export function packagedSetupAdapter(prerequisite, bridge) {
     },
     async install(file, update) {
       if (!file?.token) failure();
+      // The host always runs these three stages in this order: the title counts them, (2/3), and never goes back.
+      const stages = ['checking', 'converting', 'validating']; let reached = 0;
       const result = await bridge.install(file.token, value => {
         if (!only(value, ['step', 'percent']) || !['checking', 'converting', 'validating'].includes(value.step)
           || value.percent !== undefined && (!Number.isInteger(value.percent) || value.percent < 0 || value.percent > 100)) failure();
         const step = { checking: 'Checking prerequisites…', converting: 'Installing prerequisites…', validating: 'Checking installed files…' }[value.step];
-        update({ message: step, output: step, progress: value.percent === undefined ? null : { percent: value.percent } });
+        reached = Math.max(reached, stages.indexOf(value.step) + 1);
+        update({ message: step, output: step, progress: { at: reached, total: stages.length } });
       });
       // This is the host's normalized result AFTER a fresh store check, not converter exit success.
       if (!only(result, ['state']) || !['available', 'cancelled', 'failed'].includes(result.state)) failure();

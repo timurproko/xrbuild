@@ -2,7 +2,8 @@
 // its own colour with the reason on hover; while needed but blocked by other work it shows disabled with that reason.
 // Only the next step shows: Update, else Rebuild, else Restart, because a successful Update rebuilds and restarts as
 // needed and a successful Rebuild restarts. After a failed Update the next lower step shows beside it, so what did
-// arrive can still be loaded. The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
+// arrive can still be loaded. Pending browser-asset changes show Restart first so maintenance uses the new UI.
+// The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
 import { mountConsole, whenPageReady } from './console.js';
 
 /** In bar order, with the colour each takes when needed. */
@@ -19,7 +20,8 @@ const POLL_MS = 30000;
  * waits for Rebuild and desktop setup. An action's own job (and desktop setup for Rebuild) does not block it: clicking
  * shows that work's progress instead. A short phrase, or '' when it can run.
  */
-export function maintenanceBlockers(activeKinds = [], { appRunning = false } = {}) {
+export function maintenanceBlockers(activeKinds = [], { appRunning = false, restarting = false } = {}) {
+  if (restarting) return { restart: 'Panel is restarting', rebuild: 'Panel is restarting', update: 'Panel is restarting' };
   const has = kind => activeKinds.includes(kind);
   return {
     restart: has('update') ? 'Update in progress' : has('host-rebuild') ? 'Rebuild in progress' : has('desktop-setup') ? 'Desktop setup in progress' : has('mesh-setup') ? 'Install in progress' : '',
@@ -49,9 +51,19 @@ export function updateReason(status) {
  * Rebuild (it restarts by itself), else Restart. When the latest Update failed, the next lower needed step shows beside
  * Update, so a local rebuild or a restart into already-pulled code is not held back by an Update that cannot finish.
  */
-export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { updateFailed = false } = {}) {
+export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { updateFailed = false, panelAssetsChanged = false } = {}) {
+  if (panelAssetsChanged) return ['restart'];
   const lower = rebuild ? ['rebuild'] : restart ? ['restart'] : [];
   return update ? [...(updateFailed ? lower : []), 'update'] : lower;
+}
+
+/** Browser assets stay stale for this document, independent of server freshness polls or Apps state pushes.
+ * A full document load (including the existing Restart action) clears the flag; no persistent storage is needed.
+ * Recording it on the document also handles a file change before the status bar mounts.
+ */
+export function requirePanelAssetsRestart(doc = document) {
+  doc.xrbPanelAssetsChanged = true;
+  doc.xrbStatusBar?.syncBlocked();
 }
 
 /** Whether the most recent Update job in the console's jobs ended as failed (a running or queued retry is not). */
@@ -94,16 +106,17 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const { button, item, needed, reason } = entry;
     // A page may force a blocker (disabled / disabledReason); otherwise it follows the console's jobs and run.
     const blocked = entry.forced ? (entry.forced.disabled ? entry.forced.reason || 'Not available now' : '') : entry.blocked;
-    button.dataset.needed = String(!!needed && !blocked);
+    const assetsChanged = item.id === 'restart' && doc.xrbPanelAssetsChanged;
+    button.dataset.needed = String(!!(needed || assetsChanged) && !blocked);
     button.setAttribute('aria-disabled', String(!!blocked));
-    button.dataset.tooltip = blocked || reason || item.idle;
+    button.dataset.tooltip = blocked || (assetsChanged ? 'Panel files changed' : reason) || item.idle;
     button.setAttribute('aria-label', `${item.label}${blocked ? ' (unavailable)' : ''}`);
   };
   let updateFailed = false;
   /** Shows only the next step (visibleMaintenance). */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
-    const visible = visibleMaintenance(needed, { updateFailed });
+    const visible = visibleMaintenance(needed, { updateFailed, panelAssetsChanged: !!doc.xrbPanelAssetsChanged });
     for (const [id, entry] of items) entry.button.hidden = !visible.includes(id);
   };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
@@ -118,7 +131,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const syncBlocked = () => {
     const shared = doc.xrbConsole;
     const kinds = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)).map(j => j.kind) : [];
-    const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning });
+    const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     updateFailed = latestUpdateFailed(shared ? shared.jobs.values() : []);
     for (const [id, entry] of items) { entry.blocked = blockers[id] ?? ''; paint(entry); }
     syncVisible();
@@ -127,9 +140,23 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   syncVisible();
   let timer = 0, source = null;
   const read = route => fetch(new URL(route, source), { cache: 'no-store' }).then(response => response.ok ? response.json() : null).catch(() => null);
+  // A server that went away into preparation (a launcher refresh or relaunch) is followed, not offered a Restart.
+  let following = false, lostChecked = 0;
+  const followPreparation = async () => {
+    if (!source || following || doc.xrbPanelRestarting) return;
+    const state = await read('/api/preparing');
+    if (state?.preparing !== true || following || doc.xrbPanelRestarting) return;
+    following = true;
+    try { await (await import('./navigation.js')).followPanelPreparation(source, state); } catch {} finally { following = false; }
+  };
+  // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.
+  const onLost = () => { const now = Date.now(); if (now - lostChecked < 2000) return; lostChecked = now; void followPreparation(); };
+  const watchStream = event => event.detail?.addEventListener?.('error', onLost);
+  doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source) return;
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
+    if (!panel) void followPreparation();
     if (panel) set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
     if (update) set('update', { needed: !!update.available, reason: updateReason(update) });
@@ -151,7 +178,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearInterval(timer); drawer?.dispose(); drawer = null; bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearInterval(timer); doc.removeEventListener('xrb-events', watchStream); drawer?.dispose(); drawer = null; bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, refresh, configure, syncBlocked,
     /** The console mounted with this bar (null until the bar knows the panel's origin). */
     get console() { return drawer; },

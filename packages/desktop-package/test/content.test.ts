@@ -146,7 +146,12 @@ test('actual desktop ZIP has only distributable entries and existing versions ar
   assert.ok(entries.includes('portable-demo.exe') && !entries.some(e => /xrb/i.test(e))); assert.ok(entries.includes('plugins/tracker/tracker.dll'));
   assert.doesNotMatch(content, /testpages|test-plugins|host-tests|\.git|\.env|secret|credential|source\.cpp|\.pdb|\.map|unused|xrb-runtime/);
   const hash = createHash('sha256').update(await fs.readFile(result.file)).digest('hex');
-  await assert.rejects(packager.build(f.options), /EEXIST/);
+  // The kept package is named in a readable refusal; the refused exclusive write stays its cause.
+  await assert.rejects(packager.build(f.options), (error: Error & { cause?: NodeJS.ErrnoException }) => {
+    assert.match(error.message, new RegExp(`A package named "${path.basename(result.file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" already exists in .+; it was kept, so this build was not published\\.`));
+    assert.equal(error.cause?.code, 'EEXIST');
+    return true;
+  });
   assert.equal(createHash('sha256').update(await fs.readFile(result.file)).digest('hex'), hash);
   assert.deepEqual(await files(f.runtime), before);
   assert.equal((await fs.lstat(result.file)).nlink, 1);

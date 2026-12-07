@@ -1,4 +1,5 @@
 import { pageLoading } from './page-loading.js';
+import { IDLE_RATE, headerRateText, headerRateTone } from './header-rates.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
@@ -420,22 +421,15 @@ async function reloadPreset(data = null) {
     const text = status === 'None' ? 'No mesh stream address from the session yet' : error ? `Could not connect to the mesh stream: ${error}` : status;
     if (text !== lastMesh) { lastMesh = text; handsActivity(text, { subject: 'Mesh', level: /fallback|unavailable|refused|failed/i.test(text) ? 'warn' : 'info' }); }
   }, 1000); }
-/** good / warn / bad colouring shared with the Apps stats dock; a dash is neutral. */
-function rateTone(value, text, good, warn) {
-  const n = Number(text), stat = value.parentElement;
-  stat.classList.toggle('good', Number.isFinite(n) && n >= good);
-  stat.classList.toggle('warn', Number.isFinite(n) && n < good && n >= warn);
-  stat.classList.toggle('bad', Number.isFinite(n) && n < warn);
-}
-window.xrbRateTone = rateTone;
+window.xrbRateTone = headerRateTone;
 try {
   const { createHandsView } = await import('./hands-view.js');
   view = createHandsView({ canvas: $('hands-canvas'), viewport: $('hands-viewport'),
     // The view is ready once it renders; its rate is shown only while a hand session runs.
-    onMetrics: metrics => { document.body.dataset.handsView = 'ready'; const render = document.body.dataset.handsSession === 'live' ? metrics.renderFps.toFixed(1) : '—'; if ($('hands-render-fps').textContent !== render) $('hands-render-fps').textContent = render; rateTone($('hands-render-fps'), render, 55, 40);
-      const tip = `View render rate\n${render === '—' ? 'No frames yet' : `${(1000 / metrics.renderFps).toFixed(1)} ms per frame`}`; const stat = $('hands-render-fps').parentElement; if (stat.dataset.tooltip !== tip) stat.dataset.tooltip = tip; },
+    onMetrics: metrics => { document.body.dataset.handsView = 'ready'; const render = document.body.dataset.handsSession === 'live' ? headerRateText(metrics.renderFps) : IDLE_RATE; if ($('hands-render-fps').textContent !== render) $('hands-render-fps').textContent = render; headerRateTone($('hands-render-fps'), render, 55, 40);
+      const tip = `View render rate\n${render === IDLE_RATE ? 'No frames yet' : `${(1000 / metrics.renderFps).toFixed(1)} ms per frame`}`; const stat = $('hands-render-fps').parentElement; if (stat.dataset.tooltip !== tip) stat.dataset.tooltip = tip; },
     onStatus: status => {
-      if (status.phase === 'idle') { profileKey = ''; $('hands-tracking-fps').textContent = '—'; }
+      if (status.phase === 'idle') { profileKey = ''; $('hands-tracking-fps').textContent = IDLE_RATE; }
     },
   });
   // Grid and axes follow the View menu from the first frame; the object starts hidden.

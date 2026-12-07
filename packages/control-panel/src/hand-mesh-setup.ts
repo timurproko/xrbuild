@@ -55,10 +55,12 @@ export interface MeshSetupPlan {
   /** How this install uses core's shared Python, or null. */
   python: MeshPythonRequest | null;
   downloadBytes: number; installedBytes: number; licences: string[]; items: MeshSetupItem[];
+  /** The install's steps in order, as the plugin declares them (null when it declares none): the dialog counts them. */
+  steps: string[] | null;
 }
 interface SetupModule {
   /** `python: true` (a reusable environment) or `{ into: 'runtime', set?, interpreter? }` asks for core's shared Python. */
-  plan(options?: object): { consent: string; destination: string; downloadBytes: number; installedBytes: number; licences: string[]; items: MeshSetupItem[]; input?: unknown; python?: unknown };
+  plan(options?: object): { consent: string; destination: string; downloadBytes: number; installedBytes: number; licences: string[]; items: MeshSetupItem[]; input?: unknown; python?: unknown; steps?: unknown };
   install(options: object): Promise<unknown>;
   /** Re-binds an installed runtime to the current plugin source after an update; downloads nothing. */
   refresh?(options: object): Promise<unknown>;
@@ -160,7 +162,29 @@ export async function meshSetupPlan(core: string, workspace: string, owner: stri
   return { owner: plugin.key, kind: kind?.id ?? null, label: kind?.label ?? null, consent: extra ? `${plan.consent}+${extra.key}` : plan.consent, installed,
     refresh: installed && typeof module.refresh === 'function', destination: plan.destination, input: installed ? null : setupInput(plan.input), python,
     downloadBytes: plan.downloadBytes + (extra?.downloadBytes ?? 0), installedBytes: plan.installedBytes, licences: [...new Set([...plan.licences, ...(extra?.items.map(i => i.licence) ?? [])])],
-    items: [...plan.items, ...(extra?.items ?? [])].map(({ name, version, publisher, licence, bytes }) => ({ name, version, publisher, licence, bytes })) };
+    items: [...plan.items, ...(extra?.items ?? [])].map(({ name, version, publisher, licence, bytes }) => ({ name, version, publisher, licence, bytes })),
+    steps: installed ? null : setupSteps(plan.steps) };
+}
+
+/** A plan's declared steps: 1 to 16 distinct progress step names, in the order the install reaches them; otherwise none. */
+export function setupSteps(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 16) return null;
+  if (!raw.every(step => typeof step === 'string' && STEP.test(step)) || new Set(raw).size !== raw.length) return null;
+  return [...raw] as string[];
+}
+
+/**
+ * Counts an install's declared steps as its progress reports them: `Step 2 of 3: packages` is logged when a later declared
+ * step starts. The count never goes back (a step the plugin reports again keeps it) and never passes the total; a step
+ * the plugin did not declare leaves it as it is.
+ */
+export function stepCounter(steps: string[] | null, line: (text: string) => void): (step: string) => void {
+  let at = 0;
+  return step => {
+    const index = steps ? steps.indexOf(step) : -1;
+    if (!steps || index + 1 <= at) return;
+    at = index + 1; line(`Step ${at} of ${steps.length}: ${step}`);
+  };
 }
 
 /**
@@ -199,7 +223,7 @@ export function formatSetupProgress(event: SetupProgress & { percent: number | n
 }
 
 /** Runs the plugin's installer for the exact plan the person agreed to, reporting progress as job lines. */
-export async function installMeshSetup(core: string, workspace: string, owner: string, consent: string, ctx: JobContext, signal?: AbortSignal, kind: string | null = null, refresh = false, from: string | null = null, python: MeshPythonRequest | null = null): Promise<void> {
+export async function installMeshSetup(core: string, workspace: string, owner: string, consent: string, ctx: JobContext, signal?: AbortSignal, kind: string | null = null, refresh = false, from: string | null = null, python: MeshPythonRequest | null = null, steps: string[] | null = null): Promise<void> {
   const { module, plugin } = await setupModule(core, workspace, owner);
   if (refresh && module.refresh) {
     // Already installed: re-check its files and bind them to the current plugin version instead of downloading again.
@@ -210,8 +234,10 @@ export async function installMeshSetup(core: string, workspace: string, owner: s
   }
   let last = '';
   ctx.line(`Installing ${plugin.meta.title ?? plugin.id}.`);
+  const counted = stepCounter(steps, text => { ctx.line(text); last = text; });
   const onProgress = (raw: unknown) => {
     const event = setupProgress(raw); if (!event) return;
+    counted(event.step);
     // Byte counters fire per chunk: log a new line only when the visible text changes.
     const line = formatSetupProgress(event.unit === 'bytes' ? { ...event, detail: undefined } : event);
     if (line !== last) { ctx.line(line); last = line; }

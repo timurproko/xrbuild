@@ -17,7 +17,8 @@ import { publishedMeshAdmission } from './published-mesh-admission.ts';
 import { resolveTargetMachinePaths, recheckTargetMachinePaths, reportTargetMachinePaths } from './target-machine-paths.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
-import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
+import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, contentSize, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
+import { progressReport, timedCheck, type ProgressSink } from './progress-report.ts';
 
 async function providerDeclarationStamp(bin: string, sourceRoot = path.dirname(bin)) {
   const paths = [path.join(bin, RUNTIME_MANIFEST), ...['xrb-runtime.cmake', 'deps.json', 'deps.lock.json'].map(name => path.join(sourceRoot, name))];
@@ -101,9 +102,14 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   if (!libraries) assertDebugAssets(app, config?.debug);
   else if (app.files.some(file => /^(?:xrb|app)-debug\//i.test(file.relative))) throw new Error('App output collides with reserved debug files');
   const owners = deliveryOwners(options);
-  const mesh = hosted && options.mesh && use.mesh ? await resolveMeshPackage(options.mesh, options.runtimeDir, { owners, use, signal: options.signal }) : null;
+  // Payload hashing has no total before the declared patterns are matched: its lines count files and bytes alone.
+  const payloads = progressReport({ log: options.log, phase: 'resolve', activity: 'checking payloads' });
+  let counted = 0;
+  const payloadSink: ProgressSink = { add(bytes, item) { counted++; payloads.add(bytes, item); } };
+  const mesh = hosted && options.mesh && use.mesh ? await resolveMeshPackage(options.mesh, options.runtimeDir, { owners, use, signal: options.signal, log: options.log, payloads: payloadSink }) : null;
   if (mesh?.resources) await assertPrerequisiteHost(options.runtimeDir, mesh.resources.hashes);
-  const prerequisites = mesh?.prerequisites ?? await resolvePrerequisites(owners, use, undefined, options.signal);
+  const prerequisites = mesh?.prerequisites ?? await resolvePrerequisites(owners, use, undefined, options.signal, payloadSink);
+  if (counted) payloads.finish();
   if (mesh && runtime && config) {
     config.handMesh = { version: 1, manifest: 'hand-mesh/mesh.json', ...(mesh.prerequisite ? { prerequisite: { version: 1, id: mesh.prerequisite.id, view: 'prerequisites/index.html' } } : {}) };
     runtime.files.push(...mesh.supervisor.files, ...mesh.content.files.map(file => ({ ...file, relative: `hand-mesh/${file.relative}` })));
@@ -167,10 +173,16 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     if (neutral && config?.debug) relative = relative.replace(/^xrb-debug\//, 'app-debug/');
     return relative === file.relative ? file : { ...file, relative, source: file.source ?? path.join(app.root, file.relative) };
   }) };
-  await copyContent(stagedApp, path.join(folder, 'app'), options.signal);
+  // The closure's totals are known before anything is copied: say them first, then count the copy against them.
+  const copies = [stagedApp, ...(libraries ? [libraries.cards, libraries.charts] : []), ...(runtime ? [runtime] : []), ...plugins.map(plugin => plugin.content)];
+  const sizes = await Promise.all(copies.map(contentSize));
+  const totals = { files: sizes.reduce((sum, size) => sum + size.files, 0), bytes: sizes.reduce((sum, size) => sum + size.bytes, 0) };
+  options.log(`closure: ${totals.files.toLocaleString('en-US')} files, ${totals.bytes.toLocaleString('en-US')} bytes to copy`);
+  const copying = progressReport({ log: options.log, phase: 'stage', activity: 'copying', ...totals });
+  await copyContent(stagedApp, path.join(folder, 'app'), options.signal, copying);
   if (libraries) {
-    await copyContent(libraries.cards, path.join(folder, 'app', debugRoot), options.signal);
-    await copyContent(libraries.charts, path.join(folder, 'app', debugRoot, 'charts'), options.signal);
+    await copyContent(libraries.cards, path.join(folder, 'app', debugRoot), options.signal, copying);
+    await copyContent(libraries.charts, path.join(folder, 'app', debugRoot, 'charts'), options.signal, copying);
   }
   const index = path.join(folder, 'app', 'index.html');
   let document = closure.document;
@@ -181,7 +193,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   if (options.handPolicy) document = handPolicyDocument(document, options.handPolicy, snapshot, true, true);
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
-  if (runtime) await copyContent(runtime, path.join(folder, 'runtime'), options.signal);
+  if (runtime) await copyContent(runtime, path.join(folder, 'runtime'), options.signal, copying);
   if (closure.mesh) await fs.writeFile(path.join(folder, 'runtime/hand-mesh/mesh.json'), closure.mesh.manifest, { flag: 'wx' });
   if (closure.mesh?.resources) {
     await fs.mkdir(path.join(folder, SETUP_RESOURCE_PREFIX), { recursive: true });
@@ -190,18 +202,21 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   const pluginDirs: Record<string, string> = {};
   for (const plugin of plugins) {
     const target = path.join(folder, 'plugins', plugin.name);
-    await copyContent(plugin.content, target, options.signal);
+    await copyContent(plugin.content, target, options.signal, copying);
     pluginDirs[plugin.name] = target;
   }
+  copying.finish();
   let icon: string | undefined;
   if (options.icon) {
     icon = path.join(folder, 'app-icon.png'); await fs.copyFile(options.icon, icon, constants.COPYFILE_EXCL);
     if (await iconContent(options.icon) !== iconHash || await iconContent(icon) !== iconHash) throw new Error('Package icon changed during input staging');
   }
   await recheckTargetMachinePaths(closure.targetMachinePaths);
-  await closure.prerequisites.verify();
-  for (const plugin of plugins) await plugin.verify();
-  await Promise.all([...(closure.mesh ? [verifyMeshPackage(closure.mesh)] : []), verifyContent(app, options.signal), ...(runtime ? [verifyContent(runtime, options.signal)] : []), ...plugins.map(plugin => verifyContent(plugin.content, options.signal)), ...(libraries ? [verifyContent(libraries.cards, options.signal), verifyContent(libraries.charts, options.signal)] : [])]);
+  await timedCheck(options.log, 'prerequisites', () => closure.prerequisites.verify());
+  for (const plugin of plugins) await timedCheck(options.log, `plugin ${plugin.name}`, () => plugin.verify());
+  const checking = progressReport({ log: options.log, phase: 'stage', activity: 'checking copies', ...totals });
+  await Promise.all([...(closure.mesh ? [verifyMeshPackage(closure.mesh, options.log)] : []), verifyContent(app, options.signal, checking), ...(runtime ? [verifyContent(runtime, options.signal, checking)] : []), ...plugins.map(plugin => verifyContent(plugin.content, options.signal, checking)), ...(libraries ? [verifyContent(libraries.cards, options.signal, checking), verifyContent(libraries.charts, options.signal, checking)] : [])]);
+  checking.finish();
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
   const inventory: Record<string, string> = Object.fromEntries([
     ['config.json', hash(configBytes)], ...stagedApp.files.map(file => [`app/${file.relative}`, file.relative === 'index.html' ? hash(document) : file.hash]),

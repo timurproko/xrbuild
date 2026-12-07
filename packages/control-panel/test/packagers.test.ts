@@ -208,7 +208,9 @@ test('the build job runs the packager with the app, identity, selection and the 
   const job = await panel.packageBuild(projects['demo'], {});
   const done = await finished(panel, job.id);
   assert.equal(done.state, 'done', done.error ?? '');
-  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', 'D1.pkg'), 'utf8'));
+  // Each version publishes into its own folder: builds/<channel>/<version>/<file>.
+  assert.equal((done.result as { zip: string }).zip, path.join(repo, 'builds', 'fake', '1.0.0', 'D1.pkg'));
+  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', '1.0.0', 'D1.pkg'), 'utf8'));
   const { payload, ...metadata } = out;
   assert.deepEqual(JSON.parse(Buffer.from(payload['config.json'], 'base64').toString()), out.config);
   assert.deepEqual(Buffer.from(payload['plugins/fake/xrb_platform_fake.dll'], 'base64'), peFixture());
@@ -231,7 +233,7 @@ test('a package opens fullscreen when its platform fixes it, else as chosen for 
   const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');
   const build = async (settings: Record<string, string>, fixed: boolean) => {
     fake.packager.fullscreen = fixed;
-    await fs.rm(path.join(repo, 'builds', 'fake', 'D1.pkg'), { force: true }); // the fixture names every build D1.pkg
+    // The fixture names every build D1.pkg: each version keeps its own in its version folder, nothing is removed.
     const manifest = { ...JSON.parse(await fs.readFile(file, 'utf8')), plugins: { fake: { code: 'D1', version: `1.0.${configs.length}`, ...settings }, desktop: { monitor: 1 } } };
     await fs.writeFile(file, JSON.stringify(manifest)); project.manifest = manifest as any;
     const done = await finished(panel, (await panel.packageBuild(project, {})).id);
@@ -293,7 +295,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   const job = await panel.packageBuild(projects.demo, { debugPreset: 'cameras' });
   const done = await panel.jobs.wait(panel.jobs.get(job.id)!);
   assert.equal(done.state, 'done', done.error ?? done.lines.join('\n'));
-  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds/fake/D1.pkg'), 'utf8'));
+  const out = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
   assert.equal(out.config.debug.module, './app-debug/cards.mjs');
   assert.equal(out.config.debug.charts, './app-debug/charts/index.js');
   assert.deepEqual(out.config.debug.preset.cards, ['core.cameras']);
@@ -319,8 +321,9 @@ test('a package resolves old multiple input names to only the global Hand source
     'tracker-b': path.join(repo, 'plugins', 'tracker-b', 'bin'),
   });
   const job = await panel.packageBuild(projects.demo, {});
-  assert.equal((await finished(panel, job.id)).state, 'done');
-  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', 'D1.pkg'), 'utf8'));
+  const done = await finished(panel, job.id);
+  assert.equal(done.state, 'done');
+  const out = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
   assert.deepEqual(out.plugins, ['tracker-b', 'fake']);
   assert.deepEqual(out.selection.inputs, ['mouse', 'tracker-b']);
   assert.deepEqual(out.config.plugins['tracker-b'], { gain: 7 });
@@ -411,7 +414,7 @@ test('a WebXR headset app embeds by default without a host or published route', 
   const job = await panel.packageBuild(projects['glasses'], {});
   const done = await finished(panel, job.id);
   assert.equal(done.state, 'done', done.error ?? '');
-  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'headset', 'glasses.app'), 'utf8'));
+  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'headset', '0.2.0', 'glasses.app'), 'utf8'));
   assert.deepEqual(out, { identity: { id: 'glasses', version: '0.2.0' }, runtimeDir: '', plugins: [], hasPluginDirs: false, app: 'app', platform: 'headset', embed: true });
 });
 
@@ -428,7 +431,7 @@ test('an explicitly online Headset package requires publication and gets its can
   };
   const done = await finished(panel, (await panel.packageBuild(project, {})).id);
   assert.equal(done.state, 'done', done.error ?? '');
-  const out = JSON.parse(await fs.readFile(path.join(repo, 'builds', 'headset', 'glasses.app'), 'utf8'));
+  const out = JSON.parse(await fs.readFile((done.result as { zip: string }).zip, 'utf8'));
   assert.equal(out.embed, false);
   assert.equal(out.launchUrl, 'https://example.test/apps/glasses/');
   assert.equal(out.runtimeDir, '');
@@ -462,4 +465,37 @@ test('switching the target is saved like any setting, and refused when the manif
   assert.equal(JSON.parse(await fs.readFile(path.join(demo.dir, 'xrb-project.json'), 'utf8')).target, 'webxr');
   // stale: the file time the panel read before the save above
   await assert.rejects(saveManifest(demo.dir, { ...demo.manifest!, target: undefined }, demo.manifestMtimeMs - 1000), ManifestConflictError);
+});
+
+test('each version publishes into its own folder: versions named alike coexist, unsafe versions and failed builds leave nothing', async () => {
+  const { repo, panel, projects } = await fixture(true);
+  const project = projects['demo'];
+  const first = await finished(panel, (await panel.packageBuild(project, {})).id);
+  assert.equal(first.state, 'done', first.error ?? '');
+  const second = await finished(panel, (await panel.packageBuild(project, { version: '1.0.1' })).id);
+  assert.equal(second.state, 'done', second.error ?? '');
+  // The fixture names every build D1.pkg: both versions keep theirs, side by side.
+  assert.equal(JSON.parse(await fs.readFile(path.join(repo, 'builds/fake/1.0.0/D1.pkg'), 'utf8')).identity.version, '1.0.0');
+  assert.equal(JSON.parse(await fs.readFile(path.join(repo, 'builds/fake/1.0.1/D1.pkg'), 'utf8')).identity.version, '1.0.1');
+  for (const version of ['../1.0.2', '1.0.2/x', '..', '1.0.2\..']) await assert.rejects(panel.packageBuild(project, { version }), /version/i, version);
+  const fake = panel.packagers.found.find((f) => f.packager.name === 'fake')!, original = fake.packager.build;
+  fake.packager = { ...fake.packager, build: async () => { throw new Error('packager failed'); } };
+  const failed = await finished(panel, (await panel.packageBuild(project, { version: '1.0.2' })).id);
+  fake.packager = { ...fake.packager, build: original };
+  assert.equal(failed.state, 'failed');
+  await assert.rejects(fs.access(path.join(repo, 'builds/fake/1.0.2')), 'a build that publishes nothing leaves no version folder');
+  assert.deepEqual((await fs.readdir(path.join(repo, 'builds/fake'))).sort(), ['1.0.0', '1.0.1']);
+});
+
+test('an earlier package in the flat layout still counts for the same-version refusal', { skip: process.platform !== 'win32' }, async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { repo, panel, projects } = await fixture(true);
+  const glasses = projects['glasses'];
+  const flat = path.join(repo, 'builds', 'headset'), staging = await fs.mkdtemp(path.join(os.tmpdir(), 'flat-package-'));
+  await fs.mkdir(flat, { recursive: true });
+  await fs.writeFile(path.join(staging, 'package.json'), JSON.stringify({ id: 'glasses', title: 'Glasses', version: '0.2.0' }));
+  execFileSync(path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', path.join(flat, 'glasses.zip'), '-C', staging, 'package.json'], { windowsHide: true });
+  assert.deepEqual((await panel.packages.list()).map(p => `${p.channel}/${p.folder}/${p.file}:${p.version}`), ['headset//glasses.zip:0.2.0']);
+  await assert.rejects(panel.packageBuild(glasses, {}), /version 0\.2\.0 is already packaged/);
+  assert.equal(panel.jobs.list().some(job => job.kind === 'package'), false, 'nothing starts');
 });

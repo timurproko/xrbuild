@@ -32,8 +32,10 @@ test('builds list below the Build button; a package row is one plain line of fil
           if (url.endsWith('/api/packages') && method === 'GET') return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
           if (url.includes('/api/packages/desktop/') && method === 'DELETE') {
             await new Promise(r => setTimeout(r, 50));
-            const file = decodeURIComponent(url.split('/').pop());
-            window.__packages = window.__packages.filter(p => p.file !== file);
+            const parts = new URL(url, location.href).pathname.split('/').slice(4).map(decodeURIComponent);
+            const file = parts.pop(), folder = parts[0] ?? '';
+            (window.__deleted ??= []).push(new URL(url, location.href).pathname);
+            window.__packages = window.__packages.filter(p => p.file !== file || (p.folder ?? '') !== folder);
             return new Response('{}', { headers: { 'content-type': 'application/json' } });
           }
           return originalFetch(...args);
@@ -85,6 +87,27 @@ test('builds list below the Build button; a package row is one plain line of fil
       server.panel.hub.send('packages-changed', {});
       await until(`document.querySelectorAll('#packages .item').length === 1`, 'the versionless file is listed');
       assert.equal(await evaluate(`document.querySelector('#packages .item .title').textContent`), 'Demo List.zip · 0.2.0 · 1.75 GB');
+      // Versions named alike in their own version folders beside the earlier flat one, and one whose identity cannot be
+      // read: every row is listed, and Delete removes only the row it belongs to.
+      await evaluate(`window.__packages = [
+        { channel: 'desktop', folder: '0.2.2', id: null, file: 'Odd.zip', version: null, sizeBytes: 1e6, error: 'cannot read package.json: bad zip' },
+        { channel: 'desktop', folder: '0.2.1', id: 'DemoList', file: 'Demo List.zip', version: '0.2.1', sizeBytes: 1.75e9 },
+        { channel: 'desktop', folder: '', id: 'DemoList', file: 'Demo List.zip', version: '0.2.0', sizeBytes: 1.75e9 },
+        { channel: 'desktop', folder: '0.9.0', id: 'Other', file: 'Other.zip', version: '0.9.0', sizeBytes: 1e6 }]`);
+      server.panel.hub.send('packages-changed', {});
+      await until(`document.querySelectorAll('#packages .item:not(.package-out)').length === 3`, 'both layouts and the unreadable package are listed');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item:not(.package-out) .title')].map(t => t.textContent)`),
+        ['Odd.zip · 1.0 MB', 'Demo List.zip · 0.2.1 · 1.75 GB', 'Demo List.zip · 0.2.0 · 1.75 GB'], 'another app in the channel stays out');
+      assert.match(await evaluate(`document.querySelector('#packages .item').textContent`) as string, /could not be read.*0\.2\.2 folder/);
+      await evaluate(`window.__deleted = []`);
+      await evaluate(`document.querySelectorAll('#packages .item .package-delete')[1].click()`);
+      await until(`document.querySelector('#ask')?.open`, 'deleting asks first');
+      assert.match(await evaluate(`document.querySelector('#ask').textContent`) as string, /Demo List\.zip \(version 0\.2\.1\)/);
+      await evaluate(`document.querySelector('#ask-ok').click()`);
+      await until(`window.__deleted.length === 1`, 'the delete request goes out');
+      assert.deepEqual(await evaluate(`window.__deleted`), ['/api/packages/desktop/0.2.1/Demo%20List.zip']);
+      await until(`document.querySelectorAll('#packages .item').length === 2`, 'only that version leaves');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item .title')].map(t => t.textContent)`), ['Odd.zip · 1.0 MB', 'Demo List.zip · 0.2.0 · 1.75 GB']);
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

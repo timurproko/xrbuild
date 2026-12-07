@@ -94,7 +94,7 @@ test('shared pipeline quarantines real output, refuses unverified Hand targets a
   } };
   const result = await buildDelivery(target, f.options, path.join(f.root, 'build'));
   assert.equal(result.file, path.join(f.options.out, 'sample.bin')); const before = await fs.readFile(result.file);
-  await assert.rejects(buildDelivery(target, f.options, path.join(f.root, 'again')), /EEXIST/);
+  await assert.rejects(buildDelivery(target, f.options, path.join(f.root, 'again')), /A package named "sample.bin" already exists in .*it was kept/);
   await assert.rejects(buildDelivery({ ...target, async build(input) {
     const file = path.join(input.out, 'bad.bin'); await writeContainer(input, file, d => { d.records.pop(); }); return { file, sizeBytes: 0 };
   } }, f.options, path.join(f.root, 'missing')), /Missing/);
@@ -122,6 +122,12 @@ test('publication detects changed inspected bytes, cancellation and never replac
   const controller = new AbortController(); controller.abort();
   await assert.rejects(publishArtifact(file, f.options.out, 'sample.bin', hash('CHANGED'), controller.signal), /abort/i);
   await assert.rejects(fs.access(path.join(f.options.out, 'sample.bin')));
+  // A previous package under the same name (Station names packages by title alone) is kept and named in the refusal.
+  await fs.mkdir(f.options.out, { recursive: true }); await fs.writeFile(path.join(f.options.out, 'sample.bin'), 'OLD VERSION');
+  await assert.rejects(publishArtifact(file, f.options.out, 'sample.bin', hash('CHANGED')),
+    (error: Error) => /A package named "sample.bin" already exists in .*it was kept.*Delete or move that package, then build again\./.test(error.message) && !/EEXIST/.test(error.message));
+  assert.equal(await fs.readFile(path.join(f.options.out, 'sample.bin'), 'utf8'), 'OLD VERSION');
+  assert.deepEqual(await fs.readdir(f.options.out), ['sample.bin']);
 });
 test('large installed inventories and roughly 1.2 GB streaming use exact counts, bounded chunks and cancellation', async () => {
   const expected = Object.fromEntries(Array.from({ length: 32768 }, (_, i) => [`runtime/file-${i}.lib`, hash('x')]));
@@ -142,4 +148,19 @@ test('large installed inventories and roughly 1.2 GB streaming use exact counts,
     // Reject an excessive reported chunk before hashing/allocating that many bytes.
     await visit('file', (async function* () { yield { byteLength: MAX_INSTALLED_BYTES + 1 } as Uint8Array; })());
   }), /bounded size/);
+});
+test('a package build says its closure totals before copying and closes each silent pass with its totals and time', async t => {
+  const f = await fixture(t), lines: string[] = [];
+  const target = { name: 'container', artifact: containerArtifact, needs: { built: true } as const, async build(input: TargetBuildOptions) {
+    const file = path.join(input.out, 'sample.bin'); await writeContainer(input, file); return { file, sizeBytes: 0 };
+  } };
+  await buildDelivery(target, { ...f.options, out: path.join(f.root, 'progress-out'), log: line => lines.push(line) }, path.join(f.root, 'progress'));
+  const at = (pattern: RegExp) => { const index = lines.findIndex(line => pattern.test(line)); assert.ok(index >= 0, `${pattern} in\n${lines.join('\n')}`); return index; };
+  const totals = at(/^closure: [\d,]+ files, [\d,]+ bytes to copy$/), firstCopy = at(/^stage: copying \[1\/[\d,]+\]  \d+%  [\d,]+ MB  [\d,]+ MB\/s  ~[\d,]+ s left  \S/);
+  assert.ok(totals < firstCopy, 'the totals come before the first copied file');
+  const order = [/^pipeline: stage$/, /^closure: .* to copy$/, /^stage: copying done: [\d,]+ files, [\d,]+ MB in [\d.,]+ s$/, /^check prerequisites: done in [\d.,]+ s$/,
+    /^stage: checking copies done: /, /^measurement: stage completed/, /^pipeline: verify$/, /^verify: scanning done: /, /^verify: fingerprinting done: /, /^measurement: verify completed/,
+    /^pipeline: target container$/, /^target: checking the staged tree done: /, /^measurement: target completed/].map(at);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each pass closes in pipeline order');
+  assert.ok(lines.every(line => line.trim() && !line.includes('\n')), 'one line each, no blank lines');
 });

@@ -33,6 +33,7 @@ test('post-processing plugins offer their prerequisite setup and stay selectable
     const plan = await meshSetupPlan(core, workspace, 'workspace:fixture-mesh');
     assert.deepEqual({ consent: plan.consent, installed: plan.installed, items: plan.items }, { consent: 'c0ffee', installed: false,
       items: [{ name: 'model', version: '1', publisher: 'Example', licence: 'MIT', bytes: 2097152 }] }, 'the plan exposes sizes and licences, not download URLs');
+    assert.equal(plan.steps, null, 'a plan that declares no steps gets no step counter');
     const lines: string[] = [];
     await installMeshSetup(core, workspace, 'workspace:fixture-mesh', 'c0ffee', { line: text => lines.push(text), run: async () => {} });
     const options = (globalThis as any).fixtureInstall;
@@ -123,4 +124,16 @@ test('a setup can ask for a local file: the plan names it, the copy stays privat
     delete (globalThis as any).fixtureInstall;
     await fs.rm(workspace, { recursive: true, force: true });
   }
+});
+
+test('an install counts the steps its plan declares, never backwards and never past the total', async () => {
+  const { setupSteps, stepCounter } = await import('../src/hand-mesh-setup.ts');
+  assert.deepEqual(setupSteps(['download', 'python', 'packages']), ['download', 'python', 'packages']);
+  for (const invalid of [undefined, [], ['Download'], ['a', 'a'], Array.from({ length: 17 }, (_, i) => `s${i}`), 'download']) assert.equal(setupSteps(invalid), null, JSON.stringify(invalid));
+  const lines: string[] = [], count = stepCounter(['download', 'unpack', 'python', 'packages'], text => lines.push(text));
+  for (const step of ['download', 'download', 'unpack', 'download', 'python', 'self-check', 'packages', 'python']) count(step);
+  assert.deepEqual(lines, ['Step 1 of 4: download', 'Step 2 of 4: unpack', 'Step 3 of 4: python', 'Step 4 of 4: packages'],
+    'a step reported again (the uv download after unpack) keeps the count; an undeclared step changes nothing');
+  const none: string[] = []; const uncounted = stepCounter(null, text => none.push(text)); uncounted('download');
+  assert.deepEqual(none, [], 'without declared steps nothing is counted, so the title shows no counter');
 });

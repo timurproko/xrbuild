@@ -1,8 +1,9 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
-import {iconSvg, sentenceText, setProgressTitle} from './design-system.js';
+import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-system.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
+import {stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
@@ -121,18 +122,20 @@ function rebuildStepText(line) {
 
 const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
 /**
- * Progress a running job reports in its own recent output: the latest "(NN%)" or package pipeline stage, as
- * {percent} or {at, total} for the dialog title. Null when the recent output reports none.
+ * The step a running job reports, as {at, total} for the dialog title: the package pipeline stage the job keeps (beyond its
+ * trimmed lines), else one among its recent lines, or the latest counted install step (`Step X of Y: name`). Percentages and times are log output only,
+ * never title progress. Null when the job reports no step of a known total.
  */
-export function jobLineProgress(lines = []) {
+export function jobLineProgress(lines = [], stage = null) {
+  const kept = stageProgress(stage);
+  if (kept) return kept;
   for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 20; i--, seen++) {
-    const line = String(lines[i]);
-    const percent = /\((\d{1,3})%\)/.exec(line);
-    if (percent) return { percent: Math.min(100, Number(percent[1])) };
-    const stage = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(line);
-    if (stage) return { at: PIPELINE_STAGES.indexOf(stage[1]) + 1, total: PIPELINE_STAGES.length };
+    const entered = /^pipeline: (resolve|stage|verify|target)(?:\s|$)/.exec(String(lines[i]));
+    if (entered) return { at: PIPELINE_STAGES.indexOf(entered[1]) + 1, total: PIPELINE_STAGES.length };
+    if (/^Step \d+ of \d+: /.test(String(lines[i]))) break;
   }
-  return null;
+  const step = stepProgress(lines);
+  return step ? { at: step.at, total: step.total } : null;
 }
 
 export function rebuildPresentation(job, error = '') {
@@ -166,7 +169,7 @@ export function rebuildPresentation(job, error = '') {
       : failed ? job?.error || 'See build output below.' : 'The host and workspace plugins are ready.'),
     output: job?.lines?.length ? job.lines.join('\n')
       : error ? error : 'Waiting for build output…',
-    progress: running ? jobLineProgress(job?.lines) : null,
+    progress: running ? jobLineProgress(job?.lines, job?.stage) : null,
     running,
     succeeded: !running && !failed && !restart && !panelRestart,
   };
@@ -315,6 +318,7 @@ function followJobInPlace(origin, route, placeholder, options, label, setupActio
 
 /** Starts one maintenance job from a menu and follows it in the shared progress dialog. */
 async function startAndFollowJob(origin, route, placeholder, options, label, setupAction) {
+  if (globalThis.document?.xrbPanelRestarting) return null;
   const safe = safePanelOrigin(origin);
   if (!safe) throw new Error('Invalid local panel origin');
   const progress = rebuildProgressDialog();
@@ -328,6 +332,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
   try {
     progress.show(placeholder);
     if (!await desktopSetupBeforeRebuild(safe, {progress,onJob:options.onJob,action:setupAction})) { progress.close(); return null; }
+    if (globalThis.document?.xrbPanelRestarting) { progress.close({ restart: false }); return null; }
     const response = await fetch(new URL(route, safe), {method: 'POST'});
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || `${label} failed (${response.status})`);
@@ -335,6 +340,8 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     progress.render(started);
     options.onJob?.(started);
   } catch (error) {
+    // A restart racing preflight is not a failed build; the restart dialog owns recovery and fresh-document loading.
+    if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
     progress.show(placeholder, error instanceof Error ? error.message : String(error));
     return null;
   }
@@ -377,6 +384,7 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
         return job;
       }
     } catch (error) {
+      if (globalThis.document?.xrbPanelRestarting || error?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
       progress.render(started, error instanceof Error ? error.message : String(error));
       return null;
     }

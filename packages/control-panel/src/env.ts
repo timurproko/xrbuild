@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mainCheckoutOf } from '../../../tools/dev-panel/selection.mjs';
+export { mainCheckoutOf };
 
 export const PANEL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** The core repo the panel runs from: host, plugin SDK, SDK, templates. */
@@ -37,18 +39,6 @@ export function shortcutWorkspace(_env: NodeJS.ProcessEnv = process.env, _repo =
   return undefined;
 }
 
-/** The main checkout of the linked Git worktree at `dir`; undefined in a main checkout or outside Git. */
-export function mainCheckoutOf(dir: string): string | undefined {
-  try {
-    const dotGit = path.join(dir, '.git');
-    if (!fs.statSync(dotGit).isFile()) return undefined;
-    const gitdir = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'))?.[1]?.trim();
-    if (!gitdir) return undefined;
-    const own = path.resolve(dir, gitdir);
-    const common = path.resolve(own, fs.readFileSync(path.join(own, 'commondir'), 'utf8').trim());
-    return path.basename(common) === '.git' ? path.dirname(common) : undefined;
-  } catch { return undefined; }
-}
 /** A private workspace is its own Git repository (an independent clone at `<checkout>/.xrbuild`). */
 const isPrivateWorkspace = (dir: string) => fs.existsSync(path.join(dir, '.git'));
 

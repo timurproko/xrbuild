@@ -70,7 +70,7 @@ test('split stream output is decoded, bounded and redacted before logging/copyin
 test('route selection preserves user/development/auto and explicit project/env precedence',()=>{
   const root=path.resolve('fixture-core'),env={USERPROFILE:path.resolve('home')};
   const user=selectedTarget(root,['--open','--shortcut-launch=user'],env);assert.equal(user.port,5180);assert.equal(user.explicit,false);
-  const dev=selectedTarget(root,['--workspace=.xrbuild','--shortcut-launch=repository'],{...env,XRB_HOME:path.resolve('elsewhere')});assert.equal(dev.workspace,path.join(root,'.xrbuild'));assert.equal(dev.port,5181);assert.equal(dev.explicit,true);
+  const dev=selectedTarget(root,['--workspace=.xrbuild','--shortcut-launch=repository'],{...env,XRB_HOME:path.resolve('elsewhere'),XRB_DEV_SOURCE:path.resolve('source')});assert.match(dev.workspace,/\.xrbuild-dev/);assert.equal(path.basename(dev.workspace),'workspace');assert.equal(dev.port,5192);assert.equal(dev.explicit,true);
   const auto=selectedTarget(root,['--auto-workspace','--shortcut-launch=auto'],env);assert.equal(auto.workspace,user.workspace);
   assert.equal(selectedTarget(root,[],{...env,XRB_PANEL_PORT:'6123'}).port,6123);
   for(const args of [['--workspace'],['--workspace='],['--anything'],['--workspace=x','--auto-workspace']])assert.throws(()=>selectedTarget(root,args,env));
@@ -81,7 +81,8 @@ test('wrapper entries remain stable and enter dependency-free bootstrap before p
   for(const name of ['start.vbs','start-repo.vbs','start-auto.vbs']){
     const text=fs.readFileSync(path.join(root,name),'utf8');assert.match(text,/tools\\panel-bootstrap\\bootstrap\.mjs/);assert.doesNotMatch(text,/src\\server\.ts/);assert.match(text,/, 0, False/);
   }
-  for(const name of ['runtime.mjs','windows-listeners.mjs','bootstrap.mjs','child.mjs'])for(const m of fs.readFileSync(path.join(root,'tools/panel-bootstrap',name),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:')||m[1].startsWith('./'));
+  for(const name of ['runtime.mjs','windows-listeners.mjs','bootstrap.mjs','child.mjs'])for(const m of fs.readFileSync(path.join(root,'tools/panel-bootstrap',name),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:')||m[1].startsWith('./')||m[1]==='../dev-panel/selection.mjs');
+  for(const m of fs.readFileSync(path.join(root,'tools/dev-panel/selection.mjs'),'utf8').matchAll(/from ['"]([^'"]+)['"]/g))assert.ok(m[1].startsWith('node:'),'snapshot selection stays dependency-free');
 });
 test('probe separates exact panels, other cores/workspaces/projects, foreign programs and free ports',async t=>{
   const f=fixture(t), holder={pid:1234,name:'fixture.exe',started:'fixture-start'};

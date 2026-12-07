@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
+import { prepareDevelopmentWorkspace } from '../src/dev-preparation.ts';
 import { freePort } from '../src/host-runner.ts';
 import { setupEmbeddedServices, embeddedServiceReadiness, embeddedServiceRuntime, serviceStateRoot, SERVICE_LOCK, SERVICE_RECEIPT } from '../src/service-artifacts.ts';
 import { runUpdate, UpdateFailure } from '../src/update.ts';
@@ -78,6 +79,20 @@ test('Cancel after component preparation prevents plugin refresh, native compila
   assert.equal(f.server.panel.jobs.list().length, 1);
   assert.ok(!job.lines.includes('Application components are ready.'));
   assert.ok(!job.lines.includes('Rebuild complete.'));
+});
+
+test('isolated startup prepares missing declared components through the same recipe without forcing an existing native build', async t => {
+  const f = await components(t);
+  await fs.rm(serviceStateRoot(f.core, f.user), { recursive: true });
+  const before = f.counts();
+  const lines: string[] = [];
+  await prepareDevelopmentWorkspace(f.server.panel, { ...f.ctx, line: line => lines.push(line) });
+  const state = await embeddedServiceReadiness(f.core, f.user);
+  assert.equal(state.installed, true); assert.equal(state.needsBuild, false);
+  assert.ok(f.counts().installs > before.installs);
+  assert.equal(f.counts().nativeBuilds, 0, 'startup is readiness-driven, not a forced Rebuild');
+  assert.equal(f.counts().launches, 0, 'startup starts no app or device');
+  assert.ok(lines.some(line => line.includes('runtime is ready')));
 });
 
 test('explicit Rebuild installs missing service dependencies and refreshes idle Calibration generations', async t => {

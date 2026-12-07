@@ -585,7 +585,7 @@ The Layers tab SHALL follow Display and offer one Add layer picker with a Filter
 #### Scenario: Installing prerequisites
 - **WHEN** the person presses Install and accepts the shown downloads, sizes and licences
 - **THEN** the plugin's setup runs as a panel job with live output, Restart waits for it, and the layer becomes ready when it finishes
-- **AND** progress follows one core contract for every plugin, showing each step's percent or running time
+- **AND** progress follows one core contract for every plugin: the title counts the steps the plugin's plan declares, such as Install prerequisites (2/3), never backwards and never past the total, and names the current step below it; a plan without declared steps shows no counter, and no title shows a time or a percentage
 
 #### Scenario: One picker for both layer kinds
 - **WHEN** the person opens Add layer with correction modules and mesh plugins installed

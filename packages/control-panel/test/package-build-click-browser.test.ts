@@ -100,7 +100,11 @@ test('a press on Build while the packager is checked again disables Build and op
       await open();
       await until(`!!document.querySelector('#act-package')`, 'the Build tab shows Build');
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), false, 'a packager last known ready keeps Build pressable while it is checked again');
-      const point: any = await evaluate(`(() => { const r = document.querySelector('#act-package').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      // The page keeps its content inert and hidden until it has loaded (page loading), so a real press can only reach
+      // Build once the page is revealed and Build is what lies under the pointer.
+      const centre = `(() => { const r = document.querySelector('#act-package').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`;
+      await until(`!document.querySelector('[data-page-pending]') && (() => { const c = ${centre}; return document.elementFromPoint(c.x, c.y) === document.querySelector('#act-package'); })()`, 'the loaded page shows Build under the pointer');
+      const point: any = await evaluate(centre);
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
       await until(`document.querySelector('#job-progress')?.open && document.querySelector('#act-package').disabled`, 'the press disables Build and opens the build dialog at once');

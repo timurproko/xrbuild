@@ -128,23 +128,27 @@ test('closing a finished Rebuild that needs a restart restarts the panel; other 
   assert.match(source, /progress\.close\(\{ restart: false \}\);\r?\n\s*\/\/ Never force/);
 });
 
-test('progress shows after a dialog title in brackets, never in its description', async () => {
-  const { progressLabel } = await import('../ui/design-system.js');
+test('progress shows after a dialog title as the current step of the total, never a time or a percentage', async () => {
+  const { progressLabel, stepProgress } = await import('../ui/design-system.js');
   assert.equal(progressLabel({ at: 4, total: 6 }), '(4/6)');
-  assert.equal(progressLabel({ percent: 41.6 }), '(42%)');
-  assert.equal(progressLabel({ text: '0:03' }), '(0:03)');
+  assert.equal(progressLabel({ percent: 41.6 } as any), '', 'a percentage is never title progress');
+  assert.equal(progressLabel({ text: '0:03' } as any), '', 'an elapsed time is never title progress');
+  for (const invalid of [{ at: 0, total: 3 }, { at: 4, total: 3 }, { at: 1.5, total: 3 }, { at: 1, total: 0 }]) assert.equal(progressLabel(invalid), '', JSON.stringify(invalid));
   assert.equal(progressLabel(null), '');
+  assert.deepEqual(stepProgress(['Installing X.', 'Step 1 of 3: download', 'download: 1.0 MB of 2.0 MB (50%)', 'Step 2 of 3: packages', 'packages: 3 of 9 (33%)']), { at: 2, total: 3, step: 'packages' });
+  assert.equal(stepProgress(['download: 1.0 MB of 2.0 MB (50%)']), null);
   const done = rebuildPresentation({ id: 8, kind: 'update', state: 'done', lines: ['step check'], result: { summary: 'Updated' } });
   assert.equal(done.progress, null);
 });
 
-test('running job progress comes from its recent output: a percentage or the package pipeline stage',()=>{
+test('running job progress comes from its recent output: the package pipeline stage or a counted install step, never a percentage',()=>{
   assert.equal(jobLineProgress([]),null);
   assert.equal(jobLineProgress(['compiling','linking']),null);
-  assert.deepEqual(jobLineProgress(['download: 2 MB of 4 MB (50%)','unpacking']),{percent:50});
+  assert.equal(jobLineProgress(['download: 2 MB of 4 MB (50%)','unpacking']),null,'a percentage stays in the log');
+  assert.deepEqual(jobLineProgress(['Step 2 of 3: packages',...Array.from({length:30},(_,i)=>`packages: ${i} of 30 (${i*3}%)`)]),{at:2,total:3},'a counted step lasts until the next, however long its log');
   assert.deepEqual(jobLineProgress(['packages: 1 of 3 (33%)','pipeline: verify']),{at:3,total:4},'the latest report wins');
   assert.deepEqual(jobLineProgress(['pipeline: target station']),{at:4,total:4});
-  assert.equal(jobLineProgress(['(40%)',...Array.from({length:20},(_,i)=>`line ${i}`)]),null,'an old report does not stay in the title');
-  assert.deepEqual(rebuildPresentation({kind:'host-rebuild',state:'running',lines:['fetch (25%)']}).progress,{percent:25});
+  assert.equal(jobLineProgress(['pipeline: stage',...Array.from({length:20},(_,i)=>`line ${i}`)]),null,'an old pipeline stage does not stay in the title');
+  assert.equal(rebuildPresentation({kind:'host-rebuild',state:'running',lines:['fetch (25%)']}).progress,null,'a rebuild percentage is log output only');
   assert.equal(rebuildPresentation({kind:'host-rebuild',state:'done',lines:['fetch (25%)']}).progress,null);
 });

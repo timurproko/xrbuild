@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { automaticDevLaunch } from '../../../tools/dev-panel/selection.mjs';
 import { defaultIcon } from '../../app-icon/src/icon.ts';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
@@ -234,7 +235,9 @@ export async function describeProject(projects: string, p: Project, panel: Panel
   const iconMs = m?.icon ? await assetTime(m.icon) : null;
   const iconSource = await projectIconSource(panel.repo, p);
   const packageId = m ? identityOf(m)?.id : undefined;
-  const zipMs = typeof packageId === 'string' ? await mtime(path.join(panel.workspace, 'builds', `${packageId}.zip`)) : null;
+  // The newest package of this identity in either layout (builds/<channel>/<version>/ or the earlier flat one).
+  const built = typeof packageId === 'string' ? (await panel.packages.list()).filter(pkg => pkg.id === packageId) : [];
+  const zipMs = built.length ? Math.max(...built.map(pkg => pkg.builtMs)) : null;
   const publicationPromise = panel.publicationOf(m);
   let standalone = m;
   let publicationStandalonePromise = publicationPromise;
@@ -577,8 +580,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'POST' && api[0] === 'update' && devSnapshot)
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: process.pid, instanceId: panel.instanceId });
-    // The development reload client asks whether assets are watched, and whether a job is active before refreshing by itself.
-    if (is('GET', 'panel-assets')) return sendJson(res, 200, { watching: assetWatcher !== null, activeJobs: panel.jobs.active().length });
     // Git recovery and job cancellation/status must not wait on stale or blocked plugin discovery. Neither does opening a
     // folder or file in the shell: it uses no plugin service, and the forced discovery scan made it wait about a second.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
@@ -1074,6 +1075,13 @@ export async function launch(opts: { port: number; open: boolean; repo?: string;
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  // Before the legacy workspace selector can fall back to a writable main checkout, use the existing isolated launcher.
+  const development = automaticDevLaunch(REPO, args);
+  if (development) {
+    const { launchDevelopment } = await import('../../../tools/dev-panel/dev-panel.mjs');
+    await launchDevelopment([`--from=${development.source}`, ...(args.includes('--open') ? ['--open'] : [])]);
+    return;
+  }
   const workspaceSelected = workspaceSelection(args);
   const explicitWorkspace = workspaceSelected?.path;
   const explicitProjects = projectsFromArgs(args);

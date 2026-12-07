@@ -101,7 +101,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /class="xrb-icon-button package-delete"[^>]*aria-label="Delete package"/, 'package rows use the shared delete icon and tooltip');
   assert.doesNotMatch(app, /note: ago\(k\.builtMs\)/);
   assert.doesNotMatch(app, /k\.version \?\? '\?'/);
-  assert.match(app, /pkg\.channel === channel && pkg\.id === packageId/, 'package history follows the current package channel and identity');
+  assert.match(app, /pkg\.channel === channel && \(pkg\.id === packageId \|\| pkg\.id === null\)/, 'package history follows the current package channel and identity, and keeps a package whose identity cannot be read');
   assert.match(app, /packages\.closest\('\.package-history'\)\.hidden = rows\.length === 0/, 'empty package history and its divider are hidden');
   assert.match(app, /if \(!p\.packaging\?\.setupSupported\) return \{ state: 'ready' \}/, 'legacy packagers keep the normal action');
   assert.match(app, /state\.savingPlatform === p\.id\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
@@ -124,7 +124,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /job\.state === 'done' && \(!status \|\| status\.state === 'ready' \|\| job\.result\?\.step\)\) \$\('#job-progress'\)\.close\(\)/, 'verified setup closes the dialog even after changing projects');
   assert.match(app, /progressError = status\.reason \?\? 'Package tools are not ready after setup\.'/, 'failed verification keeps the diagnostic dialog visible');
   assert.doesNotMatch(app, /No packages for this platform yet/);
-  assert.match(app, /api\('DELETE', `\/api\/packages\/\$\{encodeURIComponent\(channel\)\}\/\$\{encodeURIComponent\(file\)\}`\)/);
+  assert.match(app, /api\('DELETE', `\/api\/packages\/\$\{encodeURIComponent\(channel\)\}\/\$\{folder \? `\$\{encodeURIComponent\(folder\)\}\/` : ''\}\$\{encodeURIComponent\(file\)\}`\)/, 'a package in a version folder is deleted by its channel, version and name');
   assert.match(app, /`<a class="publication-hero-link" href=/, 'the publication URL is the hero link');
   assert.match(app, /id="out-path" data-tooltip="Open package folder"/, 'the Build hero exposes the package folder action');
   assert.doesNotMatch(index, /id="packages"/, 'package history is not a permanent standalone card');
