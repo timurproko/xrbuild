@@ -1364,14 +1364,31 @@ document.addEventListener('click', (event) => {
  * Hands adjustments in a dialog: the Hands module's Transform and Display editor, on this app's preset (or, while the
  * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
  */
+/** Switch the app to a saved Hands preset, or with id 'default' (the base settings) to the Custom values: `custom`. */
+async function saveAppHandPreset(projectId, storeId) {
+  const p = allProjects().find((project) => project.id === projectId), id = storeId === 'default' ? 'custom' : storeId;
+  if (!p?.manifest || p.manifest.handPreset === id) return;
+  if (p.readOnly) {
+    const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+    await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, handPreset: id } });
+    await loadProjects(); return;
+  }
+  const previous = p.manifest, saving = settingsWriter.enqueue(p.id, previous, { ...structuredClone(previous), handPreset: id });
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
+  renderDetail(true);
+  await saving; await loadProjects();
+}
 async function openHandsAdjust(presetId, presetName) {
+  // The same rule as the Hands page: an edit here never changes a saved preset. The first one copies the app's preset
+  // into the Custom values, which the app then uses; Save preset… in this dialog's presets menu is the only overwrite.
+  const projectId = selected()?.id;
   if (!document.querySelector('link[data-hands-css]')) {
     const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
   }
   const dialog = document.createElement('dialog');
   dialog.className = 'xrb-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
-  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted">${esc(presetName)}</p></div><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
+  dialog.innerHTML = `<div class="xrb-dialog-header hands-adjust-header"><span class="hands-adjust-icon" aria-hidden="true">${managerIcon(state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' })}</span><div class="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p class="muted" data-hands-adjust-preset>${esc(presetId === 'default' ? 'Custom' : presetName)}</p></div><span class="hands-adjust-presets"></span><button type="button" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-app-icon="close"></button></div><div class="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span class="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>`;
   document.body.append(dialog);
   installIcons(dialog);
   // The body stays hidden until its tabs stand in their saved order with the first one selected: no flash of the
@@ -1379,20 +1396,38 @@ async function openHandsAdjust(presetId, presetName) {
   const body = dialog.querySelector('.hands-adjust-body');
   body.style.visibility = 'hidden';
   dialog.showModal();
-  let editor = null, mesh = null;
-  const close = () => { editor?.dispose(); mesh?.dispose(); dialog.remove(); };
+  let editor = null, mesh = null, presetsMenu = null, following = false;
+  const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
   const send = async (method, body, endpoint) => {
-    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; } return data;
+    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(body) } : {}) });
+    const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
+    // The server moved this edit to the Custom values: the app follows them, and every tab reloads them.
+    if (method !== 'GET' && data?.presetId === 'default' && presetId !== 'default' && !projectRunning(selected())) queueMicrotask(() => void followCustom());
+    return data;
   };
   const request = handsRuntimeRequests(send);
   // While its app runs, the running copy (the runtime target) is edited; otherwise the app's own preset.
   const load = id => id ? send('GET', null, `/api/hands?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands') : send('GET', null, `/api/hands?presetId=${encodeURIComponent(presetId)}`);
   let queue = Promise.resolve();
   if (!dialog.isConnected) return;
+  async function usePreset(id, name) {
+    // The dialog shows the chosen values at once; the app's choice saves alongside.
+    const saving = saveAppHandPreset(projectId, id);
+    presetId = id;
+    dialog.querySelector('[data-hands-adjust-preset]').textContent = id === 'default' ? 'Custom' : name ?? presetName;
+    const [adjust, layer, filters] = await Promise.all([load(id), meshLoad(id), correctionLoad(id)]);
+    editor?.refresh(adjust, { discard: true }); mesh?.mesh.refresh?.(layer, { discard: true }); mesh?.correction.refresh?.(filters, { discard: true });
+    presetsMenu?.refresh();
+    await saving;
+  }
+  async function followCustom() {
+    if (following || !dialog.isConnected) return;
+    following = true;
+    try { await queue.catch(() => {}); await usePreset('default'); } catch (error) { report(error); } finally { following = false; }
+  }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,
     serialize: operation => (queue = queue.then(operation, operation)),
@@ -1448,6 +1483,33 @@ async function openHandsAdjust(presetId, presetName) {
       serialize,
     },
   });
+  // The same presets menu as the Hands page, for this app's preset: choosing one switches the app to it; Save preset…
+  // stores the values shown (Custom, or the preset in use) into a preset. Workspace presets are locked while the app runs.
+  { const { mountPresetMenu } = await import('./preset-menu.js');
+    const presetApi = (method = 'GET', suffix = '', body) => send(method, body, `/api/hands/presets${suffix}`);
+    const listed = async () => { const data = await presetApi(); return { presets: data.presets.filter((item) => item.id !== 'default'), revision: data.revision, selected: presetId }; };
+    const slot = dialog.querySelector('.hands-adjust-presets');
+    presetsMenu = mountPresetMenu(slot, { classPrefix: 'hands', noun: 'Hands', confirmDelete: true, onError: report, load: listed,
+      mutate: async (operation, args, state) => {
+        const revision = state.revision, name = (id) => state.presets.find((item) => item.id === id)?.name;
+        if (operation === 'select') { await usePreset(args.id, name(args.id)); return listed(); }
+        if (operation === 'reorder') { const order = state.presets.map((item) => item.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); await presetApi('PUT', '/order', { order: ['default', ...order], revision }); return listed(); }
+        if (operation === 'rename') { await presetApi('PATCH', `/${args.id}`, { name: args.name, revision }); if (args.id === presetId) dialog.querySelector('[data-hands-adjust-preset]').textContent = args.name; return listed(); }
+        if (operation === 'delete') {
+          await presetApi('DELETE', `/${args.id}`, { revision });
+          if (args.id === presetId) { const next = (await listed()).presets[0]; await usePreset(next?.id ?? 'default', next?.name); }
+          return listed();
+        }
+        if (operation === 'save' && args.id) { await presetApi('PUT', `/${args.id}/values`, { from: presetId, revision }); await usePreset(args.id, name(args.id)); return listed(); }
+        const added = await presetApi('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : presetId, revision });
+        if (operation === 'save') await usePreset(added.selected, args.name);
+        return listed();
+      },
+      // Reset edits the values like any other edit, so it lands in Custom too.
+      reset: async () => { await Promise.all([editor, mesh?.mesh].filter((item) => item?.presetReady).map((item) => item.applyPreset(item.presetDefaults()))); },
+    });
+    if (projectRunning(selected())) { const button = slot.querySelector('[data-presets-button]'); button.disabled = true; button.dataset.tooltip = 'Locked while the app runs'; }
+  }
   // The corrective skeleton's colour is the Hands view's own preference, kept per browser as on the Hands page.
   { const correctiveSwatch = panel.querySelector('#hands-correction-color');
     if (correctiveSwatch) {
@@ -1588,8 +1650,9 @@ setInterval(() => {
   if (p?.manifest && projectSurface(p) === 'build' && appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest)) refreshHandPresetStatus(appHandPresetId(p, p.manifest));
 }, 2000);
 
-/** The app's Hands preset as runs resolve it: its own while it exists, else the first named one, else Default. */
+/** The app's Hands preset as runs resolve it: its own while it exists (Custom reads Default), else the first named one, else Default. */
 function appHandPresetId(p, m) {
+  if (m.handPreset === 'custom') return 'default';
   const presets = (p.handPresets ?? []).filter(preset => preset.id !== 'default');
   return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
 }
@@ -2523,14 +2586,17 @@ function renderDetail(force = false) {
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
     : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
-  const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
+  const appPreset = m.handPreset === 'custom' || presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  const presetId = appPreset === 'custom' ? 'default' : appPreset;
+  const presetChoices = appPreset === 'custom' ? [{ id: 'custom', name: 'Custom' }, ...presets] : presets;
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
   const usesHands = appInputs(m).includes('hand') && !packagedHeadset;
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
-  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', presetId, { options: presets.map(p => p.id), optionLabels: Object.fromEntries(presets.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
+  const handsField = usesHands ? `<div class="xrb-stack component-settings-group">${handsHeading}<div class="settings-grid">${field('Preset', 'handPreset', appPreset, { options: presetChoices.map(p => p.id), optionLabels: Object.fromEntries(presetChoices.map(p => [p.id, p.name])), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presetChoices.length, after: presetId ? presetStatusHtml(presetId) : '' })}</div></div>` : '';
   // The in-app Debug overlay is an app setting (the console's Debug tab shows the widgets either way). It applies where
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;

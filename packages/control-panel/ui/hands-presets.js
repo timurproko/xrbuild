@@ -53,8 +53,8 @@ export function mountHandsPresets(tabs, providers, { storage = globalThis.localS
       if (operation === 'reorder') { const order = state.presets.map(p => p.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); return listedPresets(await api('PUT', '/order', { order: [BASE_PRESET, ...order], revision })); }
       if (operation === 'rename') return listedPresets(await api('PATCH', `/${args.id}`, { name: args.name, revision }));
       if (operation === 'delete') return listedPresets(await api('DELETE', `/${args.id}`, { revision }));
-      // Save preset: the custom values (the base settings) replace the chosen preset, or become a new one.
-      if (operation === 'save' && args.id) return listedPresets(await api('PUT', `/${args.id}/values`, { revision }));
+      // Save preset: the values in use (the custom base settings, or the preset in use) replace the chosen preset, or become a new one.
+      if (operation === 'save' && args.id) return listedPresets(await api('PUT', `/${args.id}/values`, { from: state.selected, revision }));
       return listedPresets(await api('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : state.selected, revision }));
     },
     reset: async () => {

@@ -12,7 +12,7 @@ import type { HandProviderKey } from './hand-providers.ts';
 
 export interface HandPreset { id: string; name: string; provider: HandProviderKey | null; profile: HandProfile; postprocessing: MeshChoice; correction?: MeshChoice }
 export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; order?: string[]; revision: string }
-import { validHandPresetId } from './hand-preset-id.ts';
+import { validHandPresetId, APP_CUSTOM_HANDS } from './hand-preset-id.ts';
 export { validHandPresetId } from './hand-preset-id.ts';
 const FILE = 'config/hands/presets.json', MAX_BYTES = 512 * 1024, MAX_PRESETS = 100;
 const hash = (bytes: Buffer | null) => createHash('sha256').update(bytes ?? 'missing').digest('hex');
@@ -87,9 +87,11 @@ export async function resolveAppHandPreset(core: string, workspace: string, mani
   try { first = appHandPresetsList(await readHandPresetsState(core, workspace))[0]?.id ?? 'default'; }
   catch (e) { if (!(e instanceof HttpError) || e.status !== 409) throw e; }
   // Legacy Default and absent references follow the same visible Hands order, without rewriting the app.
-  let preset = await readHandPreset(core, workspace, !manifest.handPreset || manifest.handPreset === 'default' ? first : manifest.handPreset);
+  // `custom`: the app uses the Custom values (the base settings) an edit of its preset moved it to.
+  if (manifest.handPreset === APP_CUSTOM_HANDS) first = 'default';
+  let preset = await readHandPreset(core, workspace, !manifest.handPreset || manifest.handPreset === 'default' ? first : manifest.handPreset === APP_CUSTOM_HANDS ? 'default' : manifest.handPreset);
   if (preset.missing && first !== 'default') preset = { ...await readHandPreset(core, workspace, first), missing: true };
-  return { presetId: preset.id, presetName: preset.name, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), correction: structuredClone(preset.correction), missing: preset.missing,
+  return { presetId: preset.id, presetName: manifest.handPreset === APP_CUSTOM_HANDS ? 'Custom' : preset.name, provider: preset.provider, profile: structuredClone(preset.profile), postprocessing: structuredClone(preset.postprocessing), correction: structuredClone(preset.correction), missing: preset.missing,
     state: { ...preset.state, exists: preset.provider !== null } };
 }
 export async function readSelectedHandPreset(core: string, workspace: string) {
@@ -129,7 +131,7 @@ function uniqueName(state: HandPresetsState, base: string) {
 export async function mutateHandPresets(core: string, workspace: string, action: 'add' | 'rename' | 'delete' | 'select' | 'import' | 'reorder' | 'overwrite', id: string | undefined, body: Record<string, unknown>) {
   if (id && !validHandPresetId(id)) throw new HttpError(400, 'Invalid hand preset id');
   if (id === 'default' && (action === 'rename' || action === 'delete' || action === 'overwrite')) throw new HttpError(400, 'Default cannot be renamed, deleted or overwritten');
-  const source = action === 'add' ? await readHandPreset(core, workspace, body.from ?? 'default') : action === 'overwrite' ? await readHandPreset(core, workspace, 'default') : null;
+  const source = action === 'add' ? await readHandPreset(core, workspace, body.from ?? 'default') : action === 'overwrite' ? await readHandPreset(core, workspace, body.from ?? 'default') : null;
   if (source?.missing) throw new HttpError(404, 'Preset to copy is missing');
   return writeHandPresetsState(core, workspace, body.revision, state => {
     if (action === 'add') {
@@ -167,7 +169,9 @@ export async function mutateHandPresets(core: string, workspace: string, action:
       const preset = state.presets.find(p => p.id === id);
       if (!preset) throw new HttpError(404, 'Preset is missing');
       if (action === 'overwrite') {
-        // Save preset: the custom values (the base settings) replace this preset's, and it becomes the one in use.
+        // Save preset: the values in use (`from`: the custom base settings, or the preset in use) replace this preset's,
+        // and it becomes the one in use.
+        if (source!.id !== 'default' && source!.state.revision !== state.revision) throw new HttpError(409, 'Preset changed before copying');
         preset.provider = source!.provider; preset.profile = source!.profile; preset.postprocessing = source!.postprocessing; preset.correction = source!.correction;
         state.selected = preset.id;
       } else if (action === 'rename') {

@@ -131,4 +131,15 @@ test('editing a selected preset moves to Custom and leaves the preset; Save pres
   store = await mutateHandPresets(core, workspace, 'overwrite', id, { revision: (await readHandPresetsState(core, workspace)).revision });
   assert.equal(store.selected, id);
   assert.equal((await readHandPreset(core, workspace, id)).profile.sizeFactor, 1.5);
+  // Saving while another preset is in use copies that preset, not the stale custom values.
+  await saveHandAdjustments(core, workspace, { sizeFactor: 0.7 }, (await readHandsState(core, workspace)).revision);
+  store = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Other', from: id, revision: (await readHandPresetsState(core, workspace)).revision });
+  const other = store.selected;
+  store = await mutateHandPresets(core, workspace, 'overwrite', other, { from: id, revision: store.revision });
+  assert.equal((await readHandPreset(core, workspace, other)).profile.sizeFactor, 1.5);
+  await assert.rejects(mutateHandPresets(core, workspace, 'overwrite', other, { from: 'p-00000000-0000-0000-0000-000000000000', revision: store.revision }), /missing/);
+  // An app on `custom` reads the Custom values (the base settings); legacy Default still follows the first preset.
+  const custom = await resolveAppHandPreset(core, workspace, { handPreset: 'custom' });
+  assert.equal(custom.presetId, 'default'); assert.equal(custom.presetName, 'Custom'); assert.equal(custom.profile.sizeFactor, 0.7);
+  assert.notEqual((await resolveAppHandPreset(core, workspace, { handPreset: 'default' })).presetId, 'default');
 });
