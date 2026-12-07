@@ -14,6 +14,10 @@ The panel SHALL export an app as a zip produced by the source target from the ve
 - **WHEN** the person exports an app that uses hands
 - **THEN** the zip contains the app, the runtime package, the bundled host and the selected provider's payload under neutral names
 
+#### Scenario: Native export with the real host and a provider
+- **WHEN** the person exports a native app whose host and selected provider DLL were built from current sources
+- **THEN** both pass strict source verification without any exception and the zip is written
+
 #### Scenario: Hidden and compiled dependency payloads
 - **WHEN** a selected local dependency needs concrete or wildcard entries and sibling assets under a dot-prefixed folder or a compiled output folder
 - **THEN** those payload files are present in the staged tree and ZIP and the exported app installs and builds with its frozen dependency closure
