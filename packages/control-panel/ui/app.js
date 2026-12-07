@@ -2550,14 +2550,50 @@ function runSettingsField(p) {
   return `<div class="xrb-stack component-settings-group run-settings-group">${heading}<div class="settings-grid">${choice}</div></div>`;
 }
 // The runtime's cursor styles with their names (GET /api/cursor-styles), read once.
+// The runtime's cursor styles with their names (GET /api/cursor-styles), read once.
 let cursorChoices = null, cursorChoicesLoad = null;
 const loadCursorChoices = () => cursorChoicesLoad ??= api('GET', '/api/cursor-styles')
   .then((choices) => { cursorChoices = choices; if (selected()) renderDetail(true); })
   .catch(() => { cursorChoicesLoad = null; });
+// The runtime's own cursor drawing (the scene arrow, the ring), loaded once for the preview.
+let cursorDrawing = null, cursorDrawingLoad = null;
+const loadCursorDrawing = () => cursorDrawingLoad ??= import('/sdk/interaction/core/cursor-drawing.js')
+  .then((module) => { cursorDrawing = module; if (selected()) renderDetail(true); })
+  .catch(() => { /* no preview; the choice still works */ });
+/** Auto as the run will resolve it: the scene arrow in 3D on a panel display, the system pointer otherwise. */
+const autoCursorFor = (p) => { const run = currentRunValues(p); return !run.flat && run.display !== 'desktop' ? 'arrow' : 'system'; };
+/**
+ * The cursor itself, whole, drawn at pointer size on the panel's surface: the system pointer glyph, or the runtime's
+ * own arrow and ring drawing. A data URL with its CSS size, or null before the drawing code has loaded.
+ */
+function cursorPreviewImage(style) {
+  if (!cursorDrawing) { void loadCursorDrawing(); return null; }
+  const scale = Math.max(2, Math.ceil(devicePixelRatio || 1)), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  // CSS size of each cursor: the pointer's usual 24-28px, with room for the arrow's outline and shadow inside.
+  const size = style === 'arrow' ? { width: 24, height: 30 } : style === 'system' ? { width: 20, height: 28 } : { width: 26, height: 26 };
+  canvas.width = size.width * scale; canvas.height = size.height * scale;
+  if (style === 'arrow') {
+    const art = document.createElement('canvas'); art.width = art.height = cursorDrawing.ARROW_TEXTURE_SIZE;
+    cursorDrawing.drawArrow(art.getContext('2d'));
+    // The arrow's own pixels: the outline reaches 11.5px past its points and the centred shadow about 24px beyond that.
+    const [[minX, minY], [maxX, maxY]] = cursorDrawing.ARROW_POINTS.reduce(([lo, hi], [x, y]) => [[Math.min(lo[0], x), Math.min(lo[1], y)], [Math.max(hi[0], x), Math.max(hi[1], y)]], [[Infinity, Infinity], [-Infinity, -Infinity]]);
+    const pad = 38, sx = minX - pad, sy = minY - pad, sw = maxX + pad - sx, sh = maxY + pad - sy, fit = Math.min(canvas.width / sw, canvas.height / sh);
+    ctx.drawImage(art, sx, sy, sw, sh, 0, 0, sw * fit, sh * fit);
+  } else if (style === 'ring' || style === 'ring-dot') {
+    cursorDrawing.drawRing(ctx, canvas.width, style === 'ring-dot', getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#ffffff');
+  } else {
+    // The system pointer: the operating system's white arrow with a black edge.
+    const points = [[2, 2], [2, 23], [7.5, 18], [11, 26], [14.5, 24.5], [11, 17], [18, 17]];
+    ctx.scale(scale, scale); ctx.lineJoin = 'round'; ctx.beginPath(); points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#000000'; ctx.stroke();
+  }
+  return { src: canvas.toDataURL('image/png'), ...size };
+}
 /**
  * Settings' MOUSE section: the app's own cursor style (the Cursor field), shown while Mouse is among the RUN section's inputs. Cursor lists
- * the runtime's styles with one Ring entry; Ring's hover dot is the Dot switch beside it (ring / ring-dot underneath).
- * Unset, it shows the runtime default. A bundled app keeps it as a personal choice.
+ * the runtime's styles with one Ring entry. Right after it, the cursor the run shows; then Ring's Dot switch (ring /
+ * ring-dot underneath), and any later option after that. Unset, it shows the runtime default.
  */
 const cursorDotKey = (p) => `panel.cursorDot.${p.id}`;
 /** Ring's last Dot choice for this app, so Ring -> System -> Ring keeps it. */
@@ -2568,13 +2604,18 @@ function cursorSettingsField(p) {
   if (m?.kind !== 'app' || !currentRunValues(p).inputs.includes('mouse')) return '';
   if (!cursorChoices) void loadCursorChoices();
   const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
+  const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
   const stored = m.cursor ?? cursorChoices?.default ?? '', style = stored === 'ring-dot' ? 'ring' : stored;
   const choice = field('Cursor', 'cursor', style, { options: styles.map((entry) => entry.value),
     optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading', disabled: projectRunning(p) });
-  // Dot sits beside Cursor as Color sits beside Theme (UI KIT), with the Debug Overlay's switch; only Ring has it.
+  // The preview: no tile, label or caption (Auto shows the cursor it resolves to, like any option); an empty label line keeps
+  // it on the dropdown's row, centred on it. The dropdown fills the first column up to the preview, whose fixed slot ends on the column's right edge.
+  const shown = stored === 'auto' ? autoCursorFor(p) : stored, image = cursorChoices ? cursorPreviewImage(shown) : null;
+  const preview = `<div class="xrb-field-label cursor-preview-field" aria-hidden="true"><span class="cursor-preview-spacer">&nbsp;</span><span class="cursor-preview" data-cursor-preview="${esc(shown)}" title="${esc(label(shown))}"><span class="cursor-preview-mark">${image ? `<img src="${image.src}" width="${image.width}" height="${image.height}" alt="">` : ''}</span></span></div>`;
+  // Dot opens the second column, with the Debug Overlay's switch; only Ring has it.
   const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
   const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''} ${projectRunning(p) ? 'disabled' : ''}></span></span>`, { tag: 'div' }) : '';
-  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid">${choice}${dot}</div></div>`;
+  return `<div class="xrb-stack component-settings-group cursor-settings-group"><h2>Mouse</h2><div class="settings-grid"><div class="cursor-first">${choice}${preview}</div>${dot}</div></div>`;
 }
 /** The Run dialog: Display with monitor, Input, Fullscreen and 2D, and the Run presets, from Settings on any tab. It edits the
  * same values as the Run tab, so both always agree. */

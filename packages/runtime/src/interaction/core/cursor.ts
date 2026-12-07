@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import type { PanelFrame } from '../../stereo.ts';
 import type { Interactor } from './interactor.ts';
 import { resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle } from '../../cursor-style.ts';
+import { ARROW_PIXEL_HEIGHT, ARROW_TEXTURE_METRES, ARROW_TEXTURE_SIZE, ARROW_TIP, RING_DOT_RATIO, RING_INNER_RATIO, RING_OPACITY, drawArrow } from './cursor-drawing.ts';
+export { ARROW_TEXTURE_SIZE, drawArrow } from './cursor-drawing.ts';
 
 export interface MouseCursorOptions {
   /** `auto` shows nothing until the runtime resolves it (setStyle) */
@@ -20,45 +22,9 @@ export interface MouseCursorOptions {
   hideAfterMs?: number;
 }
 
-/** Arrow texture: square canvas, tip and outline in its pixels (y down). */
-export const ARROW_TEXTURE_SIZE = 256;
-const ARROW_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [72, 40], [72, 171], [105, 141], [126, 193], [149, 183], [128, 134], [172, 134],
-];
-const ARROW_TIP = ARROW_POINTS[0];
-const ARROW_PIXEL_HEIGHT = 193 - 40;
 /** Hover offset toward the viewer over a target, panel metres. */
 export const ARROW_HOVER_OFFSET = 0.002;
 const PULSE_MS = 200;
-
-/**
- * Draws the arrow into a 2D context of ARROW_TEXTURE_SIZE square: soft shadow, thick white outline, black body.
- * Procedural, so no image ships with the runtime.
- */
-export function drawArrow(ctx: CanvasRenderingContext2D): void {
-  // Plain context path calls (no Path2D): the outline pass and the body pass each trace the arrow again.
-  const trace = () => {
-    ctx.beginPath();
-    ARROW_POINTS.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.closePath();
-  };
-  ctx.clearRect(0, 0, ARROW_TEXTURE_SIZE, ARROW_TEXTURE_SIZE);
-  ctx.lineJoin = 'round';
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetX = 3;
-  ctx.shadowOffsetY = 6;
-  ctx.fillStyle = ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 20;
-  trace();
-  ctx.stroke();
-  ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = '#000000';
-  trace();
-  ctx.fill();
-}
 
 const CONTEXT_CALLS = ['beginPath', 'moveTo', 'lineTo', 'closePath', 'clearRect', 'save', 'restore', 'stroke', 'fill'] as const;
 
@@ -114,11 +80,11 @@ export class MouseCursor extends THREE.Group {
     this.requestedStyle = resolveCursorStyle(options.style);
     this._style = resolveEffectiveStyle(this.requestedStyle, { stereo: false, pointerSpansPanel: false });
     this.radius = options.radius ?? 0.006;
-    this.arrowHeight = options.arrowHeight ?? 0.012;
+    this.arrowHeight = options.arrowHeight ?? ARROW_TEXTURE_METRES * ARROW_PIXEL_HEIGHT / ARROW_TEXTURE_SIZE;
     this.hideAfterOption = options.hideAfterMs;
     const color = options.color ?? '#ffffff';
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false }));
-    this.dot = new THREE.Mesh(new THREE.CircleGeometry(0.22, 24), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false }));
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(RING_INNER_RATIO, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthTest: false, depthWrite: false }));
+    this.dot = new THREE.Mesh(new THREE.CircleGeometry(RING_DOT_RATIO, 24), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthTest: false, depthWrite: false }));
     const map = arrowTexture();
     // Without a DOM (tests, workers) the quad is plain black; the page always has the drawn texture.
     this.arrow = new THREE.Mesh(arrowGeometry(), new THREE.MeshBasicMaterial({

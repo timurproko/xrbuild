@@ -74,7 +74,7 @@ test('arrow lies on the glass, sits in front of a target, pulses on click and hi
   const ray = (x: number) => new THREE.Ray(new THREE.Vector3(x, 0.02, 0.6), new THREE.Vector3(0, 0, -1));
   const frame = (time: number) => { interaction.update([], 1); cursor.update(interaction, panel, eye, time, 1 / 60); };
   const move = (x: number, time: number) => { interaction.pointerMove(ray(x)); frame(time); };
-  const base = 0.012 * (ARROW_TEXTURE_SIZE / 153);
+  const base = 0.0116;  // the whole arrow texture on the panel, as the reference cursor's sprite
   assert.equal(cursor.style, 'arrow');
   assert.deepEqual(cursor.children.map(c => c.visible), [false, false, true], 'only the arrow quad is shown');
 

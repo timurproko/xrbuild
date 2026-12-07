@@ -12,10 +12,13 @@ import { digest, plainPath } from './package-content.ts';
 // rules (xrb-tab*, xrb-preset-*, xrb-presets-custom, --xrb-select-h, --xrb-chip-h); style.css adds dialog header/presets,
 // corner close, edge icon and the same heights (xrb-dialog-*, xrb-edge-icon-pull, xrb-icon-button). All new markers are
 // internal class or custom-property names; no visible product name was added.
+// Then style.css adds the Settings > Mouse row: the Cursor dropdown and the cursor preview share the first column
+// (.cursor-first, .cursor-preview*: the cursor alone, no tile), on the dropdown's row by --xrb-select-h, the dropdown found
+// by its .xrb-field-label class (55 -> 57 markers: that custom property and that class). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['a1a93be7d057dede49027f4d51106f8eed79330cea85c3277ff81ae990deb7fb', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
   'design-system.css': ['c72fee8dd09b2248091d6037ab3ca9a4f39c500ecc7dc490bd9ebf9119e4d230', 935, 'af314cbf8acd1a0662fae648f3d98987cc85ffaef3012247d2a40f861df509d7'],
-  'style.css': ['0a30c4034e1f3e794c4e6bdce5611afe5ef345b0eb9f1500fd976783d0254283', 55, 'b14ec45b852ccfb93dce0ef73a4b665e7f3b5b2f2aa10e48164297ffe6aeecea'],
+  'style.css': ['5ecb8076f35af6697608341eaf17ca355e42c377ca5497294a0d406c63d625e8', 57, 'a85aa0e3d343aba3dcd4f1f06a225e2467bfbeed4562d757ea8540fd63e38280'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

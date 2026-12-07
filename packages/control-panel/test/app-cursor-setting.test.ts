@@ -23,3 +23,10 @@ test("a read-only app's cursor override is validated and applied over its manife
   assert.equal(withRunSettings(project, settings()).manifest!.cursor, 'ring', 'no override keeps the manifest value');
   assert.equal('cursor' in withRunSettings({ ...project, manifest: app }, settings()).manifest!, false, 'unset stays unset');
 });
+
+test('the scene cursor drawing module stands alone, so the panel can serve it for the preview', async () => {
+  const fs = await import('node:fs/promises'), path = await import('node:path'), { REPO } = await import('../src/env.ts');
+  const source = await fs.readFile(path.join(REPO, 'packages/runtime/src/interaction/core/cursor-drawing.ts'), 'utf8');
+  assert.doesNotMatch(source, /^import /m, 'no imports: three.js stays out of the panel page');
+  assert.match(await fs.readFile(path.join(REPO, 'packages/runtime/src/interaction/core/cursor.ts'), 'utf8'), /from '\.\/cursor-drawing\.ts'/, 'the runtime draws from the same module');
+});
