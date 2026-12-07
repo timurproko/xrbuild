@@ -112,7 +112,7 @@ bool sha256(const json& value) {
   return text(value, 64) && value.get_ref<const std::string&>().size() == 64
     && value.get_ref<const std::string&>().find_first_not_of("0123456789abcdef") == std::string::npos;
 }
-struct ManifestMetadata { int protocol = 1, preparationMs = 10000; bool observations = false; };
+struct ManifestMetadata { int protocol = 1, preparationMs = 10000; bool observations = false, progress = false; };
 ManifestMetadata manifestMetadata(const json& m) {
   // Validate every consumed field before creating a thread. at() reports missing fields by
   // exception, unlike const operator[] whose assertion could terminate the owning host.
@@ -149,6 +149,7 @@ ManifestMetadata manifestMetadata(const json& m) {
     const auto capability = value.get<std::string>();
     if (!seen.insert(capability).second || (capability != "final-pose-observations-v1" && capability != "live-configure-v1" && capability != "preparation-progress-v1")) invalid();
     if (capability == "final-pose-observations-v1") metadata.observations = true;
+    if (capability == "preparation-progress-v1") metadata.progress = true;
   }
   const auto& files = m.at("files");
   if (!files.is_array() || files.empty() || files.size() > 32768) invalid();
@@ -224,6 +225,8 @@ struct PackagedMesh::Impl {
   uint64_t executingMaxAgeMs = legacySourceAgeMs, deliveredMaxAgeMs = legacySourceAgeMs;
   int64_t sequence = -1;
   bool executing = false, connected = false, ready = false;
+  // Latest preparation report of a processor that declared preparation-progress-v1; null until one arrives.
+  json preparationProgress, preparationStep;
   bool modern() const noexcept { return metadata.protocol == 2; }
   // Stable priority if several independent budgets expire on the same inspection.
   const char* timeoutCause(uint64_t time) const {
@@ -259,7 +262,7 @@ struct PackagedMesh::Impl {
     if (hooks.launchStage) hooks.launchStage(stage);
 #endif
   }
-  json state(bool drawing = false) const { return {{"runId", runId}, {"phase", visiblePhase()}, {"reason", reason.empty() ? json(nullptr) : json(reason)}, {"progress", nullptr}, {"requestedGeneration", 1}, {"appliedGeneration", ready ? json(1) : json(nullptr)}, {"drawingGeneration", drawing && ready ? json(1) : json(nullptr)}, {"savedRevision", nullptr}, {"owner", manifest.value("owner", "")}, {"id", manifest.value("id", "")}}; }
+  json state(bool drawing = false) const { return {{"runId", runId}, {"phase", visiblePhase()}, {"reason", reason.empty() ? json(nullptr) : json(reason)}, {"progress", ready ? json(nullptr) : preparationProgress}, {"step", ready ? json(nullptr) : preparationStep}, {"requestedGeneration", 1}, {"appliedGeneration", ready ? json(1) : json(nullptr)}, {"drawingGeneration", drawing && ready ? json(1) : json(nullptr)}, {"savedRevision", nullptr}, {"owner", manifest.value("owner", "")}, {"id", manifest.value("id", "")}}; }
   bool sendPacket(const json& j) { const auto b = packet(j); std::lock_guard lock(writer); return input && writeAll(input, b.data(), DWORD(b.size())); }
   bool identity(const json& j) const { return j.value("version", 0) == 2 && j.value("runId", "") == runId && j.value("settingsGeneration", 0) == 1 && j.value("owner", "") == manifest["owner"].get<std::string>() && j.value("id", "") == manifest["id"].get<std::string>() && j.value("settingsVersion", 0) == manifest["settingsVersion"]; }
   void readLoop() noexcept {
@@ -280,7 +283,14 @@ struct PackagedMesh::Impl {
           if (modern() ? !identity(j) || j.value("settings", json()) != manifest["settings"] || j.value("capabilities", json()) != manifest["capabilities"] : j.value("version", 0) != 1) throw std::runtime_error("Mesh readiness mismatch");
           ready = true; phase = "Ready"; preparationMs = now() - preparingAt;
         } else if (type == "preparing" && !ready && modern() && identity(j) && !h[2]) {
-          // Progress is deliberately not a deadline renewal.
+          // Progress is deliberately not a deadline renewal. The page's loading state shows it, as in a panel run;
+          // an undeclared or malformed report is not shown and does not fail the mesh.
+          if (metadata.progress) {
+            const auto value = j.contains("progress") ? j["progress"] : json(), step = j.contains("step") ? j["step"] : json();
+            const bool validValue = value.is_null() || value.is_number() && std::isfinite(value.get<double>()) && value.get<double>() >= 0 && value.get<double>() <= 1;
+            const bool validStep = step.is_null() || step.is_string() && (step == "runtime" || step == "assets" || step == "models" || step == "device" || step == "warming");
+            if (validValue && validStep) { preparationProgress = value; preparationStep = step; }
+          }
 #ifdef PACKAGED_MESH_TESTING
           if (hooks.progress) hooks.progress();
 #endif
