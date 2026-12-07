@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { packager } from '../../desktop-package/src/packager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
-test('Build offers Fullscreen: a choice saved for Desktop, shown checked and fixed for Station', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('Build takes Fullscreen from the Run values: no Build toggle, the RUN section shows what the package starts with', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..'), scratch = process.env.XRB_TEST_ROOT ?? path.join(repo, '.artifacts');
   await fs.mkdir(scratch, { recursive: true });
   const workspace = await fs.mkdtemp(path.join(scratch, 'package-fullscreen-browser-'));
@@ -27,16 +27,16 @@ test('Build offers Fullscreen: a choice saved for Desktop, shown checked and fix
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Full proof').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`!!document.querySelector('#act-package-fullscreen')`);
-      assert.equal(await evaluate(`document.querySelector('#act-package-fullscreen').checked`), false, 'Desktop opens windowed by default');
-      await evaluate(`document.querySelector('#act-package-fullscreen').click()`);
-      await until(`JSON.stringify(document.querySelector('#act-package-fullscreen')?.checked) === 'true' && !document.querySelector('#act-package-fullscreen').closest('label').hasAttribute('aria-busy')`);
-      await sleep(300);
-      assert.equal(JSON.parse(await fs.readFile(path.join(project, 'app.json'), 'utf8')).plugins?.['desktop-package']?.fullscreen, 'true', 'the choice is saved for Desktop');
-      await evaluate(`document.querySelector('[data-choice="host:station"]').click()`);
-      await until(`!!document.querySelector('[data-package-fullscreen-fixed]')`);
-      assert.equal(await evaluate(`(() => { const box = document.querySelector('[data-package-fullscreen-fixed] input'); return box.checked && box.disabled; })()`), true, 'Station shows Fullscreen checked and fixed');
-      assert.equal(await evaluate(`!!document.querySelector('#act-package-fullscreen')`), false);
+      await until(`!!document.querySelector('.build-run-settings .run-summary')`);
+      assert.equal(await evaluate(`!!document.querySelector('#act-package-fullscreen')`), false, 'Build has no Fullscreen toggle');
+      assert.equal(await evaluate(`document.querySelector('input[name="buildRunPreset"]').value`), '', 'Build starts from the current Run values');
+      assert.match(String(await evaluate(`document.querySelector('.build-run-settings .run-summary').textContent`)), /Windowed/);
+      await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+      await until(`!!document.querySelector('#act-fullscreen') && !!document.querySelector('.run-presets [data-presets-button]')`);
+      await evaluate(`document.querySelector('#act-fullscreen').click()`);
+      await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(`/Fullscreen/.test(document.querySelector('.build-run-settings .run-summary')?.textContent ?? '')`);
     });
   } finally { await server.close(); await fs.rm(workspace, { recursive: true, force: true }); }
 });

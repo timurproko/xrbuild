@@ -80,6 +80,11 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-workflow-tabs { margin-bottom: 4px; }
 .project-hero .hero-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
+/* Run presets: the icon sits in the Run tab's actions; Build's RUN section lists the preset's values as chips. */
+.project-workflow-tabs .run-presets { display: flex; align-items: center; }
+.build-run-settings .run-summary { display: flex; flex-wrap: wrap; gap: 6px; }
+.build-run-settings .run-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); font: 600 .74rem/1 var(--font-sans); }
+.build-run-settings .run-summary-warning { margin: 0; color: var(--warn); font-size: .8rem; }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
 /* Locked content disables each control (fieldset) so it matches every other disabled field; no extra fade. */
 .project-hero-bare { display: flex; align-items: center; min-height: 28px; }

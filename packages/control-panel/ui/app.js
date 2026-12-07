@@ -9,7 +9,8 @@ import { mountNameEditor } from './name-editor.js';
 import {followLog, installJobLogCopy, installLogFollowing, readJobLog, copyWithStatus} from './job-log.js';
 import { defaultProjectSlug, hasProjectPublishers, renderProjectHero } from './project-workflow.js';
 import { openPackageSetupChecklist } from './package-setup.js';
-import { packageEmbedded, withPackageEmbed, packageFullscreen, withPackageFullscreen, packagePublicationReady } from './package-embed.js';
+import { packageEmbedded, withPackageEmbed, packagePublicationReady } from './package-embed.js';
+import { runPresetStore, mountRunPresets, runValues } from './run-presets.js';
 import { handBuildReason } from './hand-package-support.js';
 import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatform, switchRunSettings } from './platform-choice.js';
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
@@ -2287,6 +2288,74 @@ const devMode = (p) => appRunOption('dev', p);
 const setDevMode = (p, on) => setAppRunOption('dev', p, on);
 const flatMode = (p) => appRunOption('flat', p);
 const fullscreenMode = (p) => appRunOption('fullscreen', p);
+
+// Run presets (workspace-wide): Display with its monitor, Input, Fullscreen and 2D. The Run tab applies and saves them;
+// Build packages from one, or from the current Run values.
+const runPresets = runPresetStore();
+const runPresetKey = (p) => `panel.runPreset.${preferenceId(p)}`;
+const buildRunKey = (p) => `panel.buildRunPreset.${preferenceId(p)}`;
+let runPresetMenu = null, runPresetSlot = null, runPresetFor = null;
+/** What Run starts the app with now; a 3D display always runs fullscreen. */
+function currentRunValues(p) {
+  const m = p.manifest ?? {}, display = m.display ?? 'desktop';
+  return { display, monitor: Math.max(0, Number(m.plugins?.desktop?.monitor) || 0), inputs: appInputs(m), fullscreen: display === 'desktop' ? fullscreenMode(p) : true, flat: flatMode(p) };
+}
+/** Write Run values to the app: Display, monitor and Input to its manifest, Fullscreen and 2D to this browser. */
+async function applyRunValues(id, values) {
+  const p = allProjects().find((project) => project.id === id);
+  if (!p?.manifest) throw new Error('The app is no longer listed');
+  if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
+  setAppRunOption('fullscreen', p, values.fullscreen); setAppRunOption('flat', p, values.flat);
+  const previousManifest = p.manifest, m = structuredClone(previousManifest);
+  m.display = values.display;
+  m.plugins = { ...m.plugins, desktop: { ...m.plugins?.desktop, monitor: values.monitor } };
+  m.inputs = [...values.inputs]; delete m.input;
+  const saving = settingsWriter.enqueue(p.id, previousManifest, m);
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id) project.manifest = settingsWriter.overlay(p.id, project.manifest);
+  renderDetail(true);
+  await saving; await loadProjects();
+}
+/** The presets icon sits before the folder button while the Run tab shows; it is mounted once per app. */
+function syncRunPresets(el, p, shown) {
+  if (!shown) { runPresetMenu?.close(); return; }
+  runPresetSlot ??= Object.assign(document.createElement('div'), { className: 'run-presets' });
+  if (runPresetFor !== p.id) {
+    runPresetMenu?.dispose(); runPresetFor = p.id;
+    const project = () => allProjects().find((candidate) => candidate.id === runPresetFor) ?? p;
+    runPresetMenu = mountRunPresets(runPresetSlot, {
+      store: runPresets, onError: report,
+      current: () => currentRunValues(project()),
+      chosen: () => localStorage.getItem(runPresetKey(project())) ?? '',
+      choose: (id) => { if (id) localStorage.setItem(runPresetKey(project()), id); else localStorage.removeItem(runPresetKey(project())); },
+      apply: (values) => applyRunValues(project().id, values),
+      defaults: () => ({ display: 'desktop', monitor: 0, inputs: ['mouse', 'keyboard'], fullscreen: project().runDefaults?.fullscreen === true, flat: project().runDefaults?.flat === true }),
+    });
+  } else runPresetMenu.refresh();
+  el.querySelector('.project-workflow-tabs .hero-actions')?.prepend(runPresetSlot);
+}
+/** The Run preset Build uses: '' is the current Run values; a deleted preset falls back to them with a warning. */
+function buildRunChoice(p) {
+  const id = localStorage.getItem(buildRunKey(p)) ?? '', store = runPresets.get();
+  const preset = id && store ? store.presets.find((candidate) => candidate.id === id) ?? null : null;
+  return { id, preset, missing: !!id && !!store && !preset };
+}
+function runDisplayLabel(values) {
+  if (values.display === 'desktop') return state.monitors.find((screen) => screen.index === values.monitor)?.name ?? (values.monitor ? `Monitor ${values.monitor + 1}` : 'Primary monitor');
+  const provider = (state.plugins?.providers ?? []).find((candidate) => candidate.role === 'display' && candidate.name === values.display);
+  return provider ? `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}` : values.display;
+}
+/** Build's RUN section: the preset the package starts with, and its values as chips. */
+function buildRunField(p) {
+  const store = runPresets.get();
+  if (!store) runPresets.ensure().then(() => { if (selected()?.id === p.id) renderDetail(true); }).catch(report);
+  const { preset, missing } = buildRunChoice(p);
+  const values = preset ? runValues(preset) : currentRunValues(p);
+  const inputs = { mouse: 'Mouse', keyboard: 'Keyboard', hand: 'Hands' };
+  const chips = [runDisplayLabel(values), values.flat ? '2D' : '3D', values.display !== 'desktop' || values.fullscreen ? 'Fullscreen' : 'Windowed', values.inputs.map((name) => inputs[name] ?? name).join(', ') || 'No input'];
+  const presets = store?.presets ?? [];
+  const choice = field('Preset', 'buildRunPreset', preset?.id ?? '', { options: ['', ...presets.map((item) => item.id)], optionLabels: { '': 'Current Run values', ...Object.fromEntries(presets.map((item) => [item.id, item.name])) }, raw: true, defaultLabel: 'Current Run values', busyLabel: store ? null : 'Loading' });
+  return `<div class="xrb-stack component-settings-group build-run-settings"><h2>Run</h2><div class="settings-grid">${choice}</div><div class="run-summary" aria-label="Values the package starts with">${chips.map((chip) => `<span class="run-chip">${esc(chip)}</span>`).join('')}</div>${missing ? '<p class="run-summary-warning" role="status">The chosen Run preset was deleted. Build uses the current Run values.</p>' : ''}</div>`;
+}
 const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
 const previewTokenKey = (p) => `panel.previewToken.${p.id}`;
 const previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');
@@ -2452,7 +2521,7 @@ function renderDetail(force = false) {
   }).join('');
   // Run toggles exist only on Develop; an empty toolbar slot would wrap into a blank row on narrow windows.
   const displayOptions = displaySurface ? `${controls?.view ?? ''}${controls?.dev ?? ''}`
-    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>${packageFullscreenToggle(p, m)}` : '';
+    : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   const presetId = presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
@@ -2466,9 +2535,10 @@ function renderDetail(force = false) {
   // the app runs on the host with the Debug module; a WebXR app (Browser or Headset) has no host debug channel.
   const debugApplies = m.kind === 'app' && !isHeadset(m) && activity.debug.available;
   const debugField = debugApplies ? `<div class="xrb-stack component-settings-group${handsField ? ' xrb-section-divider' : ''}"><h2>Debug</h2><div class="settings-grid">${renderField('<span id="settings-debug-overlay-label">Overlay</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip ${activity.debug.overlayOn(p) ? 'checked' : ''}></span></span>`, { tag: 'div' })}</div></div>` : '';
-  const appSettings = handsField || debugField || componentFields;
+  const runField = surface === 'build' && p.packaging?.available && !packagedHeadset ? buildRunField(p) : '';
+  const appSettings = runField || handsField || debugField || componentFields;
   const collapsed = settingsCollapsed();
-  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${handsField}${debugField}${handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
+  const settingsCard = appSettings ? `<section class="card component-settings-card" aria-labelledby="component-settings-title" ${collapsed ? 'data-collapsed' : ''}><div class="settings-owner-heading xrb-card-heading"><h2 id="component-settings-title">Settings</h2><button type="button" class="xrb-icon-button card-collapse" data-settings-collapse aria-controls="component-settings" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand' : 'Collapse'} settings" data-tooltip="${collapsed ? 'Expand' : 'Collapse'}"><span class="card-chevron" aria-hidden="true"></span></button></div><form id="component-settings" class="xrb-stack" ${collapsed ? 'hidden' : ''}>${runField}${runField ? handsField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : handsField}${runField && !handsField ? debugField.replace('component-settings-group', 'component-settings-group xrb-section-divider') : debugField}${runField || handsField || debugField ? componentFields : componentFields.replace(' xrb-section-divider', '')}</form></section>` : '';
   const settings = publishSurface ? '' : `<form id="settings">
       <div class="row settings-toolbar">${m.kind === 'app' ? platformField(m, surface) : ''}${displayOptions ? `<div class="settings-tools"><span class="display-options">${displayOptions}</span></div>` : ''}</div>
       ${runtimeSettings ? `<div class="settings-grid runtime-settings">${runtimeSettings}</div>` : ''}
@@ -2506,6 +2576,7 @@ function renderDetail(force = false) {
   renderProjectHero(el, `<section class="card hero project-hero">${top}<div class="project-surface-content" ${lock}>${surfaceBody}</div></section>`, p.id);
   el.querySelector(':scope > .component-settings-card')?.remove();
   if (settingsCard) el.insertAdjacentHTML('beforeend', settingsCard);
+  syncRunPresets(el, p, displaySurface && !headset);
   stabilizePanelHeight(el, { stableKey: `${p.id}:${surface}:${platformChoiceOf(m)}` });
   resumeAnimations(el);
   for (const block of el.querySelectorAll('[data-publication-effect]')) {
@@ -2556,7 +2627,9 @@ function renderDetail(force = false) {
       for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
       const setup = packageSetupStatus(current);
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
-      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none' });
+      // Build packages from the chosen Run preset, or from the current Run values (also when the preset was deleted).
+      const runChoice = buildRunChoice(current);
+      const job = await confirmable(`${projectUrl(p.id)}/package`, { version, debugPreset: resolvedDebug(current)?.id ?? 'none', ...(runChoice.id ? { runPreset: runChoice.id } : {}), run: currentRunValues(current) });
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && progressJobId === null) { progressJobId = job.id; renderProgressDialog(); }
@@ -2653,13 +2726,6 @@ function renderDetail(force = false) {
   }));
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
-  $('#act-package-fullscreen')?.addEventListener('change', action(async (event) => {
-    const platform = p.packaging.platform, checked = event.target.checked;
-    if (state.embedSaving) { event.target.checked = !checked; return; }
-    const busy = state.embedSaving = { projectId: p.id, platform, key: 'fullscreen' };
-    try { await savePackageChoice(p, (manifest) => withPackageFullscreen(manifest, platform, checked)); }
-    finally { if (state.embedSaving === busy) state.embedSaving = null; if (selected()?.id === p.id) renderDetail(true); }
-  }));
   $('#act-embed')?.addEventListener('change', action(async (event) => {
     const platform = p.packaging.platform, checked = event.target.checked;
     // One press, one save: a press while the last one saves is undone, so a quick second press never flips it back.
@@ -2671,9 +2737,11 @@ function renderDetail(force = false) {
   $('#act-dev')?.addEventListener('change', (e) => setDevMode(p, e.target.checked));
   $('#act-fullscreen')?.addEventListener('change', (e) => {
     setAppRunOption('fullscreen', p, e.target.checked);
+    runPresetMenu?.refresh();
   });
   $('#act-flat')?.addEventListener('change', (e) => {
     setAppRunOption('flat', p, e.target.checked);
+    runPresetMenu?.refresh();
     if (headset) {
       signalPreviewProjection(p, e.target.checked);
       return;
@@ -2824,13 +2892,6 @@ async function saveEmbed(p, platform, checked) {
 
 const embedSaving = (p, key = 'embed') => state.embedSaving?.projectId === p.id && state.embedSaving.platform === p.packaging?.platform && state.embedSaving.key === key;
 
-/** Fullscreen for the package: the person's choice on Desktop, shown checked and fixed where the platform always runs fullscreen. */
-function packageFullscreenToggle(p, m) {
-  if (isHeadset(m)) return '';
-  if (p.packaging.fullscreen) return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" data-package-fullscreen-fixed data-tooltip="Packages for this platform always run fullscreen."><input type="checkbox" checked disabled> Fullscreen</label>`;
-  return `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p, 'fullscreen') ? 'aria-busy="true"' : ''} data-tooltip="Open the packaged app fullscreen. Unchecked, it opens in a window."><input type="checkbox" id="act-package-fullscreen" ${packageFullscreen(m, p.packaging.platform) ? 'checked' : ''}> Fullscreen</label>`;
-}
-
 /** Save one package choice for the platform after any platform save of the same app, onto every copy the page holds. */
 async function savePackageChoice(p, change) {
   if (state.savingPlatform === p.id) await state.platformSaveDone;
@@ -2964,6 +3025,12 @@ async function saveSettings(p, form, changedName) {
   const previousManifest = p.manifest;
   const previousPublication = p.publication;
   // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
+  if (changedName === 'buildRunPreset') {
+    // The Run preset Build packages from is this browser's choice per app, like the Run toggles.
+    const id = get('buildRunPreset');
+    if (id) localStorage.setItem(buildRunKey(p), id); else localStorage.removeItem(buildRunKey(p));
+    renderDetail(true); return;
+  }
   let m = structuredClone(p.manifest);
   if (changedName === 'handPreset') {
     if (projectRunning(p)) return;
@@ -4464,6 +4531,7 @@ function connect() {
   });
   on('remote-update', status => { state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
+  on('run-presets-changed', () => runPresets.reload().then(() => { const shown = selected(); if (shown?.manifest && projectSurface(shown) === 'build') renderDetail(true); }).catch(report));
   on('hands-changed', () => { handPresetStatus.clear(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
