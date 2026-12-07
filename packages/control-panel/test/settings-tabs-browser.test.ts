@@ -22,6 +22,19 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
         sections: [...card.querySelectorAll('#component-settings > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
     const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Run', 'Hands', 'UI Kit'], selected: 'Run', sections: ['run', 'hands', 'ui kit'] };
     assert.deepEqual(await view(), stacked, 'expanded: the SETTINGS title, every section stacked, no tabs');
+    // The RUN value chips start at the Preset dropdown's top edge (the box, not its label); wrapped rows flow down.
+    const chipsTop = async (state: string) => {
+      const m = await evaluate(`(() => { const group = document.querySelector('[data-settings-section="run"]'), box = group.querySelector('.dropdown-btn').getBoundingClientRect(), chips = [...group.querySelectorAll('.run-chips .state')].map(c => c.getBoundingClientRect());
+        return { dropdownTop: box.top, firstTop: chips[0]?.top, rows: new Set(chips.map(c => Math.round(c.top))).size, count: chips.length }; })()`) as any;
+      assert.ok(m.count > 0, `${state}: the RUN chips show`);
+      assert.ok(Math.abs(m.firstTop - m.dropdownTop) <= 1, `${state}: the first chip row starts at the dropdown's top (${m.firstTop} vs ${m.dropdownTop})`);
+      return m;
+    };
+    await chipsTop('stacked');
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false }); await sleep(300);
+    const narrow = await chipsTop('stacked, narrow window');
+    if (process.env.SETTINGS_DEBUG) console.log('narrow chips', narrow);
+    await send('Emulation.clearDeviceMetricsOverride', {}); await sleep(300);
     // Clicks on the title or the empty header row do nothing.
     await evaluate(`document.querySelector('#component-settings-title').click()`);
     await evaluate(`document.querySelector('.component-settings-card .settings-owner-heading').click()`);
@@ -36,6 +49,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     const row = await evaluate(`(() => { const box = e => e.getBoundingClientRect(), tab = box(document.querySelector('.settings-section-tabs [role="tab"]')), chevron = box(document.querySelector('[data-collapse="settings"]')), heading = box(document.querySelector('.component-settings-card .settings-owner-heading'));
       return { tabInRow: tab.top >= heading.top && tab.bottom <= heading.bottom + 1, chevronInRow: chevron.top >= heading.top && chevron.bottom <= heading.bottom, upper: getComputedStyle(document.querySelector('.settings-section-tabs [role="tab"]')).textTransform }; })()`);
     assert.deepEqual(row, { tabInRow: true, chevronInRow: true, upper: 'uppercase' });
+    await chipsTop('tabbed');
     // The selected tab's underline is the panel tabs' own: the same indicator, colour and thickness, on the header's
     // bottom border, and the same text colour and weight for selected and unselected tabs.
     await sleep(400);
