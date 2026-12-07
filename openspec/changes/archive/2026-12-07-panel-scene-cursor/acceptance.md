@@ -30,8 +30,8 @@ The maintainer integration decision accepts these scenarios:
     "A display plugin built before ABI 1.2 keeps working and reports no capability.",
     "Packaged builds and exports use auto with no launch parameter and ship no cursor image."
   ],
-  "archiveDigest": "aa07d2e945944dfc1363351ca19ff294041dc72762d2f25eca9bdf6883f99ab2",
-  "specDigest": "e010ef1c5dfe3c16f47a76eec1a55a1de22d3f71c78cf484e5989928a5386f99",
+  "archiveDigest": "ac1defaa56a2ce2d7eb38af7122a513a1458203a6495eb37f725bf179e484afd",
+  "specDigest": "7cea57121a6aac2bfbf425233cfe4c635112d5f56490bdfacb6f19e6b9acc28a",
   "tasksDigest": "da7d1a076d3b7ee7df132f0d9de0d822b71a63251fbbbb8c742e3baca4b5274b",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
