@@ -128,3 +128,38 @@ test('the shown style changes at run time', () => {
   cursor.update(interaction, panel, eye, 30, 1 / 60);
   assert.equal(cursor.visible, false);
 });
+
+test('a cursor is constructed under partial or broken DOM shims, falling back to an untextured arrow', () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['document', 'Path2D'].map(key => [key, g[key]]));
+  const calls: string[] = [];
+  const recording = new Proxy({}, { get: (_t, name) => (typeof name === 'string' && !['canvas'].includes(name) ? (...args: unknown[]) => { calls.push(name); return args; } : undefined), set: () => true });
+  const contexts: Record<string, unknown> = {
+    'empty context object': {},
+    'no context': null,
+    'throwing context': { beginPath() { throw new Error('shim'); }, moveTo() {}, lineTo() {}, closePath() {}, clearRect() {}, save() {}, restore() {}, stroke() {}, fill() {} },
+    'recording context': recording,
+  };
+  try {
+    g.Path2D = class { constructor(_d?: string) {} };  // an empty Path2D, as test DOM shims provide
+    for (const [name, context] of Object.entries(contexts)) {
+      calls.length = 0;
+      g.document = { createElement: () => ({ width: 0, height: 0, getContext: () => context }) };
+      const cursor = new MouseCursor({ style: 'arrow' });
+      const material = (cursor.children[2] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>).material;
+      if (name === 'recording context') {
+        assert.ok(material.map, 'a usable context draws the texture');
+        assert.ok(calls.includes('moveTo') && calls.includes('lineTo') && calls.filter(c => c === 'fill').length === 2, name);
+      } else {
+        assert.equal(material.map, null, `${name}: untextured fallback`);
+        assert.equal(material.color.getHexString(), '000000', `${name}: plain black arrow`);
+      }
+    }
+    g.document = { createElement: () => { throw new Error('no canvas'); } };
+    assert.doesNotThrow(() => new MouseCursor({ style: 'arrow' }));
+    g.document = {};
+    assert.doesNotThrow(() => new MouseCursor({ style: 'arrow' }));
+  } finally {
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
+});

@@ -36,9 +36,12 @@ const PULSE_MS = 200;
  * Procedural, so no image ships with the runtime.
  */
 export function drawArrow(ctx: CanvasRenderingContext2D): void {
-  const path = new Path2D();
-  ARROW_POINTS.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
-  path.closePath();
+  // Plain context path calls (no Path2D): the outline pass and the body pass each trace the arrow again.
+  const trace = () => {
+    ctx.beginPath();
+    ARROW_POINTS.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+  };
   ctx.clearRect(0, 0, ARROW_TEXTURE_SIZE, ARROW_TEXTURE_SIZE);
   ctx.lineJoin = 'round';
   ctx.save();
@@ -48,26 +51,38 @@ export function drawArrow(ctx: CanvasRenderingContext2D): void {
   ctx.shadowOffsetY = 6;
   ctx.fillStyle = ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 20;
-  ctx.stroke(path);
-  ctx.fill(path);
+  trace();
+  ctx.stroke();
+  ctx.fill();
   ctx.restore();
   ctx.fillStyle = '#000000';
-  ctx.fill(path);
+  trace();
+  ctx.fill();
 }
 
+const CONTEXT_CALLS = ['beginPath', 'moveTo', 'lineTo', 'closePath', 'clearRect', 'save', 'restore', 'stroke', 'fill'] as const;
+
+/**
+ * The drawn arrow, or null where no usable 2D canvas exists (tests, workers, partial DOM shims): the cursor then
+ * falls back to an untextured quad. Constructing a cursor never throws, so it can never take down a runtime.
+ */
 function arrowTexture(): THREE.Texture | null {
-  if (typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = ARROW_TEXTURE_SIZE;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  drawArrow(ctx);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.premultiplyAlpha = true;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  return texture;
+  try {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const canvas = document.createElement('canvas') as HTMLCanvasElement | null;
+    const ctx = typeof canvas?.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!canvas || !ctx || CONTEXT_CALLS.some(name => typeof (ctx as unknown as Record<string, unknown>)[name] !== 'function')) return null;
+    canvas.width = canvas.height = ARROW_TEXTURE_SIZE;
+    drawArrow(ctx);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.premultiplyAlpha = true;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    return texture;
+  } catch {
+    return null;
+  }
 }
 
 /** A unit quad holding the texture, moved so that the arrow's tip is at the origin (the hotspot). */

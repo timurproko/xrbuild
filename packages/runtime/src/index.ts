@@ -237,18 +237,25 @@ export class Runtime {
     this.cursorObject = new MouseCursor({ style: this.cursorStyle });
     const canvasStyle = renderer.domElement.style, previousCursor = canvasStyle?.cursor ?? '';
     // `auto` is resolved now and after every view change; the host only ever hears the resolved style.
-    let sent: EffectiveCursorStyle | null = null;
+    let sent: EffectiveCursorStyle | null = null, applied: EffectiveCursorStyle | null = null, restored = false;
     this.applyCursorStyle = () => {
+      if (restored) return;  // after disposal the element and the host keep the restored cursor
       const style = this.effectiveCursorStyle;
+      if (style === applied) return;
+      applied = style;
       this.cursorObject.setStyle(style);
       if (canvasStyle) canvasStyle.cursor = this.mouseEnabled && style === 'system' ? 'auto' : 'none';
       const native = this.mouseEnabled ? style : 'ring-dot';  // disabled Mouse: no system pointer either
       if (native !== sent) { sent = native; this.host?.setCursorStyle?.(native); }
     };
     this.restoreCursor = () => {
+      restored = true;
       if (canvasStyle) canvasStyle.cursor = previousCursor;
       this.host?.setCursorStyle?.('system'); // Native Mouse selection still gates visibility.
     };
+    // Mounting or unmounting the scene cursor changes what `auto` may show.
+    this.cursorObject.addEventListener('added', () => this.applyCursorStyle());
+    this.cursorObject.addEventListener('removed', () => this.applyCursorStyle());
     this.disposeShell = this.icon ? () => {} : installAppShell({ host: this.host,
       projection: () => this.projection,
       returnToLauncher: () => { if (!this.returnControl) return false; this.returnControl.leave(); return true; },
@@ -518,7 +525,9 @@ export class Runtime {
 
   /** The cursor style shown now: `auto` resolved for this display and the current view. */
   get effectiveCursorStyle(): EffectiveCursorStyle {
-    return resolveEffectiveStyle(this.cursorStyle, { stereo: this.stereo, pointerSpansPanel: this.pointerSpansPanel });
+    const style = resolveEffectiveStyle(this.cursorStyle, { stereo: this.stereo, pointerSpansPanel: this.pointerSpansPanel });
+    // A legacy app that never mounts cursorObject keeps the system pointer instead of showing none at all.
+    return this.cursorStyle === 'auto' && style !== 'system' && !inScene(this.cursorObject) ? 'system' : style;
   }
 
   /** The display's window shows the whole panel (host capability); false in a browser and on ordinary displays. */
@@ -743,6 +752,7 @@ export class Runtime {
     }
     this.interaction.update(this.sceneHands, this.metre);
     this.returnControl?.update(now);
+    this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
     if (!this.mouseEnabled) this.cursorObject.visible = false;
     if (this.mouseEnabled && this.cursorObject.parent) {
       const l = this.currentEyes.left, r = this.currentEyes.right;
@@ -1132,6 +1142,12 @@ export function coverViewSize(width: number, height: number, aspect: number): { 
   return w / h > a
     ? { width: Math.ceil(w), height: Math.ceil(w / a) }
     : { width: Math.ceil(h * a), height: Math.ceil(h) };
+}
+
+/** The object is attached under a THREE.Scene (so a render can draw it). */
+function inScene(object: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = object.parent; o; o = o.parent) if ((o as THREE.Scene).isScene) return true;
+  return false;
 }
 
 function isOrthographicCamera(camera: AppCamera | null): camera is THREE.OrthographicCamera {

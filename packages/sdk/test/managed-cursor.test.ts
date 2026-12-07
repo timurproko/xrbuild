@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { appLaunchUrl, appResumeUrl, createXrbApp } from '../src/index.ts';
+import { appLaunchUrl, appResumeUrl, createXrb, createXrbApp } from '../src/index.ts';
 import { FakeSocket, viewMessage } from './fixtures.ts';
 
 for (const cursorStyle of ['auto', 'system', 'ring', 'ring-dot', 'arrow'] as const) for (const projection of ['perspective', 'orthographic'] as const) {
@@ -116,8 +116,9 @@ for (const spans of [true, false]) for (const disabled of [false, true]) test(`a
     const native = (stereo: boolean) => (disabled ? 'ring-dot' : shown(stereo));
     assert.equal(app.xrb.effectiveCursorStyle, shown(true));
     assert.equal(app.xrb.cursorObject.style, shown(true));
-    assert.deepEqual(styles, [native(true)]);
-    const expected = [native(true)];
+    // The runtime starts before the managed app mounts its cursor: auto is the system pointer until then.
+    const expected = disabled ? ['ring-dot'] : spans ? ['system', 'arrow'] : ['system'];
+    assert.deepEqual(styles, expected);
     for (const stereo of [false, true, false]) {
       FakeSocket.all[0].receive(viewMessage(stereo, true, 800, 450));
       assert.equal(app.xrb.effectiveCursorStyle, shown(stereo));
@@ -196,4 +197,52 @@ test('every cursor style follows launcher destinations and returns', () => {
   }
   const unknown = appLaunchUrl('http://127.0.0.1:5181/preview/test/', { returnUrl: 'http://127.0.0.1:5181/preview/launcher/?app-cursor=bad' });
   assert.equal(new URL(unknown).searchParams.get('app-cursor'), null);
+});
+
+for (const mount of [false, true]) test(`legacy runtime with auto ${mount ? 'mounting' : 'never mounting'} cursorObject on a capable panel`, () => {
+  const g = globalThis as typeof globalThis & Record<string, any>;
+  const saved = new Map(['__XRB_HOST__', 'WebSocket', 'location'].map(key => [key, g[key]]));
+  const styles: string[] = [];
+  FakeSocket.all.length = 0;
+  Object.assign(g, { location: { search: '' }, WebSocket: FakeSocket, __XRB_HOST__: {
+    version: 2, stereo: true, switchable: true, mouseEnabled: true,
+    display: { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 800, pixelsH: 450, pointerSpansPanel: true },
+    eye: { width: 800, height: 450 }, channel: { url: 'ws://127.0.0.1:1/?token=t' }, hostNow: () => 1000,
+    setCursorStyle: (value: string) => styles.push(value),
+  } });
+  const renderer = {
+    domElement: { style: { cursor: 'crosshair' }, addEventListener() {}, removeEventListener() {} },
+    xr: { isPresenting: false, enabled: false, getSession: () => null },
+    setPixelRatio() {}, setSize() {}, setScissorTest() {}, setViewport() {}, setScissor() {}, setAnimationLoop() {}, render() {},
+  } as unknown as THREE.WebGLRenderer;
+  let runtime: ReturnType<typeof createXrb> | undefined;
+  try {
+    runtime = createXrb(renderer, { pointer: false });
+    assert.equal(runtime.cursorStyle, 'auto');
+    // Nothing would draw a scene arrow: keep the system pointer rather than hide every pointer.
+    assert.equal(runtime.effectiveCursorStyle, 'system');
+    assert.deepEqual(styles, ['system']);
+    assert.equal(renderer.domElement.style.cursor, 'auto');
+    if (mount) {
+      const scene = new THREE.Scene(), group = new THREE.Group();
+      group.add(runtime.cursorObject);
+      assert.equal(runtime.effectiveCursorStyle, 'system', 'not yet under a scene');
+      scene.add(group);
+      runtime.render(scene, new THREE.PerspectiveCamera());
+      assert.equal(runtime.effectiveCursorStyle, 'arrow', 'mounted under a scene: re-resolved on the next frame');
+      assert.deepEqual(styles, ['system', 'arrow']);
+      assert.equal(renderer.domElement.style.cursor, 'none');
+      group.remove(runtime.cursorObject);
+      assert.deepEqual(styles, ['system', 'arrow', 'system'], 'unmounting brings the system pointer back');
+    } else {
+      runtime.render(new THREE.Scene(), new THREE.PerspectiveCamera());
+      assert.deepEqual(styles, ['system']);
+    }
+    runtime.dispose(); runtime = undefined;
+    assert.equal(styles.at(-1), 'system');
+    assert.equal(renderer.domElement.style.cursor, 'crosshair', 'disposal restores the element cursor');
+  } finally {
+    runtime?.dispose();
+    for (const [key, value] of saved) { if (value === undefined) delete g[key]; else g[key] = value; }
+  }
 });

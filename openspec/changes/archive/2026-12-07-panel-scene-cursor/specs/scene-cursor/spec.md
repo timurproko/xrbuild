@@ -1,3 +1,7 @@
+## Purpose
+
+Defines the mouse cursor an app shows: the cursor styles and how `auto` picks one for the display and view, the scene arrow drawn on 3D panels whose window spans the whole panel, the display capability that reports such a panel, and how the mouse maps onto the panel there.
+
 ## ADDED Requirements
 
 ### Requirement: Display reports whether the pointer spans the panel
