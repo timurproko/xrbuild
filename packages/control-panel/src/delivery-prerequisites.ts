@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { digest, plainPath, portableFile, type ContentPlan } from './package-content.ts';
+import { digest, plainPath, portableFile, withPathPass, type ContentPlan } from './package-content.ts';
 import { resolveDeclaredRuntime } from './delivery-runtime.ts';
 import { readPluginPayload } from './plugin-payload.ts';
 import { prefixVendorReviewFile, vendorReviewIdentity } from './vendor-path-reviews.ts';
@@ -132,7 +132,7 @@ export interface ResolvedDeliveryNode { content: ContentPlan; generation?: strin
 /** `progress` hears of each payload file the first resolution hashes; later re-checks pass none. */
 export type RuntimeNodeResolver = (owner: DeliveryOwner, node: DeliveryNode, dependencies: ReadonlyMap<string, ResolvedDeliveryNode>, progress?: ProgressSink) => Promise<ResolvedDeliveryNode>;
 
-export async function resolvePrerequisites(owners: DeliveryOwner[], use: DeliveryUse, runtime?: RuntimeNodeResolver, signal?: AbortSignal, progress?: ProgressSink) {
+async function resolvePrerequisitesPass(owners: DeliveryOwner[], use: DeliveryUse, runtime?: RuntimeNodeResolver, signal?: AbortSignal, progress?: ProgressSink) {
   const all = new Map<string, { owner: DeliveryOwner; node: DeliveryNode; settings: Record<string, unknown>[] }>(), manifests: { file: string; hash: string | null }[] = [];
   for (const { owner, settings } of normalizeOwners(owners)) {
     signal?.throwIfAborted();
@@ -226,3 +226,4 @@ export async function resolvePrerequisites(owners: DeliveryOwner[], use: Deliver
     for (const check of checks) { signal?.throwIfAborted(); await check(); }
   } };
 }
+export function resolvePrerequisites(...args: Parameters<typeof resolvePrerequisitesPass>) { return withPathPass(() => resolvePrerequisitesPass(...args)); }

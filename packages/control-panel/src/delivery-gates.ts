@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { digest, plainPath, runtimePortableFile } from './package-content.ts';
+import { digest, entriesFingerprint, inPool, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
 import { peImports, systemLibrary } from './pe-imports.ts';
 import { scanDeliveryFile, containsDeliveryPath } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
@@ -26,56 +26,78 @@ export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Ob
 });
 
 /** `progress` hears of each scanned file and its size, after its findings are recorded; display only. */
-export async function deliveryFindings(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink): Promise<DeliveryFinding[]> {
+async function deliveryFindingsPass(root: string, declared: Readonly<Record<string, string>>, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink, entries?: Map<string, string>): Promise<DeliveryFinding[]> {
   const findings: DeliveryFinding[] = [], actual = new Set<string>(), consumed = new Set<string>();
   if (resourceContext && profile !== 'package') throw new Error('Prerequisite view authority is not valid for source exports');
   const resources = await checkedPrerequisiteResources(root, declared, resourceContext);
   const reviews = await checkedVendorReviewContext(root, declared, reviewContext, signal);
+  // Walk first, in directory order, then inspect the files in a bounded pool and fold their findings back in walk order:
+  // the same findings in the same order as one file at a time.
+  type Step = { finding: DeliveryFinding } | { relative: string; file: string };
+  const steps: Step[] = [];
   const visit = async (directory: string, prefix = '') => {
     await plainPath(directory);
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
       signal?.throwIfAborted();
       const relative = prefix ? `${prefix}/${entry.name}` : entry.name, file = path.join(directory, entry.name);
-      try {
-        await plainPath(file);
-        if (entry.isDirectory()) { await visit(file, relative); continue; }
-        actual.add(relative);
-        const hash = await digest(file, signal), review = reviews.files.get(relative.toLowerCase());
-        if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
-        else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
-        const targetConfig = relative === 'config.json' && targetContext;
-        const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
-        const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review ? reviews.protectedRoots : []);
-        if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
-        if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
-        if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
-        if (leaks.marker && !resources.has(relative)) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside the reviewed compatibility names' });
-        else if (profile === 'package' && deprecatedPluginName(relative)) findings.push({ path: relative, reason: 'deprecated plugin name: rebuild this plugin with app_ names', severity: 'warning' });
-        let reviewed = false;
-        if (review) {
-          consumed.add(relative.toLowerCase());
-          runtimePortableFile(relative);
-          const summary = summarizePathFindings(leaks.paths);
-          if (hash !== review.sha256 || await digest(file, signal) !== review.sha256 || summary.count !== review.findings.count || summary.sha256 !== review.findings.sha256) findings.push({ path: relative, reason: 'reviewed upstream path hash or exact finding set does not match' });
-          else reviewed = true;
-          if (leaks.protectedAuthor) { reviewed = false; findings.push({ path: relative, reason: 'protected author path cannot be reviewed as upstream' }); }
-          if (leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content cannot be reviewed as upstream' });
-        }
-        const builtIn = !review && REVIEWED_RUNTIME_PATH_HASHES[relative.replace(/^native\//, 'runtime/')] === hash;
-        if ((view === undefined ? leaks.author : containsDeliveryPath(view)) && !reviewed && !builtIn) findings.push({ path: relative, reason: 'absolute author path' });
-        if (/^(?:native\/)?plugins\//.test(relative) && /\.dll$/i.test(relative)) {
-          try {
-            for (const name of peImports(await fs.readFile(file))) {
-              const candidates = [`${path.posix.dirname(relative)}/${name}`, `${profile === 'source' ? 'native' : 'runtime'}/${name}`].map(file => file.toLowerCase());
-              if (!systemLibrary(name) && !Object.keys(declared).some(file => candidates.includes(file.toLowerCase()))) findings.push({ path: relative, reason: `unresolved library import ${name} (own folder, runtime or operating system required)` });
-            }
-          } catch (error) { findings.push({ path: relative, reason: (error as Error).message }); }
-        }
-      } catch (error) { signal?.throwIfAborted(); findings.push({ path: relative, reason: (error as Error).message }); }
-      if (progress && !entry.isDirectory()) progress.add(await fs.stat(file).then(stat => stat.size, () => 0), relative);
+      if (!entry.isDirectory()) { steps.push({ relative, file }); continue; }
+      try { await plainPath(file); entries?.set(relative, 'd'); await visit(file, relative); }
+      catch (error) { signal?.throwIfAborted(); steps.push({ finding: { path: relative, reason: (error as Error).message } }); }
     }
   };
+  const inspect = async (relative: string, file: string) => {
+    const findings: DeliveryFinding[] = [];
+    let hash: string | undefined, used: string | undefined;
+    try {
+      await plainPath(file);
+      hash = await digest(file, signal);
+      const review = reviews.files.get(relative.toLowerCase());
+      if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
+      else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
+      const targetConfig = relative === 'config.json' && targetContext;
+      const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
+      const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review ? reviews.protectedRoots : []);
+      if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
+      if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
+      if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
+      if (leaks.marker && !resources.has(relative)) findings.push({ path: relative, reason: profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker outside the reviewed compatibility names' });
+      else if (profile === 'package' && deprecatedPluginName(relative)) findings.push({ path: relative, reason: 'deprecated plugin name: rebuild this plugin with app_ names', severity: 'warning' });
+      let reviewed = false;
+      if (review) {
+        used = relative.toLowerCase();
+        runtimePortableFile(relative);
+        const summary = summarizePathFindings(leaks.paths);
+        if (hash !== review.sha256 || await digest(file, signal) !== review.sha256 || summary.count !== review.findings.count || summary.sha256 !== review.findings.sha256) findings.push({ path: relative, reason: 'reviewed upstream path hash or exact finding set does not match' });
+        else reviewed = true;
+        if (leaks.protectedAuthor) { reviewed = false; findings.push({ path: relative, reason: 'protected author path cannot be reviewed as upstream' }); }
+        if (leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content cannot be reviewed as upstream' });
+      }
+      const builtIn = !review && REVIEWED_RUNTIME_PATH_HASHES[relative.replace(/^native\//, 'runtime/')] === hash;
+      if ((view === undefined ? leaks.author : containsDeliveryPath(view)) && !reviewed && !builtIn) findings.push({ path: relative, reason: 'absolute author path' });
+      if (/^(?:native\/)?plugins\//.test(relative) && /\.dll$/i.test(relative)) {
+        try {
+          for (const name of peImports(await fs.readFile(file))) {
+            const candidates = [`${path.posix.dirname(relative)}/${name}`, `${profile === 'source' ? 'native' : 'runtime'}/${name}`].map(file => file.toLowerCase());
+            if (!systemLibrary(name) && !Object.keys(declared).some(file => candidates.includes(file.toLowerCase()))) findings.push({ path: relative, reason: `unresolved library import ${name} (own folder, runtime or operating system required)` });
+          }
+        } catch (error) { findings.push({ path: relative, reason: (error as Error).message }); }
+      }
+    } catch (error) { signal?.throwIfAborted(); findings.push({ path: relative, reason: (error as Error).message }); }
+    const size = progress ? await fs.stat(file).then(stat => stat.size, () => 0) : 0;
+    return { findings, hash, used, size };
+  };
   await visit(root);
+  const files = steps.flatMap(step => 'file' in step ? [step] : []);
+  const inspected = await inPool(files, item => inspect(item.relative, item.file), signal, (result, index) => progress?.add(result.size, files[index].relative));
+  let next = 0;
+  for (const step of steps) {
+    if ('finding' in step) { findings.push(step.finding); continue; }
+    const result = inspected[next++];
+    actual.add(step.relative);
+    if (result.hash !== undefined) entries?.set(step.relative, result.hash);
+    if (result.used) consumed.add(result.used);
+    findings.push(...result.findings);
+  }
   for (const file of Object.keys(declared)) if (!actual.has(file)) findings.push({ path: file, reason: 'missing declared file' });
   for (const file of reviews.files.keys()) if (!consumed.has(file)) findings.push({ path: file, reason: 'unused reviewed upstream path exception' });
   // Recheck the resolver inputs after scanning too: no pin/source replacement during a long scan.
@@ -83,9 +105,18 @@ export async function deliveryFindings(root: string, declared: Readonly<Record<s
   await checkedPrerequisiteResources(root, declared, resourceContext);
   return findings;
 }
-export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink) {
-  const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext, progress);
+export function deliveryFindings(...args: Parameters<typeof deliveryFindingsPass>) { return withPathPass(() => deliveryFindingsPass(...args)); }
+/**
+ * Passes the tree or throws its blocking findings. Returns the tree's fingerprint, as `stagedContentFingerprint` computes it,
+ * built from the declared inventory and the directories this walk found: every file matched its declared SHA-256 and no
+ * file was missing or undeclared, so a file changed after this gate read it no longer matches the fingerprint.
+ */
+export async function verifyDelivery(root: string, declared: Readonly<Record<string, string>>, log: (message: string) => void = () => {}, profile: 'package' | 'source' = 'package', signal?: AbortSignal, reviewContext?: object, resourceContext?: object, targetContext?: object, progress?: ProgressSink): Promise<string> {
+  const entries = new Map<string, string>();
+  const findings = await deliveryFindings(root, declared, profile, signal, reviewContext, resourceContext, targetContext, progress, entries);
   for (const warning of findings.filter(finding => finding.severity === 'warning')) log(`warning: ${warning.path}: ${warning.reason}`);
   const blocking = findings.filter(finding => finding.severity !== 'warning');
   if (blocking.length) throw new DeliveryGateError(blocking);
+  for (const [relative, value] of entries) if (value !== 'd' && value !== declared[relative]) throw new DeliveryGateError([{ path: relative, reason: 'declared content changed' }]);
+  return entriesFingerprint(entries);
 }

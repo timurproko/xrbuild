@@ -159,8 +159,9 @@ test('a package build says its closure totals before copying and closes each sil
   const totals = at(/^closure: [\d,]+ files, [\d,]+ bytes to copy$/), firstCopy = at(/^stage: copying \[1\/[\d,]+\]  \d+%  [\d,]+ MB  [\d,]+ MB\/s  ~[\d,]+ s left  \S/);
   assert.ok(totals < firstCopy, 'the totals come before the first copied file');
   const order = [/^pipeline: stage$/, /^closure: .* to copy$/, /^stage: copying done: [\d,]+ files, [\d,]+ MB in [\d.,]+ s$/, /^check prerequisites: done in [\d.,]+ s$/,
-    /^stage: checking copies done: /, /^measurement: stage completed/, /^pipeline: verify$/, /^verify: scanning done: /, /^verify: fingerprinting done: /, /^measurement: verify completed/,
+    /^stage: checking copies done: /, /^measurement: stage completed/, /^pipeline: verify$/, /^verify: scanning done: /, /^measurement: verify completed/,
     /^pipeline: target container$/, /^target: checking the staged tree done: /, /^measurement: target completed/].map(at);
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'each pass closes in pipeline order');
+  assert.ok(!lines.some(line => line.startsWith('verify: fingerprinting')), 'the fingerprint comes from the leak gate, not a second pass');
   assert.ok(lines.every(line => line.trim() && !line.includes('\n')), 'one line each, no blank lines');
 });

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { containedModule, containedPath, withinRoot } from './extension-catalog.ts';
 import type { HandMeshDeclaration } from './hand-mesh-contract.ts';
+import { inPool } from './package-content.ts';
 import { progressReport, type ProgressPhase, type ProgressSink } from './progress-report.ts';
 export const MESH_RUNTIME_RECEIPT = '.xrb-hand-mesh-runtime.json';
 export const meshUserRoot = () => path.join(os.homedir(), '.xrbuild');
@@ -62,14 +63,25 @@ async function inventory(root: string, source: boolean, signal?: AbortSignal, pr
       const file = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink()) throw new Error('Linked mesh runtime/source entry');
       if (entry.isDirectory()) await visit(file);
-      else {
+      else if (!source) {
+        if (names.length >= 32768) throw new Error('Too many mesh runtime/input files');
+        names.push(file);
+      } else {
         if (files.length >= 32768) throw new Error('Too many mesh runtime/input files');
-        const item = await hashFile(root, file, signal, source ? 64 * 1024 * 1024 - sourceBytes : Infinity);
+        const item = await hashFile(root, file, signal, 64 * 1024 * 1024 - sourceBytes);
         sourceBytes += item.bytes; files.push(item); progress?.add(item.bytes, file);
       }
     }
   };
-  await visit(); return files;
+  // The source has a byte budget that depends on order: it is hashed as it is walked. The runtime is walked first and
+  // hashed in a bounded pool, in walk order; a hashing refusal before a walk refusal comes first, as one at a time.
+  const names: string[] = [];
+  let refusal: unknown;
+  try { await visit(); } catch (error) { if (source) throw error; refusal = error; }
+  if (source) return files;
+  const hashed = await inPool(names, file => hashFile(root, file, signal), signal, item => progress?.add(item.bytes, item.file));
+  if (refusal) throw refusal;
+  return hashed;
 }
 export async function meshSourceFingerprint(sourceRoot: string, signal?: AbortSignal): Promise<string> {
   return digest(JSON.stringify(await inventory(sourceRoot, true, signal)));

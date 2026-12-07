@@ -97,10 +97,14 @@ export async function resolveMeshPackage(input: MeshPackageInput, runtimeDir: st
     async verifyRuntime() { await resolveMeshRuntime({ owner: owner.key, sourceRoot: owner.sourceRoot, declaration }, { ...options, ...(log ? { progress: { log, phase: 'stage' as const } } : {}) }); } };
 }
 
-export async function verifyMeshPackage(mesh: NonNullable<Awaited<ReturnType<typeof resolveMeshPackage>>>, log: (line: string) => void = () => {}) {
+/**
+ * `verified` is a prerequisite graph the caller has already re-checked after every copy of this staging: the mesh shares
+ * the package's graph, so checking it again here would re-read every payload file for no further guarantee.
+ */
+export async function verifyMeshPackage(mesh: NonNullable<Awaited<ReturnType<typeof resolveMeshPackage>>>, log: (line: string) => void = () => {}, verified?: object) {
   if (await meshSourceFingerprint(mesh.sourceRoot, mesh.signal) !== mesh.inputs) throw new Error('Mesh source changed during staging');
   await mesh.verifyRuntime();
   const prerequisites = mesh.prerequisites, resources = mesh.resources;
-  if (prerequisites) await timedCheck(log, 'mesh prerequisites', () => prerequisites.verify());
+  if (prerequisites && prerequisites !== verified) await timedCheck(log, 'mesh prerequisites', () => prerequisites.verify());
   if (resources) await timedCheck(log, 'mesh prerequisite resources', () => resources.verify());
 }

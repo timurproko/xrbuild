@@ -58,14 +58,12 @@ export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, 
   const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal);
   const resources = closure.mesh?.resources ? await bindPrerequisiteResources(closure.mesh.resources, folder, staged.stagedTree!.files) : undefined;
   const targetContext = await bindTargetMachinePaths(folder, staged.stagedTree!.files, closure.targetMachinePaths);
-  // Both passes go over the staged tree, whose files the staged inventory lists before they start.
+  // The pass goes over the staged tree, whose files the staged inventory lists before it starts. The gate's fingerprint
+  // is built from the declared inventory it proved, so no second pass re-reads the tree.
   const files = Object.keys(staged.stagedTree!.files).length;
   const scanning = progressReport({ log: options.log, phase: 'verify', activity: 'scanning', files });
-  await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources, targetContext, scanning);
+  const fingerprint = await verifyDelivery(folder, staged.stagedTree!.files, options.log, 'package', options.signal, context, resources, targetContext, scanning);
   scanning.finish();
-  const fingerprinting = progressReport({ log: options.log, phase: 'verify', activity: 'fingerprinting', files });
-  const fingerprint = await stagedContentFingerprint(folder, options.signal, fingerprinting);
-  fingerprinting.finish();
   options.log(`measurement: verify completed in ${Math.round(performance.now() - started)} ms`);
   return { staged: { ...staged, stagedTree: Object.freeze({ ...staged.stagedTree!, fingerprint }) }, reviews: { bindings, roots }, targetMachinePaths: closure.targetMachinePaths };
 }
