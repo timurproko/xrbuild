@@ -108,13 +108,20 @@ test('portable config keeps only selected providers and refuses secrets, raw opt
 });
 
 test('input changes during staging fail instead of completing a mixed snapshot', async t => {
-  const f = await fixture(t), copy = fs.copyFile, appIndex = await fs.realpath(path.join(f.app, 'index.html'));
-  fs.copyFile = async (source, target, ...rest) => {
-    await copy(source, target, ...rest);
-    if (await fs.realpath(String(source)) === appIndex) await fs.writeFile(String(source), 'changed');
-  };
+  // Change the app's index.html once its staged copy has been written and closed.
+  const f = await fixture(t), open = fs.open, appIndex = await fs.realpath(path.join(f.app, 'index.html'));
+  let changed = false;
+  fs.open = (async (file: Parameters<typeof open>[0], flags?: Parameters<typeof open>[1], ...rest: unknown[]) => {
+    const handle = await (open as (...args: unknown[]) => ReturnType<typeof open>)(file, flags, ...rest);
+    if (flags === 'wx' && path.basename(String(file)) === 'index.html' && !changed) {
+      const close = handle.close.bind(handle);
+      handle.close = async () => { await close(); if (!changed) { changed = true; await fs.writeFile(appIndex, 'changed'); } };
+    }
+    return handle;
+  }) as typeof open;
   try { await assert.rejects(stageDesktopPackage(f.options, f.stage), /changed/); }
-  finally { fs.copyFile = copy; }
+  finally { fs.open = open; }
+  assert.ok(changed, 'the source was changed during staging');
 });
 
 test('desktop target ships a concrete hand provider with its pinned runtime, model and configuration', async t => {
