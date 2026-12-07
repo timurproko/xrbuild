@@ -318,6 +318,18 @@ static void testHostConfig() {
   EXPECT(s.input == "replay" && s.inputs == std::vector<std::string>{"replay"} && s.platform.empty());
   s = hostcfg::selectRoles(json::object(), HostArgs{});
   EXPECT(s.input == "none" && s.display == "desktop" && s.platform.empty());  // the defaults
+  EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
+  // A package records how its Run preset starts the app; an explicit command line still wins.
+  const json started = json::parse(R"({"display":"stereo","displayFallback":"desktop","view":"2d","cameraProjection":"orthographic"})");
+  s = hostcfg::selectRoles(started, HostArgs{});
+  EXPECT(s.view == "2d" && s.cameraProjection == "orthographic" && s.displayFallback == "desktop");
+  HostArgs explicitView;
+  explicitView.view = "3d"; explicitView.viewGiven = true;
+  explicitView.cameraProjection = "perspective"; explicitView.projectionGiven = true;
+  s = hostcfg::selectRoles(started, explicitView);
+  EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
+  s = hostcfg::selectRoles(json::parse(R"({"view":"sideways","cameraProjection":"fisheye"})"), HostArgs{});
+  EXPECT(s.view == "3d" && s.cameraProjection == "perspective");
 
   a.pluginOptions = {{"tracker", "exposureUs", "8000"}, {"tracker", "area.size", "[0.4,0.3,0.3]"}, {"stereo", "mode", "2d"}};
   const json hp = hostcfg::pluginConfig(file, "tracker", a);

@@ -362,7 +362,11 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     if (checked.debugWarnings.length) throw new Error('Invalid packaged debug topics');
     debugTopics[provider] = { id: entry.id, topics: checked.debugTopics };
   }
-  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig } = { ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  // How the package starts (its Run preset's 2D view and camera) and the desktop fallback when its display is missing.
+  const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown };
+  const startup = { ...(start.view === '2d' || start.view === '3d' ? { view: start.view } : {}), ...(start.cameraProjection === 'perspective' || start.cameraProjection === 'orthographic' ? { cameraProjection: start.cameraProjection } : {}),
+    ...(start.displayFallback === 'desktop' && selection.display !== 'desktop' ? { displayFallback: 'desktop' } : {}) };
+  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; view?: string; cameraProjection?: string; displayFallback?: string } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }

@@ -34,8 +34,23 @@ std::string selectUrl(const nlohmann::json& file, const HostArgs& args) {
 }
 
 Selection selectRoles(const nlohmann::json& file, const HostArgs& args) {
-  if (args.background) return {"none", "desktop", "", "", {}, false, false};
+  if (args.background) {
+    Selection b{"none", "desktop", "", "", {}, false, false};
+    b.view = args.view;
+    b.cameraProjection = args.cameraProjection;
+    return b;
+  }
   Selection s;
+  s.view = args.view;
+  s.cameraProjection = args.cameraProjection;
+  if (!args.viewGiven) {
+    const std::string v = stringAt(file, "view");
+    if (v == "2d" || v == "3d") s.view = v;
+  }
+  if (!args.projectionGiven) {
+    const std::string v = stringAt(file, "cameraProjection");
+    if (v == "perspective" || v == "orthographic") s.cameraProjection = v;
+  }
   s.input = !args.input.empty() ? args.input : stringAt(file, "input");
   s.display = !args.display.empty() ? args.display : stringAt(file, "display");
   s.platform = !args.platform.empty() ? args.platform : stringAt(file, "platform");

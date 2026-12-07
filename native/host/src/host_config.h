@@ -17,6 +17,8 @@ struct Selection {
   std::string input, display, platform, displayFallback;
   std::vector<std::string> inputs;  // host providers only; mouse and keyboard are browser inputs
   bool mouse = true, keyboard = true;  // legacy configs leave both on
+  // How the app starts: a package records its Run preset's 2D/3D view and camera projection; the command line wins.
+  std::string view = "3d", cameraProjection = "perspective";
 };
 
 // Reads a JSON object from `path`. Missing file: false with an empty error.
