@@ -37,7 +37,8 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
   const body = doc.createElement('div'); body.className = 'xrb-toast-body';
   const heading = doc.createElement('strong'); heading.textContent = String(title).slice(0, 120);
   body.append(heading);
-  if (message) { const text = doc.createElement('span'); text.textContent = String(message).slice(0, 400); body.append(text); }
+  // The message is capped at a few lines and scrolls inside the toast; the title, the actions and the close button stay put.
+  if (message) { const text = doc.createElement('span'); text.className = 'xrb-toast-text'; text.textContent = String(message).slice(0, 400); body.append(text); }
   const valid = (Array.isArray(actions) ? actions : []).filter(a => a && typeof a.label === 'string' && (typeof a.onClick === 'function' || typeof a.href === 'string')).slice(0, 2);
   if (valid.length) {
     const row = doc.createElement('div'); row.className = 'xrb-toast-actions';

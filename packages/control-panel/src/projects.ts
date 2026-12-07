@@ -381,6 +381,22 @@ export async function defaultManifest(dir: string, like?: Manifest | null): Prom
 export class ManifestConflictError extends Error {}
 
 /**
+ * Renames over `file`. On Windows a rename over a file fails with EPERM, EACCES or EBUSY while anything else has it open for
+ * a moment (the panel's own read of the manifest, a virus scanner, the search indexer), so it is retried briefly, about
+ * 0.7 s in all, before the error is shown.
+ */
+export async function replaceFile(temporary: string, file: string, rename: (from: string, to: string) => Promise<void> = fs.rename, platform = process.platform): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await rename(temporary, file); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 9) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 15 * (attempt + 1)));
+    }
+  }
+}
+
+/**
  * Validates and writes a manifest. With `expectedMtimeMs`, refuses when the file changed on
  * disk since it was read (hand edits win; the panel reloads instead of overwriting).
  */
@@ -399,7 +415,7 @@ export async function saveManifest(dir: string, manifest: Manifest, expectedMtim
     try { await handle.writeFile(JSON.stringify(manifest, null, 2) + '\n'); await handle.sync(); }
     finally { await handle.close(); }
     if (expectedMtimeMs !== undefined && (await fs.stat(file)).mtimeMs !== expectedMtimeMs) throw new ManifestConflictError(`${file} changed during save; reload the project`);
-    await fs.rename(temporary, file);
+    await replaceFile(temporary, file);
   } finally { await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
   return { errors: [], mtimeMs: (await fs.stat(file)).mtimeMs };
 }

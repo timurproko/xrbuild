@@ -787,7 +787,8 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-toast[data-tone="rebuild"] .xrb-toast-dot { background: var(--rebuild); }
 .xrb-toast-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .xrb-toast-body > strong { font-size: .88rem; color: var(--fg); }
-.xrb-toast-body > span { font-size: .82rem; color: var(--muted); }
+/* A long message never grows the toast: three lines, then it scrolls (the panel's thin overlay scrollbar); paths wrap. */
+.xrb-toast-body > .xrb-toast-text { font-size: .82rem; line-height: 1.4; color: var(--muted); max-height: calc(3 * 1.4em); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .xrb-toast-actions { display: flex; gap: 8px; margin-top: 8px; }
 /* Beats the general icon-button centring: the close button sits in the top-right corner, level with the title. */
 .xrb-toast > button.xrb-toast-close { align-self: start; margin: -5px -4px 0 0; }
