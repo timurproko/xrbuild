@@ -7,10 +7,15 @@ import { PANEL_DIR } from './env.ts';
 import { digest, plainPath } from './package-content.ts';
 
 // Audited core bytes, not a plugin declaration or path-prefix waiver. Marker occurrences are internal selectors/classes/events only.
+// Reviewed after xrbuild-live-updates (on main 5c4b0b5): setup.mjs adds the play-circle icon and the tab-dot helper
+// (design-system.js; markers unchanged). design-system.css adds tab label/icon, preset Custom/Save and chip/select height
+// rules (xrb-tab*, xrb-preset-*, xrb-presets-custom, --xrb-select-h, --xrb-chip-h); style.css adds dialog header/presets,
+// corner close, edge icon and the same heights (xrb-dialog-*, xrb-edge-icon-pull, xrb-icon-button). All new markers are
+// internal class or custom-property names; no visible product name was added.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['44a44e88a456455d4455aa706f3d4dcffc8d2f63da62b9760d2b0249da7a7cd0', 61, 'd95b31f4b5bb64fc81e474c536fbe7cbf698645da4804c97dc9a840f5b6e42fd'],
-  'design-system.css': ['fa126be8214e7d0cff5030f51cb788c224c41e5a5de5033c9a5bd563fa378bee', 918, '947d1d456bd2b15c1e59c816f77fe2ab7cd8bf414ccbf0904a8456287552656f'],
-  'style.css': ['a2a3b7c86e5c1576b300b1d99cf47f3cb84654d64292ad21507823b35ecca377', 43, 'b8001a9470f20b47537a7bc43578190bf39aab0fdcd83653b6bdb47d3258ef08'],
+  'setup.mjs': ['a1a93be7d057dede49027f4d51106f8eed79330cea85c3277ff81ae990deb7fb', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
+  'design-system.css': ['c72fee8dd09b2248091d6037ab3ca9a4f39c500ecc7dc490bd9ebf9119e4d230', 935, 'af314cbf8acd1a0662fae648f3d98987cc85ffaef3012247d2a40f861df509d7'],
+  'style.css': ['0a30c4034e1f3e794c4e6bdce5611afe5ef345b0eb9f1500fd976783d0254283', 55, 'b14ec45b852ccfb93dce0ef73a4b665e7f3b5b2f2aa10e48164297ffe6aeecea'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

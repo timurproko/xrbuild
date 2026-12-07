@@ -34,3 +34,15 @@ test('enrolled native source and recipe identity is explicit and copied metadata
   assert.notEqual(await prerequisiteProducerFingerprint(copy),REVIEWED_PREREQUISITE_PRODUCER);
   await assert.rejects(assertManagedPrerequisiteProducer(copy,root,REVIEWED_PREREQUISITE_PRODUCER),/Unreviewed/,'current source drift cannot be covered by an old receipt');
 });
+
+// Rebuild ends with this step (host-build.ts): once the source pin matches, it also builds the audited setup resources, so
+// a re-pinned producer with a stale AUDITED_SETUP_RESOURCES fails every Rebuild. Both pins must move together.
+test('the Rebuild metadata step succeeds on this tree: the producer pin and the audited setup resources agree', async t => {
+  const scratch = process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'); await fs.mkdir(scratch, { recursive: true });
+  const runtime = await fs.mkdtemp(path.join(scratch, 'rebuild-metadata-')); t.after(() => fs.rm(runtime, { recursive: true, force: true }));
+  for (const name of ['app-host.exe', 'mesh-supervisor.exe']) await fs.writeFile(path.join(runtime, name), name);
+  await writePrerequisiteHostMetadata(REPO, runtime);
+  const metadata = JSON.parse(await fs.readFile(path.join(runtime, 'host-prerequisites.json'), 'utf8'));
+  assert.equal(metadata.producer, REVIEWED_PREREQUISITE_PRODUCER, 'this tree is the reviewed producer');
+  assert.deepEqual(metadata.resources, (await buildPrerequisiteResources()).hashes);
+});
