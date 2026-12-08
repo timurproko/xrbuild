@@ -23,6 +23,7 @@ lists that only the signed-in account can produce.
 - Creating subscriptions, resource groups or storage accounts.
 - More than one Azure destination per workspace.
 - Built-in sign-in without the command-line tool.
+- Updating or uninstalling the command-line tool.
 - Migrating publications between publishers.
 
 ## Decisions
@@ -53,8 +54,7 @@ consent for unknown applications, and it owns token storage. Alternative: a buil
 its own application registration, tenant admin consent in many organisations and a safe token store; deferred, and
 isolated behind `src/account.mjs` so it can replace the tool without touching the publisher or the UI.
 
-A missing tool is reported by `account.status` as unavailable with the install instruction; this change does not
-install it. Sign out signs the tool out on that computer, and the Settings row says so.
+A missing tool is a setup prerequisite (next section), not an error the user has to decode. Sign out signs the tool out on that computer, and the Settings row says so.
 
 ### Core: optional `account` capability on `Publisher`
 
@@ -69,6 +69,20 @@ interface PublisherAccount {
 Validated at discovery like `releases`: declared but incomplete rejects the publisher. The panel queues `signIn` and
 `signOut` as jobs and shows the existing progress dialog. Strings are bounded and control characters rejected, like
 `configurationProblem`.
+
+### Core: optional publisher setup, mirroring packager setup
+
+A publisher MAY export `setupStatus()` returning `{ state: 'ready' | 'setup-required' | 'blocked', reason? }` and
+`setup({ log, signal })`, the same shape as `docs/packager-setup.md`. While not ready, the plugin's Settings page shows
+the existing **Install** button and **Prerequisite** chip in place of the account row, and the publisher reports
+`configured: false` with the reason, so the Publish tab shows the usual block and Configure link. Install runs as a
+background job in the shared progress dialog; afterwards the panel calls `setupStatus` again and marks the job
+successful only when it is ready. Status is fast and read-only; nothing installs on open or refresh.
+
+The Azure plugin installs the command-line tool with the system package manager, using one fixed package ID and
+fixed non-interactive arguments from its trusted source; no command, ID, URL or argument comes from the browser.
+Without a package manager the state is `blocked` with the reason. A Windows administrator prompt may appear; no
+reboot is requested. The tool is then located in its supported install location, not only on the panel's old PATH.
 
 ### Core: no new Publish tab UI
 

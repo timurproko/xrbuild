@@ -14,19 +14,32 @@ The product SHALL bundle an Azure publisher plugin that is disabled until the us
 
 ### Requirement: Sign-in uses the user's own Azure account
 
-The plugin SHALL sign in through the Azure command-line tool's interactive browser login and SHALL obtain access tokens from that tool per operation. It SHALL NOT read, store or log a password, token or key. A missing tool SHALL be reported as unavailable with the instruction to install it.
+The plugin SHALL sign in through the Azure command-line tool's interactive browser login and SHALL obtain access tokens from that tool per operation. It SHALL NOT read, store or log a password, token or key.
 
 #### Scenario: Signed in
 - **WHEN** the user completes the browser login
 - **THEN** Settings shows the account name and the destination choices become available
 
-#### Scenario: Tool missing
-- **WHEN** the command-line tool is not installed
-- **THEN** the account is unavailable with an install instruction and nothing is installed automatically
 
 #### Scenario: Sign-in expired
 - **WHEN** an operation finds the sign-in expired
 - **THEN** it fails before changing anything and the publisher reports that sign-in is needed
+
+### Requirement: The command-line tool is an installable prerequisite
+
+While the Azure command-line tool is missing, the plugin SHALL report setup as required and SHALL install it only when the user chooses Install, through the system package manager with one fixed package and fixed arguments. It SHALL NOT accept a command, package, address or argument from the browser and SHALL NOT request a reboot.
+
+#### Scenario: Tool missing
+- **WHEN** the plugin is enabled on a computer without the tool
+- **THEN** Settings shows Install with the Prerequisite chip and nothing is downloaded or installed
+
+#### Scenario: Install succeeds
+- **WHEN** the user chooses Install and the tool is then found
+- **THEN** the prerequisite disappears and the account row offers Sign in
+
+#### Scenario: No package manager
+- **WHEN** the system package manager is unavailable
+- **THEN** setup is blocked with the reason and no Install action is offered
 
 ### Requirement: Destination is chosen from the account's existing resources
 

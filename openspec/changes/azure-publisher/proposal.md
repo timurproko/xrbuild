@@ -17,10 +17,17 @@ delete and unpublish flow against their own Azure account, signed in as themselv
   tool's interactive browser login as a panel job; that tool keeps the tokens. The panel stores no credential.
 - The publisher contract gains an optional `account` capability (status, sign in, sign out) that any publisher may
   declare; publishers without it are unchanged.
+- The publisher contract gains optional setup hooks (`setupStatus`, `setup`), mirroring the packager setup contract.
+  A plugin with a missing prerequisite shows the existing Install button and Prerequisite chip on its Settings page;
+  Install runs as a background job with the shared progress dialog and is confirmed by re-checking, never by exit code.
+  The Azure plugin uses it to install the Azure command-line tool through the system package manager.
 - Plugin config gains a `choice` field whose options the plugin supplies at runtime, optionally depending on another
   field. The Azure plugin uses it for Subscription and Storage account.
 - The Publisher dropdown's existing status marks gain one use: a warning mark on a destination that needs attention
   (signed out, incomplete, or deployed but unreachable).
+
+The approved screens are in `ui-proposal.html` next to this file: the plugin Settings page, the Publisher entry, the
+not-configured and failure blocks, and the unchanged published state.
 
 Decisions taken with the maintainer:
 - Hosting is the Storage account static website, not a whole-site deployment service or a running web server.
@@ -36,7 +43,7 @@ Decisions taken with the maintainer:
 
 ### New Capabilities
 
-- `publisher-accounts`: the optional publisher account contract, how a signed-out publisher appears on the Publish
+- `publisher-accounts`: the optional publisher account contract, the optional publisher setup prerequisite, how a signed-out publisher appears on the Publish
   tab and in Settings, and plugin-supplied choice fields in plugin config.
 - `azure-publisher`: the bundled Azure publisher: enabling, sign-in, destination, publication layout, versioned
   releases, conflict protection, verification and failure recovery.

@@ -16,6 +16,22 @@ A publisher MAY declare an `account` capability with `status`, `signIn` and `sig
 - **WHEN** a publisher declares no account capability
 - **THEN** it behaves exactly as before and no account controls appear for it
 
+### Requirement: Publishers may declare an installable prerequisite
+
+A publisher MAY declare setup status and a setup action. While setup is required, its plugin Settings page SHALL show the existing Install action and Prerequisite chip, and the publisher SHALL appear as not configured. Install SHALL run as a background job with the shared progress dialog and SHALL succeed only when a new status check reports ready. Opening or refreshing SHALL install nothing.
+
+#### Scenario: Prerequisite missing
+- **WHEN** a publisher reports that setup is required
+- **THEN** its Settings page shows Install with the Prerequisite chip and the Publish tab shows it as not configured
+
+#### Scenario: Install job ends without the prerequisite
+- **WHEN** the setup action exits successfully but status still reports setup required
+- **THEN** the job fails, its log is kept and Install stays available
+
+#### Scenario: Setup blocked
+- **WHEN** a publisher reports setup as blocked
+- **THEN** Settings shows the reason and offers no Install action
+
 ### Requirement: Account controls live in plugin Settings
 
 The Settings page of a plugin whose publisher declares an account SHALL show one account row with the signed-in name and Sign out, or Sign in when signed out, or the reported problem when unavailable. Sign in SHALL show the existing progress dialog. After an account job ends the panel SHALL re-read the publisher without a restart.
