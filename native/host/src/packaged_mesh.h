@@ -24,6 +24,8 @@ class PackagedMesh {
     uint64_t verificationLimitMs = 300000;
     // Added to the verification limit when a hard-linked install needs a private copy.
     uint64_t copyAllowanceMs = 900000;
+    // Free bytes reported for the private copy volume; unset uses the real volume.
+    std::function<uint64_t()> freeBytes;
   };
   explicit PackagedMesh(TestHooks hooks);
 #endif

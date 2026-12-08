@@ -72,6 +72,62 @@ std::string sha256Hex(const std::string& bytes) {
   if (alg) BCryptCloseAlgorithmProvider(alg, 0);
   if (!ok) throw std::runtime_error("Mesh hash unavailable"); return hex(digest, sizeof(digest));
 }
+// Incremental SHA-256 over BCrypt, the same provider hashFile uses.
+struct Sha256 {
+  BCRYPT_ALG_HANDLE alg = nullptr; BCRYPT_HASH_HANDLE hash = nullptr;
+  Sha256() { if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) || BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0)) { close(); throw std::runtime_error("Mesh hash unavailable"); } }
+  Sha256(const Sha256&) = delete; Sha256& operator=(const Sha256&) = delete;
+  ~Sha256() { close(); }
+  void close() noexcept { if (hash) BCryptDestroyHash(hash); if (alg) BCryptCloseAlgorithmProvider(alg, 0); hash = nullptr; alg = nullptr; }
+  void update(const unsigned char* data, size_t n) { if (n && BCryptHashData(hash, const_cast<PUCHAR>(data), ULONG(n), 0)) throw std::runtime_error("Mesh hash unavailable"); }
+  std::string finish() { unsigned char digest[32]; if (BCryptFinishHash(hash, digest, sizeof(digest), 0)) throw std::runtime_error("Mesh hash unavailable"); return hex(digest, sizeof(digest)); }
+};
+uint32_t crc32(uint32_t crc, const unsigned char* data, size_t n) {
+  static const auto table = [] { std::vector<uint32_t> t(256); for (uint32_t i = 0; i < 256; ++i) { uint32_t c = i; for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; t[i] = c; } return t; }();
+  crc = ~crc; for (size_t i = 0; i < n; ++i) crc = table[(crc ^ data[i]) & 0xff] ^ (crc >> 8); return ~crc;
+}
+uint16_t le16(const unsigned char* p) { return uint16_t(p[0] | p[1] << 8); }
+uint32_t le32(const unsigned char* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+[[noreturn]] void malformedArchive(const std::string& rule) { throw std::runtime_error("Mesh archive malformed: " + rule); }
+bool readAt(HANDLE h, uint64_t at, void* out, DWORD n) {
+  auto b = static_cast<char*>(out);
+  while (n) { OVERLAPPED o{}; o.Offset = DWORD(at); o.OffsetHigh = DWORD(at >> 32); DWORD count = 0; if (!ReadFile(h, b, n, &count, &o) || !count) return false; b += count; at += count; n -= count; }
+  return true;
+}
+// One member of a `zip-stored-v1` runtime archive, from its central directory entry.
+struct ArchiveMember { std::string name; uint32_t local = 0, size = 0, crc = 0; };
+// Reads and checks the layout of a stored classic ZIP: an end record with no comment, a central directory that ends where
+// the end record starts, stored members without extras in strictly increasing UTF-8 byte order, contiguous from offset
+// zero. Local headers are checked against these entries while the archive is streamed.
+std::vector<ArchiveMember> archiveDirectory(HANDLE file, uint64_t size, std::vector<unsigned char>& directory) {
+  if (size < 22 || size >= 0xffffffffull) malformedArchive("size");
+  unsigned char end[22];
+  if (!readAt(file, size - 22, end, 22)) malformedArchive("truncated");
+  if (le32(end) != 0x06054b50 || le16(end + 4) || le16(end + 6) || le16(end + 20)) malformedArchive("end record");
+  const uint32_t count = le16(end + 8), directorySize = le32(end + 12), directoryAt = le32(end + 16);
+  if (count != le16(end + 10) || count > 32768 || uint64_t(directoryAt) + directorySize != size - 22) malformedArchive("directory bounds");
+  directory.resize(directorySize);
+  if (directorySize && !readAt(file, directoryAt, directory.data(), directorySize)) malformedArchive("truncated");
+  std::vector<ArchiveMember> members; members.reserve(count);
+  size_t at = 0; uint64_t expected = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    if (at + 46 > directory.size() || le32(&directory[at]) != 0x02014b50) malformedArchive("directory entry");
+    const auto* e = &directory[at];
+    const uint16_t nameLength = le16(e + 28);
+    if (le16(e + 8) != 0x0800 || le16(e + 10) != 0 || le32(e + 20) != le32(e + 24) || le16(e + 30) || le16(e + 32) || le16(e + 34) || le16(e + 36) || le32(e + 38))
+      malformedArchive("entry must be stored with no extras");
+    if (at + 46 + nameLength > directory.size()) malformedArchive("directory entry");
+    ArchiveMember member; member.name.assign(reinterpret_cast<const char*>(e + 46), nameLength);
+    member.crc = le32(e + 16); member.size = le32(e + 24); member.local = le32(e + 42);
+    if (!members.empty() && !(members.back().name < member.name)) malformedArchive("member order");
+    if (member.local != expected) malformedArchive("members must be contiguous");
+    expected = uint64_t(member.local) + 30 + nameLength + member.size;
+    at += 46 + nameLength; members.push_back(std::move(member));
+  }
+  if (at != directory.size() || expected != directoryAt) malformedArchive("trailing or missing bytes");
+  directory.insert(directory.end(), end, end + 22);
+  return members;
+}
 // Log causes name package-relative files only; filesystem errors would carry absolute paths.
 // Call only inside a catch handler: the host builds without RTTI, so the cause is told apart by rethrowing.
 std::string currentCause() {
@@ -156,7 +212,7 @@ bool sha256(const json& value) {
   return text(value, 64) && value.get_ref<const std::string&>().size() == 64
     && value.get_ref<const std::string&>().find_first_not_of("0123456789abcdef") == std::string::npos;
 }
-struct ManifestMetadata { int protocol = 1, preparationMs = 10000; bool observations = false, progress = false; };
+struct ManifestMetadata { int protocol = 1, preparationMs = 10000; bool observations = false, progress = false, archive = false; };
 ManifestMetadata manifestMetadata(const json& m) {
   // Validate every consumed field before creating a thread. at() reports missing fields by
   // exception, unlike const operator[] whose assertion could terminate the owning host.
@@ -206,6 +262,13 @@ ManifestMetadata manifestMetadata(const json& m) {
     if (name == "mesh.json" || !seen.insert(name).second) invalid();
   }
   if (!program) invalid();
+  if (m.contains("archive")) {
+    // A runtime packaged as one stored archive (`zip-stored-v1`) beside mesh.json; its bytes are pinned here.
+    const auto& a = m.at("archive");
+    if (!a.is_object() || a.size() != 4 || a.value("format", "") != "zip-stored-v1" || a.value("file", "") != "runtime.zip"
+      || !sha256(a.at("sha256")) || !safeInteger(a.at("size")) || a.at("size").get<double>() < 22 || a.at("size").get<double>() >= 4294967295.) invalid();
+    metadata.archive = true;
+  }
   return metadata;
 }
 bool empty(HANDLE job) { JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{}; return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr) && !info.ActiveProcesses; }
@@ -287,6 +350,18 @@ struct PackagedMesh::Impl {
   bool executing = false, connected = false, ready = false;
   // Latest preparation report of a processor that declared preparation-progress-v1; null until one arrives.
   json preparationProgress, preparationStep;
+  // Host runtime work (unpacking an archive, verifying its copy) fills [base, base + span] of the same loading bar.
+  double progressBase = 0, progressSpan = 0; uint64_t progressTotal = 0, progressDone = 0;
+  void progressBegin(double base, double span, uint64_t total) {
+    std::lock_guard lock(mutex); if (phase == "Failed" || !running) return;
+    progressBase = base; progressSpan = span; progressTotal = total; progressDone = 0; preparationProgress = base; preparationStep = "runtime";
+  }
+  void progressAdd(uint64_t bytes) {
+    std::lock_guard lock(mutex); if (!progressSpan || phase == "Failed" || !running) return;
+    progressDone += bytes;
+    preparationProgress = progressBase + progressSpan * (progressTotal ? std::min(1.0, double(progressDone) / double(progressTotal)) : 1.0);
+  }
+  void progressEnd() { std::lock_guard lock(mutex); progressSpan = 0; preparationProgress = nullptr; preparationStep = nullptr; }
   bool modern() const noexcept { return metadata.protocol == 2; }
   // Stable priority if several independent budgets expire on the same inspection.
   const char* timeoutCause(uint64_t time) const {
@@ -554,8 +629,11 @@ struct PackagedMesh::Impl {
       const std::string bytes((std::istreambuf_iterator<char>(in)), {});
       if (bytes != manifestBytes) throw std::runtime_error("Private mesh copy belongs to other inputs");
     };
+    const bool archive = metadata.archive;
     if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      try { sameManifest(); verify(target); logLine("[mesh] Private copy reused: " + generation); return plainTarget; }
+      // An archived runtime is never read again once its verified copy exists; the bar shows the copy's verification.
+      if (archive) progressBegin(0, 1, manifest["archive"]["size"].get<uint64_t>());
+      try { sameManifest(); verify(target); if (archive) progressEnd(); logLine("[mesh] Private copy reused: " + generation); return plainTarget; }
       catch (const std::exception&) {
         if (!active()) throw;
         logLine("[mesh] Private copy failed verification (" + currentCause() + "); rebuilding");
@@ -567,10 +645,40 @@ struct PackagedMesh::Impl {
     if (hooks.launchStage) hooks.launchStage("copy");
 #endif
     const auto began = GetTickCount64();
-    const auto source = contained(root, "hand-mesh");
-    membership(source);
     uint64_t total = fs::file_size(contained(root, "mesh-supervisor.exe")), copied = 0; size_t files = 0;
-    for (const auto& f : manifest["files"]) total += fs::file_size(contained(source, f.at("file").get<std::string>()));
+    fs::path source;
+    // Archive mode: the one runtime file and its checked central directory. Every member must be exactly one inventory file.
+    struct ArchiveFile { HANDLE h = INVALID_HANDLE_VALUE; ~ArchiveFile() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); } } archiveFile;
+    std::vector<ArchiveMember> members; std::vector<unsigned char> directory; uint64_t archiveSize = 0;
+    std::unordered_map<std::string, std::string> expectedHashes;
+    if (archive) {
+      archiveFile.h = CreateFileW(contained(root, "hand-mesh/runtime.zip").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+      BY_HANDLE_FILE_INFORMATION info{}; LARGE_INTEGER length{};
+      if (archiveFile.h == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(archiveFile.h, &info) || info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+        || !GetFileSizeEx(archiveFile.h, &length)) throw std::runtime_error("Missing mesh runtime file: hand-mesh/runtime.zip");
+      archiveSize = uint64_t(length.QuadPart);
+      if (archiveSize != manifest["archive"]["size"].get<uint64_t>()) throw std::runtime_error("Mesh archive changed: size");
+      members = archiveDirectory(archiveFile.h, archiveSize, directory);
+      for (const auto& f : manifest["files"]) expectedHashes.emplace(f.at("file").get<std::string>(), f.at("sha256").get<std::string>());
+      if (members.size() != expectedHashes.size()) malformedArchive("member set differs from the inventory");
+      for (const auto& member : members) { if (!expectedHashes.count(member.name)) malformedArchive("member set differs from the inventory"); total += member.size; }
+    } else {
+      source = contained(root, "hand-mesh");
+      membership(source);
+      for (const auto& f : manifest["files"]) total += fs::file_size(contained(source, f.at("file").get<std::string>()));
+    }
+    {
+      uint64_t available = 0;
+#ifdef PACKAGED_MESH_TESTING
+      if (hooks.freeBytes) available = hooks.freeBytes(); else
+#endif
+      { ULARGE_INTEGER free{}; if (!GetDiskFreeSpaceExW((plainBase.wstring() + L"\\").c_str(), &free, nullptr, nullptr)) throw std::runtime_error("Private mesh copy volume unavailable"); available = free.QuadPart; }
+      const uint64_t need = total + (uint64_t(256) << 20);
+      if (available < need) throw std::runtime_error("Not enough disk space for the mesh runtime: need " + std::to_string(need >> 20) + " MB, free " + std::to_string(available >> 20) + " MB");
+    }
+    if (archive) logLine("[mesh] Unpacking runtime archive: " + generation + ", " + std::to_string(members.size()) + " files, " + std::to_string(total) + " bytes");
+    // Copy or unpack fills the page loading bar (half of it for an archive, whose copy is then verified); no deadline grows.
+    progressBegin(0, archive ? 0.5 : 1, total);
     const auto work = base / wide(".work-" + randomId().substr(0, 16));
     const auto copyFile = [&](const fs::path& from, const fs::path& to, const std::string& expected, const std::string& label) {
       fs::create_directories(to.parent_path());
@@ -581,13 +689,47 @@ struct PackagedMesh::Impl {
       catch (const std::runtime_error& e) { CloseHandle(out); throw std::runtime_error(std::string(e.what()) + ": " + label); }
       CloseHandle(out);
       if (actual != expected) throw std::runtime_error("Mesh runtime changed: " + label);
-      copied += bytes; ++files;
-      // Copy progress fills the same page loading bar as processor preparation; it extends no deadline.
-      std::lock_guard guard(mutex); preparationProgress = total ? double(copied) / double(total) : 1.0; preparationStep = "runtime";
+      copied += bytes; ++files; progressAdd(bytes);
+    };
+    // One sequential pass over the archive: its SHA-256, each local header, each member's CRC-32 and SHA-256, and the
+    // trailing directory bytes against those parsed before. Members are written as new files below the work folder.
+    const auto unpack = [&] {
+      Sha256 whole; std::vector<unsigned char> buffer(1 << 20); uint64_t position = 0;
+      const auto next = [&](unsigned char* out, size_t n) { if (n && !readAt(archiveFile.h, position, out, DWORD(n))) malformedArchive("truncated"); whole.update(out, n); position += n; };
+      for (const auto& member : members) {
+        if (!active()) throw std::runtime_error("Mesh private copy cancelled or timed out");
+        const auto label = "hand-mesh/" + member.name;
+        unsigned char header[30]; next(header, 30);
+        std::string name(member.name.size(), '\0'); next(reinterpret_cast<unsigned char*>(name.data()), name.size());
+        if (le32(header) != 0x04034b50 || le16(header + 6) != 0x0800 || le16(header + 8) || le32(header + 14) != member.crc || le32(header + 18) != member.size
+          || le32(header + 22) != member.size || le16(header + 26) != member.name.size() || le16(header + 28) || name != member.name) malformedArchive("local header of " + label);
+        const auto to = work / L"hand-mesh" / fs::path(wide(member.name)).make_preferred();
+        fs::create_directories(to.parent_path());
+        HANDLE out = CreateFileW(to.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (out == INVALID_HANDLE_VALUE) throw std::runtime_error("Private mesh copy unavailable: " + label);
+        Sha256 one; uint32_t crc = 0;
+        try {
+          for (uint64_t left = member.size; left;) {
+            if (!active()) throw std::runtime_error("Mesh private copy cancelled or timed out");
+            const auto n = size_t(std::min<uint64_t>(left, buffer.size()));
+            next(buffer.data(), n); one.update(buffer.data(), n); crc = crc32(crc, buffer.data(), n);
+            if (!writeAll(out, buffer.data(), DWORD(n))) throw std::runtime_error("Private mesh copy unavailable: " + label);
+            left -= n; progressAdd(n);
+          }
+        } catch (...) { CloseHandle(out); throw; }
+        CloseHandle(out);
+        if (crc != member.crc) malformedArchive("CRC of " + label);
+        if (one.finish() != expectedHashes.at(member.name)) throw std::runtime_error("Mesh archive changed: " + label);
+        copied += member.size; ++files;
+      }
+      std::vector<unsigned char> tail(size_t(archiveSize - position)); next(tail.data(), tail.size());
+      if (tail != directory) malformedArchive("directory changed while read");
+      if (whole.finish() != manifest["archive"]["sha256"].get<std::string>()) throw std::runtime_error("Mesh archive changed");
     };
     try {
       if (!CreateDirectoryW(work.c_str(), nullptr)) throw std::runtime_error("Private mesh copy unavailable");
-      for (const auto& f : manifest["files"]) {
+      if (archive) { CreateDirectoryW((work / L"hand-mesh").c_str(), nullptr); unpack(); launchStage("unpacked"); }
+      else for (const auto& f : manifest["files"]) {
         const auto name = f.at("file").get<std::string>();
         copyFile(contained(source, name), work / L"hand-mesh" / fs::path(wide(name)).make_preferred(), f.at("sha256").get<std::string>(), "hand-mesh/" + name);
       }
@@ -596,7 +738,8 @@ struct PackagedMesh::Impl {
       // Publication is one same-volume rename; a crash leaves only a work folder, removed on a later start.
       if (!MoveFileExW(work.c_str(), target.c_str(), 0)) throw std::runtime_error("Private mesh copy could not be published");
     } catch (...) { removeTree(work); throw; }
-    logLine("[mesh] Private copy made: " + generation + ", " + std::to_string(files) + " files, " + std::to_string(copied) + " bytes, longest path " + std::to_string(longest) + ", " + std::to_string(GetTickCount64() - began) + " ms");
+    logLine("[mesh] Private copy made: " + generation + ", " + std::to_string(files) + " files, " + std::to_string(copied) + " bytes, longest path " + std::to_string(longest) + ", " + std::to_string(GetTickCount64() - began) + " ms" + (archive ? ", from archive" : ""));
+    if (archive) progressBegin(0.5, 0.5, total);
 #ifdef PACKAGED_MESH_TESTING
     if (hooks.launchStage) hooks.launchStage("published");
 #endif
@@ -610,7 +753,8 @@ struct PackagedMesh::Impl {
       }
       throw;
     }
-    { std::lock_guard guard(mutex); preparationProgress = nullptr; preparationStep = nullptr; }
+    progressEnd();
+    if (archive) logLine("[mesh] Archive unpacked and verified in " + std::to_string(GetTickCount64() - began) + " ms");
     return plainTarget;
   }
 };
@@ -669,7 +813,8 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
     const auto checkedHash = [&](const std::filesystem::path& file) {
       uint64_t bytes = 0;
       const auto hash = hashFile(file, active, bytes);
-      std::lock_guard lock(p->mutex); ++p->verifiedFiles; p->verifiedBytes += bytes;
+      { std::lock_guard lock(p->mutex); ++p->verifiedFiles; p->verifiedBytes += bytes; }
+      p->progressAdd(bytes);
       return hash;
     };
     std::unordered_set<std::string> names;
@@ -703,7 +848,17 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
       if (named(contained(base, "mesh-supervisor.exe"), "mesh-supervisor.exe") != m.at("supervisorSha256").get<std::string>()) throw std::runtime_error("Mesh supervisor changed");
     };
     std::filesystem::path runRoot = root;
-    try { verifyTree(runRoot); }
+    if (p->metadata.archive) {
+      // The install carries mesh.json and one archive only; nothing runs from it. The archive may be hard-linked.
+      const auto tree = contained(root, "hand-mesh");
+      for (const auto& entry : std::filesystem::directory_iterator(tree)) {
+        const auto name = utf8(entry.path().filename().wstring());
+        if ((name != "mesh.json" && name != "runtime.zip") || entry.is_directory()) throw std::runtime_error("Unexpected mesh runtime file: hand-mesh/" + name);
+        contained(tree, name);
+      }
+      p->logLine("[mesh] Install carries the runtime as one archive; using a private verified copy");
+      runRoot = p->privateCopy(root, active, membership, verifyTree);
+    } else try { verifyTree(runRoot); }
     catch (const LinkedRuntime& e) {
       if (!active()) throw;
       p->logLine(std::string("[mesh] Install shares runtime files through hard links (") + e.what() + "); using a private verified copy");

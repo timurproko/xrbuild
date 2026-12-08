@@ -15,9 +15,9 @@
 
 ## 4. Host unpacks the archive into the private verified copy
 
-- [ ] 4.1 Validate the manifest archive block and require exactly the manifest and archive in the install's hand-mesh folder.
-- [ ] 4.2 Read and check the stored archive layout and unpack it in one hashing pass into the private copy work folder.
-- [ ] 4.3 Check free disk space first, report unpack and verification progress, and keep reuse, repair, retirement and logging.
+- [x] 4.1 Validate the manifest archive block and require exactly the manifest and archive in the install's hand-mesh folder.
+- [x] 4.2 Read and check the stored archive layout and unpack it in one hashing pass into the private copy work folder.
+- [x] 4.3 Check free disk space first, report unpack and verification progress, and keep reuse, repair, retirement and logging.
 
 ## 5. Native archive tests
 
