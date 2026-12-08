@@ -36,6 +36,9 @@ import { assertEditableProject, assertUserRoot, assertWritablePath } from './pro
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, validateRunOverrides, withRunSettings } from './project-run-settings.ts';
 import { readRunPresets, mutateRunPresets, runPresetValues, type RunPresetValues } from './run-presets-state.ts';
 
+/** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
+const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+
 /** The app as a package runs it: display with its monitor and inputs from the Run values Build uses. */
 function withPackageRun(m: Manifest, run: RunPresetValues | undefined): Manifest {
   if (!run) return m;
@@ -2007,14 +2010,20 @@ export class Panel {
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     const confirm = new Set(body.confirm ?? []);
-    // The version the person set is the one built, also below an earlier build they deleted: only a package of that exact
-    // version still in the list stops it (it would be overwritten), with the next free version offered.
+    // The version the person set is the one built, also below an earlier build they deleted: a package of that exact
+    // version still in the list stops it (it would be overwritten) until the person confirms deleting it
+    // ('replace-version'); the job then deletes it first and builds that same version.
     const existing = str('id') ? await this.packages.versionsOf(str('id')!, packaging.channel) : [];
     const taken = (v: string) => existing.some((e) => compareVersions(e, v) === 0);
-    if (taken(version)) {
+    const replaced = taken(version)
+      ? (await this.packages.list()).filter((pkg) => pkg.id === str('id') && pkg.channel === packaging.channel && pkg.version !== null && compareVersions(pkg.version, version) === 0)
+      : [];
+    if (taken(version) && (!confirm.has('replace-version') || !replaced.length)) {
       let suggested = nextVersion(version);
       while (taken(suggested)) suggested = nextVersion(suggested);
-      throw new HttpError(409, `version ${version} is already packaged: delete that package first, or use ${suggested}?`, { needsConfirm: 'version', suggested });
+      const named = replaced.length === 1 ? ` (${replaced[0].file}, ${packageSize(replaced[0].sizeBytes)})` : replaced.length > 1 ? ` (${replaced.length} files)` : '';
+      throw new HttpError(409, `Version ${version} is already packaged${named}. Delete it and build again?`,
+        { needsConfirm: 'replace-version', version, suggested, packages: replaced.map((pkg) => ({ file: pkg.file, sizeBytes: pkg.sizeBytes })) });
     }
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
@@ -2050,6 +2059,16 @@ export class Panel {
     const label = str('id') ?? m.name;
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
+      // Confirmed: the existing package of this version goes first, then the same version is built.
+      for (const pkg of replaced) {
+        ctx.line(`Deleting the existing package of version ${version}: ${pkg.file} (${packageSize(pkg.sizeBytes)})`);
+        try { await this.packages.delete(pkg.channel, pkg.file, pkg.folder); }
+        catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          const reason = code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' ? 'it is in use or locked by another program' : (error as Error).message;
+          throw new Error(`Could not delete the existing package ${pkg.file}: ${reason}. Close what uses it, then build again.`);
+        }
+      }
       await this.ensureBrowserBuild(p, m, ctx);
       if (run?.warning) ctx.line(`Warning: ${run.warning}`);
       if (run) ctx.line(`Run values from ${run.source}: ${run.values.display}${run.values.display === 'desktop' ? ` (monitor ${run.values.monitor})` : ''}, ${run.values.flat ? '2D' : '3D'}, ${run.values.fullscreen ? 'fullscreen' : 'windowed'}`);

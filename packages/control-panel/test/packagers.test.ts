@@ -273,10 +273,47 @@ test('a version set by hand is built, also below an earlier deleted build, count
   assert.equal(done.state, 'done', done.error ?? '');
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).plugins.fake, { code: 'D1', id: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'the next version counts from the one built');
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).plugins.other, other, 'another platform keeps its own version');
-  // A package of that exact version still in the list is not overwritten: the next free version is offered.
+  // A package of that exact version still in the list is not overwritten unasked: the person is asked to delete it.
   existing = ['1.0.1', '1.0.2'];
-  await assert.rejects(panel.packageBuild(project, { version: '1.0.1' }), (error: any) => error.status === 409 && error.details?.suggested === '1.0.3' && /already packaged/.test(error.message));
-  await assert.rejects(panel.packageBuild(project, { version: '1.0.1', confirm: ['version'] }), /already packaged/, 'confirming does not overwrite it');
+  await assert.rejects(panel.packageBuild(project, { version: '1.0.1' }), (error: any) => error.status === 409 && error.details?.needsConfirm === 'replace-version' && /already packaged/.test(error.message));
+  await assert.rejects(panel.packageBuild(project, { version: '1.0.1', confirm: ['version'] }), /already packaged/, 'only the delete confirmation replaces it');
+});
+
+test('a version already packaged is deleted on confirmation and the same version is built in the same job; a locked package fails it', async () => {
+  const { repo, panel, projects } = await fixture(true);
+  const project = projects['demo'], file = path.join(repo, 'projects/Apps/demo/xrb-project.json');
+  const manifest = { ...JSON.parse(await fs.readFile(file, 'utf8')), plugins: { fake: { code: 'D1', id: 'D1', version: '1.0.5' } } };
+  await fs.writeFile(file, JSON.stringify(manifest)); project.manifest = manifest as any;
+  const old = { channel: 'fake', folder: '1.0.5', file: 'D1.zip', path: path.join(repo, 'builds/fake/1.0.5/D1.zip'), id: 'D1', title: 'Demo', version: '1.0.5', sizeBytes: 812 * 1024 * 1024, builtMs: 1, error: null };
+  let listed = [old];
+  const deleted: string[] = [];
+  let locked = false;
+  panel.packages.list = async () => listed;
+  panel.packages.versionsOf = async (id: string) => listed.filter(p => p.id === id).map(p => p.version!);
+  panel.packages.delete = async (channel: string, name: string, folder = '') => {
+    if (locked) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    deleted.push(`${channel}/${folder}/${name}`); listed = []; return true;
+  };
+  // Asked first: the version, the file and its size; nothing is deleted and no job starts.
+  await assert.rejects(panel.packageBuild(project, {}), (error: any) => error.status === 409 && error.details?.needsConfirm === 'replace-version'
+    && error.message === 'Version 1.0.5 is already packaged (D1.zip, 812 MB). Delete it and build again?' && error.details.version === '1.0.5');
+  assert.deepEqual(deleted, []);
+  assert.equal(panel.jobs.list().some(job => job.kind === 'package'), false, 'Cancel changes nothing: no job was started');
+  // A locked package: the job fails with the reason, and the package stays.
+  locked = true;
+  const failed = await panel.jobs.wait(panel.jobs.get((await panel.packageBuild(project, { confirm: ['replace-version'] })).id)!);
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.error, 'Could not delete the existing package D1.zip: it is in use or locked by another program. Close what uses it, then build again.');
+  assert.deepEqual(deleted, []);
+  // Delete: the same job deletes it, then builds that same version.
+  locked = false;
+  const job = await panel.packageBuild(project, { confirm: ['replace-version'] });
+  assert.match(job.title, / 1\.0\.5$/, 'the same version');
+  const done = await panel.jobs.wait(panel.jobs.get(job.id)!);
+  assert.equal(done.state, 'done', done.error ?? done.lines.join(' | '));
+  assert.deepEqual(deleted, ['fake/1.0.5/D1.zip']);
+  assert.ok(done.lines.indexOf('Deleting the existing package of version 1.0.5: D1.zip (812 MB)') >= 0, done.lines.join(' | '));
+  assert.equal((done.result as { zip: string }).zip, path.join(repo, 'builds', 'fake', '1.0.5', 'D1.pkg'), 'built as 1.0.5');
 });
 
 test('the package job forwards the chosen debug snapshot through the verified pipeline', async t => {
@@ -496,6 +533,6 @@ test('an earlier package in the flat layout still counts for the same-version re
   await fs.writeFile(path.join(staging, 'package.json'), JSON.stringify({ id: 'glasses', title: 'Glasses', version: '0.2.0' }));
   execFileSync(path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', path.join(flat, 'glasses.zip'), '-C', staging, 'package.json'], { windowsHide: true });
   assert.deepEqual((await panel.packages.list()).map(p => `${p.channel}/${p.folder}/${p.file}:${p.version}`), ['headset//glasses.zip:0.2.0']);
-  await assert.rejects(panel.packageBuild(glasses, {}), /version 0\.2\.0 is already packaged/);
+  await assert.rejects(panel.packageBuild(glasses, {}), /Version 0\.2\.0 is already packaged \(glasses\.zip, \d+ MB\)\. Delete it and build again\?/);
   assert.equal(panel.jobs.list().some(job => job.kind === 'package'), false, 'nothing starts');
 });

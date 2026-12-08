@@ -240,6 +240,8 @@ button.publication-hero-menu.disabled .publication-status-dot { background: var(
 /* ---- dialogs (ask(): confirm / prompt / message; the archive list) */
 dialog.ask { width: min(460px, 92vw); padding: 20px 22px; }
 dialog.ask form { display: flex; flex-direction: column; gap: 12px; }
+/* A question asked over another open dialog (the job's progress) covers it: the dialog behind no longer shows through. */
+dialog.ask.is-stacked::backdrop { background: var(--bg); }
 dialog.ask #ask-input[aria-invalid="true"] { background: var(--surface-2); border-color: transparent; }
 dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--line); }
 .restart-status { display: flex; align-items: center; gap: 16px; }

@@ -159,16 +159,11 @@ async function confirmable(path, body = {}) {
     } catch (e) {
       const need = e instanceof ApiError && e.status === 409 ? e.data?.details?.needsConfirm : null;
       if (!need || confirm.includes(need)) throw e;
-      if (need === 'version' && e.data.details.suggested) {
-        const v = await ask({
-          title: 'Version already packaged',
-          message: e.message,
-          input: { label: 'Version to build', value: e.data.details.suggested },
-          ok: 'Build package',
-        });
-        if (v === null) return null;
-        if (v !== body.version) body = { ...body, version: v };
-        else confirm.push(need);
+      // A package of this version exists: Delete removes it and builds the same version in the same job; Cancel
+      // changes nothing. Cancel has the focus, so Enter never deletes.
+      if (need === 'replace-version') {
+        if (!(await ask({ title: 'Version already packaged', message: e.message, ok: 'Delete', danger: true, focus: 'cancel' }))) return null;
+        confirm.push(need);
         continue;
       }
       if (!(await ask({ title: need === 'host' ? 'Host is out of date' : 'Please confirm', message: e.message, ok: 'Continue' }))) return null;
@@ -210,7 +205,7 @@ function report(e) {
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape.
  */
-function ask({ title, message = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false }) {
+function ask({ title, message = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -254,6 +249,8 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
   const okBtn = $('#ask-ok');
   okBtn.textContent = ok;
   okBtn.className = `action-button ${danger ? 'danger-solid' : 'primary'}`;
+  // A destructive OK is never the form's default: Enter cannot submit it, only a click or Space/Enter on it.
+  okBtn.type = danger ? 'button' : 'submit';
   $('#ask-cancel').textContent = cancel ?? '';
   $('#ask-cancel').hidden = !cancel;
   return new Promise((resolve, reject) => {
@@ -301,8 +298,10 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
     };
     $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
     closeButton.onclick = (event) => { event.preventDefault(); done(null); };
+    // Over another open dialog (the job's progress), this one covers it: nothing behind shows through.
+    dlg.classList.toggle('is-stacked', [...document.querySelectorAll('dialog[open]')].some(other => other !== dlg));
     dlg.showModal();
-    (input ? inputElement : closeOnly ? closeButton : okBtn).focus();
+    (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus();
   });
 }
 
