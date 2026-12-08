@@ -1786,12 +1786,25 @@ ${target.identity.slug}`;
     }, 'delete-release', snapshot, release);
   }
 
-  async unpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  async unpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     return this.withPluginServices(async () => this.prepareUnpublish(await this.prepareProject(p), body));
   }
-  private async prepareUnpublish(p: Project, body: { confirm?: boolean }): Promise<Job> {
+  private async prepareUnpublish(p: Project, body: { confirm?: boolean; publisher?: unknown }): Promise<Job> {
     if (!body.confirm) throw new HttpError(409, 'unpublish requires confirmation', { needsConfirm: 'unpublish' });
-    const { m, publisher, identity, snapshot } = this.publicationTarget(p);
+    if (body.publisher !== undefined && typeof body.publisher !== 'string') throw new HttpError(400, 'publisher must be a publisher name');
+    const target = this.publicationTarget(p);
+    const { m } = target;
+    let { publisher, identity, snapshot } = target;
+    // The Publish tab's Live list unpublishes from any publisher where the app is live, not only the selected one:
+    // that publisher, at its own route for this app, as the Live list shows it.
+    if (typeof body.publisher === 'string' && body.publisher !== target.publication.publisher) {
+      const found = publisherFor(this.publishers, body.publisher);
+      if (!found || publisherUnconfigured(found.publisher)) throw new HttpError(409, `publisher "${body.publisher}" is unavailable`);
+      const slug = target.publication.routes?.[found.publisher.name] ?? target.publication.slug;
+      publisher = found.publisher;
+      identity = { id: target.publication.id, slug };
+      snapshot = { ...snapshot, publisher: found.publisher.name, slug };
+    }
     return this.startJob('publication', p.id, `unpublish (${publisher.name}): ${m.name}`, async (ctx) => {
       await this.checkEffectiveManifest(p);
       return publisher.unpublish({ publication: identity, log: ctx.line });

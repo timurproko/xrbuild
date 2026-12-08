@@ -56,10 +56,10 @@ test('Publish to Localhost works on a fresh workspace over loopback http, and th
       await evaluate(`document.querySelector('#act-publish').click()`);
       await until(`document.querySelector('#ask')?.open`, 'Publish asks about the version');
       assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `Sample will be built from your current source at
-${live}.`, 'the question names the loopback address on its own line');
+${live}`, 'the question ends in the loopback address on its own line, with no full stop');
       await evaluate(`document.querySelector('#ask-ok').click()`);
       await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent.includes('Published')`, 'the publish ends published');
-      assert.equal(await evaluate(`document.querySelector('#job-progress-message').textContent.trim()`), `Version 0.1.0 is live at ${live}.`);
+      assert.equal(await evaluate(`document.querySelector('#job-progress-message').textContent.trim()`), `Version 0.1.0 is live at ${live}`, 'no full stop after the address');
       await evaluate(`document.querySelector('#job-progress-close').click()`);
       await until(`[...document.querySelectorAll('#detail a[href]')].some(a => a.href === ${JSON.stringify(live)})`, 'the Publish tab links to the live address');
       // The Publish tab's Live list holds the address: a new-tab link with a tooltip, and the only way to open the app.

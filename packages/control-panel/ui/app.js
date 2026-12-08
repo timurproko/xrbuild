@@ -221,8 +221,9 @@ function ask({ title, message = '', address = '', details = '', input = null, li
   actions.hidden = closeOnly;
   const messageElement = $('#ask-message');
   messageElement.textContent = message;
-  // An address goes on its own line after the message, with its full stop, and is never broken in the middle.
-  if (address) { const line = document.createElement('span'); line.className = 'ask-address'; line.textContent = `${address}.`; messageElement.append('\n', line); }
+  // An address goes on its own line at the end of the message, never broken in the middle and with no full stop after
+  // it: it is a URL, and copying it must not take punctuation along.
+  if (address) { const line = document.createElement('span'); line.className = 'ask-address'; line.textContent = address; messageElement.append('\n', line); }
   messageElement.hidden = !message;
   const termsLink = $('#ask-link');
   termsLink.hidden = !link;
@@ -433,11 +434,11 @@ async function loadProjectsOnce() {
   for (const job of activePublicationJobs) {
     if (!job.projectId || restoredProjects.has(job.projectId)) continue;
     const project = incomingProjects.find((candidate) => candidate.id === job.projectId);
-    const publication = job.publication ?? project?.manifest?.publication;
+    const { publication, target } = publicationJobTarget(job, project?.manifest?.publication);
     if (!project || !publication) continue;
     const publisher = publication.publisher;
     const status = project.publicationDestinations?.[publisher]?.status ?? project.publication?.status ?? null;
-    setPublicationJobView(project.id, job.id, publication, status);
+    setPublicationJobView(project.id, job.id, publication, status, target);
     restoredProjects.add(project.id);
   }
   const retainPublicationEdit = (project) => {
@@ -2158,10 +2159,20 @@ function releaseRequest(p, typed = $('#build-settings [name="publication.version
  * The view of a running publication job. The release an Activate or Delete works on stays with it (the job's events can
  * arrive before its start request answers), so the row and Live version keep showing that version.
  */
-function setPublicationJobView(projectId, jobId, publication, status) {
+function setPublicationJobView(projectId, jobId, publication, status, target = publication?.publisher) {
   const earlier = state.publicationJobViews.get(projectId);
   const releaseId = earlier && (earlier.jobId === jobId || earlier.jobId === null) ? earlier.releaseId ?? null : null;
-  state.publicationJobViews.set(projectId, { jobId, publication: structuredClone(publication), status, releaseId });
+  state.publicationJobViews.set(projectId, { jobId, publication: structuredClone(publication), status, releaseId, target });
+}
+/**
+ * What a running publication job shows: the form keeps the app's own publication, and the job works on its target
+ * publisher, which for an unpublish from a Live row may be another one than the form selects.
+ */
+function publicationJobTarget(job, manifestPublication) {
+  const publication = job?.publication ?? manifestPublication;
+  if (job?.operation === 'unpublish' && manifestPublication && publication?.publisher !== manifestPublication.publisher)
+    return { publication: manifestPublication, target: publication?.publisher };
+  return { publication, target: publication?.publisher };
 }
 
 /**
@@ -2180,11 +2191,13 @@ function reportPublicationFailure(job) {
 async function startPublicationJob(p, operation, body) {
   closeToast(`publication-failure-${p.id}`);
   const publication = structuredClone(p.manifest.publication);
-  const view = { jobId: null, publication, status: p.publication?.status ?? null, releaseId: typeof body?.releaseId === 'string' ? body.releaseId : null };
+  // An unpublish names its publisher (a Live row's), which may not be the one the form selects; the form stays as it is.
+  const target = operation === 'unpublish' && typeof body?.publisher === 'string' ? body.publisher : publication?.publisher;
+  const view = { jobId: null, publication, status: p.publication?.status ?? null, releaseId: typeof body?.releaseId === 'string' ? body.releaseId : null, target };
   state.publicationJobViews.set(p.id, view);
   const route = operation === 'update' ? 'publish' : operation;
   try {
-    const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true } : body);
+    const job = await api('POST', `${projectUrl(p.id)}/${route}`, operation === 'unpublish' ? { confirm: true, publisher: target } : body);
     view.jobId = job.id;
     const shown = state.publicationJobViews.get(p.id);
     if (shown && shown !== view && shown.jobId === job.id) shown.releaseId ??= view.releaseId;
@@ -2228,7 +2241,7 @@ function finishPublicationJob(job) {
   const p = allProjects().find((project) => project.id === job.projectId);
   const jobView = state.publicationJobViews.get(job.projectId);
   const publication = jobView?.publication ?? p?.manifest?.publication;
-  const publisher = publication?.publisher;
+  const publisher = jobView?.target ?? publicationJobTarget(job, p?.manifest?.publication).target ?? publication?.publisher;
   if (!p || !publisher || !OPERATION_LABELS[job.operation]) return;
   const key = publicationKey(p.id, publisher);
   if (job.operation === 'delete-release') {
@@ -2245,7 +2258,7 @@ function finishPublicationJob(job) {
   }
   // An activated version is live now: the inspection ends with it.
   if (job.operation === 'activate') state.releaseSelection.delete(key);
-  const current = p.publication?.status ?? p.publicationDestinations?.[publisher]?.status ?? null;
+  const current = (publisher === p.manifest?.publication?.publisher ? p.publication?.status : null) ?? p.publicationDestinations?.[publisher]?.status ?? null;
   const url = current?.deployedUrl ?? current?.selectedUrl;
   const published = job.operation !== 'unpublish';
   const status = { ...current, state: published ? 'published' : 'unpublished', selectedUrl: url,
@@ -2307,6 +2320,10 @@ function liveSection(p) {
   const catalog = effectiveReleases(p, selected, releasesOf(p));
   const selectedLive = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) ?? null : null;
   const collapsed = sectionCollapsed('live');
+  // An unpublish started from a row: that row is busy (its button disabled, the spinner after it) until it resolves.
+  const job = activePublicationJob(p.id), view = state.publicationJobViews.get(p.id);
+  const unpublishing = job?.operation === 'unpublish' ? view?.target ?? publicationJobTarget(job, p.manifest?.publication).target ?? selected : null;
+  const locked = !!job || state.savingPublication.has(p.id);
   const rows = destinations.map(({ name, label, url, reachable, error }) => {
     const destination = p.publicationDestinations?.[name];
     // The selected publisher's version follows its release list as the form shows it; another one's comes with its status.
@@ -2315,14 +2332,75 @@ function liveSection(p) {
     const reason = error ?? 'The published app is not reachable';
     return item({
       tone: reachable ? 'ok' : 'warn',
-      title: `${esc(label)}${version ? ` · ${esc(version)}` : ''}${publishedMs ? ` · ${esc(ago(publishedMs))}` : ''}`,
-      detail: `<a class="publication-live-link" href="${esc(url)}" target="_blank" rel="noopener" data-publisher="${esc(name)}" data-tooltip="Open ${esc(label)} in a new tab">${esc(url)}</a>`,
-      value: reachable
-        ? '<span class="publication-live-state"><span class="xrb-status-dot ok" aria-hidden="true"></span>Served</span>'
-        : `<span class="publication-live-state" tabindex="0" data-tooltip="${esc(reason)}" aria-label="${esc(`Not served right now: ${reason}`)}"><span class="xrb-status-dot warn" aria-hidden="true"></span>Not served</span>`,
+      // One line, as a Builds row: the same title; the address on the right, after a dot for whether it is served.
+      title: itemTitle(esc(label), version ? esc(version) : '', publishedMs ? esc(ago(publishedMs)) : ''),
+      value: `<span class="publication-live-address">${reachable
+        ? '<span class="xrb-status-dot ok publication-live-state" role="img" aria-label="Served"></span>'
+        : `<span class="xrb-status-dot warn publication-live-state" role="img" tabindex="0" data-tooltip="${esc(`Not served right now. ${reason}`)}" aria-label="${esc(`Not served right now: ${reason}`)}"></span>`}<a class="publication-live-link" href="${esc(url)}" target="_blank" rel="noopener" data-publisher="${esc(name)}" data-tooltip="Open ${esc(label)} in a new tab">${esc(url)}</a></span><button type="button" class="xrb-icon-button package-delete publication-live-unpublish" data-publisher="${esc(name)}" data-tooltip="Unpublish" aria-label="${esc(`Unpublish from ${label}`)}" ${unpublishing === name ? 'aria-busy="true" ' : ''}${locked ? 'disabled' : ''}>${iconSvg('trash')}</button>${unpublishing === name ? busyAfter('Unpublishing…') : ''}`,
     });
   }).join('');
   return `<section class="package-history publication-live-section" aria-labelledby="publication-live-title" data-collapsible ${collapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="publication-live-title">Live <span class="xrb-tab-count">${destinations.length}</span></h2>${collapseButton('live', 'publication-live-list')}</div><div id="publication-live-list" class="list" ${collapsed ? 'hidden' : ''}>${rows}</div></section>`;
+}
+
+/**
+ * A retained version's own menu, from the Live version field or an entry of its open list: Open… (its archive in a
+ * new tab) and Delete (after confirmation; not the live or the requested version, nor while a publication job runs).
+ */
+let releaseMenuTarget = null;
+function openReleaseMenu(p, releaseId, at, focusBack = null, fromKeyboard = false) {
+  const catalog = effectiveReleases(p, p.manifest?.publication?.publisher ?? '', releasesOf(p));
+  const release = releaseId ? catalog?.releases.find((item) => item.releaseId === releaseId) : null;
+  if (!release) return false;
+  const menu = $('#release-menu'), open = menu.querySelector('[data-act="open-release"]'), remove = menu.querySelector('[data-act="delete-release"]');
+  const live = releaseId === catalog.liveReleaseId, requested = releaseId === catalog.requestedReleaseId;
+  open.disabled = !release.url;
+  remove.disabled = live || requested || !!activePublicationJob(p.id);
+  if (live) remove.dataset.tooltip = 'This version is live; activate another one or unpublish first';
+  else if (requested) remove.dataset.tooltip = 'This version is the requested deployment; activate another one or unpublish first';
+  else delete remove.dataset.tooltip;
+  closeMenu();
+  releaseMenuTarget = { p, releaseId, url: release.url ?? '', focusBack };
+  placeMenu(menu, at.x, at.y);
+  if (fromKeyboard) menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
+  return true;
+}
+$('#release-menu').addEventListener('click', action(async (event) => {
+  const act = event.target.closest('[data-act]:not(:disabled)')?.dataset.act, target = releaseMenuTarget;
+  closeMenu();
+  if (!act || !target) return;
+  if (act === 'open-release') window.open(target.url, '_blank', 'noopener');
+  else if (act === 'delete-release') await deleteRelease(target.p, target.releaseId);
+}));
+$('#release-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#release-menu'), () => { closeMenu(); releaseMenuTarget?.focusBack?.focus(); }));
+/** An entry of the open Live version list has its version's menu too: right-click, or the context-menu key or Shift+F10. */
+function liveListEntry(target) {
+  const option = target?.closest?.('.dropdown-list [role="option"]'), select = $('#build-settings [name="publication.live"]');
+  if (!option || !select || select.closest('.dropdown')?.querySelector('.dropdown-btn')?.getAttribute('aria-expanded') !== 'true') return null;
+  // The field is the shared input-backed dropdown: an entry's index is its place in the owner's data-options.
+  return { option, releaseId: (select.closest('.dropdown')?.dataset.options ?? '').split('|')[Number(option.dataset.i)] ?? '' };
+}
+document.addEventListener('contextmenu', (event) => {
+  const entry = liveListEntry(event.target), p = selected();
+  if (entry && p) openReleaseMenu(p, entry.releaseId, { x: event.clientX, y: event.clientY }, entry.option);
+});
+document.addEventListener('keydown', (event) => {
+  if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+  const entry = liveListEntry(event.target), p = selected();
+  if (!entry || !p) return;
+  const box = entry.option.getBoundingClientRect();
+  if (openReleaseMenu(p, entry.releaseId, { x: box.left, y: box.bottom }, entry.option, true)) { event.preventDefault(); event.stopPropagation(); }
+}, true);
+async function deleteRelease(p, releaseId) {
+  const q = await freshProject(p);
+  const publisher = q.manifest?.publication?.publisher ?? '';
+  const catalog = effectiveReleases(q, publisher, releasesOf(q));
+  const target = catalog?.releases.find((release) => release.releaseId === releaseId);
+  if (!target || releaseId === catalog?.liveReleaseId || releaseId === catalog?.requestedReleaseId) { renderDetail(true); return; }
+  const label = releaseLabel(target);
+  const publisherLabel = (q.publicationStandalone ?? q.publication)?.publishers?.find((item) => item.name === publisher)?.label ?? publisher;
+  const yes = await ask({ title: `Delete ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build of ${q.manifest.name} is removed from ${publisherLabel} and can no longer be activated or opened. The live app is not changed.`, ok: 'Delete', danger: true });
+  if (!yes) return;
+  await startPublicationJob(q, 'delete-release', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
 }
 
 async function startSourceExport(p) {
@@ -2375,13 +2453,13 @@ function publicationFields(p) {
   const operation = publicationJob?.operation ?? (remoteOperation.includes('unpublish') ? 'unpublish' : remoteOperation.includes('activat') ? 'activate' : remoteOperation.includes('delet') ? 'delete-release' : status?.state === 'pending' ? 'publish' : null);
   const pending = !!publicationJob || status?.state === 'pending';
   const checking = !pending && status?.state === 'checking';
-  // Release-capable publishers: Publish, then Update in place, with Unpublish as a separate confirmed action.
-  // Legacy publishers keep the shared Publish/Unpublish primary slot and get no version controls or history.
+  // Release-capable publishers: Publish, then Update in place; legacy publishers Publish again. Unpublishing is the
+  // Live list's row button, so the form has no Unpublish. Legacy publishers get no version controls or history.
   const releases = releasesOf(p);
   const versioned = !!releases && !!selectedPublisher && info.available;
   const catalog = versioned ? effectiveReleases(p, selectedPublisher, releases) : null;
   // The row keeps the buttons it had when the work started; the busy one keeps its label, and a spinner follows the row.
-  const actionName = published ? (versioned ? 'update' : 'unpublish') : 'publish';
+  const actionName = published && versioned ? 'update' : 'publish';
   const busyOperation = pending ? (operation ?? 'publish') : null;
   const savingDestination = state.savingPublication.has(p.id);
   const canPublish = !!selectedPublisher && info.available && (p.manifest.scripts?.build || p.entryExists);
@@ -2391,12 +2469,11 @@ function publicationFields(p) {
   const locked = pending || checking || savingDestination;
   const actionEnabled = !savingDestination && !checking && (actionName === 'publish' || actionName === 'update' ? canPublish && versionValid : !!selectedPublisher && info.available);
   const actionLabel = checking ? 'Checking…' : ACTION_LABELS[actionName];
-  const primaryBusy = checking || (busyOperation === 'unpublish' ? actionName === 'unpublish' : busyOperation === 'publish' || busyOperation === 'update');
+  const primaryBusy = checking || busyOperation === 'publish' || busyOperation === 'update';
   const busy = (on) => (on ? 'aria-busy="true" ' : '');
   const actionButton = `<button type="button" id="act-${actionName}" class="action-button" ${busy(primaryBusy)}${!pending && actionEnabled ? '' : 'disabled'}>${actionLabel}</button>`;
-  const secondaryUnpublish = versioned && published
-    ? `<button type="button" id="act-unpublish" class="action-button publication-secondary" ${busy(busyOperation === 'unpublish')}${locked ? 'disabled' : ''}>Unpublish</button>` : '';
-  const spinnerAfter = pending ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : '';
+  // An unpublish shows busy on its Live row, not here.
+  const spinnerAfter = pending && busyOperation !== 'unpublish' ? busyAfter(OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? busyAfter('Checking…') : '';
   // A status problem is a state of the publisher, not a failed action: a calm note saying why and what to do. A failed
   // publish, activation or deletion is reported by its own job (its dialog), never here, so it never outlives that attempt.
   const statusTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : status?.state === 'failed' ? 'Not served right now' : 'Publisher status';
@@ -2408,7 +2485,7 @@ function publicationFields(p) {
     ? status.deployedSlug
     : typeof pub.slug === 'string' ? pub.slug : defaultProjectSlug(p.id);
   // Next version is a draft: editing it (or Patch/Minor/Major from its context menu) deploys nothing. Live version
-  // comes only from verified status. Publish/Update and Unpublish sit in the hero below the title.
+  // comes only from verified status. Publish/Update sits in the hero below the title.
   const live = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) : null;
   const liveLabel = !versioned ? ''
     : published && live ? releaseLabel(live)
@@ -2420,17 +2497,15 @@ function publicationFields(p) {
   const retained = [...(catalog?.releases ?? [])].sort((a, b) => b.createdMs - a.createdMs || releaseLabel(b).localeCompare(releaseLabel(a)));
   const releaseMarks = Object.fromEntries(retained.map((release) => [release.releaseId,
     release.releaseId === catalog?.liveReleaseId ? 'ok' : release.releaseId === catalog?.requestedReleaseId ? 'warn' : null]).filter(([, mark]) => mark));
-  // A retained release chosen in Live version is inspected first: the identity-row link opens its archive, Activate
-  // deploys it, Delete removes it from history. A requested-but-unverified release cannot be deleted either.
+  // A retained release chosen in Live version is inspected first: Activate deploys it. Its menu opens its archive or
+  // deletes it from history; the live and the requested-but-unverified release cannot be deleted.
   // While Activate or Delete works, the version it works on stays chosen, so the row and Live version stay as they were.
   const jobRelease = pending && (busyOperation === 'activate' || busyOperation === 'delete-release') ? state.publicationJobViews.get(p.id)?.releaseId ?? null : null;
   const selection = jobRelease ?? state.releaseSelection.get(publicationKey(p.id, selectedPublisher));
   const inspected = selection && selection !== (catalog?.liveReleaseId ?? null) ? retained.find((release) => release.releaseId === selection) ?? null : null;
-  const deletable = !!inspected && inspected.releaseId !== catalog?.requestedReleaseId;
-  const deleteRelease = `<button type="button" id="act-delete-release" class="action-button publication-secondary" ${busy(busyOperation === 'delete-release')}${locked || !info.available || !deletable ? 'disabled' : ''}${deletable ? '' : ' data-tooltip="This version is the requested deployment; activate another one or unpublish first"'}>Delete</button>`;
-  // The inspected version's archive opens from its own row, as the header address once did.
-  const openInspected = inspected?.url ? `<a class="action-button publication-secondary" id="open-inspected" href="${esc(inspected.url)}" target="_blank" rel="noopener" data-tooltip="${esc(`Open ${releaseLabel(inspected)} in a new tab`)}">Open</a>` : '';
-  const inspectActions = inspected && (!pending || jobRelease) ? `${openInspected}<button type="button" id="act-make-live" class="action-button" ${busy(busyOperation === 'activate')}${locked || !info.available ? 'disabled' : ''}>Activate</button>${deleteRelease}` : '';
+  // The action row is Publish with the live version chosen and Activate with an older one; Open… and Delete are that
+  // version's own menu (right-click, or the context-menu key or Shift+F10), Unpublish is the Live list's row button.
+  const inspectActions = inspected && (!pending || jobRelease) ? `<button type="button" id="act-make-live" class="action-button" ${busy(busyOperation === 'activate')}${locked || !info.available ? 'disabled' : ''}>Activate</button>` : '';
   const liveField = retained.length
     // While nothing is live, "Not live" stays a permanent first entry so an inspection can be ended again.
     ? field('Live version', 'publication.live', inspected?.releaseId ?? live?.releaseId ?? '', { options: [...(published ? [] : ['']), ...retained.map((release) => release.releaseId)],
@@ -2444,8 +2519,8 @@ function publicationFields(p) {
       </div>` : '';
   const historyError = releases?.error ? `<span class="xrb-help field-error">${esc(releases.error)}</span>` : '';
   return {
-    // The action row holds Publish/Update with the confirmed Unpublish, or Activate and Delete while a retained release is inspected.
-    button: `${inspectActions || `${actionButton}${secondaryUnpublish}`}${spinnerAfter}`,
+    // The action row holds Publish/Update, or Activate and Delete while a retained release is inspected.
+    button: `${inspectActions || actionButton}${spinnerAfter}`,
     fields: `<section class="publication-fields" aria-label="Publish">
       <div class="publication-config">
         ${field('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: publisherNames.length ? 'Choose a publisher' : 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length })}
@@ -3116,7 +3191,7 @@ function renderDetail(force = false) {
   const tags = `${p.archived ? '<span class="state busy" title="Kept in the archive folder; right-click it in the list to unarchive">archived</span>' : ''}${m && p.icon?.custom && p.icon.changedSincePackage ? '<span class="state busy" title="Changed since the last package build: the next package uses it">icon changed</span>' : ''}`;
   const notices = `${tags ? `<div class="hero-tag">${tags}</div>` : ''}${p.errors.length ? `<ul class="errors">${p.errors.map((e) => `<li>${esc(e.field ? `${e.field}: ` : '')}${esc(e.message)}</li>`).join('')}</ul>` : ''}`;
   const top = `${workflowTabs.replace('__PROJECT_ACTIONS__', projectActions)}${m ? '' : `<div class="project-hero-bare"><span class="spacer"></span><div class="hero-actions">${projectActions}</div></div>`}${notices ? `<div class="project-notices">${notices}</div>` : ''}`;
-  // The surface's primary action (Run/Stop, Publish/Update with Unpublish, Build) sits left-aligned below all content.
+  // The surface's primary action (Run/Stop, Publish/Update, Build) sits left-aligned below all content.
   const actionRow = heroButton ? `<div class="project-actions">${heroButton}</div>` : '';
   if (!m) {
     el.innerHTML = `<div class="card hero project-hero">${top}</div>` + '<p class="empty">Fix the manifest file, then it reloads here.</p>';
@@ -3315,10 +3390,11 @@ function renderDetail(force = false) {
   }));
   $('#act-publish')?.addEventListener('click', action(() => publishFromPage(p, 'publish')));
   $('#act-update')?.addEventListener('click', action(() => publishFromPage(p, 'update')));
-  $('#act-unpublish')?.addEventListener('click', action(async () => {
+  // Unpublishing is a Live row's delete button, for that row's publisher, whatever the form selects.
+  for (const button of document.querySelectorAll('#publication-live-list .publication-live-unpublish')) button.addEventListener('click', action(async () => {
     const retained = releasesOf(p) ? ' Retained releases stay available to activate again; they are not erased.' : '';
     const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
-    if (yes) await startPublicationJob(p, 'unpublish');
+    if (yes) await startPublicationJob(p, 'unpublish', { publisher: button.dataset.publisher });
   }));
   wireVersionField($('#build-settings [name="publication.version"]'));
   // Choosing a retained release in Live version only inspects it: Activate deploys it and Delete removes it, each after
@@ -3342,23 +3418,22 @@ function renderDetail(force = false) {
     const destination = status?.deployedUrl ?? status?.selectedUrl ?? '';
     const label = releaseLabel(target);
     const current = live ? `replaces ${releaseLabel(live)}, which is live now` : status?.state === 'published' || status?.state === 'failed' ? 'replaces the unversioned app that is live now' : 'goes live';
-    const yes = await ask({ title: `Activate ${label}${target.version ? ' version' : ''}?`, message: `${q.manifest.name} ${current} at ${destination}. The saved ${label} build is used as it was published before; nothing is rebuilt from your current source.`, ok: 'Activate' });
+    const yes = await ask({ title: `Activate ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build is used as it was published before; nothing is rebuilt from your current source. ${q.manifest.name} ${current} at`, address: destination, ok: 'Activate' });
     if (!yes) return;
     await startPublicationJob(q, 'activate', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
   }));
-  $('#act-delete-release')?.addEventListener('click', action(async () => {
-    const releaseId = state.releaseSelection.get(releaseKey);
-    const q = await freshProject(p);
-    const publisher = q.manifest?.publication?.publisher ?? '';
-    const catalog = effectiveReleases(q, publisher, releasesOf(q));
-    const target = catalog?.releases.find((release) => release.releaseId === releaseId);
-    if (!target || releaseId === catalog?.liveReleaseId || releaseId === catalog?.requestedReleaseId) { renderDetail(true); return; }
-    const label = releaseLabel(target);
-    const publisherLabel = (q.publicationStandalone ?? q.publication)?.publishers?.find((item) => item.name === publisher)?.label ?? publisher;
-    const yes = await ask({ title: `Delete ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build of ${q.manifest.name} is removed from ${publisherLabel} and can no longer be activated or opened. The live app is not changed.`, ok: 'Delete', danger: true });
-    if (!yes) return;
-    await startPublicationJob(q, 'delete-release', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
-  }));
+  // A version's menu: right-click the chosen version, or the context-menu key or Shift+F10 on the field; an entry of
+  // the open list has the same menu (see openReleaseMenu).
+  const liveSelect = $('#build-settings [name="publication.live"]'), liveButton = liveSelect?.closest('.dropdown')?.querySelector('.dropdown-btn');
+  if (liveButton) {
+    liveButton.addEventListener('mousedown', (event) => { if (event.button === 2) event.preventDefault(); });
+    liveButton.addEventListener('contextmenu', (event) => { if (openReleaseMenu(p, liveSelect.value, { x: event.clientX, y: event.clientY }, liveButton)) event.preventDefault(); });
+    liveButton.addEventListener('keydown', (event) => {
+      if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+      const box = liveButton.getBoundingClientRect();
+      if (openReleaseMenu(p, liveSelect.value, { x: box.left, y: box.bottom }, liveButton, true)) { event.preventDefault(); event.stopPropagation(); }
+    });
+  }
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
   $('#act-embed')?.addEventListener('change', action(async (event) => {
@@ -4026,6 +4101,8 @@ activity.configure({ report, debugSources: () => {
  * a title with a small detail line under it, a value with a note on the right, and optional
  * content below (HTML strings, already escaped by the caller).
  */
+/** A list row's one-line title from its parts (already escaped), joined as every list row joins them. */
+const itemTitle = (...parts) => parts.filter(Boolean).join(' · ');
 function item({ tone = 'accent', className = '', animationElapsed = null, title, detail = '', value = '', note = '', body = '', tooltip = '' }) {
   return `<div class="item tone-${tone}${className ? ` ${className}` : ''}"${animationElapsed === null ? '' : ` data-xrb-animation-elapsed="${animationElapsed}"`}${tooltip ? ` data-tooltip="${esc(tooltip)}"` : ''}>
       <span class="stripe"></span>
@@ -4091,7 +4168,7 @@ ${rowKey(k)}`;
     className: leaving(k) !== undefined ? 'package-out' : arriving(k) ? 'package-new' : '',
     animationElapsed: leaving(k) !== undefined ? Math.round(Math.min(now - leaving(k), PACKAGE_OUT_MS)) : arriving(k) ? Math.round(now - shown.get(rowKey(k))) : null,
     // A file named without its version (Desktop and Station archives: Title.zip) shows the version it carries after the name.
-    title: `${esc(k.file)}${k.version && !k.file.includes(k.version) ? ` · ${esc(k.version)}` : ''} · ${gb(k.sizeBytes)}`,
+    title: itemTitle(esc(k.file), k.version && !k.file.includes(k.version) ? esc(k.version) : '', gb(k.sizeBytes)),
     detail: k.error ? esc(`Its title and version could not be read (${k.error})${k.folder ? `; it is in the ${k.folder} folder` : ''}.`) : '',
     value: `<button type="button" class="xrb-icon-button package-delete" data-file="${esc(k.file)}" data-folder="${esc(k.folder ?? '')}" title="Delete package" aria-label="Delete package">${iconSvg('trash')}</button>`,
   })).join('');
@@ -5020,7 +5097,8 @@ function renderPublishProgress(job, running, failed) {
   setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? 'Publishing' : failed ? 'Publish failed' : 'Published', running ? jobLineProgress(job?.lines, job?.stage) : null);
   $('#job-progress-message').textContent = progressError || queued || (running ? activityText(job) ?? progressText(job) ?? 'Preparing the app…'
     : failed ? failureSummary(job?.error, 'See job output below.')
-      : `${version ? `Version ${version} is live` : 'The app is live'}${url ? ` at ${url}` : ''}.`);
+      // An address ends the message with no full stop after it, as in a question: copying it takes no punctuation.
+      : `${version ? `Version ${version} is live` : 'The app is live'}${url ? ` at ${url}` : '.'}`);
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   const output = followLog($('#job-progress-output'));
   if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
@@ -5160,11 +5238,11 @@ activity.onJob((j, prev) => {
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
     const p = allProjects().find((project) => project.id === j.projectId);
     const active = p ? activePublicationJob(p.id) : null;
-    const publication = active?.publication ?? p?.manifest?.publication;
+    const { publication, target } = publicationJobTarget(active, p?.manifest?.publication);
     if (p && active?.id === j.id && publication && state.publicationJobViews.get(p.id)?.jobId !== j.id) {
       const publisher = publication.publisher;
       const status = p.publicationDestinations?.[publisher]?.status ?? p.publication?.status ?? null;
-      setPublicationJobView(p.id, j.id, publication, status);
+      setPublicationJobView(p.id, j.id, publication, status, target);
     }
     renderProjects();
     if (j.projectId === selected()?.id) renderDetail();

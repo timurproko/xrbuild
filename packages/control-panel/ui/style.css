@@ -142,9 +142,7 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* The pill or text after the main button starts where the second control of the other rows starts. */
 .actions .act .row > .state { align-self: center; height: 26px; }
 /* Lifecycle, package and publication actions reserve one shared width, so labels never move controls. */
-#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-unpublish, #act-make-live, #act-delete-release { width: var(--action-button-w); box-sizing: border-box; padding-inline: 8px; white-space: nowrap; }
-/* The confirmed secondary Unpublish of a release-capable publisher sits beside Update without claiming the primary width; the confirmed Delete of an inspected release sits beside Activate the same way. */
-#act-unpublish.publication-secondary, #act-delete-release.publication-secondary { width: auto; color: var(--err); }
+#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-make-live { width: var(--action-button-w); box-sizing: border-box; padding-inline: 8px; white-space: nowrap; }
 .run-control { width: 100%; display: grid; }
 .run-main { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
 .version { width: 110px; }
@@ -158,6 +156,8 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* A row's delete icon shows while the row is hovered or holds focus; without hover (touch) it always shows. */
 .package-history .item .package-delete { opacity: 0; transition: opacity .15s; }
 .package-history .item:is(:hover, :focus-within) .package-delete { opacity: 1; }
+/* A row's delete (a build, or unpublishing from a publisher) takes the danger tone when pointed at or focused. */
+.package-history .item .package-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--err); background: var(--err-soft); }
 @media (hover: none) { .package-history .item .package-delete { opacity: 1; } }
 @keyframes package-out { to { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-out { animation: package-out .32s cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
@@ -169,12 +169,17 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 .package-history[data-collapsed] { gap: 0; }
 .package-history { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
-/* The Publish tab's Live list (the Builds list's look): the publisher line reads as text, the address is a link that
-   opens in a new tab, and the right side says whether it is served right now. */
-.publication-live-section .item .title { font-family: inherit; font-size: .9rem; }
-.publication-live-link { display: block; overflow: hidden; color: var(--muted); font: .76rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+/* The Publish tab's Live list is the Builds list: one line, the same title style (the shared .package-history title),
+   and on the right the address, a new-tab link after a dot for whether it is served, then the Builds row's delete
+   button, which unpublishes from that publisher. A long address shortens. */
+.publication-live-section .item { grid-template-columns: 4px minmax(0, max-content) minmax(0, 1fr); }
+.publication-live-section .item .aside, .publication-live-section .item .value { min-width: 0; max-width: 100%; }
+.publication-live-section .item .value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.publication-live-section .item .package-delete[aria-busy="true"] { opacity: 1; }
+.publication-live-address { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: 28px; font-weight: 400; }
+.publication-live-address .xrb-status-dot { flex: none; }
+.publication-live-link { min-width: 0; overflow: hidden; color: var(--muted); font: .84rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-live-link:hover, .publication-live-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; outline: none; }
-.publication-live-state { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .8rem; white-space: nowrap; }
 .version-field { display: flex; align-items: end; gap: 8px; min-width: 0; }
 .version-field > label { flex: 1; min-width: 0; }
 .version-field .version { width: 100%; }

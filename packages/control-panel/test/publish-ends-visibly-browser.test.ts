@@ -65,7 +65,7 @@ test('Publish follows its job: a failure shows the reason and Retry; a success s
       await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent.includes('Published')`, 'the retried publish ends published');
       const done = await dialog();
       // An unversioned publisher: the app is live, at its address.
-      assert.match(done.message, /^The app is live at https:\/\/example\.test\/apps\/sample\/\.$/);
+      assert.match(done.message, /^The app is live at https:\/\/example\.test\/apps\/sample\/$/);
       assert.equal(done.close, true);
     });
   } finally { await panel.close(); await fs.rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
