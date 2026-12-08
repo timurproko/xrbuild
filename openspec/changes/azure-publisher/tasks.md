@@ -1,8 +1,8 @@
 ## 1. Publisher account contract
 
-- [ ] 1.1 Add the optional `account` capability to the `Publisher` types and reject an incomplete one at discovery, with tests.
-- [ ] 1.2 Add panel routes and jobs for account status, sign in and sign out, and re-discover publishers after an account job or a config save, with tests.
-- [ ] 1.3 Add optional `setupStatus` and `setup` publisher hooks with a setup job that succeeds only after a ready re-check, with tests.
+- [x] 1.1 Add the optional `account` capability to the `Publisher` types and reject an incomplete one at discovery, with tests.
+- [x] 1.2 Add panel routes and jobs for account status, sign in and sign out, and re-discover publishers after an account job or a config save, with tests.
+- [x] 1.3 Add optional `setupStatus` and `setup` publisher hooks with a setup job that succeeds only after a ready re-check, with tests.
 
 ## 2. Signed-out publisher on the Publish tab and in Settings
 

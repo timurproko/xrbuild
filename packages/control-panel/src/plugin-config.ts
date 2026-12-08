@@ -136,3 +136,28 @@ export async function writeUserPluginConfig(workspace: string, id: string, field
   }
   return readUserPluginConfigState(workspace, id, fields);
 }
+
+export interface ConfigChoice { value: string; label: string; detail?: string }
+export const MAX_CONFIG_CHOICES = 200;
+/**
+ * Options a plugin returned for a `choice` field, validated before they reach a page: at most 200 distinct options of
+ * bounded single-line text, or a bounded problem. A malformed answer shows no options at all, only the problem.
+ */
+export function normalizeConfigChoices(value: unknown): { options: ConfigChoice[]; problem?: string } {
+  const text = (item: unknown, max: number): item is string => typeof item === 'string' && !!item.trim() && item.length <= max && !/[ -]/.test(item);
+  const invalid = { options: [], problem: 'The plugin returned invalid options.' };
+  const raw = value as { options?: unknown; problem?: unknown } | null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid;
+  if (raw.problem !== undefined && !text(raw.problem, 300)) return invalid;
+  const list = raw.options ?? [];
+  if (!Array.isArray(list) || list.length > MAX_CONFIG_CHOICES) return invalid;
+  const options: ConfigChoice[] = [];
+  for (const item of list) {
+    const option = item as Partial<ConfigChoice> | null;
+    if (!option || typeof option !== 'object' || Object.keys(option).some(key => !['value', 'label', 'detail'].includes(key))
+      || !text(option.value, 1024) || !text(option.label, 120) || option.detail !== undefined && !text(option.detail, 160)) return invalid;
+    options.push({ value: option.value, label: option.label.trim(), ...(option.detail ? { detail: option.detail.trim() } : {}) });
+  }
+  if (new Set(options.map(option => option.value)).size !== options.length) return invalid;
+  return { options, ...(typeof raw.problem === 'string' ? { problem: raw.problem.trim() } : {}) };
+}
