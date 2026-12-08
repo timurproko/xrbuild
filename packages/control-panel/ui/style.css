@@ -21,6 +21,16 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-destination-head { display: flex; align-items: center; gap: 12px; }
 .settings-destination-title { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .settings-destination-body, .settings-config { display: grid; gap: var(--xrb-space-stack); }
+/* A publisher's account row (name with Sign in / Sign out) or its prerequisite (Install with the Prerequisite chip). */
+.settings-publisher-access { display: grid; gap: 4px; min-width: 0; }
+.settings-account-label { color: var(--muted); font-size: .78rem; }
+.settings-account-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+.settings-account-who { display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; padding: 7px 12px; border-radius: 6px; background: var(--surface-2); }
+.settings-account-text { display: grid; min-width: 0; }
+.settings-account-text strong { font-weight: 600; overflow-wrap: anywhere; }
+.settings-account-text .xrb-help { overflow-wrap: anywhere; }
+.settings-prerequisite-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.settings-prerequisite > .xrb-help { margin: 0; }
 .settings-destination-body > .errors, .settings-config > .errors, .settings-destination-problem { margin: 0; }
 .settings-config-actions { display: flex; justify-content: flex-start; }
 .settings-card-disabled { opacity: .72; }
@@ -383,6 +393,12 @@ dialog.ask .log { max-height: 200px; }
 .publication-result { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
 .publication-result.good { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 .publication-result.good .publication-hero-link { color: var(--ok); }
+/* Amber outline: what is missing before a publisher can be used; red outline: a failure. Text stays the normal colour. */
+.publication-result.warn { border-color: var(--warn); }
+.publication-result.error { border-color: var(--err); }
+.publication-result-text { display: block; color: var(--text); font-size: .82rem; line-height: 1.45; overflow-wrap: anywhere; }
+.publication-result .publication-configure { display: inline-block; margin-top: 6px; font-family: inherit; color: var(--accent); font-size: .82rem; font-weight: 600; text-decoration: none; }
+.publication-result .publication-configure:hover, .publication-result .publication-configure:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 .publication-result-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; color: var(--text); font-size: .78rem; font-weight: 700; }
 .publication-result > a { display: block; min-width: 0; overflow: hidden; color: var(--accent); font-family: var(--font-mono); font-size: .8rem; font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }

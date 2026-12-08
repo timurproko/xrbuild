@@ -59,7 +59,7 @@ import { installMeshSetup, meshSetupNeeded, meshSetupOwners, meshSetupPlan, Mesh
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, type PluginSetting, type SettingValue } from './plugin-manager.ts';
-import { PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
+import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfig, type UserPluginConfigState } from './plugin-config.ts';
 import { pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
@@ -87,7 +87,7 @@ import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
-import { discoverPublishers, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
+import { discoverPublishers, readSetupStatus, normalizeReleaseCatalog, publicationUrl, publisherFor, publisherUnconfigured, releaseIdProblem, secureAppAddress, type PublicationCard, type PublicationIdentity, type Publisher, type PublisherDiscovery, type PublisherReleaseCatalog, type PublisherStatus } from './publishers.ts';
 import { compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { importPluginSample, ProjectRefused } from './workspace.ts';
 import { projectIconSource } from './project-icons.ts';
@@ -505,6 +505,8 @@ export class Panel {
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
+      // Install, Sign in and Sign out change what a publisher can do: read it again, without a restart.
+      if (job.kind === 'publisher-account' || job.kind === 'publisher-setup') void this.rediscoverPublishers();
       // Rebuild and Update finish by bringing existing embedded working copies up to the installed sources.
       if (job.state === 'done' && (job.kind === 'update' || job.kind === 'host-rebuild')) void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
       else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
@@ -1429,9 +1431,12 @@ export class Panel {
         settings: meta.settings, values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.
-        destinationStatus: Object.fromEntries(this.publishers.found.filter(item => item.plugin?.key === plugin.key && item.setting).map(item => {
+        // A publisher without an enabling setting is listed under '' (the plugin's general configuration).
+        // Prerequisite and sign-in come from discovery; `publisher` names the target of Install, Sign in and Sign out.
+        destinationStatus: Object.fromEntries(this.publishers.found.filter(item => item.plugin?.key === plugin.key).map(item => {
           const problem = publisherUnconfigured(item.publisher);
-          return [item.setting, problem ? { configured: false, problem } : { configured: true }];
+          return [item.setting ?? '', { ...(problem ? { configured: false, problem } : { configured: true, origin: item.publisher.origin }), publisher: item.publisher.name,
+            ...(item.setup ? { setup: item.setup } : {}), ...(item.account ? { account: item.account } : item.publisher.account ? { account: null } : {}) }];
         })),
         panelSettings: meta.panelSettings, panelValues: effectiveSettings(meta.panelSettings ?? [], pluginPreferenceValues(plugin, prefs, 'panelSettings')),
         samples: (meta.panelSamples ?? []).map(({ id: sampleId, name: sampleName, kind, description }) => ({ id: sampleId, name: sampleName, kind, description })),
@@ -2537,6 +2542,108 @@ ${target.identity.slug}`;
     if (blocked) throw new HttpError(409, blocked.message, { reason: blocked.reason, restart: blocked.restart });
   }
 
+  /**
+   * Discovers publishers again after an account or prerequisite job, so the Publish tab and Settings follow a sign-in
+   * without a restart. Only publishers are read again: their code and declarations did not change, and a full
+   * service refresh would wait for every other job. A refresh already under way reads them anyway.
+   */
+  async rediscoverPublishers(): Promise<void> {
+    if (this.changingPlugins || this.servicesPending || this.servicesSync) return;
+    try { this.publishers = await discoverPublishers(this.workspace, this.repo); }
+    catch (error) { log(`[panel] publishers not refreshed: ${(error as Error).message}`); return; }
+    this.publicationStatuses.clear();
+    this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
+  }
+
+  /** The publisher of plugin `pluginKey` named `name`, for its Settings actions. */
+  private pluginPublisher(pluginKey: string, name: string) {
+    const found = this.publishers.found.find(item => item.plugin?.key === pluginKey && item.publisher.name === name);
+    if (!found) throw new HttpError(404, `plugin has no available publisher ${name}`);
+    return found;
+  }
+
+  /** Sign in or Sign out as a job with the shared progress dialog; the panel never sees a credential. */
+  async publisherAccountAction(pluginKey: string, name: string, action: 'sign-in' | 'sign-out'): Promise<Job> {
+    return this.withPluginServices(async () => {
+      const found = this.pluginPublisher(pluginKey, name), account = found.publisher.account;
+      if (!account) throw new HttpError(409, `publisher ${name} has no account`);
+      // Signing in needs the prerequisite; signing out is always possible, also while a later setup step is pending.
+      if (action === 'sign-in' && found.setup && found.setup.state !== 'ready') throw new HttpError(409, found.setup.reason ?? 'Install the prerequisite first');
+      if (action === 'sign-in' && found.account?.state === 'unavailable') throw new HttpError(409, found.account.problem ?? 'Sign-in is unavailable');
+      const label = found.publisher.label ?? name;
+      return this.startJob('publisher-account', null, `${action === 'sign-in' ? 'sign in to' : 'sign out of'} ${label}`, async ctx => {
+        if (action === 'sign-in') {
+          try { await account.signIn({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
+          catch (error) { throwIfJobCancelled(ctx); throw error; }
+          throwIfJobCancelled(ctx);
+          const after = await account.status();
+          if (after?.state !== 'signedIn') throw new Error('The sign-in did not finish. Try again.');
+          ctx.line(`Signed in to ${label}.`);
+        } else {
+          await account.signOut({ log: ctx.line });
+          ctx.line(`Signed out of ${label}.`);
+        }
+        return { publisher: name, action };
+      }, null, null, null, { key: `publisher-account\0${name}` });
+    });
+  }
+
+  /** Install: the publisher's own setup as a job, successful only when its status then reports ready. */
+  async publisherSetup(pluginKey: string, name: string): Promise<Job> {
+    return this.withPluginServices(async () => {
+      const found = this.pluginPublisher(pluginKey, name), publisher = found.publisher;
+      if (!publisher.setup || !publisher.setupStatus) throw new HttpError(409, `publisher ${name} has no prerequisite to install`);
+      const status = await readSetupStatus(publisher);
+      if (status?.state !== 'setup-required') throw new HttpError(409, status?.state === 'ready' ? 'The prerequisite is already installed' : status?.reason ?? 'The prerequisite cannot be installed');
+      const label = publisher.label ?? name;
+      return this.startJob('publisher-setup', null, `install the prerequisite of ${label}`, async ctx => {
+        try { await publisher.setup!({ log: ctx.line, signal: ctx.signal ?? new AbortController().signal }); }
+        catch (error) { throwIfJobCancelled(ctx); throw error; }
+        throwIfJobCancelled(ctx);
+        // Confirmed by asking again, never by the installer's exit code.
+        const after = await readSetupStatus(publisher);
+        if (after?.state !== 'ready') throw new Error(after?.reason ?? `The prerequisite of ${label} is not ready after installing`);
+        ctx.line(`The prerequisite of ${label} is ready.`);
+        return { publisher: name };
+      }, null, null, null, { key: `publisher-setup\0${name}` });
+    });
+  }
+
+  /** Options of a plugin's `choice` config field for the given values of the fields it depends on. */
+  async pluginConfigChoices(pluginKey: string, fields: PluginSetting[], key: unknown, values: unknown): Promise<{ options: Array<{ value: string; label: string; detail?: string }>; problem?: string }> {
+    const field = fields.find(item => item.key === key && item.type === 'choice');
+    if (!field) throw new HttpError(400, 'key must name a choice field');
+    if (values !== undefined && (!values || typeof values !== 'object' || Array.isArray(values))) throw new HttpError(400, 'values must be an object');
+    const given = Object.fromEntries(Object.entries((values ?? {}) as Record<string, unknown>).filter(([name]) => field.dependsOn?.includes(name)));
+    let dependencies: Record<string, SettingValue>;
+    try { dependencies = validateSettings(fields, given); } catch { throw new HttpError(400, 'values must be valid configuration values'); }
+    const source = this.publishers.found.find(item => item.plugin?.key === pluginKey && item.configChoices);
+    if (!source) return { options: [], problem: 'Turn the plugin on to load these options.' };
+    let raw: unknown;
+    try { raw = await source.configChoices!(field.key, dependencies); }
+    catch (error) { log(`[panel] ${pluginKey} options for ${field.key} unavailable: ${(error as Error).message}`); return { options: [], problem: 'The options could not be loaded. Try again.' }; }
+    return normalizeConfigChoices(raw);
+  }
+
+  /**
+   * A changed `choice` value must be one the plugin offers now for the values it depends on (as they will be saved). An
+   * unchanged value, also one no longer offered, and an empty value are kept: Settings flags those instead.
+   */
+  private async checkChoiceValues(plugin: { key: string; id: string }, fields: PluginSetting[], changes: unknown, revision: unknown): Promise<void> {
+    if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !fields.some(field => field.type === 'choice')) return;
+    const current = await readUserPluginConfigState(this.workspace, plugin.id, fields).catch(() => null);
+    if (!current || current.revision !== revision) return; // the save itself reports the conflict
+    const next = { ...current.values, ...(changes as Record<string, SettingValue>) };
+    for (const field of fields.filter(item => item.type === 'choice' && Object.hasOwn(changes, item.key))) {
+      const value = (changes as Record<string, unknown>)[field.key];
+      if (value === '' || value === current.values[field.key]) continue;
+      if (typeof value !== 'string') continue; // the save rejects it with the field's name
+      const dependencies = Object.fromEntries((field.dependsOn ?? []).filter(key => next[key] !== undefined).map(key => [key, next[key]]));
+      const { options } = await this.withPluginServices(() => this.pluginConfigChoices(plugin.key, fields, field.key, dependencies));
+      if (!options.some(option => option.value === value)) throw new HttpError(400, `${field.label}: choose one of the offered options`, { fields: [{ field: field.key, message: `${field.label}: choose one of the offered options` }] });
+    }
+  }
+
   /** Declared user configuration for Settings; a malformed file is reported, never replaced. */
   private async pluginConfigView(plugin: { id: string; meta: { config?: PluginSetting[] } }): Promise<{ config?: PluginSetting[]; configValues?: Record<string, SettingValue>; configRevision?: string; configProblem?: string }> {
     const fields = plugin.meta.config;
@@ -2800,12 +2907,25 @@ ${target.identity.slug}`;
         });
         return true;
       }
+      if (method === 'POST' && api.length === 6 && api[3] === 'publishers' && ['sign-in', 'sign-out', 'setup'].includes(api[5]!)) {
+        const body = await readJson<Record<string, unknown>>(req);
+        if (Object.keys(body).length) throw new HttpError(400, 'This action takes no options');
+        const job = api[5] === 'setup' ? await this.publisherSetup(plugin.key, api[4]!) : await this.publisherAccountAction(plugin.key, api[4]!, api[5] as 'sign-in' | 'sign-out');
+        sendJson(res, 202, jobSummary(job)); return true;
+      }
+      if (method === 'POST' && api.length === 5 && api[3] === 'config' && api[4] === 'choices') {
+        const fields = plugin.meta.config ?? [];
+        const body = await readJson<{ key?: unknown; values?: unknown }>(req);
+        if (Object.keys(body).some(key => !['key', 'values'].includes(key))) throw new HttpError(400, 'Only key and values are accepted');
+        sendJson(res, 200, await this.withPluginServices(() => this.pluginConfigChoices(plugin.key, fields, body.key, body.values))); return true;
+      }
       if (api.length === 4 && api[3] === 'config' && (method === 'GET' || method === 'PUT')) {
         const fields = plugin.meta.config;
         if (!fields?.length) throw new HttpError(404, `plugin ${id} declares no configuration`);
         if (method === 'GET') { sendJson(res, 200, await readUserPluginConfigState(this.workspace, plugin.id, fields)); return true; }
         const body = await readJson<{ values?: unknown; revision?: unknown }>(req);
         if (Object.keys(body).some(key => !['values', 'revision'].includes(key))) throw new HttpError(400, 'Only values and revision are accepted');
+        await this.checkChoiceValues(plugin, fields, body.values, body.revision);
         let saved: UserPluginConfigState | undefined;
         try {
           // Publishers and packagers read this file when services load: change it only while they are idle.

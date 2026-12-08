@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { REPO } from '../src/env.ts';
+import { EventHub } from '../src/http.ts';
+import { Panel } from '../src/panel.ts';
+import { MAX_CONFIG_CHOICES, normalizeConfigChoices, writeUserPluginConfig } from '../src/plugin-config.ts';
+import { effectiveSettings, pluginMeta, validateSettings } from '../src/plugin-manager.ts';
+
+async function workspace(t: TestContext) {
+  await fs.mkdir(path.join(REPO, '.artifacts'), { recursive: true });
+  const root = await fs.mkdtemp(path.join(REPO, '.artifacts/plugin-choice-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'projects'), { recursive: true });
+  return root;
+}
+async function meta(root: string, id: string, config: unknown, extra: Record<string, unknown> = {}) {
+  const dir = path.join(root, 'plugins', id);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: id, type: 'publisher', version: '0.1.0', config, ...extra }));
+  return dir;
+}
+const CONFIG = [
+  { key: 'subscription', label: 'Subscription', type: 'choice' },
+  { key: 'account', label: 'Storage account', type: 'choice', dependsOn: ['subscription'] },
+];
+
+test('choice config fields accept dependsOn naming other config fields, and only in config', async t => {
+  const root = await workspace(t);
+  await meta(root, 'good', CONFIG);
+  const fields = (await pluginMeta(root, 'good')).config!;
+  assert.deepEqual(fields.map(field => [field.key, field.type, field.dependsOn]), [['subscription', 'choice', undefined], ['account', 'choice', ['subscription']]]);
+  const refused: Array<[string, unknown, Record<string, unknown>?, RegExp?]> = [
+    ['unknown-dep', [{ key: 'a', label: 'A', type: 'choice', dependsOn: ['missing'] }], undefined, /dependsOn names no field missing/],
+    ['self-dep', [{ key: 'a', label: 'A', type: 'choice', dependsOn: ['a'] }], undefined, /invalid dependsOn/],
+    ['text-dep', [{ key: 'a', label: 'A', type: 'text', dependsOn: [] }], undefined, /invalid dependsOn/],
+    ['cycle', [{ key: 'a', label: 'A', type: 'choice', dependsOn: ['b'] }, { key: 'b', label: 'B', type: 'choice', dependsOn: ['a'] }], undefined, /must not form a cycle/],
+    ['runtime-choice', undefined, { settings: [{ key: 'a', label: 'A', type: 'choice' }] }, /choice fields are config only/],
+  ];
+  for (const [id, config, extra, pattern] of refused) {
+    await meta(root, id, config, extra);
+    await assert.rejects(pluginMeta(root, id), pattern, id);
+  }
+});
+
+test('saved choice values are bounded single-line text; a value no longer offered still loads', () => {
+  assert.deepEqual(validateSettings(CONFIG as never, { subscription: '0000-sub', account: '' }), { subscription: '0000-sub', account: '' });
+  assert.throws(() => validateSettings(CONFIG as never, { subscription: 'a\nb' }), /invalid setting subscription/);
+  assert.throws(() => validateSettings(CONFIG as never, { subscription: 7 }), /invalid setting subscription/);
+  assert.deepEqual(effectiveSettings(CONFIG as never, { account: 'gone-account' }), { account: 'gone-account' });
+});
+
+test('plugin options are validated and capped before a page sees them', () => {
+  assert.deepEqual(normalizeConfigChoices({ options: [{ value: 's1', label: 'XR Demos', detail: 'Contoso' }] }), { options: [{ value: 's1', label: 'XR Demos', detail: 'Contoso' }] });
+  assert.deepEqual(normalizeConfigChoices({ options: [], problem: 'Sign in to list subscriptions.' }), { options: [], problem: 'Sign in to list subscriptions.' });
+  const invalid = { options: [], problem: 'The plugin returned invalid options.' };
+  assert.deepEqual(normalizeConfigChoices({ options: [{ value: 's1', label: 'A' }, { value: 's1', label: 'B' }] }), invalid, 'duplicates');
+  assert.deepEqual(normalizeConfigChoices({ options: [{ value: 's1', label: '<b>\n' }] }), invalid, 'control characters');
+  assert.deepEqual(normalizeConfigChoices({ options: [{ value: 's1', label: 'A', html: '<b>' }] }), invalid, 'unknown keys');
+  assert.deepEqual(normalizeConfigChoices({ options: Array.from({ length: MAX_CONFIG_CHOICES + 1 }, (_, i) => ({ value: `v${i}`, label: `V${i}` })) }), invalid, 'more than 200');
+  assert.equal(normalizeConfigChoices({ options: Array.from({ length: MAX_CONFIG_CHOICES }, (_, i) => ({ value: `v${i}`, label: `V${i}` })) }).options.length, MAX_CONFIG_CHOICES);
+  assert.deepEqual(normalizeConfigChoices('nope'), invalid);
+});
+
+test('the panel serves a plugin\'s options for the given dependency values and refuses an unoffered value on save', async t => {
+  const root = await workspace(t);
+  const dir = await meta(root, 'chooser', CONFIG);
+  await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'chooser', xrBuild: { publisher: './p.mjs' } }));
+  await fs.writeFile(path.join(dir, 'p.mjs'), `
+export function createPublisher(context) { return { name: 'chooser', origin: 'https://site.example', validate() { return []; }, async status() { return { state: 'unpublished', selectedUrl: '' }; }, async publish() { return {}; }, async unpublish() { return {}; } }; }
+export async function configChoices(context, key, values) {
+  if (!context.plugin || !context.workspace) throw new Error('no context');
+  if (key === 'subscription') return { options: [{ value: 's1', label: 'XR Demos' }, { value: 's2', label: 'Other' }] };
+  if (key === 'account') return values.subscription === 's1' ? { options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }] } : { options: [], problem: 'No storage accounts in this subscription.' };
+  return { options: [{ value: 'x', label: 'x' }, { value: 'x', label: 'y' }] };
+}`);
+  const panel = new Panel(REPO, root, new EventHub());
+  await panel.loadPublishers();
+  const key = panel.publishers.found.find(item => item.publisher.name === 'chooser')!.plugin!.key;
+  const fields = (await pluginMeta(root, 'chooser')).config!;
+  assert.deepEqual(await panel.pluginConfigChoices(key, fields, 'subscription', {}), { options: [{ value: 's1', label: 'XR Demos' }, { value: 's2', label: 'Other' }] });
+  assert.deepEqual(await panel.pluginConfigChoices(key, fields, 'account', { subscription: 's1' }), { options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }] });
+  assert.deepEqual(await panel.pluginConfigChoices(key, fields, 'account', { subscription: 's2', unrelated: 'ignored' }), { options: [], problem: 'No storage accounts in this subscription.' });
+  await assert.rejects(panel.pluginConfigChoices(key, fields, 'nope', {}), /key must name a choice field/);
+  await assert.rejects(panel.pluginConfigChoices(key, fields, 'account', { subscription: 'a\nb' }), /valid configuration values/);
+  const check = (changes: Record<string, unknown>) => (panel as unknown as { checkChoiceValues(p: unknown, f: unknown, c: unknown, r: unknown): Promise<void> })
+    .checkChoiceValues({ key, id: 'chooser' }, fields, changes, 'absent');
+  await check({ subscription: 's1', account: 'xrdemoapps' });
+  await check({ subscription: '', account: '' });
+  await assert.rejects(check({ subscription: 's1', account: 'someone-else' }), /Storage account: choose one of the offered options/);
+  await assert.rejects(check({ subscription: 's9' }), /Subscription: choose one of the offered options/);
+  // A saved value the plugin no longer offers is kept when it is not changed.
+  await writeUserPluginConfig(root, 'chooser', fields, { subscription: 's1', account: 'gone' }, 'absent');
+  const saved = await (await import('../src/plugin-config.ts')).readUserPluginConfigState(root, 'chooser', fields);
+  await (panel as unknown as { checkChoiceValues(p: unknown, f: unknown, c: unknown, r: unknown): Promise<void> }).checkChoiceValues({ key, id: 'chooser' }, fields, { subscription: 's1', account: 'gone' }, saved.revision);
+});

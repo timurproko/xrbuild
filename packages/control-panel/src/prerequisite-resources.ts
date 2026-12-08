@@ -54,10 +54,14 @@ import { digest, plainPath } from './package-content.ts';
 // (an underlined link, cut short when long) then the version and age (.publication-live-tail); its right side holds
 // only the Builds row delete button, which unpublishes and takes the danger tone on hover or focus. The served dot and
 // the form's Unpublish and Delete button rules are gone (no marker; same 61 markers, shifted). Nothing else changed.
+// Re-pinned (azure-publisher, publisher access and result variants): style.css adds the plugin Settings account,
+// prerequisite and site rows (.settings-publisher-access, .settings-account-*, .settings-prerequisite-head; their
+// help text uses the shared .xrb-help: 61 -> 63 markers, that class twice) and the warning and error outlines of the
+// Publish tab result block (.publication-result.warn/.error, .publication-result-text). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['aed4319ad38483ff61f7d9f30f24681dc5f57d76cf1cef05a668fcdff17958b9', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
   'design-system.css': ['252b4c17c3cf6efb8b955813ff23edb654df103e6ab6ea1187e269526181c1d8', 944, '6f8af799b5d93d6f8ad75f987143e6fc92753bf0ef65676c3601e15e257db78d'],
-  'style.css': ['6f541fe2fd682afba01253e474c8d1e39cceb9a75952443705c7c94b4ea461b8', 61, '082697019c44c061234acceb0f77154d75be2ed1e118f3094a485e3484d9b25b'],
+  'style.css': ['edac4dea9201a5020756176c3644a4fd0d5a3573883053652f6dd72711c057c5', 63, 'e74c5489a90b221a631da58cd747475ace1a6ccb1632a73255e89a99fce3f490'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],

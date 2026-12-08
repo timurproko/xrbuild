@@ -1,0 +1,12 @@
+{
+  "name": "xrb-publisher-azure",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test --test-concurrency=1 test/*.test.mjs" },
+  "xrBuild": {
+    "publishers": [
+      { "module": "./src/service.mjs", "setting": "azure" }
+    ]
+  }
+}
