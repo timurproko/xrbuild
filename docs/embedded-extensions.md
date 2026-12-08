@@ -109,6 +109,16 @@ are idle. A publisher may report `configured: false` with a bounded reason; the 
 configured, without its origin, and refuses publication.
 New workspace templates ignore `config/plugins/`; an existing workspace's `.gitignore` is not rewritten automatically.
 
+A config field of type `choice` takes its options from the plugin at runtime: the service module exports
+`configChoices(context, key, values)` returning `{ options: [{ value, label, detail? }], problem? }`, where `values` holds
+the draft values of the fields named in the field's `dependsOn` (at most eight, no cycles). The panel asks for options
+when the field is shown and again when a dependency changes, caps them at 200, validates every string (bounded, no
+control characters, unique values) and shows `problem` as the field's hint; an invalid answer becomes a generic
+problem. Settings renders the shared dropdown; a field whose dependency is empty is disabled. A saved value that is no
+longer offered stays selected and is flagged, and Save refuses a changed value that is not among the options offered
+for the current dependency values. The saved value is the option `value`; `choice` fields are config only, and a
+choice default must be valid text (normally empty).
+
 Plugins must not put credentials, certificates, signing identities or live deployment destinations in defaults.
 Discovery does not generate keys or authorize publication. Production adapters must stay unavailable until explicitly
 configured and authorized. Configuration is separate from existing runtime/panel preferences in `xrb-plugins.json`.
@@ -355,8 +365,8 @@ output, release retired-document capture targets, and use the same viewport-edge
 
 ### Embedded package setup, build and test
 
-The core-owned `embedded/` registers **six packages**: WebXR publisher under `plugins/publisher-webxr` (local/production destinations,
-no external npm dependencies), the hand recording/calibration source package under `plugins/input-hands/samples/hand-tracking`, the headset packager under
+The core-owned `embedded/` registers **seven packages**: WebXR publisher under `plugins/publisher-webxr` (local/production destinations,
+no external npm dependencies), the Azure publisher under `plugins/publisher-azure` (off by default, no npm dependencies; its tests use fakes only), the hand recording/calibration source package under `plugins/input-hands/samples/hand-tracking`, the headset packager under
 `plugins/platform-headset/packager`, and three buildable projects. Four additional archived static diagnostics need no package installation.
 Publisher production defaults disabled/unconfigured; local TLS setup is explicit. The hand plugin owns authored native
 provider/recording/calibration/tests/build descriptors. Hands opens idle without a generated preview and requires no private source, cameras or model.

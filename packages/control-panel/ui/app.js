@@ -24,6 +24,7 @@ mountAppRunHeader(document.querySelector('header.top'));
 import {busyAfter,enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
 import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
+import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from './publisher-account.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
 for (const id of ['dashboard', 'plugins-manager', 'global-settings']) mountSidebarSplitter(document.getElementById(id));
 const $ = (sel) => document.querySelector(sel);
@@ -2449,7 +2450,9 @@ function publicationFields(p) {
   // Each destination's live state marks its option: green when published, amber when deployed but not reachable.
   const publisherMarks = Object.fromEntries(publisherNames.map((name) => {
     const destination = effectivePublicationStatus(p, name, p.publicationDestinations?.[name]?.status ?? null);
-    return [name, destination?.state === 'published' ? 'ok' : destination?.state === 'failed' ? 'warn' : null];
+    // Amber too for a destination that cannot publish yet (signed out, prerequisite missing or incomplete).
+    const unconfigured = info.publishers.find((item) => item.name === name)?.configured === false;
+    return [name, unconfigured ? 'warn' : destination?.state === 'published' ? 'ok' : destination?.state === 'failed' ? 'warn' : null];
   }).filter(([, mark]) => mark));
   const selectedPublisher = pub.publisher || '';
   const status = effectivePublicationStatus(p, selectedPublisher, p.publicationDestinations?.[selectedPublisher]?.status ?? info.status);
@@ -2485,9 +2488,11 @@ function publicationFields(p) {
   // A status problem is a state of the publisher, not a failed action: a calm note saying why and what to do. A failed
   // publish, activation or deletion is reported by its own job (its dialog), never here, so it never outlives that attempt.
   const statusTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : status?.state === 'failed' ? 'Not served right now' : 'Publisher status';
-  const failure = status?.error && !pending ? `<div class="publication-result" role="status" data-publication-status><div class="publication-result-head"><span>${statusTitle}</span></div><span class="xrb-help">${esc(status.error)}</span></div>` : '';
+  // Both blocks use the normal text colour: amber outline for what is missing, red outline for a failure.
+  const failure = status?.error && !pending ? publicationResultHtml({ tone: 'error', title: statusTitle, message: status.error, attributes: 'data-publication-status' }) : '';
   const selectedItem = info.publishers.find((item) => item.name === selectedPublisher);
-  const configure = selectedItem?.configured === false ? `<div class="publication-result error"><div class="publication-result-head"><span>Publisher not configured</span></div><span class="field-error">${esc(selectedItem.configurationProblem ?? info.reason ?? 'This publisher is not configured')}</span>${selectedItem.settingsModule ? `<a class="publication-configure" href="/settings/?module=${encodeURIComponent(selectedItem.settingsModule)}">Configure…</a>` : ''}</div>` : '';
+  const configure = selectedItem?.configured === false ? publicationResultHtml({ tone: 'warn', title: 'Publisher not configured', message: selectedItem.configurationProblem ?? info.reason ?? 'This publisher is not configured',
+    configureHref: selectedItem.settingsModule ? `/settings/?module=${encodeURIComponent(selectedItem.settingsModule)}` : null }) : '';
   const result = configure || failure;
   const selectedSlug = published && typeof status?.deployedSlug === 'string'
     ? status.deployedSlug
@@ -4575,6 +4580,8 @@ async function openPackagerSettings(packager) {
 }
 async function loadManagedPlugins() {
   const inventory = await api('GET', '/api/plugins/manage');
+  // A new inventory may follow a sign-in or a saved destination: plugin-supplied options are asked again.
+  configChoiceCache.clear();
   state.managedPlugins = inventory.plugins;
   state.pluginServices = inventory.services ?? null;
   if (!state.managedPlugins.some((p) => p.id === state.managedId)) state.managedId = state.managedPlugins[0]?.id ?? null;
@@ -4751,8 +4758,46 @@ function shownConfigFields(plugin) {
   return (plugin.config ?? []).filter(setting => !setting.hidden && !debugShortcutField(plugin, setting)).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
 }
 function hasPluginSettings(plugin) {
-  return (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0;
+  return (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0 || !!publisherAccessHtml(plugin.destinationStatus?.['']);
 }
+
+/** Running Install, Sign in and Sign out jobs by publisher name, so their button shows busy until the job ends. */
+const publisherJobs = new Map();
+function publisherBusy(name) {
+  if (!name) return null;
+  for (const [id, entry] of publisherJobs) {
+    const job = typeof state === 'undefined' ? null : state.jobs?.get(id);
+    if (job && !['queued', 'running'].includes(job.state)) { publisherJobs.delete(id); continue; }
+    if (entry.publisher === name) return entry.action;
+  }
+  return null;
+}
+const PUBLISHER_JOB_TEXT = {
+  'sign-in': { running: 'Signing in', done: 'Signed in', failed: 'Sign-in failed', message: 'Finish the sign-in in the browser window that opened.', success: 'You are signed in. Choose where apps are published below.' },
+  'sign-out': { running: 'Signing out', done: 'Signed out', failed: 'Sign-out failed', message: 'Signing out on this computer…', success: 'You are signed out on this computer.' },
+  'setup': { running: 'Installing', done: 'Installed', failed: 'Install failed', message: 'Installing the prerequisite…', success: 'The prerequisite is installed.' },
+};
+/** Install, Sign in or Sign out from a plugin's Settings: a job in the shared progress dialog; the page reloads with its result. */
+async function runPublisherAction(pluginId, kind, publisher, button = null) {
+  if (!PUBLISHER_JOB_TEXT[kind] || !publisher) return;
+  if (button) button.disabled = true;
+  try {
+    const job = await api('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
+    publisherJobs.set(job.id, { publisher, action: kind });
+    // A setup step that is not an installation (for example "Enable website hosting") names itself.
+    const label = kind === 'setup' ? button?.textContent.trim() : null;
+    const words = label && label !== 'Install' ? { running: label, done: 'Done', failed: `${label} failed`, message: `${label}…`, success: 'Done. You can publish here now.' } : PUBLISHER_JOB_TEXT[kind];
+    progressPublisher = { ...words, retry: () => runPublisherAction(pluginId, kind, publisher, null) };
+    showProgressDialog('publisher', job);
+    renderSettingsViews();
+  } finally { if (button?.isConnected) button.disabled = false; }
+}
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-publisher-action]');
+  // Settings cards name their plugin; the Plugins page shows one plugin, the selected one.
+  const owner = button?.closest('[data-settings-owner]')?.dataset.settingsOwner ?? state.managedId;
+  if (button && !button.disabled && owner) action(() => runPublisherAction(owner, button.dataset.publisherAction, button.dataset.publisher, button))();
+});
 /** Configuration fields a runtime setting controls (`''` for fields shown regardless of settings). */
 function configGroupFields(plugin, group) {
   return (plugin.config ?? []).filter(setting => !setting.hidden && !debugShortcutField(plugin, setting)).filter((setting) => (setting.shownWhen ?? '') === group);
@@ -4764,7 +4809,62 @@ function configControl(plugin, setting, formId) {
   const draft = pluginConfigDrafts.get(plugin.id) ?? {};
   const value = Object.hasOwn(draft, setting.key) ? draft[setting.key] : plugin.configValues?.[setting.key] ?? setting.default;
   // Fields belong to their group's own form, so typing never triggers the instant runtime-settings save.
-  return pluginSettingControl(setting, value, configDisabled(plugin)).replaceAll(' name="', ` form="${esc(formId)}" name="`);
+  const control = setting.type === 'choice' ? choiceControl(plugin, setting, value) : pluginSettingControl(setting, value, configDisabled(plugin));
+  return control.replaceAll(' name="', ` form="${esc(formId)}" name="`);
+}
+
+/**
+ * Options of plugin-supplied `choice` fields, per plugin, field and the values of the fields it depends on. The
+ * plugin lists them (for example from a signed-in account); a new inventory (plugins-changed) asks again.
+ */
+const configChoiceCache = new Map();
+/** Choice fields whose dependency the person changed: once their options reload, a value no longer offered is cleared. */
+const configChoiceResets = new Set();
+function configValueOf(plugin, key) {
+  const draft = pluginConfigDrafts.get(plugin.id) ?? {};
+  return Object.hasOwn(draft, key) ? draft[key] : plugin.configValues?.[key] ?? plugin.config?.find((item) => item.key === key)?.default ?? '';
+}
+function choiceDependencies(plugin, setting) {
+  return Object.fromEntries((setting.dependsOn ?? []).map((key) => [key, configValueOf(plugin, key)]));
+}
+async function loadConfigChoices(plugin, setting, dependencies, cacheKey) {
+  let result;
+  try { result = await api('POST', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config/choices`, { key: setting.key, values: dependencies }); }
+  catch (error) { result = { options: [], problem: error.message }; }
+  configChoiceCache.set(cacheKey, { loading: false, options: Array.isArray(result?.options) ? result.options : [], problem: result?.problem ?? '' });
+  const resetKey = `${plugin.id} ${setting.key}`;
+  if (configChoiceResets.has(resetKey) && JSON.stringify(choiceDependencies(plugin, setting)) === JSON.stringify(dependencies)) {
+    configChoiceResets.delete(resetKey);
+    const value = configValueOf(plugin, setting.key);
+    if (value && !configChoiceCache.get(cacheKey).options.some((option) => option.value === value)) {
+      pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: '' });
+      refreshConfigDirty(plugin);
+    }
+  }
+  if (['settings', 'plugins'].includes(state.page)) renderSettingsViews();
+}
+function choiceControl(plugin, setting, value) {
+  const dependencies = choiceDependencies(plugin, setting);
+  const missing = (setting.dependsOn ?? []).map((key) => plugin.config.find((item) => item.key === key)).filter((item) => item && !dependencies[item.key]);
+  const disabled = configDisabled(plugin);
+  if (missing.length) return field(esc(setting.label), setting.key, value ?? '', { options: value ? [value] : [], raw: true, defaultLabel: 'None', disabled: true, hint: `Choose ${missing.map((item) => item.label).join(' and ')} first.` });
+  const cacheKey = `${plugin.id} ${setting.key} ${JSON.stringify(dependencies)}`;
+  let entry = configChoiceCache.get(cacheKey);
+  if (!entry && !disabled) {
+    entry = { loading: true, options: [], problem: '' };
+    configChoiceCache.set(cacheKey, entry);
+    void loadConfigChoices(plugin, setting, dependencies, cacheKey);
+  }
+  const options = entry?.options ?? [], offered = options.some((option) => option.value === value);
+  // A saved value the plugin no longer offers stays selected and is flagged, never silently replaced.
+  const stale = !!value && !entry?.loading && !offered;
+  const values = [...options.map((option) => option.value), ...(stale ? [value] : [])];
+  const labels = Object.fromEntries([...options.map((option) => [option.value, option.label]), ...(stale ? [[value, `${value} (not offered)`]] : [])]);
+  const details = Object.fromEntries(options.filter((option) => option.detail).map((option) => [option.value, option.detail]));
+  const hint = entry?.problem || (stale ? 'This saved value is no longer offered. Choose another one.' : setting.hint);
+  const html = field(esc(setting.label), setting.key, value ?? '', { options: values, labels, optionDetails: details, raw: true, defaultLabel: options.length ? 'Choose…' : 'None',
+    disabled: disabled || !!entry?.loading || !values.length, busyLabel: entry?.loading ? 'Loading…' : null, hint });
+  return stale ? html.replace('<button type="button" class="dropdown-btn"', '<button type="button" class="dropdown-btn" aria-invalid="true" data-choice-stale') : html;
 }
 
 /** Fields, folded Advanced fields, problems, the inline error and Save for one configuration group. */
@@ -4792,13 +4892,16 @@ function destinationRow(plugin, setting, on, divided = false) {
       ${chip}
       <label class="xrb-switch"><input type="checkbox" role="switch" name="${esc(setting.key)}" aria-label="${esc(setting.label)}" ${on ? 'checked' : ''} ${plugin.enabled ? '' : 'disabled'}></label>
     </div>
-    ${on ? `<div class="settings-destination-body">${configBody(plugin, setting.key, status && !status.configured ? status.problem : '')}</div>` : ''}
+    ${on ? `<div class="settings-destination-body">${publisherAccessHtml(status, { disabled: !plugin.enabled, busy: publisherBusy(status?.publisher) })}${configBody(plugin, setting.key, status && !status.configured && !publisherAccessExplains(status) ? status.problem : '')}</div>` : ''}
   </section>`;
 }
 
 /** Configuration not tied to a runtime setting. */
 function generalConfigBlock(plugin) {
-  return configGroupFields(plugin, '').length ? `<div class="settings-config">${configBody(plugin, '')}</div>` : '';
+  // A publisher without an enabling setting shows its account or prerequisite here, above the general fields.
+  const status = plugin.enabled ? plugin.destinationStatus?.[''] : null, access = publisherAccessHtml(status, { busy: publisherBusy(status?.publisher) });
+  return configGroupFields(plugin, '').length ? `<div class="settings-config">${access}${configBody(plugin, '', status && !status.configured && !publisherAccessExplains(status) ? status.problem : '')}</div>`
+    : access ? `<div class="settings-config">${access}</div>` : '';
 }
 
 /** One empty form per shown group; its fields and Save button attach through the `form` attribute. */
@@ -4821,6 +4924,12 @@ function rememberConfigDraft(event) {
   const plugin = owner && state.managedPlugins.find((candidate) => candidate.id === owner);
   const setting = plugin?.config?.find((item) => item.key === event.target.name);
   if (setting) { pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: configControlValue(setting, event.target) }); refreshConfigDirty(plugin); }
+  // A committed change of a field another choice depends on reloads that choice's options.
+  const dependents = event.type === 'change' && setting ? plugin.config.filter((item) => item.type === 'choice' && item.dependsOn?.includes(setting.key)) : [];
+  if (dependents.length) {
+    for (const item of dependents) configChoiceResets.add(`${plugin.id} ${item.key}`);
+    renderSettingsViews();
+  }
 }
 
 async function savePluginConfig(form) {
@@ -5123,6 +5232,26 @@ function renderPublishProgress(job, running, failed) {
   // Closing on success is the person's choice; the form then shows the live version and its address.
   if (job?.state === 'done' && $('#job-progress-autoclose').checked) $('#job-progress').close();
 }
+/** Install, Sign in or Sign out of a publisher (progressPublisher holds its words and its Retry). */
+let progressPublisher = null;
+function renderPublisherProgress(job, running, failed) {
+  const text = progressPublisher ?? PUBLISHER_JOB_TEXT['sign-in'], queued = queuedJobText(job);
+  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? text.running : failed ? text.failed : text.done, null);
+  $('#job-progress-message').textContent = progressError || queued || (running ? text.message : failed ? failureSummary(job?.error, 'See job output below.') : text.success);
+  $('#job-progress-message').title = $('#job-progress-message').textContent;
+  const output = followLog($('#job-progress-output'));
+  if ($('#job-progress-output').dataset.job !== String(progressJobId)) { $('#job-progress-output').dataset.job = String(progressJobId); output.toEnd(); }
+  output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : progressError || 'Waiting for output…');
+  $('#job-progress-restart').hidden = true;
+  $('#job-progress-retry').hidden = running || !failed;
+  const cancel = $('#job-progress-cancel');
+  cancel.hidden = !running; cancel.disabled = !job?.cancellable || !!job?.cancelling;
+  $('#job-progress-close').hidden = running || failed;
+  $('#job-progress-close').classList.add('primary');
+  $('#job-progress-actions').classList.toggle('is-building', false);
+  $('#job-progress-autoclose').closest('label').hidden = true;
+}
 function renderProgressDialog() {
   const dialog = $('#job-progress');
   if (!dialog.open) return;
@@ -5132,6 +5261,7 @@ function renderProgressDialog() {
   const setup = progressKind === 'setup';
   const source = progressKind === 'source';
   if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
+  if (progressKind === 'publisher') return renderPublisherProgress(job, running, failed);
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   // A running job's progress, from its own output, follows the title as in every progress dialog.
   const queued = queuedJobText(job);
@@ -5221,8 +5351,10 @@ $('#job-progress-retry').addEventListener('click', () => {
     if (kind === 'source') void startSourceExport(p).catch(report);
     // The publish again, as its button does (with the same version question), not a click on a button that may be busy.
     else if (kind === 'publish') void publishFromPage(p, publishRetryOperation).catch(report);
-    else $('#act-package-setup, #act-package')?.click();
+    else if (kind !== 'publisher') $('#act-package-setup, #act-package')?.click();
   }
+  // A publisher's Install or Sign in is not a project's job: Retry repeats it from Settings.
+  if (kind === 'publisher') void progressPublisher?.retry?.().catch(report);
 });
 $('#job-progress-x').addEventListener('click', () => $('#job-progress').close());
 
@@ -5262,6 +5394,8 @@ activity.onJob((j, prev) => {
     if (state.publicationJobViews.get(j.projectId)?.jobId === j.id) state.publicationJobViews.delete(j.projectId);
     renderProjects();
   }
+  // A publisher's Install or Sign in ended: its button leaves busy (the reloaded inventory follows on plugins-changed).
+  if (['publisher-account', 'publisher-setup'].includes(j.kind) && ['done', 'failed', 'cancelled'].includes(j.state) && ['settings', 'plugins'].includes(state.page)) renderSettingsViews();
   if (j.kind === 'packager-setup') {
     if (j.projectId === selected()?.id && j.state === 'running') renderDetail();
     if (['done', 'failed'].includes(j.state)) {

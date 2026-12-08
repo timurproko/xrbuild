@@ -26,7 +26,7 @@ export interface PluginSettingOption { value: string; label: string }
 export interface PluginSetting {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'boolean' | 'select' | 'shortcut';
+  type: 'text' | 'number' | 'boolean' | 'select' | 'shortcut' | 'choice';
   default?: SettingValue;
   hint?: string;
   section?: string;
@@ -42,6 +42,8 @@ export interface PluginSetting {
   max?: number;
   step?: number;
   options?: PluginSettingOption[];
+  /** Config `choice` only: other config fields whose values the plugin needs to list this field's options. */
+  dependsOn?: string[];
 }
 export interface PluginSample { id: string; path: string; dir: string; name: string; kind: ProjectKind; description?: string }
 export const PLUGIN_TYPES = ['display', 'input', 'platform', 'publisher', 'post-processing', 'plugin'] as const;
@@ -160,8 +162,8 @@ async function sampleProject(workspace: string, pluginId: string, value: unknown
     ...(typeof sample.description === 'string' && sample.description.trim() ? { description: sample.description.trim() } : {}) };
 }
 
-const SETTING_TYPES = ['text', 'number', 'boolean', 'select', 'shortcut'] as const;
-const SETTING_KEYS = new Set(['key', 'label', 'type', 'default', 'hint', 'section', 'shownWhen', 'advanced', 'hidden', 'min', 'max', 'step', 'options', 'targetMachinePath']);
+const SETTING_TYPES = ['text', 'number', 'boolean', 'select', 'shortcut', 'choice'] as const;
+const SETTING_KEYS = new Set(['key', 'label', 'type', 'default', 'hint', 'section', 'shownWhen', 'advanced', 'hidden', 'min', 'max', 'step', 'options', 'targetMachinePath', 'dependsOn']);
 const settingText = (value: unknown, max: number): value is string => typeof value === 'string' && !!value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
 const settingValueText = (value: unknown): value is string => typeof value === 'string' && value.length <= 1024 && !/[\x00-\x1f\x7f]/.test(value);
 
@@ -181,12 +183,18 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
     if (raw.advanced !== undefined && (source !== 'config' || typeof raw.advanced !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid advanced flag`);
     if (raw.hidden !== undefined && (source !== 'config' || typeof raw.hidden !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid hidden flag`);
     if (raw.shownWhen !== undefined && (source !== 'config' || typeof raw.shownWhen !== 'string' || !KEY.test(raw.shownWhen))) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid shownWhen`);
+    // A choice's options come from the plugin at runtime, so only the user's own config can declare one.
+    if (raw.type === 'choice' && source !== 'config') throw new Error(`${pluginId}: ${source}.${raw.key}: choice fields are config only`);
+    if (raw.dependsOn !== undefined && (raw.type !== 'choice' || !Array.isArray(raw.dependsOn) || raw.dependsOn.length > 8
+      || raw.dependsOn.some(key => typeof key !== 'string' || !KEY.test(key) || key === raw.key) || new Set(raw.dependsOn).size !== raw.dependsOn.length))
+      throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid dependsOn`);
     const field: PluginSetting = { key: raw.key, label: raw.label.trim(), type: raw.type as PluginSetting['type'],
       ...(typeof raw.hint === 'string' && raw.hint.trim() ? { hint: raw.hint.trim() } : {}),
       ...(typeof raw.section === 'string' ? { section: raw.section.trim() } : {}),
       ...(typeof raw.shownWhen === 'string' ? { shownWhen: raw.shownWhen } : {}),
       ...(raw.advanced === true ? { advanced: true } : {}),
       ...(raw.hidden === true ? { hidden: true } : {}),
+      ...(Array.isArray(raw.dependsOn) && raw.dependsOn.length ? { dependsOn: [...raw.dependsOn as string[]] } : {}),
       ...(typeof raw.targetMachinePath === 'boolean' ? { targetMachinePath: raw.targetMachinePath } : {}) };
     if (field.type === 'number') {
       for (const key of ['min', 'max', 'step'] as const) if (raw[key] !== undefined && (typeof raw[key] !== 'number' || !Number.isFinite(raw[key]))) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid ${key}`);
@@ -208,12 +216,22 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
       if (raw.default !== undefined && (typeof raw.default !== 'string' || !field.options.some((option) => option.value === raw.default))) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid default`);
     } else {
       if (raw.options !== undefined || raw.min !== undefined || raw.max !== undefined || raw.step !== undefined) throw new Error(`${pluginId}: ${source}.${field.key} has properties unsupported by ${field.type}`);
-      if (raw.default !== undefined && (field.type === 'text' ? !settingValueText(raw.default) : field.type === 'shortcut' ? !validShortcut(raw.default) : typeof raw.default !== 'boolean')) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid default`);
+      if (raw.default !== undefined && (field.type === 'text' || field.type === 'choice' ? !settingValueText(raw.default) : field.type === 'shortcut' ? !validShortcut(raw.default) : typeof raw.default !== 'boolean')) throw new Error(`${pluginId}: ${source}.${field.key} has an invalid default`);
     }
     if (raw.default !== undefined) field.default = raw.default as SettingValue;
     return field;
   });
   if (new Set(fields.map((field) => field.key)).size !== fields.length) throw new Error(`${pluginId}: ${source} keys must be distinct`);
+  for (const field of fields) for (const key of field.dependsOn ?? [])
+    if (!fields.some(other => other.key === key)) throw new Error(`${pluginId}: ${source}.${field.key} dependsOn names no field ${key}`);
+  // Options reload when a dependency changes: a cycle would never settle.
+  const visiting = new Set<string>(), done = new Set<string>();
+  const visit = (key: string) => {
+    if (done.has(key)) return;
+    if (visiting.has(key)) throw new Error(`${pluginId}: ${source} dependsOn must not form a cycle`);
+    visiting.add(key); for (const next of fields.find(item => item.key === key)?.dependsOn ?? []) visit(next); visiting.delete(key); done.add(key);
+  };
+  for (const field of fields) visit(field.key);
   return fields;
 }
 
@@ -338,7 +356,7 @@ export function validateSettings(fields: PluginSetting[], values: unknown): Reco
   const result: Record<string, SettingValue> = {};
   for (const [key, value] of Object.entries(values)) {
     const field = fields.find((f) => f.key === key);
-    const valid = field && (field.type === 'shortcut' && validShortcut(value) || field.type === 'text' && settingValueText(value) ||
+    const valid = field && (field.type === 'shortcut' && validShortcut(value) || (field.type === 'text' || field.type === 'choice') && settingValueText(value) ||
       field.type === 'boolean' && typeof value === 'boolean' ||
       field.type === 'select' && typeof value === 'string' && field.options?.some((option) => option.value === value) ||
       field.type === 'number' && typeof value === 'number' && Number.isFinite(value) &&
@@ -355,7 +373,7 @@ export function effectiveSettings(fields: PluginSetting[], saved: Record<string,
   // Old preferences may outlive a field removed from a plugin's schema.
   const known = Object.fromEntries(Object.entries(saved).filter(([key, value]) => {
     const field = fields.find((f) => f.key === key);
-    return field && (field.type === 'shortcut' && validShortcut(value) || field.type === 'text' && settingValueText(value) || field.type === 'boolean' && typeof value === 'boolean'
+    return field && (field.type === 'shortcut' && validShortcut(value) || (field.type === 'text' || field.type === 'choice') && settingValueText(value) || field.type === 'boolean' && typeof value === 'boolean'
       || field.type === 'select' && typeof value === 'string' && field.options?.some((option) => option.value === value)
       || field.type === 'number' && typeof value === 'number' && Number.isFinite(value) &&
         (field.min === undefined || value >= field.min) && (field.max === undefined || value <= field.max));

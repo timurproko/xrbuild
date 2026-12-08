@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { effectiveSettings } from './plugin-manager.ts';
+import { effectiveSettings, type SettingValue } from './plugin-manager.ts';
 import { containedModule, containedPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
@@ -84,6 +84,31 @@ export interface PublisherReleases {
   /** Removes an owned retained release that is neither live nor requested, with its archive; never touches the live route. */
   delete(o: { publication: PublicationIdentity; releaseId: string; expectedRevision: string | null; log(message: string): void }): Promise<PublisherResult>;
 }
+/** A publisher account as the panel shows it; never a credential. */
+export interface PublisherAccountStatus {
+  state: 'signedIn' | 'signedOut' | 'unavailable';
+  /** Display name of the signed-in account. */
+  name?: string;
+  /** One short line under the name, for example the directory. */
+  detail?: string;
+  /** Why the account is unavailable or what to do, in plain words. */
+  problem?: string;
+}
+/** Optional sign-in of a publisher that publishes as the person using the panel. The panel stores no credential. */
+export interface PublisherAccount {
+  /** Read-only and fast: never opens a browser or a login. */
+  status(): Promise<PublisherAccountStatus>;
+  /** Interactive sign-in; runs as a panel job and honours the signal (Cancel). */
+  signIn(o: { log(message: string): void; signal: AbortSignal }): Promise<void>;
+  signOut(o: { log(message: string): void }): Promise<void>;
+}
+/** Readiness of a publisher's own prerequisite, the same shape as packager setup. */
+export interface PublisherSetupStatus {
+  state: 'ready' | 'setup-required' | 'blocked';
+  reason?: string;
+  /** Label of the action that makes it ready when that is not installing a tool, for example "Enable website hosting". */
+  action?: string;
+}
 export interface Publisher {
   /** Stable manifest identifier. */
   name: string;
@@ -101,6 +126,75 @@ export interface Publisher {
   unpublish(o: { publication: PublicationIdentity; log(message: string): void }): Promise<PublisherResult>;
   /** Complete versioned-release capability; a legacy publisher omits it and keeps Publish/Unpublish only. */
   releases?: PublisherReleases;
+  /** Optional sign-in (status, sign in, sign out); a publisher without it has no account controls. */
+  account?: PublisherAccount;
+  /** Optional prerequisite check, declared together with `setup`: read-only and fast, never installs. */
+  setupStatus?(): Promise<PublisherSetupStatus>;
+  /** Installs the prerequisite when the person chooses Install; runs as a panel job and honours the signal. */
+  setup?(o: { log(message: string): void; signal: AbortSignal }): Promise<void>;
+}
+/** Why a declared account capability is incomplete, or null when absent or complete. */
+export function accountCapabilityProblem(value: unknown): string | null {
+  const account = (value as { account?: unknown } | null)?.account;
+  if (account === undefined) return null;
+  if (!account || typeof account !== 'object') return 'account must be an object with status, signIn and signOut';
+  const missing = ['status', 'signIn', 'signOut'].filter((key) => typeof (account as Record<string, unknown>)[key] !== 'function');
+  return missing.length ? `account capability is incomplete: missing ${missing.join(', ')}` : null;
+}
+/** Why declared setup hooks are incomplete (both or neither), or null. */
+export function setupCapabilityProblem(value: unknown): string | null {
+  const p = value as { setup?: unknown; setupStatus?: unknown } | null;
+  if (p?.setup === undefined && p?.setupStatus === undefined) return null;
+  return typeof p?.setup === 'function' && typeof p?.setupStatus === 'function' ? null : 'setup needs both setupStatus and setup';
+}
+/** Bounded single-line text from a plugin, or undefined. */
+const plainText = (value: unknown, max: number): string | undefined =>
+  typeof value === 'string' && value.trim() && value.length <= max && !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : undefined;
+/** An account status as the publisher returned it, reduced to the documented bounded fields. */
+export function normalizeAccountStatus(value: unknown): PublisherAccountStatus {
+  const v = value as Partial<PublisherAccountStatus> | null;
+  if (!v || typeof v !== 'object' || !['signedIn', 'signedOut', 'unavailable'].includes(v.state as string))
+    return { state: 'unavailable', problem: 'The publisher returned an invalid account status.' };
+  const name = plainText(v.name, 200), detail = plainText(v.detail, 200), problem = plainText(v.problem, 300);
+  if (v.state === 'signedIn' && !name) return { state: 'unavailable', problem: 'The publisher returned an invalid account status.' };
+  return { state: v.state as PublisherAccountStatus['state'], ...(name ? { name } : {}), ...(detail ? { detail } : {}), ...(problem ? { problem } : {}) };
+}
+/** A setup status as the publisher returned it, reduced to the documented bounded fields. */
+export function normalizeSetupStatus(value: unknown): PublisherSetupStatus {
+  const v = value as Partial<PublisherSetupStatus> | null;
+  if (!v || typeof v !== 'object' || !['ready', 'setup-required', 'blocked'].includes(v.state as string))
+    return { state: 'blocked', reason: 'The publisher returned an invalid prerequisite status.' };
+  const reason = plainText(v.reason, 300), action = plainText(v.action, 40);
+  return { state: v.state as PublisherSetupStatus['state'], ...(reason ? { reason } : {}), ...(action && v.state === 'setup-required' ? { action } : {}) };
+}
+/** Settles a plugin's promise within `ms`, so one slow plugin cannot hold discovery. */
+async function within<T>(work: () => Promise<T>, ms: number, fallback: (error: Error) => T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([Promise.resolve().then(work), new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), ms); timer.unref?.(); })]);
+  } catch (error) { return fallback(error as Error); } finally { clearTimeout(timer); }
+}
+export async function readSetupStatus(publisher: Publisher): Promise<PublisherSetupStatus | undefined> {
+  if (!publisher.setupStatus) return undefined;
+  return within(async () => normalizeSetupStatus(await publisher.setupStatus!()), STATUS_TIMEOUT_MS, () => ({ state: 'blocked', reason: 'Could not check the prerequisite. Try again later.' }));
+}
+export async function readAccountStatus(publisher: Publisher): Promise<PublisherAccountStatus | undefined> {
+  if (!publisher.account) return undefined;
+  return within(async () => normalizeAccountStatus(await publisher.account!.status()), STATUS_TIMEOUT_MS, () => ({ state: 'unavailable', problem: 'Could not read the sign-in. Try again later.' }));
+}
+const STATUS_TIMEOUT_MS = 20000;
+/**
+ * The publisher as the panel uses it: one that cannot publish yet (prerequisite missing, signed out or account
+ * unavailable) reports itself not configured, so the Publish tab shows its usual block and Configure link.
+ */
+function withReadiness(publisher: Publisher, setup: PublisherSetupStatus | undefined, account: PublisherAccountStatus | undefined): Publisher {
+  const name = publisher.label ?? publisher.name;
+  const reason = setup && setup.state !== 'ready' ? setup.reason ?? `Install the prerequisite of ${name} in Settings to publish here.`
+    : account && account.state !== 'signedIn' ? account.state === 'signedOut' ? `Sign in to ${name} in Settings to publish here.` : account.problem ?? `The ${name} sign-in is unavailable.`
+    : null;
+  if (!reason || publisher.configured === false) return publisher;
+  // Methods keep running on the plugin's own object (the prototype); only the two readiness fields are shadowed.
+  return Object.create(publisher, { configured: { value: false, enumerable: true }, configurationProblem: { value: reason, enumerable: true } }) as Publisher;
 }
 /** Why a declared release capability is incomplete, or null when absent or complete. */
 export function releaseCapabilityProblem(value: unknown): string | null {
@@ -145,7 +239,14 @@ export function normalizeReleaseCatalog(value: unknown): PublisherReleaseCatalog
   return { revision: c.revision, releases, requestedReleaseId: ref(c.requestedReleaseId, 'request'), liveReleaseId: ref(c.liveReleaseId, 'live release'), legacyLive: c.legacyLive === true };
 }
 /** `setting` is the plugin runtime setting that enables this publisher, when its declaration names one. */
-export interface PublisherDiscovery { found: Array<{ publisher: Publisher; dir: string; plugin?: ResolvedPlugin; setting?: string }>; problems: string[] }
+export interface PublisherDiscovery {
+  found: Array<{ publisher: Publisher; dir: string; plugin?: ResolvedPlugin; setting?: string;
+    /** Prerequisite and sign-in as read at discovery; the panel discovers again after Install, Sign in or Sign out. */
+    setup?: PublisherSetupStatus; account?: PublisherAccountStatus;
+    /** Options of the plugin's `choice` config fields, from its service module's `configChoices`. */
+    configChoices?: (key: string, values: Record<string, SettingValue>) => Promise<unknown> }>;
+  problems: string[];
+}
 function isPublisherDeclaration(value: unknown): value is { module: string; setting?: string } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
@@ -186,19 +287,26 @@ export async function discoverPublishers(workspace: string, core?: string): Prom
       if (declaration.setting && settings[declaration.setting] === false) continue;
       try {
         const resolved = await resolvePluginModule(plugin, dir, declaration.module, workspace, core, catalog), file = resolved.file;
-        const mod = await import(pathToFileURL(file).href) as { publisher?: unknown; default?: unknown; createPublisher?: (context: PluginServiceContext) => unknown };
+        const mod = await import(pathToFileURL(file).href) as { publisher?: unknown; default?: unknown; createPublisher?: (context: PluginServiceContext) => unknown; configChoices?: (context: PluginServiceContext, key: string, values: Record<string, SettingValue>) => unknown };
         if (plugin.meta.config !== undefined && typeof mod.createPublisher !== 'function') throw new Error('a publisher with user config must export createPublisher(context)');
         const legacy = mod.publisher ?? mod.default;
         const useFactory = plugin.meta.config !== undefined || legacy === undefined;
         const publisher = useFactory && typeof mod.createPublisher === 'function' ? await mod.createPublisher(await pluginServiceContext(plugin, workspace, core, resolved.runtimeRoot)) : legacy;
         if (!isPublisher(publisher)) throw new Error('the module does not export a publisher (name, HTTPS or loopback origin, validate, status, publish, unpublish)');
-        const capability = releaseCapabilityProblem(publisher);
+        const capability = releaseCapabilityProblem(publisher) ?? accountCapabilityProblem(publisher) ?? setupCapabilityProblem(publisher);
         if (capability) throw new Error(`${publisher.name}: ${capability}`);
         if (found.some((item) => item.publisher.name === publisher.name) || conflicts.has(publisher.name)) {
           conflicts.add(publisher.name);
           throw new Error(`conflicting publishers named "${publisher.name}": all implementations are unavailable`);
         }
-        found.push({ publisher, dir, plugin, ...(declaration.setting ? { setting: declaration.setting } : {}) });
+        // Both are read: a prerequisite may be a step after sign-in (the publisher reports its account unavailable while
+        // the tool it signs in with is missing).
+        const setup = await readSetupStatus(publisher);
+        const account = await readAccountStatus(publisher);
+        const choices = typeof mod.configChoices === 'function' ? mod.configChoices : null;
+        found.push({ publisher: withReadiness(publisher, setup, account), dir, plugin, ...(declaration.setting ? { setting: declaration.setting } : {}),
+          ...(setup ? { setup } : {}), ...(account ? { account } : {}),
+          ...(choices ? { configChoices: async (key: string, values: Record<string, SettingValue>) => choices(await pluginServiceContext(plugin, workspace, core, resolved.runtimeRoot), key, values) } : {}) });
       } catch (error) { problems.push(`${where}: ${(error as Error).message}`); }
     }
   }

@@ -1,0 +1,2 @@
+WARNING: A web browser has been opened at https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize.
+ERROR: AADSTS700082: The refresh token has expired due to inactivity. Trace ID: 00000000-0000-0000-0000-000000000000
