@@ -72,19 +72,21 @@ test('button: the cap follows the fingertip in, clicks at the press depth, keeps
   const { frame } = board(b, [0.1, 0.05, 0]);
   const got = events(b, ['click', 'release']);
   const cap = (b as unknown as { cap: THREE.Group }).cap;
-  const top = 0.02;  // REST + CAP_DEPTH
+  const top = 0.01;  // REST + CAP_DEPTH: the face, 1 cm out
+  const face = () => cap.position.z + 0.01 * cap.scale.z;
   frame([hand(1, { tip: [0.1, 0.05, 0.08] })]);
-  frame([hand(1, { tip: [0.1, 0.05, top - 0.003] })]);
-  assert.ok(Math.abs(cap.position.z - (0 - 0.003)) < 1e-9, 'cap pushed in 3 mm from the base plane with the finger, before the click');
+  frame([hand(1, { tip: [0.1, 0.05, top - 0.002] })]);
+  assert.ok(Math.abs(face() - (top - 0.002)) < 1e-9, 'the face follows the finger in 2 mm, before the click (60 % of 4.5 mm)');
+  assert.equal(cap.position.z, 0, 'the back stays on the base plane');
   assert.equal(got.length, 0);
-  frame([hand(1, { tip: [0.1, 0.05, top - 0.007] })]);
+  frame([hand(1, { tip: [0.1, 0.05, top - 0.004] })]);
   assert.deepEqual(got.map((e) => e.type), ['click']);
   assert.equal(got[0].detail.source, 'hand');
-  frame([hand(1, { tip: [0.1 + 0.04, 0.05, top - 0.007] })]);  // 1.5 cm outside the 2.5 cm radius
-  frame([hand(1, { tip: [0.1 + 0.04, 0.05, top - 0.006] })]);
+  frame([hand(1, { tip: [0.1 + 0.04, 0.05, top - 0.004] })]);  // 1.5 cm outside the 2.5 cm radius
+  frame([hand(1, { tip: [0.1 + 0.04, 0.05, top - 0.003] })]);
   assert.equal(got.length, 1, 'drift keeps the press');
   assert.equal(b.clicks, 1);
-  frame([hand(1, { tip: [0.1 + 0.04, 0.05, top - 0.001] })]);
+  frame([hand(1, { tip: [0.1 + 0.04, 0.05, top - 0.0005] })]);
   assert.deepEqual(got.map((e) => e.type), ['click', 'release']);
 });
 
@@ -93,7 +95,7 @@ test('button: a 1 cm off-centre poke outside the visible edge still registers', 
   const { frame } = board(b);
   const got = events(b, ['click']);
   frame([hand(1, { tip: [0.035 + 0.008, 0, 0.08] })]);  // 8 mm outside the pill's half width
-  frame([hand(1, { tip: [0.035 + 0.008, 0, 0.02 - 0.007] })]);
+  frame([hand(1, { tip: [0.035 + 0.008, 0, 0.01 - 0.004] })]);
   assert.equal(got.length, 1);
 });
 
@@ -338,16 +340,16 @@ test('dialog: opens lifted toward the viewer, its Close button closes it with th
   const got = events(d, ['open', 'close']);
   assert.equal(d.visible, false);
   frame([hand(1, { tip: [0, -0.032, 0.09] })]);
-  frame([hand(1, { tip: [0, -0.032, 0.07 + 0.0075 + 0.02 - 0.007] })]);  // where the Close cap will be, before it opens
+  frame([hand(1, { tip: [0, -0.032, 0.07 + 0.0075 + 0.01 - 0.004] })]);  // where the Close cap will be, before it opens
   assert.equal(got.length, 0, 'a closed dialog takes no input');
   d.open('code');
   for (let i = 0; i < 60; i++) frame();  // let the opening animation settle
   assert.ok(d.visible);
   const sheet = (d as unknown as { sheet: THREE.Group }).sheet;
   assert.ok(sheet.position.z > 0.05, 'the sheet floats in front of the board');
-  const capZ = 0.07 + 0.0075 + 0.02;  // lift + button offset + cap top at rest
+  const capZ = 0.07 + 0.0075 + 0.01;  // lift + button offset + cap top at rest
   frame([hand(1, { tip: [0, -0.032, capZ + 0.05] })]);
-  frame([hand(1, { tip: [0, -0.032, capZ - 0.007] })]);
+  frame([hand(1, { tip: [0, -0.032, capZ - 0.004] })]);
   assert.deepEqual(got.map((e) => e.type), ['open', 'close']);
   assert.equal(got[1].detail.source, 'hand');
   frame([hand(1, { tip: [0, -0.032, capZ + 0.05] })]);
@@ -554,7 +556,7 @@ test('dialog: modal; a finger already behind the raised sheet finds its button (
   d.open('code');
   for (let i = 0; i < 60; i++) frame();
   // The fingertip sits 3 cm behind the Close cap (between the sheet and the board), under the button.
-  const capZ = 0.07 + 0.0075 + 0.02, x = 0, y = -0.032;
+  const capZ = 0.07 + 0.0075 + 0.01, x = 0, y = -0.032;
   frame([hand(1, { tip: [x, y, capZ - 0.03] })]);
   const ring = d.closeButton.children.find((o) => (o as THREE.Mesh).geometry instanceof THREE.RingGeometry) as THREE.Mesh;
   assert.ok(ring.visible, 'the touch ring shows on the button the finger is behind');
