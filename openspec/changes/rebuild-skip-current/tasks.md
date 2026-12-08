@@ -14,9 +14,9 @@
 
 ## 4. Component installs share a package store per lock file
 
-- [ ] 4.1 Place the store at `store-<lock key>` in the embedded state root for every `prepareEmbeddedSnapshot` caller, with the complete marker and offline install.
-- [ ] 4.2 Remove the store and install online once when an offline install fails, with tests for a missing package and a damaged stored file.
-- [ ] 4.3 List `store-*` folders in cache cleanup: keep the current one, offer the others, with tests.
+- [x] 4.1 Place the store at `store-<lock key>` in the embedded state root for every `prepareEmbeddedSnapshot` caller, with the complete marker and offline install.
+- [x] 4.2 Remove the store and install online once when an offline install fails, with tests for a missing package and a damaged stored file.
+- [x] 4.3 List `store-*` folders in cache cleanup: keep the current one, offer the others, with tests.
 
 ## 5. Docs describe the new Rebuild
 
