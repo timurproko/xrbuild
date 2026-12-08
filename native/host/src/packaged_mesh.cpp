@@ -73,9 +73,12 @@ std::string sha256Hex(const std::string& bytes) {
   if (!ok) throw std::runtime_error("Mesh hash unavailable"); return hex(digest, sizeof(digest));
 }
 // Log causes name package-relative files only; filesystem errors would carry absolute paths.
-std::string causeOf(const std::exception& e) {
-  if (const auto fsError = dynamic_cast<const std::filesystem::filesystem_error*>(&e)) return "filesystem error " + std::to_string(fsError->code().value());
-  return e.what();
+// Call only inside a catch handler: the host builds without RTTI, so the cause is told apart by rethrowing.
+std::string currentCause() {
+  try { throw; }
+  catch (const std::filesystem::filesystem_error& e) { return "filesystem error " + std::to_string(e.code().value()); }
+  catch (const std::exception& e) { return e.what(); }
+  catch (...) { return {}; }
 }
 // \\?\ form of an absolute local or UNC path, so the host's own copy and checks are not bound by MAX_PATH.
 std::filesystem::path extendedPath(const std::filesystem::path& path) {
@@ -553,9 +556,9 @@ struct PackagedMesh::Impl {
     };
     if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
       try { sameManifest(); verify(target); logLine("[mesh] Private copy reused: " + generation); return plainTarget; }
-      catch (const std::exception& e) {
+      catch (const std::exception&) {
         if (!active()) throw;
-        logLine("[mesh] Private copy failed verification (" + causeOf(e) + "); rebuilding");
+        logLine("[mesh] Private copy failed verification (" + currentCause() + "); rebuilding");
         retire(target);
         if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) throw std::runtime_error("Private mesh copy changed and in use");
       }
@@ -762,7 +765,7 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
     if (p->prerequisite) start["prerequisite"] = p->prerequisiteEvidence;
     if (p->modern()) { start["runId"] = p->runId; start["settingsGeneration"] = 1; start["savedRevision"] = nullptr; start["capabilities"] = m["capabilities"]; }
     if (!p->sendPacket(start)) throw std::runtime_error("Mesh start unavailable");
-    } catch (const std::exception& e) { p->fail("Packaged mesh runtime missing, unsafe or changed", causeOf(e)); }
+    } catch (const std::exception&) { p->fail("Packaged mesh runtime missing, unsafe or changed", currentCause()); }
     catch (...) { p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
     // Keep an independent handle until the watchdog joins; std::thread::join closes
     // its own handle and must not race the watchdog's cancellation request.
@@ -771,7 +774,7 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
     p->watch = std::thread([this]() noexcept { p->watchLoop(); });
     if (bridge) return {{"version", 1}, {"transport", "page"}};
     return {{"version", 1}, {"url", "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port))}, {"token", p->token}};
-  } catch (const std::exception& e) { return refused(causeOf(e)); }
+  } catch (const std::exception&) { return refused(currentCause()); }
   catch (...) { return refused({}); }
 }
 json PackagedMesh::refused(const std::string& detail) {
