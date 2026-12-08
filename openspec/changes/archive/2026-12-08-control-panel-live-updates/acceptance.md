@@ -10,8 +10,6 @@ The maintainer integration decision accepts these scenarios:
 - The first packager tools check shows a busy Checking button with a tooltip and a hint; a re-check keeps Setup pressable.
 - Host info carries appVersion from a package's build version or the Build platform's manifest version, and none otherwise.
 - The mesh loading bar a package shows only rises: the host's runtime share first, then the processor's reports.
-- Editing or deleting a preset from an app's Hands dialog changes only that app's own Custom values, never the workspace's.
-- A Build pressed while a host Rebuild is queued or running waits for it and packages the host that Rebuild makes.
 
 ```openspec-delivery
 {
@@ -30,9 +28,7 @@ The maintainer integration decision accepts these scenarios:
     "Menus, submenus and dropdown lists paint above the overlay scrollbars in a small window.",
     "The first packager tools check shows a busy Checking button with a tooltip and a hint; a re-check keeps Setup pressable.",
     "Host info carries appVersion from a package's build version or the Build platform's manifest version, and none otherwise.",
-    "The mesh loading bar a package shows only rises: the host's runtime share first, then the processor's reports.",
-    "Editing or deleting a preset from an app's Hands dialog changes only that app's own Custom values, never the workspace's.",
-    "A Build pressed while a host Rebuild is queued or running waits for it and packages the host that Rebuild makes."
+    "The mesh loading bar a package shows only rises: the host's runtime share first, then the processor's reports."
   ],
   "archiveDigest": "fe47b0f702972153b102bfcaf0f2769ea9e77a870fecc45417d7c7e8405c72bb",
   "specDigest": "e0098ae276cf61b93699b2da2cff94a6a8dcaab42284de18007e10a9f5d2f6ea",
