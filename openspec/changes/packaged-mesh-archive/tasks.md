@@ -21,8 +21,8 @@
 
 ## 5. Native archive tests
 
-- [ ] 5.1 Cover Ready from a hard-linked archive install, reuse without reading the archive, repair and every refusal case.
-- [ ] 5.2 Unpack the writer-made fixture and keep the loose single-link and hard-linked install tests passing.
+- [x] 5.1 Cover Ready from a hard-linked archive install, reuse without reading the archive, repair and every refusal case.
+- [x] 5.2 Unpack the writer-made fixture and keep the loose single-link and hard-linked install tests passing.
 
 ## 6. Documentation and producer pin
 
