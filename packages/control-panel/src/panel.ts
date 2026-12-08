@@ -431,7 +431,8 @@ export class Panel {
   /** publisher plugins found in the workspace (loadPublishers) */
   publishers: PublisherDiscovery = { found: [], problems: [] };
   /** last status and release catalog per publisher and publication (publisher \n id \n slug); see cachedStatus */
-  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null }>();
+  // `generation` counts publication jobs that ended: a status read begun before one ended is never kept as fresh.
+  private readonly publicationStatuses = new Map<string, { status: PublisherStatus | null; catalog: PublisherReleaseCatalog | null; catalogError: string | null; checkedMs: number; refresh: Promise<void> | null; generation: number }>();
   /** a cached status older than this is refreshed in the background */
   publicationStatusMaxAgeMs = 15_000;
   /** tests: wait for a refresh instead of answering from the cache */
@@ -512,7 +513,7 @@ export class Panel {
     this.jobs.on('change', (j: Job) => {
       hub.send('job', jobSummary(j));
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
-      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) entry.checkedMs = 0;
+      if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
       if (finished) hub.send('projects-changed', { projectId: j.projectId });
     });
     this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
@@ -1600,9 +1601,9 @@ export class Panel {
     const selectedUrl = publicationUrl(publisher, identity.slug);
     const key = `${publisher.name}\n${identity.id}\n${identity.slug}`;
     let entry = this.publicationStatuses.get(key);
-    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null });
+    if (!entry) this.publicationStatuses.set(key, entry = { status: null, catalog: null, catalogError: null, checkedMs: 0, refresh: null, generation: 0 });
     if (!entry.refresh && Date.now() - entry.checkedMs >= this.publicationStatusMaxAgeMs) {
-      const current = entry;
+      const current = entry, generation = entry.generation;
       const status = publisher.status(identity).then((status) => {
         const deployedUrl = status.deployedUrl && secureAppAddress(status.deployedUrl) ? status.deployedUrl : undefined;
         return { ...status, selectedUrl, deployedUrl };
@@ -1619,6 +1620,8 @@ export class Panel {
         : Promise.resolve({ catalog: null, error: null });
       current.refresh = Promise.all([status, catalog]).then(([status, releases]) => {
         if (this.publicationStatuses.get(key) !== current) return;
+        // A publication job ended while this read ran: what it read may be from before, so the next read starts afresh.
+        if (current.generation !== generation) { Object.assign(current, { checkedMs: 0, refresh: null }); return; }
         const changed = JSON.stringify([status, releases]) !== JSON.stringify([current.status, { catalog: current.catalog, error: current.catalogError }]);
         Object.assign(current, { status, catalog: releases.catalog, catalogError: releases.error, checkedMs: Date.now(), refresh: null });
         if (changed) this.hub.send('publication-status', { publisher: publisher.name, id: identity.id });
@@ -1626,6 +1629,23 @@ export class Panel {
     }
     if (this.awaitPublicationStatus && entry.refresh) await entry.refresh;
     return entry.status ?? { state: 'checking', selectedUrl };
+  }
+
+  /**
+   * Reads the project's publication status and release list afresh (Publish asks this before it shows its question), so a
+   * decision is made on what is retained now, not on what the page last saw.
+   */
+  async refreshPublication(p: Project): Promise<void> {
+    let target: ReturnType<Panel['publicationTarget']>;
+    try { target = this.publicationTarget(p); } catch { return; }
+    const key = `${target.publisher.name}
+${target.identity.id}
+${target.identity.slug}`;
+    await this.publicationStatuses.get(key)?.refresh;
+    const entry = this.publicationStatuses.get(key);
+    if (entry) entry.checkedMs = 0;
+    await this.cachedStatus(target.publisher, target.identity);
+    await this.publicationStatuses.get(key)?.refresh;
   }
 
   /** A fresh catalog for a release decision: validation never trusts the cache or local intent. */
@@ -1688,9 +1708,9 @@ export class Panel {
     if (problem) throw new HttpError(400, `publication ${problem}`, { errors: [{ field: 'publication.version', message: problem }] });
     if (body.expectedRevision !== undefined && body.expectedRevision !== null && typeof body.expectedRevision !== 'string') throw new HttpError(400, 'expectedRevision must be a string');
     const catalog = await this.freshCatalog(publisher, identity);
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const top = highestVersion(catalog.releases.map((r) => r.version));
-    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `version ${version} does not exceed the highest retained version ${top}`, { errors: [{ field: 'publication.version', message: `must exceed ${top}` }], revision: catalog.revision });
+    if (top && compareReleaseVersions(version as string, top) <= 0) throw new HttpError(409, `Version ${version} is not above ${top}, the highest published version`, { errors: [{ field: 'publication.version', message: `Choose a version above ${top}, the highest published one.` }], revision: catalog.revision });
     const deployed = catalog.liveReleaseId !== null || catalog.legacyLive || catalog.requestedReleaseId !== null;
     const operation = deployed ? 'update' : 'publish';
     const releases = publisher.releases;
@@ -1717,8 +1737,8 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
-    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ?? 'the legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${target.version ? `Version ${target.version}` : 'The legacy release'} is already live`, { alreadyLive: true, revision: catalog.revision });
     if (body.confirm !== true) throw new HttpError(409, 'making a release live requires confirmation', { needsConfirm: 'activate', revision: catalog.revision });
     const releases = publisher.releases;
     const release = { releaseId, expectedRevision: catalog.revision };
@@ -1745,7 +1765,7 @@ export class Panel {
     const releaseId = body.releaseId as string;
     const target = catalog.releases.find((r) => r.releaseId === releaseId);
     if (!target) throw new HttpError(409, 'that release is not retained for this publication', { revision: catalog.revision });
-    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'release history changed since it was shown: review it and try again', { stale: 'release-catalog', revision: catalog.revision });
+    if (body.expectedRevision !== undefined && body.expectedRevision !== catalog.revision) throw new HttpError(409, 'The release list changed since it was shown. Check the live and next version, then try again', { stale: 'release-catalog', revision: catalog.revision });
     const label = target.version ?? 'the legacy release';
     if (catalog.liveReleaseId === releaseId) throw new HttpError(409, `${label} is live; activate another version or unpublish before deleting it`, { live: true, revision: catalog.revision });
     if (catalog.requestedReleaseId === releaseId) throw new HttpError(409, `${label} is the requested deployment; activate another version or unpublish before deleting it`, { requested: true, revision: catalog.revision });
@@ -2626,6 +2646,10 @@ export class Panel {
         return true;
       case 'unpublish':
         sendJson(res, 202, jobSummary(await this.unpublish(p, await readJson(req))));
+        return true;
+      case 'publication-refresh':
+        await this.refreshPublication(p);
+        sendJson(res, 200, {});
         return true;
       case 'render-icon':
         sendJson(res, 202, jobSummary(this.renderIcon(p)));

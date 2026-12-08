@@ -29,3 +29,18 @@ export function nextPublicationVersion(draft, retainedVersions) {
   if (draft && bumpPackageVersion(draft, 'patch') && (!top || compareVersions(draft, top) > 0)) return String(draft).trim();
   return top ? bumpPackageVersion(top, 'patch') : '0.1.0';
 }
+
+/**
+ * One rule for a version typed by hand, on Build (Package version: dotted numbers) and on Publish (Next version: a stable
+ * three-part version above every published one). Null when it can be saved; otherwise the sentence shown under the field.
+ */
+export function versionFieldProblem(value, { kind, published = [] }) {
+  const version = String(value ?? '').trim();
+  if (kind === 'package') return /^\d+(\.\d+){1,3}$/.test(version) ? null : 'Use dotted numbers, such as 1.0.0.';
+  if (!bumpPackageVersion(version, 'patch')) return 'Use a stable three-part version, such as 0.1.0.';
+  const retained = published.filter((v) => typeof v === 'string' && bumpPackageVersion(v, 'patch'));
+  const top = retained.sort(compareVersions).at(-1) ?? null;
+  if (retained.includes(version)) return `Version ${version} is already published. Choose a higher one, such as ${bumpPackageVersion(top, 'patch')}.`;
+  if (top && compareVersions(version, top) < 0) return `Choose a version above ${top}, the highest published one.`;
+  return null;
+}

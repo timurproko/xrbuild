@@ -185,6 +185,7 @@ button.publication-hero-menu.disabled .publication-status-dot { background: var(
 #publication-links-menu .publication-link-url { font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .publication-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .publication-hero-link.disabled .publication-status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.publication-hero-link.inspected .publication-status-dot { background: var(--muted); box-shadow: none; }
 .version-field { display: flex; align-items: end; gap: 8px; min-width: 0; }
 .version-field > label { flex: 1; min-width: 0; }
 .version-field .version { width: 100%; }
@@ -252,6 +253,7 @@ dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--line); }
 .restart-status p { margin-top: 4px; }
 dialog.ask h3 { font-size: 1.1rem; }
 dialog.ask p { margin: 0; white-space: pre-wrap; }
+dialog.ask .ask-address { white-space: nowrap; }
 dialog.ask .log { max-height: 200px; }
 .ask-buttons { margin-top: 6px; }
 #ask-cancel, #ask-ok { width: 96px; box-sizing: border-box; }

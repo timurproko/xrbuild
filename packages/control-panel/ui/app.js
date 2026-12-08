@@ -23,7 +23,7 @@ import {mountAppRunHeader} from './app-run-header.js';
 mountAppRunHeader(document.querySelector('header.top'));
 import {enhanceHelpText,setProgressTitle,setTabDot,iconSvg,installDropdowns,openColorPopover,installIcons,installNumberSteppers,installRanges,installTabs,installTooltips,openFloating,renderField,resumeAnimations,setFieldError,setPageIdentity,setRevealed,stabilizePanelHeight,transitionPanelHeight,mountSidebarSplitter,setRunButtonLabel,setPauseButton,setRunStatus,runStatusTone,lifecycleStatusLabel} from './design-system.js';
 import {logicalInputNames} from './provider-choice.js';
-import {bumpPackageVersion, nextPublicationVersion} from './package-version.js';
+import {bumpPackageVersion, nextPublicationVersion, versionFieldProblem} from './package-version.js';
 // Apps, Plugins and Settings share one resizable sidebar width (drag the gap beside it, as on Hands).
 for (const id of ['dashboard', 'plugins-manager', 'global-settings']) mountSidebarSplitter(document.getElementById(id));
 const $ = (sel) => document.querySelector(sel);
@@ -205,7 +205,7 @@ function report(e) {
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape.
  */
-function ask({ title, message = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+function ask({ title, message = '', address = '', details = '', input = null, link = null, ok = 'OK', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -214,6 +214,8 @@ function ask({ title, message = '', details = '', input = null, link = null, ok 
   actions.hidden = closeOnly;
   const messageElement = $('#ask-message');
   messageElement.textContent = message;
+  // An address goes on its own line after the message, with its full stop, and is never broken in the middle.
+  if (address) { const line = document.createElement('span'); line.className = 'ask-address'; line.textContent = `${address}.`; messageElement.append('\n', line); }
   messageElement.hidden = !message;
   const termsLink = $('#ask-link');
   termsLink.hidden = !link;
@@ -370,7 +372,18 @@ async function newProject() {
 }
 
 let projectsLoadSequence = 0;
+/**
+ * Loads the projects; a load that a newer one overtakes waits for that newer one, so whoever awaits loadProjects() sees
+ * what the server holds now, not the overtaken answer (Publish reads the release list right after refreshing it).
+ */
+let latestProjectsLoad = null;
 async function loadProjects() {
+  let load = loadProjectsOnce();
+  latestProjectsLoad = load;
+  await load;
+  while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
+}
+async function loadProjectsOnce() {
   const sequence = ++projectsLoadSequence;
   const previousSelection = selected()?.id ?? null;
   // A failed first load must still reveal the dashboard and its recovery messages.
@@ -928,6 +941,26 @@ function openVersionMenu(input, commit, at) {
   placeMenu(menu, at.x, at.y);
   return true;
 }
+/**
+ * Build's Package version and Publish's Next version behave as one field: typed by hand or set by Patch, Minor or Major
+ * (right-click), saved on Enter or on leaving it, with the shared rule (versionFieldProblem) and the same save status.
+ */
+function wireVersionField(input) {
+  if (!input) return;
+  wireVersionMenu(input, 'change');
+  // Enter saves the version, as leaving the field does (the form has no submit button to do it).
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } });
+}
+/** The versions already published to the app's chosen publisher: Next version cannot be one of them, or below them. */
+function publishedVersions(p) {
+  const releases = releasesOf(p), catalog = releases ? effectiveReleases(p, p.manifest?.publication?.publisher ?? '', releases) : null;
+  return (catalog?.releases ?? []).map((release) => release.version).filter(Boolean);
+}
+function versionInputProblem(p, input) {
+  if (input.id === 'act-version') return versionFieldProblem(input.value, { kind: 'package' });
+  if (input.name === 'publication.version') return versionFieldProblem(input.value, { kind: 'publication', published: publishedVersions(p) });
+  return null;
+}
 /** A version input opens the shared menu on right-click without taking focus first (no outline or tooltip flash). */
 function wireVersionMenu(input, commit) {
   if (!input) return;
@@ -1151,7 +1184,7 @@ function field(label, name, value, opts = {}) {
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}" ${err ? 'aria-invalid="true"' : ''}>
         <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
-    : `<input name="${name}" value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''} ${opts.readonly ? 'readonly aria-disabled="true"' : ''} ${opts.autocomplete ? `autocomplete="${esc(opts.autocomplete)}"` : ''} title="${esc(opts.title ?? '')}" placeholder="${esc(opts.placeholder ?? '')}">`;
+    : `<input name="${name}" ${opts.className ? `class="${esc(opts.className)}"` : ''} value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''} ${opts.readonly ? 'readonly aria-disabled="true"' : ''} ${opts.autocomplete ? `autocomplete="${esc(opts.autocomplete)}"` : ''} title="${esc(opts.title ?? '')}" placeholder="${esc(opts.placeholder ?? '')}">`;
   // A list still loading keeps its real value in the hidden input but shows one neutral label and cannot open.
   const shown = opts.busyLabel && opts.options
     ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="xrb-option-label">${esc(opts.busyLabel)}</span></button>`)
@@ -2001,18 +2034,42 @@ const OPERATION_LABELS = { publish: 'Publishing…', update: 'Publishing…', ac
 const ACTION_LABELS = { publish: 'Publish', update: 'Publish', activate: 'Activate', 'delete-release': 'Delete', unpublish: 'Unpublish' };
 
 /** Before a new version goes out, say what is built, where it goes and what it replaces. Legacy publishers skip this. */
-async function confirmNewVersion(p) {
+async function confirmNewVersion(p, request) {
   const releases = releasesOf(p);
   if (!releases) return true;
   const publisher = p.manifest?.publication?.publisher ?? '';
-  const request = releaseRequest(p);
-  const catalog = effectiveReleases(p, publisher, releases);
-  const live = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) : null;
   const status = effectivePublicationStatus(p, publisher, p.publicationDestinations?.[publisher]?.status ?? p.publication?.status);
   const destination = status?.deployedUrl ?? status?.selectedUrl ?? '';
-  const replaces = live ? `, replacing ${releaseLabel(live)}, which is live now. Earlier versions stay available in Live version`
-    : status?.state === 'published' || status?.state === 'failed' ? ', replacing the unversioned app that is live now. It is kept as a Legacy entry in Live version' : '';
-  return !!(await ask({ title: `Publish ${request.version} version?`, message: `${p.manifest.name} is built from your current source and published as ${request.version} at ${destination}${replaces}.`, ok: 'Publish' }));
+  // The title carries the version; the sentence says what happens and where, the address on its own line.
+  return !!(await ask({ title: `Publish ${request.version} version?`, message: `${p.manifest.name} will be built from your current source at`, address: destination, ok: 'Publish' }));
+}
+/**
+ * Publish, Update and Retry: the typed Next version is saved first, the release list is read afresh, then the question.
+ * So a person meets "the release list changed" only when something else really changed it in between.
+ */
+/**
+ * The app as the publisher holds it now: its pending settings are saved, its status and release list are read afresh, and
+ * the projects are reloaded. Every release decision (Publish, Activate, Delete) is asked about on this, never on what the
+ * page showed before, so a list that changed meanwhile (another publish, an unpublish) is not refused as stale.
+ */
+async function freshProject(p) {
+  while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
+  await api('POST', `${projectUrl(p.id)}/publication-refresh`, {}).catch(() => {});
+  await loadProjects();
+  return allProjects().find((project) => project.id === p.id) ?? p;
+}
+async function publishFromPage(p, operation) {
+  const input = $('#build-settings [name="publication.version"]'), typed = input?.value.trim() ?? '';
+  const current = await freshProject(p);
+  const request = releaseRequest(current, typed);
+  const problem = request ? versionFieldProblem(request.version, { kind: 'publication', published: publishedVersions(current) }) : null;
+  if (problem) {
+    const field = $('#build-settings [name="publication.version"]');
+    if (field && typed) field.value = typed;
+    showFieldErrors({ 'publication.version': problem });
+    return;
+  }
+  if (await confirmNewVersion(current, request)) await startPublicationJob(current, operation, request);
 }
 const releaseLabel = (release) => release?.version ?? 'Legacy (unversioned)';
 const releasesOf = (p) => { const info = p.publicationStandalone ?? p.publication; return info?.releases?.supported ? info.releases : null; };
@@ -2037,11 +2094,10 @@ function effectiveReleases(p, publisher, releases) {
 }
 
 /** The version and catalog revision a Publish/Update request is validated against. */
-function releaseRequest(p) {
+function releaseRequest(p, typed = $('#build-settings [name="publication.version"]')?.value ?? '') {
   const releases = releasesOf(p);
   if (!releases) return undefined;
-  const input = $('#build-settings [name="publication.version"]');
-  return { version: (input?.value ?? '').trim() || releases.nextVersion, expectedRevision: releases.catalog?.revision ?? null };
+  return { version: String(typed).trim() || releases.nextVersion, expectedRevision: releases.catalog?.revision ?? null };
 }
 
 async function startPublicationJob(p, operation, body) {
@@ -2070,13 +2126,17 @@ async function startPublicationJob(p, operation, body) {
     if (state.publicationJobViews.get(p.id) === view) state.publicationJobViews.delete(p.id);
     const details = error instanceof ApiError ? error.data?.details : null;
     // Version problems belong under the Next version field; a moved catalog is shown, then history is refreshed.
-    if (details?.errors?.some((item) => item.field === 'publication.version')) {
-      showFieldErrors({ 'publication.version': error.message });
+    const versionError = details?.errors?.find((item) => item.field === 'publication.version');
+    if (versionError) {
+      // The field's own sentence (what to choose), not the refusal.
+      showFieldErrors({ 'publication.version': versionError.message });
       return null;
     }
     if (details?.stale === 'release-catalog' || details?.alreadyLive) {
       await loadProjects();
-      await ask({ title: 'Release history changed', message: `${error.message}.`, closeOnly: true });
+      // Said as what happened and what to do, not as the server's refusal.
+      await ask({ title: details.alreadyLive ? 'Already live' : 'Release list updated',
+        message: details.alreadyLive ? `${error.message}. Choose another version to make it live.` : 'The release list changed while this page was open. Check the live and next version, then try again.', closeOnly: true });
       return null;
     }
     throw error;
@@ -2150,16 +2210,27 @@ function publishedDestinations(p) {
 
 /** One live destination is its link; several become a "N published" trigger whose menu lists every link. */
 function publicationHeroLink(p) {
+  // A version chosen in Live version that is not the live one: the address opens its archive, published or not.
+  const publisherName = p.manifest?.publication?.publisher ?? '';
+  const catalog = effectiveReleases(p, publisherName, releasesOf(p));
+  const chosen = state.releaseSelection.get(publicationKey(p.id, publisherName));
+  const inspected = chosen && chosen !== (catalog?.liveReleaseId ?? null) ? catalog?.releases.find((release) => release.releaseId === chosen) ?? null : null;
+  if (inspected?.url) {
+    const label = `Open ${releaseLabel(inspected)}`;
+    return `<a class="publication-hero-link inspected" id="publication-address" href="${esc(inspected.url)}" target="_blank" rel="noopener" data-tooltip="${esc(label)} in a new tab" aria-label="${esc(label)}"><span class="publication-status-dot" aria-hidden="true"></span>${esc(inspected.url)}</a>`;
+  }
   const destinations = publishedDestinations(p);
   if (!destinations.length) return '';
   if (destinations.length === 1) {
     const [{ url, reachable, error }] = destinations;
     return reachable
-      ? `<a class="publication-hero-link" href="${esc(url)}" target="_blank" rel="noopener"><span class="publication-status-dot" aria-hidden="true"></span>${esc(url)}</a>`
+      ? `<a class="publication-hero-link" href="${esc(url)}" target="_blank" rel="noopener" id="publication-address" data-tooltip="Open the published app in a new tab"><span class="publication-status-dot" aria-hidden="true"></span>${esc(url)}</a>`
       : `<span class="publication-hero-link disabled" title="${esc(error ?? 'The published app is not reachable')}"><span class="publication-status-dot" aria-hidden="true"></span>${esc(url)}</span>`;
   }
   const allReachable = destinations.every((item) => item.reachable);
-  return `<button type="button" id="publication-links" class="publication-hero-link publication-hero-menu${allReachable ? '' : ' disabled'}" aria-haspopup="menu" aria-expanded="false" data-tooltip="Open a published destination">
+  // A redraw while its menu is open keeps saying so.
+  const expanded = $('#publication-links-menu')?.hidden === false;
+  return `<button type="button" id="publication-links" class="publication-hero-link publication-hero-menu${allReachable ? '' : ' disabled'}" aria-haspopup="menu" aria-expanded="${expanded}" data-tooltip="Open a published destination">
       <span class="publication-status-dot" aria-hidden="true"></span>${destinations.length} published</button>`;
 }
 
@@ -2300,7 +2371,7 @@ function publicationFields(p) {
     : `<label>Live version<input value="${esc(liveLabel)}" readonly aria-disabled="true" tabindex="-1" class="publication-live"></label>`;
   const versionRow = versioned ? `<div class="publication-version">
         ${liveField}
-        ${field('Next version', 'publication.version', nextVersion, { autocomplete: 'off', disabled: locked || !!inspected })}
+        <div class="version-field">${field('Next version', 'publication.version', nextVersion, { autocomplete: 'off', className: 'version', disabled: locked || !!inspected })}</div>
       </div>` : '';
   const historyError = releases?.error ? `<span class="xrb-help field-error">${esc(releases.error)}</span>` : '';
   return {
@@ -2937,19 +3008,8 @@ function renderDetail(force = false) {
       <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
   const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
-  // One click to the version chosen in Live version: an inspected release opens its archive, published or not;
-  // otherwise the selected destination's live app, whenever it is published and reachable.
-  const selectedPublisherName = m?.publication?.publisher ?? '';
-  const selectedCatalog = m ? effectiveReleases(p, selectedPublisherName, releasesOf(p)) : null;
-  const chosenRelease = state.releaseSelection.get(publicationKey(p.id, selectedPublisherName));
-  const inspectedRelease = chosenRelease && chosenRelease !== (selectedCatalog?.liveReleaseId ?? null) ? selectedCatalog?.releases.find((release) => release.releaseId === chosenRelease) ?? null : null;
-  const selectedDestination = m ? (publishedDestinations(p).find((item) => item.name === selectedPublisherName) ?? publishedDestinations(p)[0]) : null;
-  const openTarget = inspectedRelease?.url ? { url: inspectedRelease.url, label: `Open ${releaseLabel(inspectedRelease)}` }
-    : selectedDestination?.reachable ? { url: selectedDestination.url, label: 'Open published app' } : null;
-  const liveButton = openTarget && publishSurface
-    ? `<a href="${esc(openTarget.url)}" target="_blank" rel="noopener" class="xrb-icon-button" id="open-live" data-tooltip="${esc(openTarget.label)}" aria-label="${esc(openTarget.label)}">${iconSvg('open')}</a>`
-    : '';
-  const projectActions = `${liveButton}${publishSurface ? '' : surface === 'build' && p.packaging?.available
+  // The live address in the header is the one way to open the published app (no separate icon beside it).
+  const projectActions = `${publishSurface ? '' : surface === 'build' && p.packaging?.available
     ? `<button type="button" class="xrb-icon-button" id="out-path" data-tooltip="Open package folder" aria-label="Open package folder">${iconSvg('folder')}</button>`
     : `<button type="button" class="xrb-icon-button" id="open-dir" data-tooltip="Open project folder" aria-label="Open project folder">${iconSvg('folder')}</button>`}${manifestButton}`;
   if (m) {
@@ -3091,10 +3151,7 @@ function renderDetail(force = false) {
     e.preventDefault();
     await openWithStatus(e.currentTarget, () => api('POST', '/api/packages/open-folder', { channel: p.packaging.channel }));
   }));
-  // Patch, Minor or Major saves the version as typing does.
-  wireVersionMenu($('#act-version'), 'change');
-  // Enter saves the version, as leaving the field does (the form has no submit button to do it).
-  $('#act-version')?.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } });
+  wireVersionField($('#act-version'));
   renderPackages();
   $('#act-package')?.addEventListener('click', action(async (event) => {
     // The press always answers at once: Build disables and the progress dialog opens; what the build has to wait for
@@ -3160,8 +3217,8 @@ function renderDetail(force = false) {
     showProgressDialog('setup', job);
     if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);
   }));
-  $('#act-publish')?.addEventListener('click', action(async () => { if (await confirmNewVersion(p)) await startPublicationJob(p, 'publish', releaseRequest(p)); }));
-  $('#act-update')?.addEventListener('click', action(async () => { if (await confirmNewVersion(p)) await startPublicationJob(p, 'update', releaseRequest(p)); }));
+  $('#act-publish')?.addEventListener('click', action(() => publishFromPage(p, 'publish')));
+  $('#act-update')?.addEventListener('click', action(() => publishFromPage(p, 'update')));
   $('#act-unpublish')?.addEventListener('click', action(async () => {
     const retained = releasesOf(p) ? ' Retained releases stay available to activate again; they are not erased.' : '';
     const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
@@ -3171,7 +3228,7 @@ function renderDetail(force = false) {
     if (!$('#publication-links-menu').hidden) return closeMenu();
     openPublicationLinks(event.currentTarget, p);
   });
-  wireVersionMenu($('#build-settings [name="publication.version"]'), 'change');
+  wireVersionField($('#build-settings [name="publication.version"]'));
   // Choosing a retained release in Live version only inspects it: Activate deploys it and Delete removes it, each after
   // confirmation. Choosing the live release again ends the inspection.
   const releaseKey = publicationKey(p.id, p.manifest?.publication?.publisher ?? '');
@@ -3182,33 +3239,35 @@ function renderDetail(force = false) {
     renderDetail(true);
   });
   $('#act-make-live')?.addEventListener('click', action(async () => {
-    const publisher = p.manifest?.publication?.publisher ?? '';
-    const catalog = effectiveReleases(p, publisher, releasesOf(p));
     const releaseId = state.releaseSelection.get(releaseKey);
+    const q = await freshProject(p);
+    const publisher = q.manifest?.publication?.publisher ?? '';
+    const catalog = effectiveReleases(q, publisher, releasesOf(q));
     const target = catalog?.releases.find((release) => release.releaseId === releaseId);
-    if (!target || releaseId === catalog?.liveReleaseId) return;
+    if (!target || releaseId === catalog?.liveReleaseId) { renderDetail(true); return; }
     const live = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) : null;
-    const status = effectivePublicationStatus(p, publisher, p.publicationDestinations?.[publisher]?.status ?? p.publication?.status);
+    const status = effectivePublicationStatus(q, publisher, q.publicationDestinations?.[publisher]?.status ?? q.publication?.status);
     const destination = status?.deployedUrl ?? status?.selectedUrl ?? '';
     const label = releaseLabel(target);
     const current = live ? `replaces ${releaseLabel(live)}, which is live now` : status?.state === 'published' || status?.state === 'failed' ? 'replaces the unversioned app that is live now' : 'goes live';
-    const yes = await ask({ title: `Activate ${label}${target.version ? ' version' : ''}?`, message: `${p.manifest.name} ${current} at ${destination}. The saved ${label} build is used as it was published before; nothing is rebuilt from your current source.`, ok: 'Activate' });
+    const yes = await ask({ title: `Activate ${label}${target.version ? ' version' : ''}?`, message: `${q.manifest.name} ${current} at ${destination}. The saved ${label} build is used as it was published before; nothing is rebuilt from your current source.`, ok: 'Activate' });
     if (!yes) return;
     state.releaseSelection.delete(releaseKey);
-    await startPublicationJob(p, 'activate', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
+    await startPublicationJob(q, 'activate', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
   }));
   $('#act-delete-release')?.addEventListener('click', action(async () => {
-    const publisher = p.manifest?.publication?.publisher ?? '';
-    const catalog = effectiveReleases(p, publisher, releasesOf(p));
     const releaseId = state.releaseSelection.get(releaseKey);
+    const q = await freshProject(p);
+    const publisher = q.manifest?.publication?.publisher ?? '';
+    const catalog = effectiveReleases(q, publisher, releasesOf(q));
     const target = catalog?.releases.find((release) => release.releaseId === releaseId);
-    if (!target || releaseId === catalog?.liveReleaseId || releaseId === catalog?.requestedReleaseId) return;
+    if (!target || releaseId === catalog?.liveReleaseId || releaseId === catalog?.requestedReleaseId) { renderDetail(true); return; }
     const label = releaseLabel(target);
-    const publisherLabel = (p.publicationStandalone ?? p.publication)?.publishers?.find((item) => item.name === publisher)?.label ?? publisher;
-    const yes = await ask({ title: `Delete ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build of ${p.manifest.name} is removed from ${publisherLabel} and can no longer be activated or opened. The live app is not changed.`, ok: 'Delete', danger: true });
+    const publisherLabel = (q.publicationStandalone ?? q.publication)?.publishers?.find((item) => item.name === publisher)?.label ?? publisher;
+    const yes = await ask({ title: `Delete ${label}${target.version ? ' version' : ''}?`, message: `The saved ${label} build of ${q.manifest.name} is removed from ${publisherLabel} and can no longer be activated or opened. The live app is not changed.`, ok: 'Delete', danger: true });
     if (!yes) return;
     state.releaseSelection.delete(releaseKey);
-    await startPublicationJob(p, 'delete-release', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
+    await startPublicationJob(q, 'delete-release', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
   }));
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));
 
@@ -3272,9 +3331,10 @@ function renderDetail(force = false) {
       if (event.target.disabled) { renderDetail(false); return; }
       if (event.target.name?.endsWith('.title') && !event.target.value.trim())
         return showFieldErrors({ [event.target.name]: 'package title is required' });
-      // A version set by hand is saved, so no redraw puts the stored one back; a malformed one is not saved.
-      if (event.target.id === 'act-version' && !/^\d+(\.\d+){1,3}$/.test(event.target.value.trim()))
-        return showFieldErrors({ [event.target.name]: 'version must be dotted numbers, e.g. 1.0.0' });
+      // A version set by hand (Build's Package version, Publish's Next version) is saved, so no redraw puts the stored
+      // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
+      const versionProblem = versionInputProblem(p, event.target);
+      if (versionProblem) return showFieldErrors({ [event.target.name]: versionProblem });
       await saveSettings(p, new FormData(form), event.target.name);
     }));
   }
@@ -3573,7 +3633,8 @@ async function saveSettings(p, form, changedName) {
     const publisher = previous?.publisher || get('publication.publisher');
     const version = get('publication.version');
     if (!previous || !publisher) return;
-    if (!bumpPackageVersion(version, 'patch')) return showFieldErrors({ 'publication.version': 'Use a stable three-part version such as 0.1.0.' });
+    const problem = versionFieldProblem(version, { kind: 'publication', published: publishedVersions(p) });
+    if (problem) return showFieldErrors({ 'publication.version': problem });
     m.publication = { ...previous, versions: { ...previous.versions, [publisher]: version } };
   } else if (changedName?.startsWith('publication.')) {
     const previous = m.publication;
@@ -3646,6 +3707,9 @@ async function saveSettings(p, form, changedName) {
     for (const name of Object.keys(state.fieldErrors)) if (name.startsWith('publication.')) delete state.fieldErrors[name];
   }
   if (publicationSave) renderDetail(true);
+  // Next version saves as Package version does: a save that takes noticeable time spins on the field, which keeps the value.
+  const versionOwner = () => document.querySelector(`#detail .version-field:has(input[name="${CSS.escape(changedName ?? '')}"])`);
+  const versionBusy = setTimeout(() => versionOwner()?.setAttribute('aria-busy', 'true'), 150);
   try {
     await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: m, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
@@ -3715,6 +3779,9 @@ async function saveSettings(p, form, changedName) {
       renderDetail(true);
     }
     throw error;
+  } finally {
+    clearTimeout(versionBusy);
+    versionOwner()?.removeAttribute('aria-busy');
   }
 }
 
@@ -4975,7 +5042,7 @@ $('#job-progress-retry').addEventListener('click', () => {
     const p = selected();
     if (kind === 'source') void startSourceExport(p).catch(report);
     // The publish again, as its button does (with the same version question), not a click on a button that may be busy.
-    else if (kind === 'publish') void (async () => { if (await confirmNewVersion(p)) await startPublicationJob(p, publishRetryOperation, releaseRequest(p)); })().catch(report);
+    else if (kind === 'publish') void publishFromPage(p, publishRetryOperation).catch(report);
     else $('#act-package-setup, #act-package')?.click();
   }
 });
