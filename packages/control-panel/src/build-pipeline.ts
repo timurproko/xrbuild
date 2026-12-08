@@ -17,6 +17,7 @@ import { bindTargetMachinePaths } from './target-machine-paths.ts';
 import { bindPrerequisiteResources } from './prerequisite-resources.ts';
 import { assertPrerequisiteTarget } from './prerequisite-support.ts';
 import { meshChoice } from './hand-mesh-state.ts';
+import { archivedMeshFiles } from './mesh-archive.ts';
 
 export async function prepareDelivery(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
   return (await prepareDeliveryWithReviews(options, folder, staticProjectRoot)).staged;
@@ -55,7 +56,8 @@ export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, 
       ...(path.dirname(owner.dependencyRoot) !== path.parse(owner.dependencyRoot).root ? [path.dirname(owner.dependencyRoot)] : [])]),
     ...(options.source ? [options.source.sourceDir, options.source.dependencyRoot] : []),
     ...(closure.mesh ? [closure.mesh.sourceRoot, closure.mesh.content.root] : []), ...(options.mesh?.userRoot ? [options.mesh.userRoot] : [])].map(root => path.resolve(root));
-  const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal);
+  const archived = await archivedMeshFiles(folder, staged.stagedTree!.files, options.signal) ?? undefined;
+  const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal, archived);
   const resources = closure.mesh?.resources ? await bindPrerequisiteResources(closure.mesh.resources, folder, staged.stagedTree!.files) : undefined;
   const targetContext = await bindTargetMachinePaths(folder, staged.stagedTree!.files, closure.targetMachinePaths);
   // The pass goes over the staged tree, whose files the staged inventory lists before it starts. The gate's fingerprint

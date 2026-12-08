@@ -36,7 +36,8 @@ const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE K
  * Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics.
  * `_strict` is kept for existing callers: every marker scan is strict, with no host or plugin exception.
  */
-export async function scanDeliveryFile(file: string, relative: string, _strict = true, signal?: AbortSignal,detailed = false, protectedRoots: readonly string[] = []) {
+/** `range` scans one stored member of an archive as the file it stands for; offsets are relative to its start. */
+export async function scanDeliveryFile(file: string, relative: string, _strict = true, signal?: AbortSignal,detailed = false, protectedRoots: readonly string[] = [], range?: { offset: number; size: number }) {
   const backstop = detailed ? authorRootBackstop(protectedRoots) : undefined;
   const handle = await fs.open(file, 'r');
   let marker = MARKER.test(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
@@ -68,7 +69,8 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
     }
   };
   try {
-    for await (const chunk of handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 })) {
+    const stream = range ? (range.size ? handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024, start: range.offset, end: range.offset + range.size - 1 }) : []) : handle.createReadStream({ autoClose: false, highWaterMark: 1024 * 1024 });
+    for await (const chunk of stream) {
       signal?.throwIfAborted();
       const bytes = Buffer.concat([tail, chunk]), base = total - tail.length;
       total += chunk.length;

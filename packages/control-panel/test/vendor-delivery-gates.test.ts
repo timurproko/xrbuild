@@ -161,3 +161,38 @@ test('opaque proof survives only an explicit checked graph prefix and binds late
   await verifyDelivery(root, declared, () => {}, 'source', undefined, token);
   assert.throws(() => prefixVendorReviewFile(plan.files[0], 'other.dll'), /mapping/);
 });
+
+test('an archived mesh runtime is gated member by member, as the loose files it replaces', async t => {
+  const { writeStoredZip } = await import('../src/zip-writer.ts');
+  const { archivedMeshFiles } = await import('../src/mesh-archive.ts');
+  const { createHash } = await import('node:crypto');
+  const data = supplierPE(), f = await reviewFixture(t, data);
+  const scan = await scanDeliveryFile(f.source, 'library.dll', false, undefined, true);
+  f.review.findings = summarizePathFindings(scan.paths);
+  const plan = await f.read();
+  const stage = async (name: string, extra: string) => {
+    const root = path.join(f.root, name), mesh = path.join(root, 'runtime/hand-mesh');
+    await fs.mkdir(mesh, { recursive: true });
+    const notes = path.join(f.root, `${name}-notes.txt`); await fs.writeFile(notes, extra);
+    const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+    const members = [{ name: 'lib/library.dll', source: f.source, hash: f.hash }, { name: 'notes.txt', source: notes, hash: sha(extra) }];
+    const archive = await writeStoredZip(members, path.join(mesh, 'runtime.zip'), 'mesh runtime');
+    const manifest = JSON.stringify({ files: members.map(m => ({ file: m.name, sha256: m.hash })), archive: { format: 'zip-stored-v1', file: 'runtime.zip', sha256: archive.sha256, size: archive.size } });
+    await fs.writeFile(path.join(mesh, 'mesh.json'), manifest);
+    const declared = { 'runtime/hand-mesh/mesh.json': sha(manifest), 'runtime/hand-mesh/runtime.zip': archive.sha256 };
+    const archived = (await archivedMeshFiles(root, declared))!;
+    const token = await createVendorReviewContext(root, declared, [{ content: plan, destinations: { 'library.dll': 'runtime/hand-mesh/lib/library.dll' } }], [], undefined, archived);
+    return { root, declared, token };
+  };
+  const clean = await stage('clean', 'plain notes');
+  assert.deepEqual(await deliveryFindings(clean.root, clean.declared, 'package', undefined, clean.token), [], 'a reviewed member passes as its loose file would');
+  await verifyDelivery(clean.root, clean.declared, () => {}, 'package', undefined, clean.token);
+  await assert.rejects(verifyDelivery(clean.root, clean.declared, () => {}, 'package'), /runtime\/hand-mesh\/lib\/library\.dll: absolute author path/);
+  const branded = await stage('branded', 'made with xr-build');
+  await assert.rejects(verifyDelivery(branded.root, branded.declared, () => {}, 'package', undefined, branded.token), /runtime\/hand-mesh\/notes\.txt: build-tool marker/);
+  const archive = path.join(clean.root, 'runtime/hand-mesh/runtime.zip'), bytes = await fs.readFile(archive);
+  bytes[bytes.indexOf('plain notes') + 1] ^= 1; await fs.writeFile(archive, bytes);
+  const findings = await deliveryFindings(clean.root, clean.declared, 'package', undefined, clean.token);
+  assert.ok(findings.some(x => x.path === 'runtime/hand-mesh/runtime.zip' && /declared content changed/.test(x.reason)));
+  assert.ok(findings.some(x => x.path === 'runtime/hand-mesh/notes.txt' && /declared content changed/.test(x.reason)));
+});

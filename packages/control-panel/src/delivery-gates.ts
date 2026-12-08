@@ -6,6 +6,7 @@ import { scanDeliveryFile, containsDeliveryPath } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
 import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path-reviews.ts';
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
+import { archivedMeshFiles, rangeDigest, MESH_ARCHIVE, type ArchivedMeshFile } from './mesh-archive.ts';
 export { HOST_IMAGE } from './delivery-scan.ts';
 import type { ProgressSink } from './progress-report.ts';
 
@@ -30,9 +31,11 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
   if (resourceContext && profile !== 'package') throw new Error('Prerequisite view authority is not valid for source exports');
   const resources = await checkedPrerequisiteResources(root, declared, resourceContext);
   const reviews = await checkedVendorReviewContext(root, declared, reviewContext, signal);
+  // An archived mesh runtime is checked member by member, as the loose files it replaces; the archive itself only by hash.
+  const archived = profile === 'package' ? await archivedMeshFiles(root, declared, signal) : null;
   // Walk first, in directory order, then inspect the files in a bounded pool and fold their findings back in walk order:
   // the same findings in the same order as one file at a time.
-  type Step = { finding: DeliveryFinding } | { relative: string; file: string };
+  type Step = { finding: DeliveryFinding } | { relative: string; file: string; member?: ArchivedMeshFile };
   const steps: Step[] = [];
   const visit = async (directory: string, prefix = '') => {
     await plainPath(directory);
@@ -44,18 +47,21 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       catch (error) { signal?.throwIfAborted(); steps.push({ finding: { path: relative, reason: (error as Error).message } }); }
     }
   };
-  const inspect = async (relative: string, file: string) => {
+  const inspect = async (relative: string, file: string, member?: ArchivedMeshFile) => {
     const findings: DeliveryFinding[] = [];
     let hash: string | undefined, used: string | undefined;
     try {
       await plainPath(file);
-      hash = await digest(file, signal);
+      const hashOf = () => member ? rangeDigest(file, member.offset, member.size, signal) : digest(file, signal);
+      hash = await hashOf();
       const review = reviews.files.get(relative.toLowerCase());
-      if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
+      if (member) { if (hash !== member.hash) findings.push({ path: relative, reason: 'declared content changed' }); }
+      else if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
       else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
+      if (archived && relative === MESH_ARCHIVE) return { findings, hash, used, size: progress ? (await fs.stat(file)).size : 0 };
       const targetConfig = relative === 'config.json' && targetContext;
       const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
-      const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review ? reviews.protectedRoots : []);
+      const leaks = await scanDeliveryFile(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review ? reviews.protectedRoots : [], member);
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
       if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
@@ -65,7 +71,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
         used = relative.toLowerCase();
         runtimePortableFile(relative);
         const summary = summarizePathFindings(leaks.paths);
-        if (hash !== review.sha256 || await digest(file, signal) !== review.sha256 || summary.count !== review.findings.count || summary.sha256 !== review.findings.sha256) findings.push({ path: relative, reason: 'reviewed upstream path hash or exact finding set does not match' });
+        if (hash !== review.sha256 || await hashOf() !== review.sha256 || summary.count !== review.findings.count || summary.sha256 !== review.findings.sha256) findings.push({ path: relative, reason: 'reviewed upstream path hash or exact finding set does not match' });
         else reviewed = true;
         if (leaks.protectedAuthor) { reviewed = false; findings.push({ path: relative, reason: 'protected author path cannot be reviewed as upstream' }); }
         if (leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content cannot be reviewed as upstream' });
@@ -81,18 +87,19 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
         } catch (error) { findings.push({ path: relative, reason: (error as Error).message }); }
       }
     } catch (error) { signal?.throwIfAborted(); findings.push({ path: relative, reason: (error as Error).message }); }
-    const size = progress ? await fs.stat(file).then(stat => stat.size, () => 0) : 0;
+    const size = member ? member.size : progress ? await fs.stat(file).then(stat => stat.size, () => 0) : 0;
     return { findings, hash, used, size };
   };
   await visit(root);
+  if (archived) for (const [relative, member] of archived) steps.push({ relative, file: member.archive, member });
   const files = steps.flatMap(step => 'file' in step ? [step] : []);
-  const inspected = await inPool(files, item => inspect(item.relative, item.file), signal, (result, index) => progress?.add(result.size, files[index].relative));
+  const inspected = await inPool(files, item => inspect(item.relative, item.file, item.member), signal, (result, index) => progress?.add(result.size, files[index].relative));
   let next = 0;
   for (const step of steps) {
     if ('finding' in step) { findings.push(step.finding); continue; }
     const result = inspected[next++];
     actual.add(step.relative);
-    if (result.hash !== undefined) entries?.set(step.relative, result.hash);
+    if (result.hash !== undefined && !step.member) entries?.set(step.relative, result.hash);
     if (result.used) consumed.add(result.used);
     findings.push(...result.findings);
   }

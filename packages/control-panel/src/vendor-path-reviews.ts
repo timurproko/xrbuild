@@ -138,7 +138,8 @@ async function recheck(proof: Proof, signal?: AbortSignal, checked = new Map<str
   for (const input of proof.dependencies) await match(input.file, input.hash, 'Reviewed dependency pins/declaration changed');
 }
 /** Trusted consumer boundary: build a fresh context for the actual staged root AND inventory object. */
-export async function createVendorReviewContext(root: string, declared: Readonly<Record<string, string>>, bindings: readonly VendorReviewBinding[], protectedRoots: readonly string[], signal?: AbortSignal): Promise<object> {
+/** `archived`: files of the tree that are stored members of an archive (see mesh-archive.ts), with their hashes. */
+export async function createVendorReviewContext(root: string, declared: Readonly<Record<string, string>>, bindings: readonly VendorReviewBinding[], protectedRoots: readonly string[], signal?: AbortSignal, archived?: ReadonlyMap<string, { hash: string }>): Promise<object> {
   await plainPath(root);
   const files = new Map<string, Proof>(), roots = [os.homedir(), process.cwd(), ...protectedRoots], checked = new Map<string, string>();
   for (const binding of bindings) {
@@ -150,7 +151,8 @@ export async function createVendorReviewContext(root: string, declared: Readonly
       const target = binding.destinations[item.relative];
       runtimePortableFile(target);
       if (!/^(?:plugins\/[^/]+\/|runtime\/|native\/)/.test(target) || /(?:^|\/)app\//.test(target) || files.has(target.toLowerCase())) throw new Error('Unsafe or duplicate vendor review destination');
-      if (!Object.hasOwn(declared, target) || declared[target] !== proof.review.sha256) throw new Error('Vendor review destination is not in the exact staged inventory');
+      const staged = Object.hasOwn(declared, target) ? declared[target] : archived?.get(target)?.hash;
+      if (staged !== proof.review.sha256) throw new Error('Vendor review destination is not in the exact staged inventory');
       await recheck(proof, signal, checked);
       files.set(target.toLowerCase(), proof); roots.push(...proof.roots);
     }

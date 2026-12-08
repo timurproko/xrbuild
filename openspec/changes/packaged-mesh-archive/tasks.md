@@ -10,8 +10,8 @@
 
 ## 3. Gates read archive members
 
-- [ ] 3.1 Let the verify gate read stored members as the files they replace for inventory, leak gate and vendor reviews.
-- [ ] 3.2 Test that a reserved name planted in a mesh member is refused in archive mode.
+- [x] 3.1 Let the verify gate read stored members as the files they replace for inventory, leak gate and vendor reviews.
+- [x] 3.2 Test that a reserved name planted in a mesh member is refused in archive mode.
 
 ## 4. Host unpacks the archive into the private verified copy
 
