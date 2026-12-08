@@ -235,6 +235,25 @@ test('Design Main collects shared primitives with interactive local-only example
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
+// The busy spinner is centred on its row's buttons and sits the row's own gap after the last one, also when a button
+// and its spinner are wrapped together for a tooltip (Checking…).
+test('the busy spinner is centred on the buttons with the row gap after the last one', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    await navigate(`${f.url}design`,frameReady);
+    const measure=(selector:string)=>evaluate(`(()=>{const example=document.querySelector(${JSON.stringify(selector)}),spinner=example.querySelector('.xrb-busy-after'),buttons=[...example.querySelectorAll('button')];
+      const s=spinner.getBoundingClientRect(),b=buttons.at(-1).getBoundingClientRect(),row=spinner.parentElement.matches('.xrb-busy-group')?spinner.parentElement.parentElement:spinner.parentElement;
+      return {gap:s.left-b.right,rowGap:parseFloat(getComputedStyle(row).columnGap),between:buttons.length>1?buttons[1].getBoundingClientRect().left-buttons[0].getBoundingClientRect().right:null,
+        offset:Math.abs((s.top+s.height/2)-(b.top+b.height/2))};})()`) as Promise<{gap:number,rowGap:number,between:number|null,offset:number}>;
+    const row=await measure('[data-busy-example]');
+    assert.ok(Math.abs(row.gap-row.between!)<0.5,`the spinner follows the last button by the gap between two buttons (${row.gap} vs ${row.between})`);
+    assert.ok(row.offset<0.5,`the spinner is centred on the buttons (${row.offset}px off)`);
+    const group=await measure('[data-busy-group-example]');
+    assert.ok(group.gap>0&&Math.abs(group.gap-group.rowGap)<0.5,`a wrapped spinner keeps the row gap (${group.gap} vs ${group.rowGap})`);
+    assert.ok(group.offset<0.5,`a wrapped spinner is centred on its button (${group.offset}px off)`);
+  });
+});
+
 test('field titles stay aligned with controls during validation and checkbox/color spacing is consistent', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{

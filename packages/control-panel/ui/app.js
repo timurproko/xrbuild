@@ -2623,7 +2623,7 @@ function packageAction(p) {
   if (checking && !recheckingReady && !recheckingSetup) {
     const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
     return {
-      button: `<span data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>Checking…</button>${busyAfter('Checking…')}</span>`,
+      button: `<span class="xrb-busy-group" data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>Checking…</button>${busyAfter('Checking…')}</span>`,
       details: '',
     };
   }

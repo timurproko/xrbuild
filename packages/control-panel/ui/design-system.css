@@ -324,7 +324,10 @@ input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border
 .xrb-spinner.xrb-spinner-accent { color: var(--accent); }
 /* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
    tall as the button, so nothing in the row moves when work starts or ends. */
-.xrb-busy-after { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none; color: var(--muted); }
+.xrb-busy-after { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none; align-self: center; color: var(--muted); }
+/* A busy button wrapped with its spinner (for a tooltip on the pair) lays out as part of its row: centred on the
+   buttons, with the row's own gap before the spinner. */
+.xrb-busy-group { display: inline-flex; align-items: center; gap: inherit; }
 button.action-button[aria-busy="true"]:disabled { cursor: progress; }
 .xrb-filter-group { display: inline-flex; gap: 4px; }
 button.xrb-filter-chip { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; --fill: transparent; --edge: var(--line); color: var(--fg); font: 600 .74rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }

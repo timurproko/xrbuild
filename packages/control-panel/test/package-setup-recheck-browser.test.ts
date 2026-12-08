@@ -51,6 +51,10 @@ test('Setup is never a plain disabled button: the first check is busy with a too
         return { text: b.textContent.trim(), spinner: !b.querySelector('.xrb-spinner') && b.nextElementSibling?.matches('.xrb-busy-after[role="status"]') && b.nextElementSibling.getBoundingClientRect().left >= b.getBoundingClientRect().right, tooltip: wrap?.dataset.tooltip ?? '', focusable: wrap?.tabIndex === 0, hint: !!hint, checkingLine: /Checking the .+ tools\./.test(document.querySelector('.project-actions')?.closest('section, .card')?.innerText ?? '') }; })()`);
       assert.equal(first.text, 'Checking…');
       assert.ok(first.spinner, 'the busy button keeps its label; the shared spinner follows it on the right');
+      const place: any = await evaluate(`(() => { const b = document.querySelector('#act-package-setup'), s = b.nextElementSibling.getBoundingClientRect(), r = b.getBoundingClientRect();
+        return { gap: s.left - r.right, rowGap: parseFloat(getComputedStyle(b.closest('.project-actions')).columnGap), offset: Math.abs((s.top + s.height / 2) - (r.top + r.height / 2)) }; })()`);
+      assert.ok(place.gap > 0 && Math.abs(place.gap - place.rowGap) < 0.5, `the spinner keeps the row's gap after Checking… (${place.gap} vs ${place.rowGap})`);
+      assert.ok(place.offset < 0.5, `the spinner is centred on Checking… (${place.offset}px off)`);
       assert.match(first.tooltip, /^Checking the .+ tools\. Setup or Build is ready when the check is done\.$/, 'the busy button says why on hover');
       assert.ok(first.focusable, 'the tooltip is reachable by keyboard');
       assert.equal(first.hint, false, 'no hint line under the button');
