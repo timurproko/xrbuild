@@ -262,3 +262,41 @@ test('the Publisher dropdown marks a destination that cannot publish yet with th
     [name, !configured ? 'warn' : states[name] === 'published' ? 'ok' : states[name] === 'failed' ? 'warn' : null]).filter(([, mark]) => mark));
   assert.deepEqual(marks([{ name: 'local', configured: true }, { name: 'prod', configured: true }, { name: 'azure', configured: false }], { local: 'published', prod: 'unpublished' }), { local: 'ok', azure: 'warn' });
 });
+
+test('a choice field shows the plugin\'s options, flags a saved value no longer offered and waits for its dependency', async () => {
+  const cache = new Map<string, any>(), requests: any[] = [], drafts2 = new Map<string, any>();
+  const shown: any[] = [];
+  const fieldStub = (label: string, name: string, value: unknown, opts: any) => { shown.push({ label, name, value, ...opts }); return `<button type="button" class="dropdown-btn" name="${name}">`; };
+  const source = [constant('configDisabled'), fn('function configValueOf'), fn('function choiceDependencies'), fn('function choiceControl')].join('\n');
+  const choice = new Function('esc', 'field', 'pluginConfigDrafts', 'configChoiceCache', 'loadConfigChoices', `${source}\nreturn choiceControl;`)(
+    esc, fieldStub, drafts2, cache, (_plugin: unknown, setting: any, dependencies: unknown) => { requests.push([setting.key, dependencies]); }) as (plugin: unknown, setting: unknown, value: unknown) => string;
+  const fields = [{ key: 'subscription', label: 'Subscription', type: 'choice' }, { key: 'storage', label: 'Storage account', type: 'choice', dependsOn: ['subscription'] }];
+  const p = { id: 'bundled:publisher-azure', enabled: true, config: fields, configValues: { subscription: 's1', storage: 'gone' } };
+  // First draw asks the plugin and shows Loading…
+  choice(p, fields[1], 'gone');
+  assert.deepEqual(requests, [['storage', { subscription: 's1' }]]);
+  assert.equal(shown.at(-1).busyLabel, 'Loading…');
+  // Loaded: the offered options plus the saved value, flagged.
+  cache.set('bundled:publisher-azure\0storage\0{"subscription":"s1"}', { loading: false, options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }], problem: '' });
+  const html = choice(p, fields[1], 'gone');
+  assert.deepEqual(shown.at(-1).options, ['xrdemoapps', 'gone']);
+  assert.equal(shown.at(-1).labels.gone, 'gone (not offered)');
+  assert.equal(shown.at(-1).optionDetails.xrdemoapps, 'West Europe');
+  assert.match(shown.at(-1).hint, /no longer offered/);
+  assert.match(html, /aria-invalid="true" data-choice-stale/);
+  // A changed dependency is a new request; the plugin's problem becomes the hint and the field stays empty.
+  drafts2.set(p.id, { subscription: 's2' });
+  cache.set('bundled:publisher-azure\0storage\0{"subscription":"s2"}', { loading: false, options: [], problem: 'No storage accounts in this subscription.' });
+  choice(p, fields[1], '');
+  assert.deepEqual(shown.at(-1).options, []);
+  assert.equal(shown.at(-1).hint, 'No storage accounts in this subscription.');
+  assert.equal(shown.at(-1).disabled, true);
+  // Without its dependency the field waits and says what to choose first.
+  drafts2.set(p.id, { subscription: '' });
+  choice(p, fields[1], '');
+  assert.equal(shown.at(-1).hint, 'Choose Subscription first.');
+  assert.equal(requests.length, 1, 'nothing is requested without the dependency');
+  const remember = fn('function rememberConfigDraft');
+  assert.match(remember, /item\.type === 'choice' && item\.dependsOn\?\.includes\(setting\.key\)/, 'a committed dependency change reloads its dependents');
+  assert.match(fn('async function loadConfigChoices'), /if \(value && !configChoiceCache\.get\(cacheKey\)\.options\.some\(\(option\) => option\.value === value\)\) \{\n\s+pluginConfigDrafts\.set\(plugin\.id, \{ \.\.\.pluginConfigDrafts\.get\(plugin\.id\), \[setting\.key\]: '' \}\);/, 'and clears a value no longer offered');
+});

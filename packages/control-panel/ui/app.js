@@ -4580,6 +4580,8 @@ async function openPackagerSettings(packager) {
 }
 async function loadManagedPlugins() {
   const inventory = await api('GET', '/api/plugins/manage');
+  // A new inventory may follow a sign-in or a saved destination: plugin-supplied options are asked again.
+  configChoiceCache.clear();
   state.managedPlugins = inventory.plugins;
   state.pluginServices = inventory.services ?? null;
   if (!state.managedPlugins.some((p) => p.id === state.managedId)) state.managedId = state.managedPlugins[0]?.id ?? null;
@@ -4804,7 +4806,62 @@ function configControl(plugin, setting, formId) {
   const draft = pluginConfigDrafts.get(plugin.id) ?? {};
   const value = Object.hasOwn(draft, setting.key) ? draft[setting.key] : plugin.configValues?.[setting.key] ?? setting.default;
   // Fields belong to their group's own form, so typing never triggers the instant runtime-settings save.
-  return pluginSettingControl(setting, value, configDisabled(plugin)).replaceAll(' name="', ` form="${esc(formId)}" name="`);
+  const control = setting.type === 'choice' ? choiceControl(plugin, setting, value) : pluginSettingControl(setting, value, configDisabled(plugin));
+  return control.replaceAll(' name="', ` form="${esc(formId)}" name="`);
+}
+
+/**
+ * Options of plugin-supplied `choice` fields, per plugin, field and the values of the fields it depends on. The
+ * plugin lists them (for example from a signed-in account); a new inventory (plugins-changed) asks again.
+ */
+const configChoiceCache = new Map();
+/** Choice fields whose dependency the person changed: once their options reload, a value no longer offered is cleared. */
+const configChoiceResets = new Set();
+function configValueOf(plugin, key) {
+  const draft = pluginConfigDrafts.get(plugin.id) ?? {};
+  return Object.hasOwn(draft, key) ? draft[key] : plugin.configValues?.[key] ?? plugin.config?.find((item) => item.key === key)?.default ?? '';
+}
+function choiceDependencies(plugin, setting) {
+  return Object.fromEntries((setting.dependsOn ?? []).map((key) => [key, configValueOf(plugin, key)]));
+}
+async function loadConfigChoices(plugin, setting, dependencies, cacheKey) {
+  let result;
+  try { result = await api('POST', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config/choices`, { key: setting.key, values: dependencies }); }
+  catch (error) { result = { options: [], problem: error.message }; }
+  configChoiceCache.set(cacheKey, { loading: false, options: Array.isArray(result?.options) ? result.options : [], problem: result?.problem ?? '' });
+  const resetKey = `${plugin.id} ${setting.key}`;
+  if (configChoiceResets.has(resetKey) && JSON.stringify(choiceDependencies(plugin, setting)) === JSON.stringify(dependencies)) {
+    configChoiceResets.delete(resetKey);
+    const value = configValueOf(plugin, setting.key);
+    if (value && !configChoiceCache.get(cacheKey).options.some((option) => option.value === value)) {
+      pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: '' });
+      refreshConfigDirty(plugin);
+    }
+  }
+  if (['settings', 'plugins'].includes(state.page)) renderSettingsViews();
+}
+function choiceControl(plugin, setting, value) {
+  const dependencies = choiceDependencies(plugin, setting);
+  const missing = (setting.dependsOn ?? []).map((key) => plugin.config.find((item) => item.key === key)).filter((item) => item && !dependencies[item.key]);
+  const disabled = configDisabled(plugin);
+  if (missing.length) return field(esc(setting.label), setting.key, value ?? '', { options: value ? [value] : [], raw: true, defaultLabel: 'None', disabled: true, hint: `Choose ${missing.map((item) => item.label).join(' and ')} first.` });
+  const cacheKey = `${plugin.id} ${setting.key} ${JSON.stringify(dependencies)}`;
+  let entry = configChoiceCache.get(cacheKey);
+  if (!entry && !disabled) {
+    entry = { loading: true, options: [], problem: '' };
+    configChoiceCache.set(cacheKey, entry);
+    void loadConfigChoices(plugin, setting, dependencies, cacheKey);
+  }
+  const options = entry?.options ?? [], offered = options.some((option) => option.value === value);
+  // A saved value the plugin no longer offers stays selected and is flagged, never silently replaced.
+  const stale = !!value && !entry?.loading && !offered;
+  const values = [...options.map((option) => option.value), ...(stale ? [value] : [])];
+  const labels = Object.fromEntries([...options.map((option) => [option.value, option.label]), ...(stale ? [[value, `${value} (not offered)`]] : [])]);
+  const details = Object.fromEntries(options.filter((option) => option.detail).map((option) => [option.value, option.detail]));
+  const hint = entry?.problem || (stale ? 'This saved value is no longer offered. Choose another one.' : setting.hint);
+  const html = field(esc(setting.label), setting.key, value ?? '', { options: values, labels, optionDetails: details, raw: true, defaultLabel: options.length ? 'Choose…' : 'None',
+    disabled: disabled || !!entry?.loading || !values.length, busyLabel: entry?.loading ? 'Loading…' : null, hint });
+  return stale ? html.replace('<button type="button" class="dropdown-btn"', '<button type="button" class="dropdown-btn" aria-invalid="true" data-choice-stale') : html;
 }
 
 /** Fields, folded Advanced fields, problems, the inline error and Save for one configuration group. */
@@ -4864,6 +4921,12 @@ function rememberConfigDraft(event) {
   const plugin = owner && state.managedPlugins.find((candidate) => candidate.id === owner);
   const setting = plugin?.config?.find((item) => item.key === event.target.name);
   if (setting) { pluginConfigDrafts.set(plugin.id, { ...pluginConfigDrafts.get(plugin.id), [setting.key]: configControlValue(setting, event.target) }); refreshConfigDirty(plugin); }
+  // A committed change of a field another choice depends on reloads that choice's options.
+  const dependents = event.type === 'change' && setting ? plugin.config.filter((item) => item.type === 'choice' && item.dependsOn?.includes(setting.key)) : [];
+  if (dependents.length) {
+    for (const item of dependents) configChoiceResets.add(`${plugin.id} ${item.key}`);
+    renderSettingsViews();
+  }
 }
 
 async function savePluginConfig(form) {

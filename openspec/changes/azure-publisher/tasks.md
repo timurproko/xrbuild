@@ -14,8 +14,8 @@
 
 ## 3. Plugin-supplied choice fields
 
-- [ ] 3.1 Accept `choice` config fields with `dependsOn` in plugin metadata and validate saved values, with tests.
-- [ ] 3.2 Serve validated, capped options from the plugin's `configChoices` and render them with the shared dropdown, reloading when a dependency changes, with tests.
+- [x] 3.1 Accept `choice` config fields with `dependsOn` in plugin metadata and validate saved values, with tests.
+- [x] 3.2 Serve validated, capped options from the plugin's `configChoices` and render them with the shared dropdown, reloading when a dependency changes, with tests.
 
 ## 4. Azure plugin: sign-in and destination
 
