@@ -5,8 +5,8 @@
 
 ## 2. Rebuild all prepares everything from zero
 
-- [ ] 2.1 Accept `all` on `POST host/rebuild`, keep `force` for it and rebuild application components even when their fingerprint matches, with tests.
-- [ ] 2.2 Add Rebuild all to the app menu and the design gallery, sharing the Rebuild dialog, guards and cancel path.
+- [x] 2.1 Accept `all` on `POST host/rebuild`, keep `force` for it and rebuild application components even when their fingerprint matches, with tests.
+- [x] 2.2 Add Rebuild all to the app menu and the design gallery, sharing the Rebuild dialog, guards and cancel path.
 
 ## 3. An unchanged host output keeps its runtime
 

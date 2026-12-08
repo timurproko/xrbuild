@@ -29,6 +29,12 @@ const cases = {
       ['Publish tab', [['result-warning', 'Not configured (warning)'], ['result-error', 'Failure (error)'], ['dropdown', 'Publisher marks']]],
     ],
   },
+  rebuild: {
+    title: 'Rebuild', preview: '/design-system/rebuild.html', defaultState: 'menu',
+    groups: [['Rebuild', [
+      ['menu', 'Rebuild all in the menu'], ['current', 'Nothing to rebuild'], ['components', 'Only components changed'], ['all', 'Rebuild all running'],
+    ]]],
+  },
   'install-dependencies': {
     title: 'Install dependencies', preview: '/design-system/install-dependencies.html', defaultState: 'ready',
     groups: [
@@ -59,7 +65,7 @@ let disposeNavigation;
 // A standalone preview returns to the real panel for maintenance; never issue cross-origin mutations.
 document.querySelector('#panel-menu').addEventListener('click', event => {
   const action = event.target.closest('[data-navigation]')?.dataset.navigation;
-  if (origin !== location.origin && ['restart', 'rebuild', 'update'].includes(action)) event.stopImmediatePropagation();
+  if (origin !== location.origin && ['restart', 'rebuild', 'rebuild-all', 'update'].includes(action)) event.stopImmediatePropagation();
 }, {capture:true});
 function mountNavigation(tools=[]) {
   disposeNavigation?.();

@@ -5166,8 +5166,8 @@ async function loadNavigation() {
 }
 $('#panel-menu').addEventListener('click',event=>{
   const item=event.target.closest('[data-navigation]');if(!item)return;const id=item.dataset.navigation;
-  if(id==='rebuild'||id==='restart'||id==='update')event.preventDefault();
-  if(id==='rebuild')void rebuildHost();else if(id==='restart')void restartPanel().catch(report);
+  if(id==='rebuild'||id==='rebuild-all'||id==='restart'||id==='update')event.preventDefault();
+  if(id==='rebuild'||id==='rebuild-all')void rebuildHost(id==='rebuild-all');else if(id==='restart')void restartPanel().catch(report);
   else if(id==='update'&&item.getAttribute('aria-disabled')!=='true')void updateBoth();
 });
 $('#panel-menu').addEventListener('keydown',e=>menuKeyboard(e,$('#panel-menu'),()=>{closeMenu();$('#panel-menu-button').focus();}));
@@ -5313,9 +5313,10 @@ $('#job-progress-autoclose').checked = localStorage.getItem('panel.progressAutoc
 $('#job-progress-autoclose').addEventListener('change', (e) => localStorage.setItem('panel.progressAutoclose', e.target.checked ? '1' : '0'));
 /** Opens the console on Jobs with that job's output open and in view (the `?job=` link). */
 const openJobInActivity = (jobId) => activity.showJob(jobId);
-async function rebuildHost() {
+async function rebuildHost(all = false) {
   closeMenu();
   await rebuildHostInPlace(location.origin, {
+    all,
     onJob(job) {
       const previous = state.jobs.get(job.id);
       state.jobs.set(job.id, { ...job, lines: job.lines ?? previous?.lines ?? [] });
@@ -5514,7 +5515,7 @@ function syncPluginServicesToast(problem) {
 
 // A maintenance link is an explicit one-shot action; shared tool navigation normally handles it in place.
 if(navigationRequest.maintenance){
-  if(navigationRequest.maintenance==='rebuild')void rebuildHost().catch(report);
+  if(navigationRequest.maintenance==='rebuild'||navigationRequest.maintenance==='rebuild-all')void rebuildHost(navigationRequest.maintenance==='rebuild-all').catch(report);
   else if(navigationRequest.maintenance==='update')void updateBoth().catch(report);
   else void restartPanel().catch(report);
 }
