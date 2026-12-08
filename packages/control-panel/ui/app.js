@@ -1868,9 +1868,14 @@ function appHandPresetId(p, m) {
 function appHandAvailability(p, m) {
   const platform = isHeadset(m) ? 'webxr' : 'native';
   const answer = state.plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
-  return { platform, available: !!answer?.available, reason: answer?.reason ?? '' };
+  return { platform, available: !!answer?.available, mismatch: !!answer?.mismatch, reason: answer?.reason ?? '' };
 }
 
+/**
+ * Whether Hands is an input of the app's platform at all: not where the preset's hands do not run on it (Browser with a
+ * native-only preset). A preset that only needs setting up (a provider to choose) keeps its section, where that is done.
+ */
+const handsRunOnPlatform = (p, m) => !state.pluginsLoaded || !appHandAvailability(p, m).mismatch;
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
 function inputField(p, m) {
   const offered = !state.pluginsLoaded || appHandAvailability(p, m).available;
@@ -3121,7 +3126,9 @@ function renderDetail(force = false) {
   const presetChoices = appPreset === 'custom' || ownCustom ? [{ id: appPreset, name: 'Custom' }, ...presets] : presets;
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
-  const usesHands = appInputs(m).includes('hand') && !packagedHeadset;
+  // Where the platform cannot run the preset's hands (Browser with a native-only preset), the Input list has no Hands
+  // and this section is not present either; a compact view that had it open shows the first remaining tab.
+  const usesHands = appInputs(m).includes('hand') && handsRunOnPlatform(p, m) && !packagedHeadset;
   if (usesHands) refreshHandPresetStatus(presetId);
   // The gear opens this preset's Hands adjustments (Transform, Display) in a dialog, also while the app runs.
   const handsHeading = `<div class="component-settings-heading"><h2>Hands</h2><button type="button" class="xrb-icon-button" data-hands-adjust="${esc(presetId)}" aria-label="Adjust Hands" data-tooltip="Adjust Hands" ${presetId ? '' : 'disabled'}>${iconSvg('settings')}</button></div>`;
