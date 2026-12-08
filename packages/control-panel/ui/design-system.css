@@ -381,6 +381,9 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--accent); text-decorati
 
 /* Menus */
 .menu { position: fixed; z-index: 50; min-width: 150px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, .25); display: flex; flex-direction: column; }
+/* A floating element in the top layer (raiseFloating) keeps its own placement and look, not the browser's popover defaults. */
+.menu[popover], .xrb-floating[popover] { inset: auto; margin: 0; color: inherit; overflow: visible; }
+.dropdown-list[popover] { overflow-y: auto; }
 /* Shared icon-triggered preset menus; storage and reset policy stay with each tool. */
 .xrb-preset-menu { min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
 .xrb-preset-menu [data-preset-name] { display: flex; align-items: center; gap: 8px; }

@@ -29,9 +29,11 @@ import { digest, plainPath } from './package-content.ts';
 // --bg; no marker; same 61 markers, shifted). Nothing else changed.
 // Then design-system.css gives a disabled switch a white thumb on a uniformly faded control with a not-allowed cursor, so on
 // and off stay plain (one new .xrb-switch rule; 940 -> 941 markers, that class). Nothing else changed.
+// Re-pinned (xrbuild-live-updates, menus above scrollbars): design-system.css resets the browser's popover defaults for a
+// floating menu or list raised into the top layer (one new rule pair; 941 -> 942 markers). Nothing else changed.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   'setup.mjs': ['aed4319ad38483ff61f7d9f30f24681dc5f57d76cf1cef05a668fcdff17958b9', 61, 'a05b923ed10e861c2301f8548ed18724c28f0c1ecf0709f9be14d28eead96ba9'],
-  'design-system.css': ['366d046cd330d4c57500105e05e4b2da8078c8feec66a20179aba6de1c438b20', 941, '0d076167387b663080fd136b5cb7f52f71f79f2654ba2576205d04ddac927092'],
+  'design-system.css': ['07da6a246eb345071050914f402074af3fd4df4ff66f0f853b4cf974a88fb8c0', 942, '0bc016831e95d1bf882f2db1034c6f8c50bc62c02131bac45937e114d9748e83'],
   'style.css': ['25814a48353f18124d3db2d2272b0878b0e9039e78bb0d1e2b85854e81acabad', 61, 'd0e18f43ca729ec091a2a1e8a20e7b3484f57a47fcbd523c1f89448f1ce0cf58'],
   'hands.css': ['d8b6484c2d2b5bdaef4869b76f7e13b9b3d9d527b366b6bb902953199abb8d20', 46, '36b7d4820c4b0e8a25250e1c78b1cc9cddb3713096e077dc75a0d7c62e830eab'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
