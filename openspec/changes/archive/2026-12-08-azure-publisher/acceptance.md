@@ -32,8 +32,8 @@ The maintainer integration decision accepts these scenarios:
     "A failed Azure verification restores the previous release, and unsafe build files are refused before upload.",
     "The Azure plugin tests use only recorded tool output, a fake installer, a fake API and in-memory storage."
   ],
-  "archiveDigest": "4cef061cde355b9bf9a92c4a8bc998cfc2f424591bfe179cd1dcdfd9299d2406",
-  "specDigest": "3bb5aa5101beb35fbdad80f5ebadef74256a45f59ab27e28f914b238ac85f23b",
+  "archiveDigest": "7758c84138304203ef23bddc0814c2c69a99ba0c4bc28e86b817d3fbd4d60a0c",
+  "specDigest": "e1191e785915e41c7ff07b7e05677105451ebb1b7e2b7438891d13bca7151494",
   "tasksDigest": "87ed5b10e5f96a609e2d73999fb3d7f10b12e19a29d767214003c074564465aa",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
