@@ -75,7 +75,7 @@ test('button: the cap follows the fingertip in, clicks at the press depth, keeps
   const top = 0.02;  // REST + CAP_DEPTH
   frame([hand(1, { tip: [0.1, 0.05, 0.08] })]);
   frame([hand(1, { tip: [0.1, 0.05, top - 0.003] })]);
-  assert.ok(Math.abs(cap.position.z - (0.012 - 0.003)) < 1e-9, 'cap pushed in 3 mm with the finger, before the click');
+  assert.ok(Math.abs(cap.position.z - (0 - 0.003)) < 1e-9, 'cap pushed in 3 mm from the base plane with the finger, before the click');
   assert.equal(got.length, 0);
   frame([hand(1, { tip: [0.1, 0.05, top - 0.007] })]);
   assert.deepEqual(got.map((e) => e.type), ['click']);

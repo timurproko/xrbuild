@@ -22,8 +22,10 @@ export interface ButtonOptions extends ThemeOptions {
 }
 
 const TRAVEL = 0.009;
-const CAP_DEPTH = 0.008;
-const REST = 0.012;  // gap from the base to the cap's back at rest
+// Every control rests on one base plane (z = 0): the cap's back sits on it, as the switch track, segmented tray,
+// slider track and dial knob do; its face stays 2 cm out and presses in from there.
+const CAP_DEPTH = 0.020;
+const REST = 0;  // the cap's back at rest: on the base plane
 
 export class Button extends Control {
   clicks = 0;
