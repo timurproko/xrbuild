@@ -88,3 +88,43 @@ test('shared progress offers Retry or Restart in place, preserving failed output
     });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
+
+// A job that finished successfully has nothing to retry, also when it needs a restart (a Rebuild's 'Restart needed'):
+// Retry shows only for a failed or cancelled job, in every job dialog.
+test('job dialogs offer Retry only after a failure or cancel, never after a success', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+  const files = new Map(await Promise.all(['rebuild-dialog.js', 'job-lines.js', 'job-log.js', 'toast.js', 'design-system.js', 'dom-controls.js', 'range-control.js', 'tab-reorder.js', 'scrollbars.js', 'workspace-layout.js', 'design-system.css'].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
+  const server = createServer((req, res) => {
+    const name = req.url!.slice(1);
+    res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');
+    res.end(!name ? '<html><head><link rel="stylesheet" href="/design-system.css"></head><body></body></html>' : files.get(name) ?? 'export async function desktopSetupBeforeRebuild(){return true;}');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await withBrowser(async browser => {
+      await browser.navigate(origin, 'document.body');
+      await browser.evaluate(`(async()=>{
+        const {rebuildProgressDialog}=await import('/rebuild-dialog.js');
+        window.progress=rebuildProgressDialog();
+        progress.setRecovery({retry:()=>{},restart:()=>{}});
+      })()`);
+      const visible = async (job: object) => browser.evaluate(`(() => { progress.render(${JSON.stringify(job)}); return [...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(b => !b.hidden).map(b => b.textContent.trim()); })()`) as Promise<string[]>;
+      const successes = [
+        { id: 1, kind: 'host-rebuild', state: 'done', result: { restart: true }, lines: ['Rebuild complete.'] },
+        { id: 2, kind: 'host-rebuild', state: 'done', lines: ['Rebuild complete.'] },
+        { id: 3, kind: 'update', state: 'done', result: { restartRequired: true, repositories: [], repositoryLines: ['Core: updated.'] }, lines: ['done'] },
+        { id: 4, kind: 'run', state: 'done', lines: ['ready'] },
+        { id: 5, kind: 'preview-run', state: 'done', result: { restart: true }, lines: ['ready'] },
+        { id: 6, kind: 'desktop-setup', state: 'done', result: { restartRequired: true }, lines: ['done'] },
+        { id: 7, kind: 'desktop-setup', state: 'done', lines: ['done'] },
+      ];
+      for (const job of successes) assert.equal((await visible(job)).includes('Retry'), false, `no Retry after a successful ${job.kind}${'result' in job ? ' that needs a restart' : ''}`);
+      for (const job of [{ id: 8, kind: 'host-rebuild', state: 'failed', error: 'compile failed', lines: ['error'] }, { id: 9, kind: 'run', state: 'failed', error: 'Download failed', lines: ['x'] }, { id: 10, kind: 'host-rebuild', state: 'cancelled', cancelled: true, lines: ['x'] }])
+        assert.equal((await visible(job)).includes('Retry'), true, `Retry after a ${job.state} ${job.kind}`);
+    });
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  // Build, Export, Publish and prepare use the package job dialog: its Retry shows only for a failure.
+  const app = await fs.readFile(path.resolve(import.meta.dirname, '../ui/app.js'), 'utf8');
+  assert.match(app, /\$\('#job-progress-retry'\)\.hidden = running \|\| !failed \|\| /, 'the package job dialog: Retry only when the job failed');
+  assert.match(app, /const failed = !!progressError \|\| job\?\.state === 'failed';/);
+});

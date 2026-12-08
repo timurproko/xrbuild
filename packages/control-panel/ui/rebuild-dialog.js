@@ -270,7 +270,8 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
       close.hidden = presentation.running || !(presentation.succeeded || restartOnClose);
       close.classList.toggle('primary', restart.hidden);
-      retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.succeeded;
+      // Retry only for a job that failed or was cancelled: a success (even one that needs a restart) has nothing to retry.
+      retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.state !== 'failed';
       const cancellable = presentation.running && cancellableJob(job) && !!job?.id && !!recovery.cancel;
       cancel.hidden = !presentation.running;
       cancel.disabled = !cancellable || cancelPending || !!job?.cancelling;
