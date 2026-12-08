@@ -60,6 +60,8 @@ importers:
 
   plugins/platform-headset/packager: {}
 
+  plugins/publisher-azure: {}
+
   plugins/publisher-webxr: {}
 
   projects/archive/hello-cube:
