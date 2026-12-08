@@ -1,11 +1,14 @@
 // Installing the Azure command-line tool through the system package manager: one fixed package from its trusted
 // source and fixed non-interactive arguments. Nothing here comes from the browser, and no reboot is requested.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import path from 'node:path';
 
+/** Windows Package Manager is an app execution alias: `existsSync` follows it and reports false, `lstat` sees it. */
+const present = (file) => { try { lstatSync(file); return true; } catch { return false; } };
+
 /** The fixed installation per system, or null with the reason when there is no package manager to use. */
-export function installPlan({ env = process.env, platform = process.platform, exists = existsSync } = {}) {
+export function installPlan({ env = process.env, platform = process.platform, exists = present } = {}) {
   if (platform === 'win32') {
     const winget = env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'winget.exe') : null;
     if (!winget || !exists(winget)) return { plan: null, reason: 'Windows Package Manager (winget) is not available on this computer. Install the Azure command-line tool from Microsoft, then refresh.' };

@@ -37,5 +37,5 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Document the account capability and choice fields in `docs/publisher-plugins.md` and `docs/embedded-extensions.md`.
-- [ ] 7.2 Write the plugin README (setup, required role, layout, limits) and mention the plugin in `README.md`.
+- [x] 7.1 Document the account capability and choice fields in `docs/publisher-plugins.md` and `docs/embedded-extensions.md`.
+- [x] 7.2 Write the plugin README (setup, required role, layout, limits) and mention the plugin in `README.md`.

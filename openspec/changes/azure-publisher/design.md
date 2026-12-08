@@ -129,6 +129,39 @@ can write blobs; a missing data role is reported with the role name to request. 
 explicit action on the Settings page, never a side effect of publishing. The origin is the account's website
 endpoint, or the optional Public address when set.
 
+### Decisions taken during implementation
+
+The maintainer was unavailable; these follow the plan's intent.
+
+- Core enforces readiness at discovery: a publisher whose setup is not ready, or whose account is not signed in, is
+  wrapped as not configured with the reason, unless it already reports itself not configured. Both setup status and
+  account status are read, because a setup step can follow sign-in.
+- `setupStatus` may name its action (`action`, for example "Enable website hosting"). Settings labels the button with
+  it and keeps the account row above it; a missing tool still replaces the account row. This is how the explicit
+  enable-hosting action of the plan is offered, through the existing setup job rather than a second route.
+- After an account or setup job the panel re-discovers publishers only, not every plugin service, so the job does not
+  wait for unrelated work. Account and setup routes and jobs are keyed by publisher name.
+- A publisher without an enabling setting shows its account row in the plugin's general Settings section. A ready
+  signed-in destination also shows its site address under the account row.
+- The existing "Publisher not configured" heading and "(not configured)" dropdown suffix stay; the warning variant only
+  changes the outline.
+- A choice value is checked on Save against the options offered for the current dependency values; an unchanged or
+  empty value is allowed, so a stale saved value can be kept until the user picks another one.
+- The Azure plugin precomputes readiness once per discovery (tool, sign-in, endpoints, data role, website hosting);
+  `setupStatus` and `account.status` read live so the panel's re-check after a job sees the new state.
+- Write access is checked read-only through the management permissions API (effective data actions), not by a probe
+  write. Website hosting is read and enabled through the blob service properties; that needs Storage Account
+  Contributor (or the portal), which the README and the message name.
+- Copy between the archive and the route passes bytes through the panel (read, then write with the same content type
+  and caching) instead of a server-side copy, so no source authorization header is needed and digests are checked.
+- Every live route is a copy of one retained release: an unversioned (legacy) publish also stores a version-less
+  release, replaced by the next unversioned publish, so a failure can always restore the previous bytes. An app with
+  versioned releases refuses an unversioned publish. `legacyLive` is therefore always false.
+- Each app needs its own slug; the prefix root is not a route. `xrb` and `releases` cannot be the route prefix.
+- Install uses Windows Package Manager on Windows (found as an app execution alias, which `existsSync` cannot see)
+  and Homebrew on macOS; Linux is blocked with the reason, because its package managers need a terminal password.
+- The inventory lease lasts 60 seconds and is renewed every 20 seconds; another writer is waited for up to 90 seconds.
+
 ## Risks / Trade-offs
 
 - Blob storage has no atomic folder swap → entry document last, stale files removed only after verification, so a
