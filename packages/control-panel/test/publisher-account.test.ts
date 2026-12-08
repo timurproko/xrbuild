@@ -48,6 +48,8 @@ test('account and setup status are reduced to bounded documented fields', () => 
   assert.equal(normalizeAccountStatus({ state: 'signedOut', problem: 'a\nb' }).problem, undefined, 'control characters are dropped');
   assert.deepEqual(normalizeSetupStatus({ state: 'blocked', reason: 'No package manager' }), { state: 'blocked', reason: 'No package manager' });
   assert.equal(normalizeSetupStatus(null).state, 'blocked');
+  assert.deepEqual(normalizeSetupStatus({ state: 'setup-required', reason: 'Website hosting is off.', action: 'Enable website hosting' }), { state: 'setup-required', reason: 'Website hosting is off.', action: 'Enable website hosting' });
+  assert.equal(normalizeSetupStatus({ state: 'ready', action: 'Enable' }).action, undefined, 'an action only while setup is required');
 });
 
 test('discovery accepts a complete account, rejects an incomplete one and leaves publishers without one unchanged', async t => {
@@ -79,7 +81,7 @@ test('a signed-out publisher or a missing prerequisite is not configured, with w
   assert.equal(publisherUnconfigured(signedOut.publisher), 'Sign in to signedout in Settings to publish here.');
   assert.equal(publisherUnconfigured(missing.publisher), 'Install the tool');
   assert.deepEqual(missing.setup, { state: 'setup-required', reason: 'Install the tool' });
-  assert.equal(missing.account, undefined, 'the account is not asked while its tool is missing');
+  assert.equal(missing.account?.state, 'signedOut', 'the account is read too; Settings shows Install first');
   // The readiness wrapper keeps the plugin's own methods working.
   assert.equal((await signedOut.publisher.status({ id: 'x', slug: 'x' })).state, 'unpublished');
 });
@@ -126,7 +128,7 @@ test('Sign in and Sign out run as jobs; a cancelled sign-in leaves the publisher
   assert.equal(publisherUnconfigured(named(panel, 'cloud')!.publisher), null, 'signed in: configured without a restart');
   const plugins = await panel.managedPlugins();
   const row = (plugins.find(item => item.key === key) as { destinationStatus: Record<string, unknown> }).destinationStatus[''];
-  assert.deepEqual(row, { configured: true, publisher: 'cloud', account: { state: 'signedIn', name: 'you@company.example' } });
+  assert.deepEqual(row, { configured: true, origin: 'https://site.example', publisher: 'cloud', account: { state: 'signedIn', name: 'you@company.example' } });
   const signOut = await settled(panel, (await panel.publisherAccountAction(key, 'cloud', 'sign-out')).id);
   assert.equal(signOut.state, 'done');
   await assert.rejects(panel.publisherAccountAction(key, 'missing', 'sign-in'), /no available publisher missing/);

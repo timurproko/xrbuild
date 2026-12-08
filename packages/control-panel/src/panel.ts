@@ -1435,7 +1435,7 @@ export class Panel {
         // Prerequisite and sign-in come from discovery; `publisher` names the target of Install, Sign in and Sign out.
         destinationStatus: Object.fromEntries(this.publishers.found.filter(item => item.plugin?.key === plugin.key).map(item => {
           const problem = publisherUnconfigured(item.publisher);
-          return [item.setting ?? '', { ...(problem ? { configured: false, problem } : { configured: true }), publisher: item.publisher.name,
+          return [item.setting ?? '', { ...(problem ? { configured: false, problem } : { configured: true, origin: item.publisher.origin }), publisher: item.publisher.name,
             ...(item.setup ? { setup: item.setup } : {}), ...(item.account ? { account: item.account } : item.publisher.account ? { account: null } : {}) }];
         })),
         panelSettings: meta.panelSettings, panelValues: effectiveSettings(meta.panelSettings ?? [], pluginPreferenceValues(plugin, prefs, 'panelSettings')),

@@ -300,3 +300,14 @@ test('a choice field shows the plugin\'s options, flags a saved value no longer 
   assert.match(remember, /item\.type === 'choice' && item\.dependsOn\?\.includes\(setting\.key\)/, 'a committed dependency change reloads its dependents');
   assert.match(fn('async function loadConfigChoices'), /if \(value && !configChoiceCache\.get\(cacheKey\)\.options\.some\(\(option\) => option\.value === value\)\) \{\n\s+pluginConfigDrafts\.set\(plugin\.id, \{ \.\.\.pluginConfigDrafts\.get\(plugin\.id\), \[setting\.key\]: '' \}\);/, 'and clears a value no longer offered');
 });
+
+test('a setup step after sign-in keeps the account row and names its action; a ready destination shows its site address', () => {
+  const hosting = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example' },
+    setup: { state: 'setup-required', reason: 'Static website hosting is off for xrdemoapps.', action: 'Enable website hosting' } }));
+  assert.ok(hosting.indexOf('data-access-state="signedIn"') >= 0 && hosting.indexOf('data-access-state="signedIn"') < hosting.indexOf('data-access-state="setup-required"'), 'account row above the step');
+  assert.match(hosting, /data-publisher-action="setup" data-publisher="azure"\s*><span>Enable website hosting<\/span><\/button><span class="state busy">Prerequisite<\/span>/);
+  const toolMissing = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure command-line tool is not installed.' }, setup: { state: 'setup-required', reason: 'Install it.' } }));
+  assert.doesNotMatch(toolMissing, /Sign-in unavailable/, 'a missing tool replaces the account row');
+  const ready = card(azurePlugin({ configured: true, origin: 'https://xrdemoapps.z6.web.core.windows.net', publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example' } }));
+  assert.match(ready, /<span class="settings-account-label">Site address<\/span><div class="settings-account-who"><span class="settings-account-text">https:\/\/xrdemoapps\.z6\.web\.core\.windows\.net<\/span>/);
+});

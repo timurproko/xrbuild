@@ -13,15 +13,23 @@ export function publisherAccessHtml(status, { disabled = false, busy = null } = 
   if (!status?.publisher) return '';
   const name = esc(status.publisher), setup = status.setup;
   const lock = disabled || !!busy ? 'disabled' : '';
+  const account = status.account;
   if (setup && setup.state !== 'ready') {
     const installable = setup.state === 'setup-required';
-    return `<div class="settings-publisher-access settings-prerequisite" data-publisher-access="${name}" data-access-state="${installable ? 'setup-required' : 'blocked'}">
-      <div class="settings-prerequisite-head">${installable ? `<button type="button" class="xrb-setup-install" data-publisher-action="setup" data-publisher="${name}" ${busy === 'setup' ? 'aria-busy="true"' : ''} ${lock}><span>Install</span></button>` : ''}<span class="state busy">Prerequisite</span></div>
+    const prerequisite = `<div class="settings-publisher-access settings-prerequisite" data-publisher-access="${name}" data-access-state="${installable ? 'setup-required' : 'blocked'}">
+      <div class="settings-prerequisite-head">${installable ? `<button type="button" class="xrb-setup-install" data-publisher-action="setup" data-publisher="${name}" ${busy === 'setup' ? 'aria-busy="true"' : ''} ${lock}><span>${esc(setup.action ?? 'Install')}</span></button>` : ''}<span class="state busy">Prerequisite</span></div>
       ${setup.reason ? `<p class="xrb-help">${esc(setup.reason)}</p>` : ''}
     </div>`;
+    // A step after sign-in (for example, enabling hosting) keeps the account row above it; a missing tool replaces it.
+    return (['signedIn', 'signedOut'].includes(account?.state) ? accountRow(name, account, busy, lock) : '') + prerequisite;
   }
   if (!Object.hasOwn(status, 'account')) return '';
-  const account = status.account;
+  const site = status.configured && status.origin && account?.state === 'signedIn'
+    ? `<div class="settings-publisher-access settings-site"><span class="settings-account-label">Site address</span><div class="settings-account-who"><span class="settings-account-text">${esc(status.origin)}</span></div></div>` : '';
+  return accountRow(name, account, busy, lock) + site;
+}
+
+function accountRow(name, account, busy, lock) {
   // null: the sign-in could not be read at discovery (for example, the prerequisite was just installed).
   const state = account?.state ?? 'unavailable';
   const who = state === 'signedIn'

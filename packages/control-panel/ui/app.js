@@ -4784,7 +4784,10 @@ async function runPublisherAction(pluginId, kind, publisher, button = null) {
   try {
     const job = await api('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
     publisherJobs.set(job.id, { publisher, action: kind });
-    progressPublisher = { ...PUBLISHER_JOB_TEXT[kind], retry: () => runPublisherAction(pluginId, kind, publisher) };
+    // A setup step that is not an installation (for example "Enable website hosting") names itself.
+    const label = kind === 'setup' ? button?.textContent.trim() : null;
+    const words = label && label !== 'Install' ? { running: label, done: 'Done', failed: `${label} failed`, message: `${label}…`, success: 'Done. You can publish here now.' } : PUBLISHER_JOB_TEXT[kind];
+    progressPublisher = { ...words, retry: () => runPublisherAction(pluginId, kind, publisher, null) };
     showProgressDialog('publisher', job);
     renderSettingsViews();
   } finally { if (button?.isConnected) button.disabled = false; }

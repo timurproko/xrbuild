@@ -103,7 +103,12 @@ export interface PublisherAccount {
   signOut(o: { log(message: string): void }): Promise<void>;
 }
 /** Readiness of a publisher's own prerequisite, the same shape as packager setup. */
-export interface PublisherSetupStatus { state: 'ready' | 'setup-required' | 'blocked'; reason?: string }
+export interface PublisherSetupStatus {
+  state: 'ready' | 'setup-required' | 'blocked';
+  reason?: string;
+  /** Label of the action that makes it ready when that is not installing a tool, for example "Enable website hosting". */
+  action?: string;
+}
 export interface Publisher {
   /** Stable manifest identifier. */
   name: string;
@@ -159,8 +164,8 @@ export function normalizeSetupStatus(value: unknown): PublisherSetupStatus {
   const v = value as Partial<PublisherSetupStatus> | null;
   if (!v || typeof v !== 'object' || !['ready', 'setup-required', 'blocked'].includes(v.state as string))
     return { state: 'blocked', reason: 'The publisher returned an invalid prerequisite status.' };
-  const reason = plainText(v.reason, 300);
-  return { state: v.state as PublisherSetupStatus['state'], ...(reason ? { reason } : {}) };
+  const reason = plainText(v.reason, 300), action = plainText(v.action, 40);
+  return { state: v.state as PublisherSetupStatus['state'], ...(reason ? { reason } : {}), ...(action && v.state === 'setup-required' ? { action } : {}) };
 }
 /** Settles a plugin's promise within `ms`, so one slow plugin cannot hold discovery. */
 async function within<T>(work: () => Promise<T>, ms: number, fallback: (error: Error) => T): Promise<T> {
@@ -294,9 +299,10 @@ export async function discoverPublishers(workspace: string, core?: string): Prom
           conflicts.add(publisher.name);
           throw new Error(`conflicting publishers named "${publisher.name}": all implementations are unavailable`);
         }
-        // The sign-in is read only once the prerequisite is there: without its tool an account cannot be asked.
+        // Both are read: a prerequisite may be a step after sign-in (the publisher reports its account unavailable while
+        // the tool it signs in with is missing).
         const setup = await readSetupStatus(publisher);
-        const account = setup && setup.state !== 'ready' ? undefined : await readAccountStatus(publisher);
+        const account = await readAccountStatus(publisher);
         const choices = typeof mod.configChoices === 'function' ? mod.configChoices : null;
         found.push({ publisher: withReadiness(publisher, setup, account), dir, plugin, ...(declaration.setting ? { setting: declaration.setting } : {}),
           ...(setup ? { setup } : {}), ...(account ? { account } : {}),
