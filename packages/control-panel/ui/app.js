@@ -334,7 +334,8 @@ const num = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v) ? 'â
  * one loads, the card shows a soft round placeholder of the same size; one that fails shows the plain default sphere,
  * never the browser's broken-image box.
  */
-const ICON_FALLBACK = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx="38%" cy="34%" r="70%"><stop offset="0" stop-color="#5c8fd0"/><stop offset="1" stop-color="#1e4f92"/></radialGradient></defs><circle cx="32" cy="32" r="23" fill="url(#g)"/></svg>')}`;
+// The plain default sphere, a static file of the panel (the design system keeps inline SVG out of app code).
+const ICON_FALLBACK = new URL('/app-icon-fallback.svg', location.href).href;
 const projectIcons = new Map();
 function projectIcon(src) {
   let img = projectIcons.get(src);

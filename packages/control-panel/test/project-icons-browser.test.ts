@@ -39,7 +39,7 @@ test('app list icons survive tab switches, with a placeholder while loading and 
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
     const cards = () => evaluate(`[...document.querySelectorAll('#projects .proj')].map(card => { const img = card.querySelector('img'), box = img.getBoundingClientRect();
-      return { id: card.dataset.id, state: img.classList.contains('icon-loading') ? 'loading' : img.complete && img.naturalWidth === 0 ? 'BROKEN' : img.complete ? (img.src.startsWith('data:image/svg+xml') ? 'default' : 'icon') : 'pending',
+      return { id: card.dataset.id, state: img.classList.contains('icon-loading') ? 'loading' : img.complete && img.naturalWidth === 0 ? 'BROKEN' : img.complete ? (img.src.endsWith('/app-icon-fallback.svg') ? 'default' : 'icon') : 'pending',
         width: Math.round(box.width), height: Math.round(box.height), placeholder: getComputedStyle(img).backgroundColor }; })`) as Promise<any[]>;
     const tab = async (view: string) => {
       await evaluate(`document.querySelector('[data-view="${view}"]').click()`);
@@ -56,7 +56,7 @@ test('app list icons survive tab switches, with a placeholder while loading and 
     assert.equal(slow.state, 'loading', 'the slow icon shows its placeholder');
     assert.deepEqual([slow.width, slow.height], [40, 40], 'the placeholder is the icon size: no layout shift');
     assert.notEqual(slow.placeholder, 'rgba(0, 0, 0, 0)', 'the placeholder is a soft shape, not empty space');
-    await until(`(() => { const img = document.querySelector('[data-id="archive/broken"] img'); return img.complete && img.src.startsWith('data:image/svg+xml'); })()`, 'the failing icon falls back to the default sphere');
+    await until(`(() => { const img = document.querySelector('[data-id="archive/broken"] img'); return img.complete && img.src.endsWith('/app-icon-fallback.svg'); })()`, 'the failing icon falls back to the default sphere');
     assert.ok(early.every(c => c.state !== 'BROKEN'), 'no broken-image box');
 
     // Back and forth several times: every card keeps its icon and nothing is fetched again.
