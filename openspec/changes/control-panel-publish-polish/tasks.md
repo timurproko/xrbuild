@@ -65,5 +65,8 @@
 
 - [x] 13.1 Remove the published address and its menu from the project header on every tab
 - [x] 13.2 List every live publisher on Publish in the Builds list's look, with version, age, address and served state
-- [x] 13.3 Open an inspected version from its own action row
-- [x] 13.4 Source and browser tests for the list, its empty state, a not-served row and the header
+- [x] 13.3 Lay a Live row out on one line in the Builds row's style, its served state a dot before the address
+- [x] 13.4 Unpublish from a Live row's delete button, for that row's publisher, in place of the form's Unpublish
+- [x] 13.5 Make the action row Publish or Activate alone, with Open… and Delete in a version's context menu
+- [x] 13.6 End questions and the publish message with the address and no full stop after it
+- [x] 13.7 Source, server and browser tests for the list, its empty state, a not-served row, the header, its look, the row Unpublish, the version menu and addresses

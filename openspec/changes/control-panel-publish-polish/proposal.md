@@ -33,7 +33,8 @@ None.
 
 - `control-panel`: publishing results, Localhost publishing, release actions, busy actions, the host Rebuild receipt,
   switch cursor, default icons, app card tags, the Hands section, the first tools check, the status bar's order,
-  locked tabs' Settings and the Publish tab's Live list.
+  locked tabs' Settings, the Publish tab's Live list with its row Unpublish, a version's menu, and addresses that end
+  their message.
 
 ## Impact
 

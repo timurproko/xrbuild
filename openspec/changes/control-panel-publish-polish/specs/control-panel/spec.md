@@ -38,7 +38,7 @@ Publish, Activate and Delete SHALL decide on the release list as it is when pres
 
 ### Requirement: Busy actions keep their label
 
-A busy action button SHALL keep its label, be disabled and marked busy, with one spinner after the row's last button, so the row does not move. Publish, Update, Unpublish, Activate, Delete, Build, Setup and Checking… SHALL follow this.
+A busy action button SHALL keep its label, be disabled and marked busy, with one spinner after the row's last button, so the row does not move. Publish, Update, Unpublish, Activate, Build, Setup and Checking… SHALL follow this; a Delete from a version's menu SHALL show its spinner after the disabled Activate.
 
 #### Scenario: Activate in progress
 - **WHEN** the person activates a version
@@ -74,7 +74,7 @@ An app card SHALL show Live while the app is published, and its publication work
 
 ### Requirement: Publish tab Live list
 
-The Publish tab SHALL list, after its actions as Builds does on Build, every publisher where the app is published now, whatever publisher the form selects, with a count, and no list when it is published nowhere. A row SHALL name the publisher, the live version where known and its age, link the address in a new tab with a tooltip and keyboard focus, and say whether it is served, with the reason when not. The project header SHALL show no published address.
+The Publish tab SHALL list, after its actions as Builds does on Build, every publisher where the app is published now, whatever publisher the form selects, with a count, and no list when it is published nowhere. A row SHALL be one line in the Builds row's style: the publisher, live version and age, then the address as a new-tab link after a dot for whether it is served. The project header SHALL show no published address.
 
 #### Scenario: Two publishers live
 - **WHEN** the app is live on two publishers and the form selects either one
@@ -82,11 +82,51 @@ The Publish tab SHALL list, after its actions as Builds does on Build, every pub
 
 #### Scenario: Not served right now
 - **WHEN** a publisher has the app published but cannot serve it right now
-- **THEN** its row shows Not served with an amber dot, and its tooltip, reachable by keyboard, gives the reason
+- **THEN** its row shows an amber dot whose tooltip, reachable by keyboard, gives the reason, and the address stays shown
+
+#### Scenario: Same look as a Builds row
+- **WHEN** a Live row and a Builds row are shown
+- **THEN** they have the same height, title font, size, weight, colour and separator, and a long address is cut short on one line
 
 #### Scenario: Published nowhere
 - **WHEN** the app is not published on any publisher
 - **THEN** the Publish tab has no Live list, and no tab shows a published address in the project header
+
+### Requirement: Unpublish from a Live row
+
+Unpublishing SHALL be the Builds row's delete button on a Live row, shown on hover or keyboard focus, an icon with the tooltip Unpublish that takes the danger tone. After the confirmation Unpublish had, it SHALL unpublish from that row's publisher, whatever the form selects, with the row busy until it resolves. The form SHALL have no Unpublish.
+
+#### Scenario: Another publisher than the form's
+- **WHEN** the person confirms the row button of a publisher the form does not select
+- **THEN** only that publisher unpublishes, its row is busy and then leaves, and the form keeps its publisher
+
+#### Scenario: Refused unpublish
+- **WHEN** the publisher refuses to unpublish
+- **THEN** the row stays and is usable again, and an error toast gives the reason
+
+#### Scenario: Keyboard
+- **WHEN** the person tabs from a row's address
+- **THEN** focus reaches the row's button, which shows itself
+
+### Requirement: A version's own menu
+
+The Publish action row SHALL be Publish with the live version chosen in Live version and Activate alone with an older one. Open… and Delete SHALL be the shared context menu of a version: right-click on the Live version field or an entry of its open list, or the context-menu key or Shift+F10 on the field. Delete SHALL be the danger item, with the confirmation and refusal it had, and unavailable for the live or requested version.
+
+#### Scenario: An older version chosen
+- **WHEN** the person chooses a version that is not live in Live version
+- **THEN** the action row is Activate alone, and right-clicking the version offers Open…, which opens it in a new tab, and Delete
+
+#### Scenario: Keyboard path
+- **WHEN** the Live version field has focus and the person presses the context-menu key
+- **THEN** the version's menu opens with its first item focused, and Escape returns to the field
+
+### Requirement: An address ends its message
+
+A question or job message that ends in an address SHALL show the address last, on its own line in a question, with no full stop after it. Publish, Update and Activate SHALL ask this way.
+
+#### Scenario: Publish asks
+- **WHEN** the person presses Publish
+- **THEN** the question ends with the address on its own line and nothing after it
 
 ## MODIFIED Requirements
 
