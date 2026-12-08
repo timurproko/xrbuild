@@ -1582,13 +1582,20 @@ export class Panel {
     return { supported: true, catalog, error: entry?.catalogError ?? null, nextVersion, suggestedVersion: suggested };
   }
 
-  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus }>> {
+  async publicationDestinationsOf(m: Manifest | null): Promise<Record<string, { slug: string; status: PublisherStatus; liveVersion: string | null }>> {
     if (!m?.publication || !publicationTargetOf(m)) return {};
     const publication = m.publication;
     // An unconfigured destination has no real route to check or show.
     return Object.fromEntries(await Promise.all(this.publishers.found.filter(({ publisher }) => !publisherUnconfigured(publisher)).map(async ({ publisher }) => {
       const slug = publication.routes?.[publisher.name] ?? publication.slug;
-      return [publisher.name, { slug, status: await this.cachedStatus(publisher, { id: publication.id, slug }) }];
+      const status = await this.cachedStatus(publisher, { id: publication.id, slug });
+      // The version live there, from the release list read with that status; null when the publisher keeps no versions,
+      // the live deployment is a legacy one, or the list has not been read: never a guess.
+      const catalog = this.publicationStatuses.get(`${publisher.name}
+${publication.id}
+${slug}`)?.catalog ?? null;
+      const liveVersion = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId)?.version ?? null : null;
+      return [publisher.name, { slug, status, liveVersion }];
     })));
   }
 

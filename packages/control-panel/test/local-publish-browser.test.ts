@@ -13,7 +13,7 @@ const freePort = async () => {
 };
 
 // Publish to Localhost on a fresh workspace, with the bundled publisher and no certificate: the job dialog ends with the
-// version that is live and its http://127.0.0.1 address, the Publish tab links to it, and the published page is a
+// version that is live and its http://127.0.0.1 address, the Publish tab's Live list links to it, and the published page is a
 // secure context where what the runtime uses works: a WebXR session request and crypto.subtle.
 test('Publish to Localhost works on a fresh workspace over loopback http, and the published app is a secure context', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async () => {
   const root = path.resolve(import.meta.dirname, '../../..'), artifacts = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
@@ -62,8 +62,9 @@ ${live}.`, 'the question names the loopback address on its own line');
       assert.equal(await evaluate(`document.querySelector('#job-progress-message').textContent.trim()`), `Version 0.1.0 is live at ${live}.`);
       await evaluate(`document.querySelector('#job-progress-close').click()`);
       await until(`[...document.querySelectorAll('#detail a[href]')].some(a => a.href === ${JSON.stringify(live)})`, 'the Publish tab links to the live address');
-      // One destination: the header's address is a direct new-tab link with a tooltip, and the only way to open the app.
-      assert.deepEqual(await evaluate(`(a => a && [a.href, a.target, !!a.dataset.tooltip, a.tabIndex])(document.querySelector('#publication-address'))`), [live, '_blank', true, 0], 'the header address opens the live app in a new tab');
+      // The Publish tab's Live list holds the address: a new-tab link with a tooltip, and the only way to open the app.
+      assert.deepEqual(await evaluate(`(a => a && [a.href, a.target, !!a.dataset.tooltip, a.tabIndex])(document.querySelector('#publication-live-list .publication-live-link'))`), [live, '_blank', true, 0], 'the Live list opens the live app in a new tab');
+      assert.equal(await evaluate(`[...document.querySelectorAll('a[href^="http://127.0.0.1:${localPort}"]')].some(a => !a.closest('#publication-live-list'))`), false, 'the header shows no address');
       assert.equal(await evaluate(`!!document.querySelector('#open-live')`), false, 'no separate open icon');
 
       // A panel restart stops the loopback server. Reloading the page with no job running leaves Publish enabled: the
@@ -75,7 +76,7 @@ ${live}.`, 'the question names the loopback address on its own line');
       await until(`!!document.querySelector('#act-update:not(:disabled)')`, 'after a restart and a reload Publish is enabled');
       assert.equal(await evaluate(`[...document.querySelectorAll('#detail [aria-busy="true"], .project-actions .xrb-busy-after')].length`), 0, 'nothing is shown busy');
       assert.equal(await evaluate(`!!document.querySelector('[data-publication-status]') || /Publication failed|Not served/.test(document.querySelector('#detail').textContent)`), false, 'no failure box');
-      assert.equal(await evaluate(`document.querySelector('#publication-address')?.href`), live, 'the address links to the live app');
+      assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link')?.href`), live, 'the Live list links to the live app');
       assert.equal(await (await fetch(live)).text(), '<!doctype html><title>Sample</title><p id="app">Sample app</p>', 'the live version is served again');
 
       // Switching to another publisher and back shows no failure from anything earlier.

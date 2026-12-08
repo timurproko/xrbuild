@@ -41,7 +41,7 @@ test('published host app uses Unpublish and locked destination across stale pack
       const fields = () => evaluate(`({slug:document.querySelector('[name="publication.slug"]').readOnly,publisher:document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('button').disabled})`);
       await show(); await until(`!!document.querySelector('#act-unpublish:not(:disabled)')`);
       assert.deepEqual(await fields(), { slug: true, publisher: false }, 'the deployed slug is read-only while another destination stays selectable');
-      assert.equal(await evaluate(`document.querySelector('.publication-hero-link').href`), 'https://example.test/apps/sample/');
+      assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link').href`), 'https://example.test/apps/sample/');
       await evaluate(`document.querySelector('#act-unpublish').click()`);
       await until(`document.querySelector('#ask').open`);
       assert.equal(removals, 0, 'no unpublish before confirmation');

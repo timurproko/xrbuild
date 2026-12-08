@@ -113,7 +113,6 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .project-save-status { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
 .project-save-status > .xrb-help { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .project-save-status > button { flex: none; }
-.project-hero .publication-hero-link { margin-left: auto; }
 .hero-tag:empty { display: none; }
 .hero .actions { border-top: 1px solid var(--line); margin: 4px -18px 0; padding: 0 18px; }
 .hero .sub { color: var(--muted); font-size: .88rem; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
@@ -170,21 +169,12 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 .package-history[data-collapsed] { gap: 0; }
 .package-history { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
-.publication-hero-link { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: 8px; overflow: hidden; color: var(--muted); font: .76rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
-.publication-hero-link:hover, .publication-hero-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; outline: none; }
-.publication-hero-link.disabled { opacity: .65; cursor: default; }
-/* Several live destinations collapse into one "N published" trigger whose menu lists every link. */
-button.publication-hero-menu { align-self: center; height: auto; padding: 2px 10px; margin: 0 -10px 0 auto; border: 0; border-radius: 6px; background: none; cursor: pointer; }
-button.publication-hero-menu:hover, button.publication-hero-menu:focus-visible, button.publication-hero-menu[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); text-decoration: none; outline: none; }
-button.publication-hero-menu.disabled { opacity: 1; cursor: pointer; }
-button.publication-hero-menu.disabled .publication-status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
-#publication-links-menu { min-width: 260px; max-width: min(520px, calc(100vw - 16px)); }
-#publication-links-menu .publication-link-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; column-gap: 10px; }
-#publication-links-menu .publication-link-label { font-weight: 600; white-space: nowrap; }
-#publication-links-menu .publication-link-url { font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.publication-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-.publication-hero-link.disabled .publication-status-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
-.publication-hero-link.inspected .publication-status-dot { background: var(--muted); box-shadow: none; }
+/* The Publish tab's Live list (the Builds list's look): the publisher line reads as text, the address is a link that
+   opens in a new tab, and the right side says whether it is served right now. */
+.publication-live-section .item .title { font-family: inherit; font-size: .9rem; }
+.publication-live-link { display: block; overflow: hidden; color: var(--muted); font: .76rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.publication-live-link:hover, .publication-live-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; outline: none; }
+.publication-live-state { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .8rem; white-space: nowrap; }
 .version-field { display: flex; align-items: end; gap: 8px; min-width: 0; }
 .version-field > label { flex: 1; min-width: 0; }
 .version-field .version { width: 100%; }

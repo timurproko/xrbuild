@@ -963,7 +963,6 @@ function openMenu(x, y, projectId) {
 const closeMenu = () => {
   document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
-  $('#publication-links')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
   $('#ctx-menu [data-act="favicon"]')?.setAttribute('aria-expanded', 'false');
 };
@@ -1021,7 +1020,6 @@ $('#version-menu').addEventListener('click', (event) => {
   input.focus();
 });
 $('#version-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#version-menu'), () => { closeMenu(); versionMenuTarget.input?.focus(); }));
-$('#publication-links-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#publication-links-menu'), () => { closeMenu(); $('#publication-links')?.focus(); }));
 $('#project-tools-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#project-tools-menu'), () => { closeMenu(); $('#project-tools')?.focus(); }));
 
 $('#sec-menu').addEventListener('click', action(async (e) => {
@@ -1059,7 +1057,7 @@ $('#sec-menu').addEventListener('click', action(async (e) => {
   await saveLayout(l);
 }));
 // A colour swatch opens its own popover (a .menu) on this same click; closing menus here would hide it at once.
-addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #publication-links, #project-tools, .dropdown, [data-component-color]')) closeMenu(); });
+addEventListener('click', (e) => { if (!e.target.closest('.menu, #panel-menu-button, #project-tools, .dropdown, [data-component-color]')) closeMenu(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 addEventListener('scroll', (event) => { if (!event.target.closest?.('.dropdown-list')) closeMenu(); }, true);
 addEventListener('blur', closeMenu);
@@ -1444,7 +1442,7 @@ const isHeadset = (m) => m?.target === 'webxr';
 // Collapsible sections (the Settings card and the Build tab's builds list): a header with an uppercase title and a
 // chevron. Only the chevron toggles; the choice is remembered in this browser. The builds list folds away; Settings
 // folds to its compact view, one section at a time under tabs on the header row.
-const COLLAPSIBLE = { settings: { key: 'panel.appSettingsCollapsed', label: 'settings' }, builds: { key: 'panel.buildsCollapsed', label: 'builds' } };
+const COLLAPSIBLE = { settings: { key: 'panel.appSettingsCollapsed', label: 'settings' }, builds: { key: 'panel.buildsCollapsed', label: 'builds' }, live: { key: 'panel.liveCollapsed', label: 'live' } };
 const sectionCollapsed = (name) => { try { return localStorage.getItem(COLLAPSIBLE[name].key) === '1'; } catch { return false; } };
 const settingsCollapsed = () => sectionCollapsed('settings');
 /** A collapsible section's chevron button, for the content element `controls` names. */
@@ -2296,60 +2294,35 @@ function publishedDestinations(p) {
   }).filter(Boolean);
 }
 
-/** One live destination is its link; several become a "N published" trigger whose menu lists every link. */
-function publicationHeroLink(p) {
-  // A version chosen in Live version that is not the live one: the address opens its archive, published or not.
-  const publisherName = p.manifest?.publication?.publisher ?? '';
-  const catalog = effectiveReleases(p, publisherName, releasesOf(p));
-  const chosen = state.releaseSelection.get(publicationKey(p.id, publisherName));
-  const inspected = chosen && chosen !== (catalog?.liveReleaseId ?? null) ? catalog?.releases.find((release) => release.releaseId === chosen) ?? null : null;
-  if (inspected?.url) {
-    const label = `Open ${releaseLabel(inspected)}`;
-    return `<a class="publication-hero-link inspected" id="publication-address" href="${esc(inspected.url)}" target="_blank" rel="noopener" data-tooltip="${esc(label)} in a new tab" aria-label="${esc(label)}"><span class="publication-status-dot" aria-hidden="true"></span>${esc(inspected.url)}</a>`;
-  }
+/**
+ * The Publish tab's Live section: every publisher where the app is published now, whatever publisher the form above
+ * selects, in the Builds list's look. Each row names the publisher, the version live there and how long ago it was
+ * published, links the address (new tab), and says whether it is served right now, with the reason when it is not.
+ * Hidden when the app is published nowhere, as Builds is when there is no build.
+ */
+function liveSection(p) {
   const destinations = publishedDestinations(p);
   if (!destinations.length) return '';
-  if (destinations.length === 1) {
-    const [{ url, reachable, error }] = destinations;
-    return reachable
-      ? `<a class="publication-hero-link" href="${esc(url)}" target="_blank" rel="noopener" id="publication-address" data-tooltip="Open the published app in a new tab"><span class="publication-status-dot" aria-hidden="true"></span>${esc(url)}</a>`
-      : `<span class="publication-hero-link disabled" title="${esc(error ?? 'The published app is not reachable')}"><span class="publication-status-dot" aria-hidden="true"></span>${esc(url)}</span>`;
-  }
-  const allReachable = destinations.every((item) => item.reachable);
-  // A redraw while its menu is open keeps saying so.
-  const expanded = $('#publication-links-menu')?.hidden === false;
-  return `<button type="button" id="publication-links" class="publication-hero-link publication-hero-menu${allReachable ? '' : ' disabled'}" aria-haspopup="menu" aria-expanded="${expanded}" data-tooltip="Open a published destination">
-      <span class="publication-status-dot" aria-hidden="true"></span>${destinations.length} published</button>`;
-}
-
-/** The hero's destination menu: one link per live destination, with its reachability dot and URL. */
-function openPublicationLinks(button, p) {
-  const menu = $('#publication-links-menu');
-  const destinations = publishedDestinations(p);
-  menu.replaceChildren(...destinations.map((item) => {
-    const link = document.createElement('a');
-    link.role = 'menuitem';
-    link.href = item.url;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.className = 'publication-link-item';
-    if (!item.reachable) link.title = item.error ?? 'The published app is not reachable';
-    const dot = document.createElement('span');
-    dot.className = `xrb-status-dot ${item.reachable ? 'ok' : 'warn'}`;
-    dot.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.className = 'publication-link-label';
-    label.textContent = item.label;
-    const url = document.createElement('span');
-    url.className = 'publication-link-url muted mono';
-    url.textContent = item.url;
-    link.append(dot, label, url);
-    link.addEventListener('click', () => closeMenu());
-    return link;
-  }));
-  closeMenu();
-  openFloating(menu, { anchor: button });
-  button.setAttribute('aria-expanded', 'true');
+  const selected = p.manifest?.publication?.publisher ?? '';
+  const catalog = effectiveReleases(p, selected, releasesOf(p));
+  const selectedLive = catalog?.liveReleaseId ? catalog.releases.find((release) => release.releaseId === catalog.liveReleaseId) ?? null : null;
+  const collapsed = sectionCollapsed('live');
+  const rows = destinations.map(({ name, label, url, reachable, error }) => {
+    const destination = p.publicationDestinations?.[name];
+    // The selected publisher's version follows its release list as the form shows it; another one's comes with its status.
+    const version = name === selected && selectedLive ? selectedLive.version : destination?.liveVersion ?? null;
+    const publishedMs = (destination?.status ?? (name === selected ? p.publication?.status : null))?.publishedMs;
+    const reason = error ?? 'The published app is not reachable';
+    return item({
+      tone: reachable ? 'ok' : 'warn',
+      title: `${esc(label)}${version ? ` · ${esc(version)}` : ''}${publishedMs ? ` · ${esc(ago(publishedMs))}` : ''}`,
+      detail: `<a class="publication-live-link" href="${esc(url)}" target="_blank" rel="noopener" data-publisher="${esc(name)}" data-tooltip="Open ${esc(label)} in a new tab">${esc(url)}</a>`,
+      value: reachable
+        ? '<span class="publication-live-state"><span class="xrb-status-dot ok" aria-hidden="true"></span>Served</span>'
+        : `<span class="publication-live-state" tabindex="0" data-tooltip="${esc(reason)}" aria-label="${esc(`Not served right now: ${reason}`)}"><span class="xrb-status-dot warn" aria-hidden="true"></span>Not served</span>`,
+    });
+  }).join('');
+  return `<section class="package-history publication-live-section" aria-labelledby="publication-live-title" data-collapsible ${collapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="publication-live-title">Live <span class="xrb-tab-count">${destinations.length}</span></h2>${collapseButton('live', 'publication-live-list')}</div><div id="publication-live-list" class="list" ${collapsed ? 'hidden' : ''}>${rows}</div></section>`;
 }
 
 async function startSourceExport(p) {
@@ -2455,7 +2428,9 @@ function publicationFields(p) {
   const inspected = selection && selection !== (catalog?.liveReleaseId ?? null) ? retained.find((release) => release.releaseId === selection) ?? null : null;
   const deletable = !!inspected && inspected.releaseId !== catalog?.requestedReleaseId;
   const deleteRelease = `<button type="button" id="act-delete-release" class="action-button publication-secondary" ${busy(busyOperation === 'delete-release')}${locked || !info.available || !deletable ? 'disabled' : ''}${deletable ? '' : ' data-tooltip="This version is the requested deployment; activate another one or unpublish first"'}>Delete</button>`;
-  const inspectActions = inspected && (!pending || jobRelease) ? `<button type="button" id="act-make-live" class="action-button" ${busy(busyOperation === 'activate')}${locked || !info.available ? 'disabled' : ''}>Activate</button>${deleteRelease}` : '';
+  // The inspected version's archive opens from its own row, as the header address once did.
+  const openInspected = inspected?.url ? `<a class="action-button publication-secondary" id="open-inspected" href="${esc(inspected.url)}" target="_blank" rel="noopener" data-tooltip="${esc(`Open ${releaseLabel(inspected)} in a new tab`)}">Open</a>` : '';
+  const inspectActions = inspected && (!pending || jobRelease) ? `${openInspected}<button type="button" id="act-make-live" class="action-button" ${busy(busyOperation === 'activate')}${locked || !info.available ? 'disabled' : ''}>Activate</button>${deleteRelease}` : '';
   const liveField = retained.length
     // While nothing is live, "Not live" stays a permanent first entry so an inspection can be ended again.
     ? field('Live version', 'publication.live', inspected?.releaseId ?? live?.releaseId ?? '', { options: [...(published ? [] : ['']), ...retained.map((release) => release.releaseId)],
@@ -3119,15 +3094,14 @@ function renderDetail(force = false) {
   const heroButton = displaySurface ? '' : publishSurface ? publicationControl.button : packageControl.button;
   const displayChoices = m ? choicesForSurface(p, 'display') : [];
   const buildChoices = m ? choicesForSurface(p, 'build') : [];
-  const publicationLink = m ? publicationHeroLink(p) : '';
   const workflowTabs = m ? `<div class="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id="project-workflow-${p.id}">
       <button type="button" class="xrb-tab" role="tab" data-surface="display" data-view="display" aria-selected="${displaySurface}" ${displaySurface ? 'data-active' : ''} ${displayChoices.length ? '' : 'disabled'}>Run</button>
       ${m.kind === 'app' && publishTabShown(p) ? `<button type="button" class="xrb-tab" role="tab" data-surface="publish" data-view="publish" aria-selected="${publishSurface}" ${publishSurface ? 'data-active' : ''}>Publish</button>` : ''}
       <button type="button" class="xrb-tab" role="tab" data-surface="build" data-view="build" aria-selected="${surface === 'build'}" ${surface === 'build' ? 'data-active' : ''} ${buildChoices.length || componentsPending(p) ? '' : 'disabled'}>Build</button>
-      <span class="spacer"></span>${publicationLink}<div class="hero-actions">__PROJECT_ACTIONS__</div>
+      <span class="spacer"></span><div class="hero-actions">__PROJECT_ACTIONS__</div>
     </div>` : '';
   const manifestButton = m ? `<button type="button" class="xrb-icon-button" id="project-tools" aria-label="Project tools" aria-haspopup="menu" aria-expanded="false" data-tooltip="Project tools">${iconSvg('settings')}</button>` : '';
-  // The live address in the header is the one way to open the published app (no separate icon beside it).
+  // The Publish tab's Live list links the published addresses; the header has none.
   const projectActions = `${publishSurface ? '' : surface === 'build' && p.packaging?.available
     ? `<button type="button" class="xrb-icon-button" id="out-path" data-tooltip="Open package folder" aria-label="Open package folder">${iconSvg('folder')}</button>`
     : `<button type="button" class="xrb-icon-button" id="open-dir" data-tooltip="Open project folder" aria-label="Open project folder">${iconSvg('folder')}</button>`}${manifestButton}`;
@@ -3216,8 +3190,8 @@ function renderDetail(force = false) {
         ${publication}
         <span class="field-error"></span>
       </form>` : '';
-  // Builds list under the Build button, so a new or deleted build never moves the button.
-  const builds = buildSettings ? packageHistory : '';
+  // Builds list under the Build button, so a new or deleted build never moves the button; on Publish, the Live list.
+  const builds = !buildSettings ? '' : publishSurface ? liveSection(p) : packageHistory;
   // While an app runs, Publish and Build cannot be used: their content stays visible but disabled.
   const lockedByRun = busy && (publishSurface || surface === 'build');
   // Until a pending component rebuild loads publishers and packagers, Publish and Build show their content locked under one notice.
@@ -3346,10 +3320,6 @@ function renderDetail(force = false) {
     const yes = await ask({ title: 'Unpublish WebXR app?', message: `The public route will stop working, including installed packages that open it.${retained}`, ok: 'Unpublish', danger: true });
     if (yes) await startPublicationJob(p, 'unpublish');
   }));
-  $('#publication-links')?.addEventListener('click', (event) => {
-    if (!$('#publication-links-menu').hidden) return closeMenu();
-    openPublicationLinks(event.currentTarget, p);
-  });
   wireVersionField($('#build-settings [name="publication.version"]'));
   // Choosing a retained release in Live version only inspects it: Activate deploys it and Delete removes it, each after
   // confirmation. Choosing the live release again ends the inspection.

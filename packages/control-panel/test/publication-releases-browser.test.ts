@@ -76,7 +76,8 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       assert.equal(await evaluate(`!!document.querySelector('#act-unpublish')`), false, 'nothing to unpublish yet');
       assert.equal(await evaluate(`!!${liveBtn}`), false, 'no history, no dropdown');
       assert.equal(await liveText(), 'Not live');
-      assert.equal(await evaluate(`!!document.querySelector('.project-surface-content > .project-actions:last-child #act-publish')`), true, 'the primary action sits below all surface content');
+      assert.equal(await evaluate(`(() => { const row = document.querySelector('#act-publish')?.closest('.project-actions'), siblings = [...(row?.parentElement?.children ?? [])];
+        return !!row?.parentElement?.matches('.project-surface-content') && siblings.slice(siblings.indexOf(row) + 1).every(e => e.matches('.publication-live-section')); })()`), true, 'the primary action sits below all surface content, with only the Live list after it, as Builds follows the Build actions');
 
       // Patch/Minor/Major from the field's context menu: it opens with Patch focused; Enter commits the draft.
       await openVersionMenu();
@@ -134,23 +135,19 @@ ${url}.`, 'the title carries the version; the address is on its own line');
       await until(liveExpr('0.5.0'));
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live, r.detail.length > 0]), [['0.5.0', true, true]], 'the dropdown lists the release with the live mark and its creation time');
       await until(`!!document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn .xrb-status-dot.ok')`, 'the published destination shows a green dot in the Publisher field');
-      // The header's address (here the "2 published" menu) is the one way to open the app: no separate open icon.
+      // The Live list's address is the one way to open the app: no separate open icon, nothing in the header.
       assert.equal(await evaluate(`!!document.querySelector('#open-live')`), false, 'no separate open icon: the address is the one way to open the app');
-      assert.ok(await evaluate(`document.querySelector('#publication-links')?.dataset.tooltip`), 'the address keeps a tooltip');
-      assert.equal(await evaluate(`document.querySelector('#publication-links').tabIndex`), 0, 'the address is reachable with the keyboard');
+      assert.equal(await evaluate(`!!document.querySelector('#publication-links, #publication-address, .publication-hero-link')`), false, 'the header shows no address');
+      assert.ok(await evaluate(`document.querySelector('#publication-live-list .publication-live-link')?.dataset.tooltip`), 'the address keeps a tooltip');
+      assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link').tabIndex`), 0, 'the address is reachable with the keyboard');
       await evaluate(`document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
       await until(`!!document.querySelector('.dropdown-list [role="option"] .xrb-status-dot.ok')`, 'the published destination shows a green dot in the option list');
       await key('Escape', 'Escape', 27);
       await until(`!document.querySelector('.dropdown-list')`);
       await until(`document.querySelector('[name="publication.version"]').value === '0.5.1'`, 'success suggests the next patch');
-      // Two live destinations: the hero collapses into "2 published" with a menu of links.
-      await until(`document.querySelector('#publication-links')?.textContent.trim() === '2 published'`, 'the hero counts live destinations');
-      await evaluate(`document.querySelector('#publication-links').click()`);
-      await until(`!document.querySelector('#publication-links-menu').hidden && document.activeElement?.role === 'menuitem'`, 'the menu opens with its first link focused');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#publication-links-menu a[role="menuitem"]')].map(a => [a.href, a.target, !!a.querySelector('.xrb-status-dot.ok')])`), [[url, '_blank', true], ['https://other.example.test/apps/sample/', '_blank', true]], 'every live destination is a new-tab link, selected publisher first');
-      assert.equal(await evaluate(`document.querySelector('#publication-links').getAttribute('aria-expanded')`), 'true');
-      await key('Escape', 'Escape', 27);
-      await until(`document.querySelector('#publication-links-menu').hidden && document.querySelector('#publication-links').getAttribute('aria-expanded') === 'false'`);
+      // Two live destinations: the Live list has a served row for each, selected publisher first.
+      await until(`document.querySelector('#publication-live-title .xrb-tab-count')?.textContent.trim() === '2'`, 'the Live heading counts live destinations');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link'); return [a.href, a.target, !!row.querySelector('.xrb-status-dot.ok')]; })`), [[url, '_blank', true], ['https://other.example.test/apps/sample/', '_blank', true]], 'every live destination is a new-tab link, selected publisher first');
 
       // Update in place: no Unpublish, the previous release is retained and the Live marker moves after verification.
       assert.equal(await evaluate(`document.querySelector('#act-update').textContent.trim()`), 'Publish', 'an update in place still reads Publish');
@@ -165,11 +162,8 @@ ${url}.`, 'every publish asks in the same sentence');
       await closePublished();
       assert.equal(store.removals, 0, 'Update never unpublishes');
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live]), [['0.5.1', true], ['0.5.0', false]], 'newest first, only the verified release marked');
-      await evaluate(`document.querySelector('#publication-links').click()`);
-      await until(`!document.querySelector('#publication-links-menu').hidden`);
-      assert.equal(await evaluate(`document.querySelector('#publication-links-menu a[role="menuitem"]').href`), url, 'the canonical URL is unchanged');
-      await key('Escape', 'Escape', 27);
-      await until(`document.querySelector('#publication-links-menu').hidden`);
+      assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link').href`), url, 'the canonical URL is unchanged');
+      assert.match(await evaluate(`document.querySelector('#publication-live-list .item .title').textContent`), /^\S.* · 0\.5\.1( · .+ ago)?$/, 'the row names the publisher and the new live version (and its age when the publisher records it)');
 
       // Make live: cancel changes nothing; confirmation deploys the retained release without rebuilding.
       await chooseLive(1);
@@ -177,7 +171,7 @@ ${url}.`, 'every publish asks in the same sentence');
       assert.equal(await evaluate(`document.querySelector('#act-delete-release').disabled`), false, 'a retained version that is not live can be deleted');
       assert.equal(await evaluate(`!!document.querySelector('#act-preview-release')`), false, 'Preview left the action row: the identity-row link opens the archive');
       assert.equal(await evaluate(`!!document.querySelector('#act-update') || !!document.querySelector('#act-unpublish')`), false, 'Update and Unpublish step aside while inspecting');
-      assert.deepEqual(await evaluate(`[document.querySelector('#publication-address')?.href, document.querySelector('#publication-address')?.getAttribute('aria-label')]`), ['https://example.test/.app-releases/rel-1/', 'Open 0.5.0'], 'the header address follows the inspected version');
+      assert.deepEqual(await evaluate(`(a => a && [a.href, a.target, a.dataset.tooltip])(document.querySelector('#open-inspected'))`), ['https://example.test/.app-releases/rel-1/', '_blank', 'Open 0.5.0 in a new tab'], 'the inspected version opens from its own action row');
       assert.equal(await evaluate(`document.querySelector('[name="publication.version"]').disabled`), true, 'Next version is disabled while inspecting: no new version is being published');
       assert.equal(store.activations, 0, 'choosing deploys nothing');
       await evaluate(`document.querySelector('#act-make-live').click()`);

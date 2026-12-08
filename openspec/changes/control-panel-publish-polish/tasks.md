@@ -63,7 +63,7 @@
 
 ## 13. The Publish tab lists where the app is live
 
-- [ ] 13.1 Remove the published address and its menu from the project header on every tab
-- [ ] 13.2 List every live publisher on Publish in the Builds list's look, with version, age, address and served state
-- [ ] 13.3 Open an inspected version from its own action row
-- [ ] 13.4 Source and browser tests for the list, its empty state, a not-served row and the header
+- [x] 13.1 Remove the published address and its menu from the project header on every tab
+- [x] 13.2 List every live publisher on Publish in the Builds list's look, with version, age, address and served state
+- [x] 13.3 Open an inspected version from its own action row
+- [x] 13.4 Source and browser tests for the list, its empty state, a not-served row and the header

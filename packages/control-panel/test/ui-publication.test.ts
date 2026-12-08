@@ -56,8 +56,8 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /Settings changed on disk/, 'publication and ordinary settings never open the generic conflict dialog');
   assert.match(app, /if \(editingPublication\) await rebasePublicationSettings\(p, m\.publication, \['publication-route'\]\)/, 'confirmed route moves also use the latest manifest');
   assert.match(app, /input\.disabled \|\| input\.readOnly/, 'locked publication fields do not show stale validation errors');
-  assert.match(app, /function publicationHeroLink[\s\S]*class="publication-hero-link"[\s\S]*href="\$\{esc\(url\)\}"/, 'the published route is one compact hero link');
-  assert.match(app, /class="publication-status-dot"/, 'the published route carries a compact semantic status dot');
+  assert.match(app, /function liveSection\(p\)[\s\S]*publishedDestinations\(p\)[\s\S]*class="publication-live-link" href="\$\{esc\(url\)\}" target="_blank" rel="noopener"/, 'each live destination is a new-tab link in the Publish tab\'s Live list');
+  assert.match(app, /class="xrb-status-dot ok"[\s\S]*Served<\/span>[\s\S]*class="xrb-status-dot warn"[\s\S]*Not served<\/span>/, 'each live row says whether it is served, with the shared status dot');
   assert.doesNotMatch(app, /publication-history|publication-deployment/, 'published routes are not repeated in a green result block');
   assert.doesNotMatch(app, /title: esc\(p\.manifest\.name\)/, 'publication blocks no longer repeat the project title');
   assert.doesNotMatch(app, /<h2>Published<\/h2>/);
@@ -91,7 +91,8 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /const buildSettings = !displaySurface && \(packageFields \|\| publication\) \?/);
   assert.match(app, /project-workflow-tabs xrb-tabs" role="tablist"[\s\S]*data-surface="display"[\s\S]*>Run<[\s\S]*data-surface="build"[\s\S]*>Build</);
   assert.match(app, /const projectActions =[\s\S]*publishSurface \? ''[\s\S]*id="open-dir"[\s\S]*\$\{manifestButton\}/, 'Folder precedes JSON and Publish omits the folder');
-  assert.match(app, /const publicationLink = m \? publicationHeroLink\(p\) : ''[\s\S]*data-surface="publish"[\s\S]*data-surface="build"[\s\S]*<span class="spacer"><\/span>\$\{publicationLink\}<div class="hero-actions">/, 'the published URL is rendered once in the workflow tab row, before the Folder/JSON actions');
+  assert.match(app, /<span class="spacer"><\/span><div class="hero-actions">/, 'the workflow tab row holds no published address: it lives in the Publish tab\'s Live list');
+  assert.doesNotMatch(app, /publicationHeroLink|id="publication-links"/, 'no header address or destination menu');
   assert.doesNotMatch(app, /publication-result good/, 'the large success block is not repeated below');
   assert.match(app, /: `\$\{settings\}\$\{buildSettings\}\$\{actionRow\}\$\{builds\}`;[\s\S]*<div class=\"project-surface-content\" \$\{lock\}>\$\{surfaceBody\}<\/div><\/section>/, 'the primary action sits left-aligned below all surface content');
   assert.match(app, /<div class="hero-actions">\$\{projectActions\}<\/div><\/div>/, 'folder/JSON stay at the identity row\'s right edge');
@@ -127,7 +128,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /progressError = status\.reason \?\? 'Package tools are not ready after setup\.'/, 'failed verification keeps the diagnostic dialog visible');
   assert.doesNotMatch(app, /No packages for this platform yet/);
   assert.match(app, /api\('DELETE', `\/api\/packages\/\$\{encodeURIComponent\(channel\)\}\/\$\{folder \? `\$\{encodeURIComponent\(folder\)\}\/` : ''\}\$\{encodeURIComponent\(file\)\}`\)/, 'a package in a version folder is deleted by its channel, version and name');
-  assert.match(app, /`<a class="publication-hero-link" href=/, 'the publication URL is the hero link');
+  assert.match(app, /const builds = !buildSettings \? '' : publishSurface \? liveSection\(p\) : packageHistory;/, 'Publish shows the Live list where Build shows Builds');
   assert.match(app, /id="out-path" data-tooltip="Open package folder"/, 'the Build hero exposes the package folder action');
   assert.doesNotMatch(index, /id="packages"/, 'package history is not a permanent standalone card');
   assert.match(app, /\[\$\('#settings'\), \$\('#component-settings'\), \$\('#build-settings'\)\]\.filter\(Boolean\)/, 'the Build form is optional');
@@ -222,8 +223,7 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: \.4;/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
   assert.match(css, /#ask-cancel, #ask-ok \{ width: 96px;/, 'confirmation actions are compact and equal-width');
   assert.match(shared, /\.item \.xrb-icon-button:hover:not\(:disabled\)/, 'item delete icons have a visible shared hover');
-  assert.match(css, /\.publication-hero-link \{ display: inline-flex;[\s\S]*color: var\(--muted\); font: \.76rem\/1\.35 var\(--font-mono\)/, 'the hero publication link reuses the former deployment-detail typography');
-  assert.match(css, /\.publication-status-dot \{[^}]*background: var\(--ok\)/, 'the hero link carries a semantic live dot');
+  assert.match(css, /\.publication-live-link \{ display: block;[\s\S]*color: var\(--muted\); font: \.76rem\/1\.35 var\(--font-mono\)/, 'a live address keeps the former address typography');
   assert.match(css, /\.publication-config \{[^}]*align-items: start;/, 'publication field titles remain top-aligned when one field has an error');
   assert.doesNotMatch(css, /\.publication-action/, 'publication actions live in the hero instead of the fields grid');
   assert.match(css, /\.settings-toolbar \+ \.runtime-settings \{ margin-top: 12px; \}/);
