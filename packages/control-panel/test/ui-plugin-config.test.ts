@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { publicationResultHtml, publisherAccessExplains, publisherAccessHtml } from '../ui/publisher-account.js';
 
 const source = (await fs.readFile(path.resolve(import.meta.dirname, '..', 'ui', 'app.js'), 'utf8')).replace(/\r\n/g, '\n');
 const fn = (name: string) => { const start = source.indexOf(`${name}(`); assert.ok(start >= 0, name); return source.slice(start, source.indexOf('\n}\n', start) + 2); };
@@ -13,7 +15,9 @@ const drafts = new Map<string, Record<string, unknown>>();
 const configSource = [constant('debugShortcutField'), fn('function shownConfigFields'), fn('function hasPluginSettings'), fn('function configGroupFields'), constant('configFormId'), constant('configDisabled'),
   fn('function configControlValue'), fn('function pluginSettingControl'), fn('function configControl'), fn('function configBody'),
   fn('function destinationRow'), fn('function generalConfigBlock'), fn('function configForms'), fn('function pluginSettingsForm')].join('\n');
-const ui = new Function('esc', 'renderField', 'field', 'pluginConfigDrafts', `${configSource}\nreturn { pluginSettingsForm, generalConfigBlock, configForms, hasPluginSettings };`)(esc, renderField, field, drafts) as {
+const busy = new Map<string, string>();
+const ui = new Function('esc', 'renderField', 'field', 'pluginConfigDrafts', 'publisherAccessHtml', 'publisherAccessExplains', 'publisherBusy', `${configSource}\nreturn { pluginSettingsForm, generalConfigBlock, configForms, hasPluginSettings };`)(
+  esc, renderField, field, drafts, publisherAccessHtml, publisherAccessExplains, (name: string) => busy.get(name) ?? null) as {
   hasPluginSettings(plugin: unknown): boolean;
   pluginSettingsForm(plugin: unknown, scope: string, fields: unknown[], values: Record<string, unknown>): string;
   generalConfigBlock(plugin: unknown): string;
@@ -194,8 +198,67 @@ test('the Publish card explains a missing configuration and links to that plugin
   const fields = fn('function publicationFields');
   assert.match(fields, /selectedItem\?\.configured === false/);
   assert.match(fields, /Publisher not configured/);
-  assert.match(fields, /href="\/settings\/\?module=\$\{encodeURIComponent\(selectedItem\.settingsModule\)\}">Configure…<\/a>/);
+  assert.match(fields, /configureHref: selectedItem\.settingsModule \? `\/settings\/\?module=\$\{encodeURIComponent\(selectedItem\.settingsModule\)\}` : null/);
+  assert.match(fields, /publicationResultHtml\(\{ tone: 'warn', title: 'Publisher not configured'/, 'not configured is the warning variant');
+  assert.match(fields, /publicationResultHtml\(\{ tone: 'error', title: statusTitle/, 'a failure keeps the error variant');
   assert.match(fields, /const result = configure \|\| failure;/);
   assert.match(fields, /const canPublish = !!selectedPublisher && info\.available/, 'the server marks an unconfigured selection unavailable, which disables Publish');
   assert.match(fn('function renderGlobalSettings'), /plugins\.find\(\(plugin\) => plugin\.key === requestedModule\)\?\.id/, 'Settings accepts the linked plugin key');
+});
+
+const signedOut = { configured: false, problem: 'Sign in to Azure in Settings to publish here.', publisher: 'azure', account: { state: 'signedOut' } };
+const azurePlugin = (status: Record<string, unknown>, extra: Record<string, unknown> = {}) => plugin({
+  id: 'bundled:publisher-azure', settings: [{ key: 'azure', label: 'Azure', type: 'boolean', default: false }], values: { azure: true },
+  config: [{ key: 'subscription', label: 'Subscription', type: 'text', default: '', shownWhen: 'azure' }], destinationStatus: { azure: status }, ...extra });
+
+test('a publisher with an account shows one account row with Sign in, Sign out or its problem', () => {
+  const out = card(azurePlugin(signedOut));
+  assert.match(out, /data-publisher-access="azure" data-access-state="signedOut"/);
+  assert.match(out, /<strong>Not signed in<\/strong>/);
+  assert.match(out, /<button type="button" class="action-button" data-publisher-action="sign-in" data-publisher="azure"[^>]*>Sign in<\/button>/);
+  assert.doesNotMatch(out, /settings-destination-problem/, 'the row already says what is missing');
+  assert.ok(out.indexOf('data-publisher-access') < out.indexOf('name="subscription"'), 'the account row is above the fields');
+  const signedIn = card(azurePlugin({ configured: true, publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example', detail: 'Contoso' } }));
+  assert.match(signedIn, /<strong>you@company\.example<\/strong><span class="xrb-help">Contoso<\/span>/);
+  assert.match(signedIn, /data-publisher-action="sign-out"[^>]*>Sign out<\/button>/);
+  const unavailable = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure tool did not answer.' } }));
+  assert.match(unavailable, /Sign-in unavailable[^]*The Azure tool did not answer\./);
+  assert.doesNotMatch(unavailable, /data-publisher-action=/, 'no Sign in while the account is unavailable');
+  busy.set('azure', 'sign-in');
+  assert.match(card(azurePlugin(signedOut)), /data-publisher-action="sign-in" data-publisher="azure" aria-busy="true" disabled/, 'a running sign-in keeps its button busy');
+  busy.clear();
+});
+
+test('a missing prerequisite shows Install with the Prerequisite chip, and a blocked one only the reason', () => {
+  const required = card(azurePlugin({ configured: false, problem: 'Install', publisher: 'azure', setup: { state: 'setup-required', reason: 'The Azure command-line tool is not installed.' } }));
+  assert.match(required, /<button type="button" class="xrb-setup-install" data-publisher-action="setup" data-publisher="azure"\s*><span>Install<\/span><\/button><span class="state busy">Prerequisite<\/span>/);
+  assert.match(required, /The Azure command-line tool is not installed\./);
+  assert.doesNotMatch(required, /data-publisher-action="sign-in"/, 'Install replaces the account row');
+  const blocked = card(azurePlugin({ configured: false, problem: 'x', publisher: 'azure', setup: { state: 'blocked', reason: 'No package manager on this computer.' } }));
+  assert.match(blocked, /data-access-state="blocked"[^]*<span class="state busy">Prerequisite<\/span>[^]*No package manager on this computer\./);
+  assert.doesNotMatch(blocked, /data-publisher-action/, 'no Install when it cannot be installed');
+  assert.equal(publisherAccessHtml({ configured: true, publisher: 'plain' }), '', 'a publisher without account or setup gets no row');
+});
+
+test('the result block has a warning and an error variant, both in the normal text colour', () => {
+  const warn = publicationResultHtml({ tone: 'warn', title: 'Publisher not configured', message: 'Sign in to Azure in Settings to publish here.', configureHref: '/settings/?module=bundled%3Apublisher-azure' });
+  assert.match(warn, /^<div class="publication-result warn" role="status" >/);
+  assert.match(warn, /<span class="publication-result-text">Sign in to Azure in Settings to publish here\.<\/span><a class="publication-configure" href="\/settings\/\?module=bundled%3Apublisher-azure">Configure…<\/a>/);
+  const error = publicationResultHtml({ tone: 'error', title: 'Not served right now', message: 'The site <did> not answer' });
+  assert.match(error, /^<div class="publication-result error"/);
+  assert.match(error, /The site &lt;did&gt; not answer/);
+  assert.doesNotMatch(warn + error, /field-error|xrb-help/, 'no red or muted text');
+  const css = readFileSync(path.resolve(import.meta.dirname, '..', 'ui', 'style.css'), 'utf8');
+  assert.match(css, /\.publication-result\.warn \{ border-color: var\(--warn\); \}/);
+  assert.match(css, /\.publication-result\.error \{ border-color: var\(--err\); \}/);
+  assert.match(css, /\.publication-result-text \{[^}]*color: var\(--text\)/);
+});
+
+test('the Publisher dropdown marks a destination that cannot publish yet with the warning mark', () => {
+  const fields = fn('function publicationFields');
+  assert.match(fields, /const unconfigured = info\.publishers\.find\(\(item\) => item\.name === name\)\?\.configured === false;\n\s+return \[name, unconfigured \? 'warn' : destination\?\.state === 'published' \? 'ok' : destination\?\.state === 'failed' \? 'warn' : null\];/);
+  // The same mapping, evaluated: signed out → warn, live → ok, ready without this app → no mark.
+  const marks = (publishers: Array<{ name: string; configured: boolean }>, states: Record<string, string>) => Object.fromEntries(publishers.map(({ name, configured }) =>
+    [name, !configured ? 'warn' : states[name] === 'published' ? 'ok' : states[name] === 'failed' ? 'warn' : null]).filter(([, mark]) => mark));
+  assert.deepEqual(marks([{ name: 'local', configured: true }, { name: 'prod', configured: true }, { name: 'azure', configured: false }], { local: 'published', prod: 'unpublished' }), { local: 'ok', azure: 'warn' });
 });

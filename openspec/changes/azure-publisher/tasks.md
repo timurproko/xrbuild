@@ -6,11 +6,11 @@
 
 ## 2. Signed-out publisher on the Publish tab and in Settings
 
-- [ ] 2.1 Show the account row with Sign in or Sign out on the Settings page of a plugin whose publisher declares an account.
-- [ ] 2.2 Show Install and the Prerequisite chip on the Settings page while a publisher's setup is required, and the blocked reason when it cannot be installed.
-- [ ] 2.3 Add the warning variant of the publication result block, use it for the not-configured case and keep normal text in both variants.
-- [ ] 2.4 Mark an unconfigured or unreachable destination with the warning mark in the Publisher dropdown, with tests.
-- [ ] 2.5 Add a Design gallery case for the account row, the prerequisite state and both result block variants.
+- [x] 2.1 Show the account row with Sign in or Sign out on the Settings page of a plugin whose publisher declares an account.
+- [x] 2.2 Show Install and the Prerequisite chip on the Settings page while a publisher's setup is required, and the blocked reason when it cannot be installed.
+- [x] 2.3 Add the warning variant of the publication result block, use it for the not-configured case and keep normal text in both variants.
+- [x] 2.4 Mark an unconfigured or unreachable destination with the warning mark in the Publisher dropdown, with tests.
+- [x] 2.5 Add a Design gallery case for the account row, the prerequisite state and both result block variants.
 
 ## 3. Plugin-supplied choice fields
 
