@@ -505,6 +505,17 @@ export class Interactor {
 
   // ---- mouse picking ------------------------------------------------------------------------
 
+  /**
+   * The front-most visible surface of a control under a world ray (the meshes of the objects that own the registered
+   * targets: a tray, a track, a cap edge), or null over empty space. The scene cursor sits there when no target is hit.
+   */
+  surfaceUnder(ray: THREE.Ray): THREE.Vector3 | null {
+    const owners = new Set<THREE.Object3D>();
+    for (const t of this.targets) if (this.inModal(t)) owners.add(t.object);
+    return nearestSurface(ray, owners);
+  }
+
+
   /** Where a local ray meets the plane z = `z`, or null. */
   private static planeHit(r: THREE.Ray, z: number): THREE.Vector3 | null {
     if (Math.abs(r.direction.z) < 1e-6) return null;
@@ -533,7 +544,7 @@ export class Interactor {
       const r = this.localRay(f, ray);
       let local: THREE.Vector3 | null = null;
       if (t.kind === 'poke') {
-        const p = Interactor.planeHit(r, t.top + t.travel);  // the surface at rest
+        const p = Interactor.planeHit(r, t.top);  // the surface at rest (its face)
         if (p && t.inside(p.x, p.y)) local = p;
       } else if (t.kind === 'pinch' || t.kind === 'grab') {
         const radius = t.radius ?? (t.kind === 'pinch' ? this.tuningOf(t).pinchRadius : this.tuningOf(t).grabRadius);
@@ -549,6 +560,28 @@ export class Interactor {
     }
     return best;
   }
+}
+
+const surfaceCaster = new THREE.Raycaster();
+/** The nearest point where a world ray meets a visible, drawn mesh under any of `roots`, or null. */
+export function nearestSurface(ray: THREE.Ray, roots: Iterable<THREE.Object3D>): THREE.Vector3 | null {
+  surfaceCaster.ray.copy(ray);
+  let best: THREE.Intersection | null = null;
+  for (const root of roots) {
+    let shown = true;
+    for (let at: THREE.Object3D | null = root.parent; at; at = at.parent) if (!at.visible) { shown = false; break; }
+    if (!shown) continue;
+    root.updateWorldMatrix(true, true);
+    root.traverseVisible(object => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      // Not a surface: undrawn (fully transparent) helpers such as a control's own touch cursor.
+      if (materials.every(m => !m || !m.visible || (m.transparent && m.opacity <= 0.001))) return;
+      for (const hit of surfaceCaster.intersectObject(mesh, false)) { if (!best || hit.distance < best.distance) best = hit; break; }
+    });
+  }
+  return best ? (best as THREE.Intersection).point.clone() : null;
 }
 
 /** Index fingertip and the other keypoints a volume reads: re-exported for convenience. */

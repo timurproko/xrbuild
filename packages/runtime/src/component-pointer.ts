@@ -114,5 +114,18 @@ export class ComponentPointer {
     else if (type === 'click') for (const { handlers } of this.handlers.values()) handlers.onPointerMissed?.(event);
   }
 
+  /** The front-most visible surface of a registered component under a world ray (SDK rays only), or null. */
+  surfaceUnder(ray: THREE.Ray): THREE.Vector3 | null {
+    let best: THREE.Intersection | null = null;
+    for (const [object, { options }] of this.handlers) {
+      if (options.camera || !visible(object)) continue;
+      object.updateWorldMatrix(true, true);
+      this.raycaster.ray.copy(ray);
+      const hit = this.raycaster.intersectObject(object, true).find(candidate => visible(candidate.object));
+      if (hit && (!best || hit.distance < best.distance)) best = hit;
+    }
+    return best ? best.point.clone() : null;
+  }
+
   clear(): void { this.handlers.clear(); this.hover = null; this.pressed = null; this.cancelled = true; }
 }

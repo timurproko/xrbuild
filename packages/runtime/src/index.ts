@@ -789,7 +789,8 @@ export class Runtime {
       const eye = !this.stereo && isOrthographicCamera(camera)
         ? camera.getWorldPosition(new THREE.Vector3())
         : this.view.panel.pointToWorld([(l[0] + r[0]) / 2, (l[1] + r[1]) / 2, (l[2] + r[2]) / 2], new THREE.Vector3());
-      this.cursorObject.update(this.interaction, this.view.panel, eye, now, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60);
+      // Over a React component's meshes (not an interaction target) the cursor takes their surface's depth too.
+      this.cursorObject.update(this.interaction, this.view.panel, eye, now, this.lastFrameAt > 0 ? (now - this.lastFrameAt) / 1000 : 1 / 60, ray => this.componentPointer.surfaceUnder(ray));
     }
     this.handsObject.update(this.currentHands, this.view.panel);
     const l = this.currentEyes.left, r = this.currentEyes.right;

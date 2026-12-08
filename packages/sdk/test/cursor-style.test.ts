@@ -86,7 +86,7 @@ test('rendered mouse binding never writes a second system pointer and restores s
   }
 });
 
-test('arrow lies on the glass, sits in front of a target, pulses on click and hides after 2 s', () => {
+test('arrow lies on the glass, sits on the face of a target, pulses on click and hides after 2 s', () => {
   const cursor = new MouseCursor({ style: 'arrow' }), interaction = new Interactor(), panel = new PanelFrame();
   const eye = new THREE.Vector3(0, 0, 0.6);
   interaction.add(new PokeTarget(new THREE.Group(), { inside: (x, y) => Math.abs(x) < 0.04 && Math.abs(y) < 0.04, top: 0.01, travel: 0.003 }));
@@ -106,12 +106,12 @@ test('arrow lies on the glass, sits in front of a target, pulses on click and hi
   assert.ok(Math.abs(cursor.scale.x - 2 * base) < 1e-9, 'constant size on the panel');
   panel.scale = 1;
 
-  move(0.01, 20);  // over the target: the hit moved toward the viewer
+  move(0.01, 20);  // over the target: the tip on its face (top 0.01), no bias toward the viewer
   const hit = interaction.pointer!.hit!;
   assert.ok(hit, 'hover hit is exposed');
-  const expected = hit.clone().add(eye.clone().sub(hit).normalize().multiplyScalar(ARROW_HOVER_OFFSET));
-  assert.ok(cursor.position.distanceTo(expected) < 1e-9);
-  assert.ok(cursor.position.z > hit.z);
+  assert.equal(ARROW_HOVER_OFFSET, 0);
+  assert.ok(Math.abs(hit.z - 0.01) < 1e-9, 'the hit is the rest surface (top), not top + travel');
+  assert.ok(cursor.position.distanceTo(hit) < 1e-9, 'the tip is on the face');
 
   interaction.pointerDown(ray(0.01));
   frame(100);
@@ -205,7 +205,7 @@ test('the drawn system pointer lies on the glass, its tip on the pointer, and be
   assert.ok(Math.abs(cursor.scale.x - 0.0116) < 1e-9, 'the arrow\'s size');
   move(0.01, 20);
   const hit = interaction.pointer!.hit!;
-  assert.ok(cursor.position.distanceTo(hit.clone().add(eye.clone().sub(hit).normalize().multiplyScalar(ARROW_HOVER_OFFSET))) < 1e-9, 'in front of the target');
+  assert.ok(cursor.position.distanceTo(hit) < 1e-9 && Math.abs(hit.z - 0.01) < 1e-9, 'the tip on the face of the target');
   interaction.pointerDown(ray(0.01)); frame(100);
   assert.ok(Math.abs(cursor.scale.x - 0.8 * 0.0116) < 1e-9, 'pulses on click');
   interaction.pointerUp(); frame(2200);

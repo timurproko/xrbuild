@@ -1,8 +1,8 @@
 // The mouse cursor on a 3D display: on the panel the OS pointer is not part of the 3D picture, so the cursor
 // is drawn in the scene where the mouse ray lands, and both eyes see it at its depth.
 //   ring / ring-dot: a small ring that faces the viewer, tightens over a target and dips while the button is down.
-//   arrow: a black arrow with a white outline and a soft shadow, parallel to the panel, its tip on the glass
-//          (or just in front of the target under it), pulsing on click.
+//   arrow: a black arrow with a white outline and a soft shadow, parallel to the panel, its tip on the surface under
+//          it (a control's face, or the glass over empty space), pulsing on click.
 //   pointer: the system pointer drawn in the scene (white with a tail and a black edge), placed and behaving as the arrow;
 //          `system` shows it where the operating system's pointer is not part of the 3D picture.
 // Every one of them is sized by the cursor scale.
@@ -27,8 +27,11 @@ export interface MouseCursorOptions {
   hideAfterMs?: number;
 }
 
-/** Hover offset toward the viewer over a target, panel metres. */
-export const ARROW_HOVER_OFFSET = 0.002;
+/**
+ * Offset toward the viewer from the surface under the cursor, panel metres: none. The cursor is drawn last with the
+ * depth test off, so it cannot sink into or z-fight the surface; its tip (or the ring's centre) sits on it exactly.
+ */
+export const ARROW_HOVER_OFFSET = 0;
 const PULSE_MS = 200;
 
 const CONTEXT_CALLS = ['beginPath', 'moveTo', 'lineTo', 'closePath', 'clearRect', 'save', 'restore', 'stroke', 'fill'] as const;
@@ -150,7 +153,7 @@ export class MouseCursor extends THREE.Group {
    * Per frame (Runtime calls this): places the cursor where `interactor.pointer` lands, on the panel
    * plane when nothing is under the mouse. `eye` is the viewer's world position (the centre eye).
    */
-  update(interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3, nowMs: number, dt: number): void {
+  update(interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3, nowMs: number, dt: number, surface?: (ray: THREE.Ray) => THREE.Vector3 | null): void {
     const p = interactor.pointer;
     if (!p || this._style === 'system') { this.visible = false; this.lastRay = null; this.wasDown = false; return; }
     if (!this.lastRay || !p.ray.origin.equals(this.lastRay.origin) || !p.ray.direction.equals(this.lastRay.direction)) {
@@ -160,12 +163,9 @@ export class MouseCursor extends THREE.Group {
     if (p.down && !this.wasDown) { this.pulseAt = nowMs; this.lastMoveAt = nowMs; }
     this.wasDown = p.down;
     if (this.hideAfterMs > 0 && nowMs - this.lastMoveAt > this.hideAfterMs && !p.down) { this.visible = false; return; }
-    if (this.flat) { this.placeArrow(p, panel, eye, nowMs); return; }
-    let at = p.world;
-    if (!at) {
-      at = glassPoint(p.ray, panel);
-      if (!at) { this.visible = false; return; }
-    }
+    const at = this.depthPoint(p, interactor, panel, eye, surface);
+    if (!at) { this.visible = false; return; }
+    if (this.flat) { this.placeArrow(at, panel, nowMs); return; }
     this.visible = true;
     this.position.copy(at);
     this.lookAt(eye);
@@ -178,11 +178,23 @@ export class MouseCursor extends THREE.Group {
     this.dot.visible = this._style === 'ring-dot' && !!p.target?.enabled;
   }
 
-  private placeArrow(p: NonNullable<Interactor['pointer']>, panel: PanelFrame, eye: THREE.Vector3, nowMs: number): void {
-    // Over a target: at the hit, moved toward the viewer so it never sinks into the target. Otherwise on the glass.
-    const hit = p.target ? p.hit : null;
-    const at = hit ? hit.clone().add(eye.clone().sub(hit).normalize().multiplyScalar(ARROW_HOVER_OFFSET * panel.scale)) : glassPoint(p.ray, panel);
-    if (!at) { this.visible = false; return; }
+  /**
+   * Where every style sits, so its stereo depth is the surface under it: the point a held target drags; else the
+   * front-most visible surface under the ray of a control (cap face, switch thumb or track, dial knob, slider handle,
+   * tray) or of a React component; else the face of the target under the mouse (its poke margin beyond the outline);
+   * else, over empty space, the glass.
+   */
+  private depthPoint(p: NonNullable<Interactor['pointer']>, interactor: Interactor, panel: PanelFrame, eye: THREE.Vector3, surface?: (ray: THREE.Ray) => THREE.Vector3 | null): THREE.Vector3 | null {
+    let on = p.world;
+    if (!on) {
+      const a = interactor.surfaceUnder(p.ray), b = surface?.(p.ray) ?? null;
+      on = (a && b ? (a.distanceTo(p.ray.origin) <= b.distanceTo(p.ray.origin) ? a : b) : a ?? b) ?? (p.target ? p.hit : null);
+    }
+    if (!on) return glassPoint(p.ray, panel);
+    return ARROW_HOVER_OFFSET ? on.clone().add(eye.clone().sub(on).normalize().multiplyScalar(ARROW_HOVER_OFFSET * panel.scale)) : on.clone();
+  }
+
+  private placeArrow(at: THREE.Vector3, panel: PanelFrame, nowMs: number): void {
     this.visible = true;
     this.position.copy(at);
     // Parallel to the panel, not billboarded: the arrow lies on the glass like the pointer it replaces.
