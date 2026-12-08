@@ -341,6 +341,11 @@ static void testHostConfig() {
   for (const char* text : {R"({"cursorScale":1})", R"({"cursorScale":5})"}) EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).cursorScale > 0);
   for (const char* text : {R"({})", R"({"cursorScale":0.5})", R"({"cursorScale":5.5})", R"({"cursorScale":"2"})", R"({"cursorScale":null})"})
     EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).cursorScale == 0);
+  // The app version passes through as given (a package's build version, a run's manifest version); anything that is
+  // not 1 to 32 letters, digits, dots, dashes and pluses starting with a letter or digit is not set.
+  for (const char* version : {"0.1.5", "2.0.0-beta.1", "1.0+build.7", "X"}) EXPECT(hostcfg::selectRoles(json{{"appVersion", version}}, HostArgs{}).appVersion == version);
+  for (const char* text : {R"({})", R"({"appVersion":""})", R"({"appVersion":0.15})", R"({"appVersion":"1.0 <b>"})", R"({"appVersion":".1"})", R"({"appVersion":"123456789012345678901234567890123"})"})
+    EXPECT(hostcfg::selectRoles(json::parse(text), HostArgs{}).appVersion.empty());
 
   a.pluginOptions = {{"tracker", "exposureUs", "8000"}, {"tracker", "area.size", "[0.4,0.3,0.3]"}, {"stereo", "mode", "2d"}};
   const json hp = hostcfg::pluginConfig(file, "tracker", a);

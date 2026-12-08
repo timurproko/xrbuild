@@ -4,6 +4,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { CURSOR_SCALE, isCursorScale, isCursorStyle, resolveCursorStyle } from '../../runtime/src/cursor-style.ts';
 import { cursorStyleChoices } from '../../runtime/src/cursor-style-labels.ts';
+import { isAppVersion } from '../../runtime/src/host.ts';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -1156,7 +1157,9 @@ export class Panel {
     assertWritablePath(this.repo, this.workspace, config);
     await fs.mkdir(state, { recursive: true });
     const selection = effective ?? await this.effectiveSelection(m, 'native');
-    await fs.writeFile(config, JSON.stringify(await this.runtimeConfig(m, selection, desktop), null, 2));
+    // A run shows the version the manifest gives its Build platform (host info `appVersion`); none when it has none.
+    const appVersion = (m.plugins?.[this.packagingOf(m).platform] as Record<string, unknown> | undefined)?.version;
+    await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
     const providers = await this.nativeProviders(this.repo, this.workspace);
     if (providers.unsafe || providers.error && (await resolvedPluginBinDirs(this.repo, this.workspace)).length)
       throw new HttpError(409, providers.error ?? 'Native provider discovery is unsafe');
@@ -2007,6 +2010,8 @@ export class Panel {
     try { out = packageOutput(path.join(this.workspace, 'builds'), packaging.channel, version); }
     catch (error) { throw new HttpError(400, (error as Error).message); }
     const identity = { ...baseIdentity, version };
+    // The package shows the version it is built with (host info `appVersion`).
+    if (config && isAppVersion(version)) Object.assign(config, { appVersion: version });
     const identityErrors = packager.validate(identity).map((e) => ({ field: `plugins.${packaging.platform}.${e.field}`, message: e.message }));
     if (identityErrors.length) throw new HttpError(400, identityErrors.map((e) => e.message).join('; '), { errors: identityErrors });
     const confirm = new Set(body.confirm ?? []);

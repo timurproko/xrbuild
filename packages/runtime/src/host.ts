@@ -29,6 +29,12 @@ export interface HostInfo {
   cursorStyle?: string;
   /** The app's cursor scale recorded in a package's host configuration; a launch parameter (`app-cursor-scale`) wins. */
   cursorScale?: number;
+  /**
+   * The app's version, for the app to show (a loading screen, an About line): in a package, the package version it was
+   * built with; in a run from the panel, the version the app's manifest gives its Build platform. Absent when no
+   * version is known, and on older hosts. Checked by `isAppVersion`.
+   */
+  appVersion?: string;
   /** Managed run binding; latest profile is retained on the authenticated host channel. */
   handProfileRunId?: string;
   /** Portable frozen package profile, encoded to preserve arrays through the native bridge. */
@@ -71,6 +77,11 @@ export const DEFAULT_DISPLAY: DisplayInfo = {
   pixelsW: 1920,
   pixelsH: 1080,
 };
+
+/** A version the host passes on: 1 to 32 letters, digits, dots, dashes and pluses (0.1.5, 2.0.0-beta.1). */
+export function isAppVersion(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$/.test(value);
+}
 
 export function getHostInfo(): HostInfo | null {
   const g = globalThis as { __APP_HOST__?: HostInfo };

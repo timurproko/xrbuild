@@ -651,6 +651,7 @@ int main() {
     info->SetBool("mouseEnabled", sel.mouse);
     if (!sel.cursor.empty()) info->SetString("cursorStyle", sel.cursor);
     if (sel.cursorScale > 0) info->SetDouble("cursorScale", sel.cursorScale);
+    if (!sel.appVersion.empty()) info->SetString("appVersion", sel.appVersion);
     info->SetBool("switchable", switchable);  // the view can change at run time (see kView on the channel)
     CefRefPtr<CefDictionaryValue> panel = CefDictionaryValue::Create();
     panel->SetDouble("widthM", dinfo.width_m);

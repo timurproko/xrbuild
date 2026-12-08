@@ -23,6 +23,9 @@ struct Selection {
   std::string cursor;
   // The app's cursor scale, 0.5 to 3; 0: not set (the runtime default, 1).
   double cursorScale = 0;
+  // The app's version for the page (host info appVersion): a package's build version, a panel run's manifest
+  // version; empty: none known.
+  std::string appVersion;
 };
 
 // Reads a JSON object from `path`. Missing file: false with an empty error.

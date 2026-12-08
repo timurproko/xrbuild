@@ -35,7 +35,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // reports as cursorScale (anything else is left out, and the page uses 1); host tests cover it. No recipe change.
 // Reviewed again (xrbuild-live-updates on main with packaged-mesh-archive): the combined host sources; this branch's
 // host.json startup view, cursor style and cursor scale touch code separate from the archive unpack and verified runtime. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'a0a92bed457ac4bb4da80487170b64c1f7310bd29b68046043945a2ffd7eed3c';
+// Reviewed again (xrbuild-live-updates, loading sheet): the packaged mesh's one loading bar (the runtime share, then the
+// processor's reports mapped into the rest, never back) changes only the reported progress, not the runtime check;
+// host.json may set appVersion (1-32 of letters, digits, '.', '-', '+'), reported to the page. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'bb02ea6e37baf9000b5630c493a0d77be783760d375898c5cd74a24e005ed4a3';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
