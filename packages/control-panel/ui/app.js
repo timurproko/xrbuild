@@ -2436,14 +2436,28 @@ function packageAction(p) {
   const busy = [...state.jobs.values()].some((j) => j.kind === 'packager-setup' && j.state === 'running');
   // A packager last known ready stays pressable while it is checked again (after a platform switch or plugin change):
   // the press opens the build dialog at once and the build waits for that check. Only this app's own build disables it.
-  const recheckingReady = setup.state === 'checking' && packageSetupSettled.get(p.packaging.platform) === 'ready';
-  const disabled = busy || packageBuildActive(p.id) || (setup.state === 'checking' && !recheckingReady) || (!setupNeeded && !!pk.errors.length);
+  const checking = setup.state === 'checking', settled = packageSetupSettled.get(p.packaging.platform);
+  const recheckingReady = checking && settled === 'ready';
+  // So does Setup for a packager last known to need setup, when its checklist is remembered: the press opens the
+  // checklist at once from those steps, and the checklist updates when the check lands.
+  const recheckingSetup = checking && settled === 'setup-required' && !!packageSetupSettledStatus.get(setupKey(p))?.steps?.length;
+  const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
+  // The very first check has nothing to show yet: the button says it is checking, with why on hover and a hint below,
+  // never a plain disabled button.
+  if (checking && !recheckingReady && !recheckingSetup) {
+    const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
+    return {
+      button: `<span data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled><span class="xrb-spinner xrb-spinner-small" aria-hidden="true"></span><span>Checking…</span></button></span>`,
+      details: `<span class="xrb-help" data-package-setup-hint>Checking the ${esc(label)} tools.</span>`,
+    };
+  }
+  const disabled = busy || packageBuildActive(p.id) || (!setupNeeded && !recheckingSetup && !!pk.errors.length);
   const errors = pk.errors.map((e) => `<span class="field-error">${esc(e.message)}</span>`).join('');
   // A setup step the user can take is advice on the Setup button, not an error; only an unavailable packager shows red.
   const reason = setup.reason && setup.state !== 'setup-required' ? `<span class="field-error">${esc(setup.reason)}</span>` : '';
   const tip = setup.reason && setup.state === 'setup-required' ? `data-tooltip="${esc(setup.reason)}"` : '';
   return {
-    button: `<button type="button" id="act-${setupNeeded ? 'package-setup' : 'package'}" class="action-button" ${tip} ${disabled ? 'disabled' : ''}>${setup.state === 'checking' ? (packageSetupSettled.get(p.packaging.platform) === 'ready' ? 'Build' : 'Setup') : setupNeeded ? 'Setup' : 'Build'}</button>`,
+    button: `<button type="button" id="act-${setupNeeded || recheckingSetup ? 'package-setup' : 'package'}" class="action-button" ${tip} ${disabled ? 'disabled' : ''}>${recheckingReady ? 'Build' : setupNeeded || recheckingSetup ? 'Setup' : 'Build'}</button>`,
     details: `${reason}${errors}`,
   };
 }
@@ -3068,7 +3082,9 @@ function renderDetail(force = false) {
   }));
   $('#act-package-setup')?.addEventListener('click', action(async () => {
     // The checklist opens at once from the last known status and re-checks inside; only a first check waits.
-    const known = state.packageSetup.get(setupKey(p)) ?? packageSetupSettledStatus.get(setupKey(p));
+    // A re-check in progress has no steps yet: the remembered checklist opens instead.
+    const current = state.packageSetup.get(setupKey(p));
+    const known = current?.steps?.length ? current : packageSetupSettledStatus.get(setupKey(p)) ?? current;
     if (known?.steps?.length) {
       const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
       const build = await openPackageSetupChecklist({ label, status: known, refreshOnOpen: true, refresh: () => refreshPackageSetup(p), install: (step, accepted) => installPackageStep(p, step, accepted) });
