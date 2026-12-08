@@ -1,8 +1,8 @@
 ## 1. Private verified copy for hard-linked installs
 
-- [ ] 1.1 Detect a link-count-only refusal and switch to copy mode; other refusals still fail.
-- [ ] 1.2 Copy the inventory and supervisor into the per-user generation folder under a per-user lock, publish by rename, verify the copy with the unchanged check and launch from it; reuse, repair once and retire old generations.
-- [ ] 1.3 Give the copy its own cancellable allowance and report copy progress with step runtime while Verifying.
+- [x] 1.1 Detect a link-count-only refusal and switch to copy mode; other refusals still fail.
+- [x] 1.2 Copy the inventory and supervisor into the per-user generation folder under a per-user lock, publish by rename, verify the copy with the unchanged check and launch from it; reuse, repair once and retire old generations.
+- [x] 1.3 Give the copy its own cancellable allowance and report copy progress with step runtime while Verifying.
 
 ## 2. Background failure logging
 

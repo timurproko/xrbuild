@@ -28,21 +28,24 @@ ensures that the verified bytes belong to this tree alone:
    child named after the exe, which already holds `logs`) plus `mesh\<generation>`, where `<generation>` is the
    SHA-256 of the exact `mesh.json` bytes. That hash pins every file hash and the supervisor hash, so a changed package
    gets a new folder. Ancestors are checked for reparse points.
-3. Serialization: a per-user named mutex keyed by the canonical destination (as the prerequisite store does). Under the
-   lock an existing generation is verified with the full in-place check; if it passes it is reused.
-4. Publication: copy into a uniquely named sibling work folder, streaming each source file. The destination is created
-   new (never overwrite), flushed and closed. Then `mesh.json` is written last, and the work folder is renamed to the
-   generation name on the same volume. A crash leaves only a work folder, removed on the next start; cleanup never
-   follows reparse points and refuses linked entries.
+3. Serialization: a named mutex in the session namespace, keyed by the hash of the canonical `mesh` folder (which is
+   already per user), serializes every copy and reuse check of one app. Under the lock an existing generation is
+   verified with the full check; if it passes it is reused.
+4. Publication: copy into a uniquely named sibling work folder, streaming each source file and hashing the bytes read;
+   a mismatch with `mesh.json` or an unexpected source file fails before publication. Each destination is created new
+   (never overwritten). `mesh.json` is written last and the work folder is renamed to the generation name on the same
+   volume. Files are not flushed one by one: every start verifies the full copy, so a torn copy after a power loss is
+   detected and rebuilt. A crash leaves only a work folder, removed on a later start; cleanup removes reparse points
+   themselves and never follows them.
 5. Execution: the unchanged verification (single link, exact SHA-256 membership, no unexpected file, supervisor hash)
    runs on the published copy, then the supervisor starts from the copy with the copy as its root and working folder.
    The prerequisite factory receives the copy's `hand-mesh` root. No executed byte is read from the linked tree.
 6. Repair: if a published copy fails verification (tamper, extra link, missing file), it is moved aside and rebuilt
    once in the same start; a second failure fails the mesh.
-7. Retirement: after a successful publication, other generations in `mesh\` are removed best-effort; files in use
-   stay and are retried on a later start.
-8. Budget: the copy has its own finite allowance (15 minutes), separate from the five-minute verification limit and
-   the processor's preparation allowance; Stop, owner loss and the consumer watchdogs cancel it. Progress is
+7. Retirement: under the lock, other generations in `mesh\` are renamed aside and removed. A generation still in use
+   by a running process cannot be renamed and stays for a later start.
+8. Budget: when a copy is needed the verification limit grows by a fixed copy allowance (15 minutes); the processor's
+   preparation allowance is unchanged; Stop, owner loss and the consumer watchdogs cancel it. Progress is
    `copiedBytes / totalBytes` with `step: "runtime"` in the existing page state while Verifying; it extends no
    deadline. Older consumers see the compatible Preparing text.
 

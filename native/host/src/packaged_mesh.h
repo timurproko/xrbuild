@@ -22,10 +22,15 @@ class PackagedMesh {
     std::function<void(const char*)> launchStage;
     std::function<void()> progress;
     uint64_t verificationLimitMs = 300000;
+    // Added to the verification limit when a hard-linked install needs a private copy.
+    uint64_t copyAllowanceMs = 900000;
   };
   explicit PackagedMesh(TestHooks hooks);
 #endif
   ~PackagedMesh();
+  // Before start: the runtime user's app data folder for a private verified copy of a hard-linked install
+  // (empty refuses such installs) and the host log for failure reasons. Neither receives the credential.
+  void configure(std::wstring privateRoot, std::function<void(const std::string&)> log);
   // Empty descriptor means skeleton fallback. All runtime paths are resolved beneath root.
   using PrerequisiteFactory = std::function<std::shared_ptr<prerequisite::Gate>(const std::wstring&, const nlohmann::json&)>;
   nlohmann::json start(const std::wstring& root, const nlohmann::json& selection, PrerequisiteFactory prerequisite = {});
@@ -38,6 +43,7 @@ class PackagedMesh {
   std::string status() const;
   nlohmann::json measurements() const;
  private:
+  nlohmann::json refused(const std::string& detail);
   nlohmann::json startImpl(const std::wstring&, const nlohmann::json&, bool, std::function<bool()>, PrerequisiteFactory);
   struct Impl;
   std::unique_ptr<Impl> p;
