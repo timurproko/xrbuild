@@ -49,7 +49,7 @@ test('Overlay defaults use Center, precise linked opacity and a readable click-t
     await navigate(app.url+'debug/',`document.querySelector('#debug-overlay-shortcut')?.textContent==='Alt+K'&&!document.querySelector('[data-page-pending]')`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-position button').textContent`),'Center');
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-opacity-percent').value`),'38');
-    await navigate(app.url+'settings/',`!!document.querySelector('#app-preferences')&&!document.querySelector('[data-page-pending]')`);
+    await navigate(app.url+'settings/',`!!document.querySelector('#settings-content')&&!document.querySelector('[data-page-pending]')`);
     assert.equal(await evaluate(`document.querySelectorAll('#settings-content [data-settings-module="debug"],#settings-content input[data-shortcut]').length`),0,JSON.stringify(await evaluate(`Array.from(document.querySelectorAll('#settings-content [data-settings-module="debug"],#settings-content input[data-shortcut]')).map(e=>e.outerHTML.slice(0,700))`)));
   });
 });

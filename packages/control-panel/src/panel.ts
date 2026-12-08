@@ -82,7 +82,7 @@ import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
 import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets, detachHandPreset } from './hands-presets-state.ts';
+import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
@@ -345,7 +345,19 @@ export class Panel {
    * (Custom) and selects those, so the stored preset only changes through Save preset. Other editors are unaffected.
    */
   private async customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> {
-    if (req.headers['x-xrb-preset-edit'] !== 'custom' || preset.id === 'default' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
+    if (req.headers['x-xrb-preset-edit'] !== 'custom' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
+    // An app's Hands dialog: the edit lands in that app's own Custom preset (made from the values in use on its first
+    // edit). No saved preset, no other app's values and not the workspace's Custom values or choice change.
+    const app = req.headers['x-xrb-preset-app'];
+    if (typeof app === 'string' && app) {
+      const owner = decodeURIComponent(app);
+      if (await presetOwner(this.repo, this.workspace, preset.id) === owner) return preset;
+      const id = await copyIntoAppPreset(this.repo, this.workspace, preset.id, owner, body.revision);
+      const own = await this.handsPreset(id) as unknown as P & { state: { revision: string } };
+      body.revision = own.state.revision;
+      return own;
+    }
+    if (preset.id === 'default') return preset;
     const base = await detachHandPreset(this.repo, this.workspace, preset.id, body.revision);
     if (this.sessionHandPresetId === preset.id) this.sessionHandPresetId = 'default';
     body.revision = base.revision;
@@ -888,7 +900,8 @@ export class Panel {
     // These jobs own explicit preparation; ordinary input staleness must not veto their logs.
     const prepares = ['host-rebuild', 'run', 'preview-run', 'web-build', 'icon-render', 'package'].includes(kind);
     if (this.servicesPending && kind !== 'update' && kind !== 'project-refresh' && !prepares) throw this.servicesRefusal('Plugin discovery is awaiting refresh');
-    if (this.preparingRebuild) throw new HttpError(409, 'Rebuild is preparing application components; wait for it to finish.');
+    // A Build pressed during a host Rebuild waits behind it (it reads the host when it starts); other jobs are refused.
+    if (this.preparingRebuild && !(kind === 'package' && this.jobs.running().some(job => job.kind === 'host-rebuild'))) throw new HttpError(409, 'Rebuild is preparing application components; wait for it to finish.');
     if (this.changingPlugins) throw new HttpError(409, 'Plugin services are changing; retry after the update');
     if (kind === 'update') {
       // Last synchronous admission point: JobRunner.start reserves the job before any status/Git await.
@@ -1966,6 +1979,17 @@ export class Panel {
   }
   async packageBuild(p: Project, body: { version?: string; confirm?: string[]; debugPreset?: string; runPreset?: unknown; run?: unknown }): Promise<Job> {
     validateRunOverrides(body.debugPreset === undefined ? {} : { debugPreset: body.debugPreset });
+    // A host Rebuild in progress replaces the host, the plugins and the service catalogs: the Build waits behind it in
+    // the queue and reads all of them, and asks nothing, when it starts.
+    if (this.jobs.running().some(job => job.kind === 'host-rebuild')) {
+      const cursor = await this.appCursorOf(p), name = this.manifestOf(p)?.name ?? p.id;
+      return this.startJob('package', p.id, `build package: ${name}`, async ctx => this.withPluginServices(async () => {
+        const run = await this.packageRun(body), own = this.manifestOf(p);
+        if (own) await this.checkHandPackageSupport(buildTargetOf(own) !== 'webxr' ? withPackageRun(own, run?.values) : own);
+        const recipe = await this.preparePackageBuild(await this.prepareProject(p), body, cursor);
+        return recipe.work(ctx);
+      }));
+    }
     const run = await this.packageRun(body);
     // During refresh the service catalogs are deliberately empty: refuse admission before
     // inspecting project or publication state, just as the other service consumers do.
@@ -2032,24 +2056,26 @@ export class Panel {
     }
     // A headset package carries only the web app: no host, no native plugins.
     const headset = buildTargetOf(m) === 'webxr';
-    let runtimeDir = '', pluginDirs: Record<string, string> = {};
-    const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
-    if (!headset) {
+    // The host and its plugins as they are when the job starts: a Build queued behind a host Rebuild packages what that
+    // Rebuild made, not what was there when Build was pressed.
+    const hostInputs = async () => {
       const fresh = await resolvedHostFreshness(this.repo, this.workspace);
       if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
       if (fresh.outdated && !confirm.has('host'))
         throw new HttpError(409, `Host sources or plugins changed (${fresh.newestSource ?? 'source membership'}): the package would ship outdated artifacts. Rebuild the host first?`, { needsConfirm: 'host' });
-      runtimeDir = fresh.runtimeDir;
       const built = await this.pluginDirs();
       const missing = plugins.filter((n) => !built[n]);
       if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`);
-      pluginDirs = Object.fromEntries(plugins.map((n) => [n, built[n]]));
+      const pluginPayloads: Record<string, { sourceRoot: string; dependencyRoot: string; owner: string }> = {};
       const catalog = await resolvePluginCatalog(this.workspace, this.repo);
       for (const name of plugins) {
         const owner = catalog.selected.find(plugin => pluginOwnsPath(plugin, built[name]));
         if (owner) pluginPayloads[name] = { sourceRoot: owner.sourceRoot, dependencyRoot: owner.dependencyRoot, owner: owner.key };
       }
-    }
+      return { runtimeDir: fresh.runtimeDir, pluginDirs: Object.fromEntries(plugins.map((n) => [n, built[n]])) as Record<string, string>, pluginPayloads };
+    };
+    // Asked now, while the person is there; not while a host Rebuild waits in the queue, which makes it current.
+    if (!headset && !this.jobs.active().some(job => job.kind === 'host-rebuild')) await hostInputs();
     const mesh = !headset && selection.handPolicy === 'native' ? await meshPackageInput(this.repo, this.workspace, selection.handPostprocessing) : undefined;
     const debug = headset ? undefined : await this.debugTools.packageSnapshot(body.debugPreset);
     let publication: Awaited<ReturnType<typeof packagePublication>>;
@@ -2064,6 +2090,7 @@ export class Panel {
     const label = str('id') ?? m.name;
     const platform = packaging.platform;
     return { title: `build and package (${packager.name}): ${label} ${version}`, work: async (ctx: JobContext) => {
+      const { runtimeDir, pluginDirs, pluginPayloads } = headset ? { runtimeDir: '', pluginDirs: {} as Record<string, string>, pluginPayloads: {} } : await hostInputs();
       // Confirmed: the existing package of this version goes first, then the same version is built.
       for (const pkg of replaced) {
         ctx.line(`Deleting the existing package of version ${version}: ${pkg.file} (${packageSize(pkg.sizeBytes)})`);
@@ -2844,7 +2871,7 @@ export class Panel {
           this.applyMeshChoice(selected.state, await discoverHandMeshPlugins(this.repo, this.workspace), this.handSessions.meshRun);
         }
         this.hub.send('hands-changed', {}); this.hub.send('projects-changed', {});
-        sendJson(res, 200, handPresetsList(saved));
+        sendJson(res, 200, { ...handPresetsList(saved), ...(saved.created ? { created: saved.created } : {}), ...(saved.kept ? { kept: saved.kept } : {}) });
       } finally { this.savingHands = false; }
       return true;
     }

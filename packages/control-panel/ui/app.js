@@ -1558,10 +1558,12 @@ async function openHandsAdjust(presetId, presetName) {
   dialog.addEventListener('close', close, { once: true });
   const [{ mountHandAdjustments }, { handsRuntimeRequests }, { mountHandLayers }, { applyTabOrder }] = await Promise.all([import('./hands-adjustments.js'), import('./hands-runtime-target.js'), import('./hands-layers.js'), import('./tab-reorder.js')]);
   const send = async (method, body, endpoint) => {
-    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(body) } : {}) });
+    // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
+    // values or the workspace's Custom values.
+    const response = await fetch(endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
-    // The server moved this edit to the Custom values: the app follows them, and every tab reloads them.
-    if (method !== 'GET' && data?.presetId === 'default' && presetId !== 'default' && !projectRunning(selected())) queueMicrotask(() => void followCustom());
+    // The server moved this edit to the app's own Custom values: the app follows them, and every tab reloads them.
+    if (method !== 'GET' && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId; queueMicrotask(() => void followCustom(custom)); }
     return data;
   };
   const request = handsRuntimeRequests(send);
@@ -1579,10 +1581,10 @@ async function openHandsAdjust(presetId, presetName) {
     presetsMenu?.refresh();
     await saving;
   }
-  async function followCustom() {
+  async function followCustom(custom) {
     if (following || !dialog.isConnected) return;
     following = true;
-    try { await queue.catch(() => {}); await usePreset('default'); } catch (error) { report(error); } finally { following = false; }
+    try { await queue.catch(() => {}); await usePreset(custom, 'Custom'); } catch (error) { report(error); } finally { following = false; }
   }
   editor = mountHandAdjustments(dialog.querySelector('#hands-adjust-root'), {
     load,
@@ -1654,14 +1656,14 @@ async function openHandsAdjust(presetId, presetName) {
         if (operation === 'reorder') { const order = state.presets.map((item) => item.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); await presetApi('PUT', '/order', { order: ['default', ...order], revision }); return listed(); }
         if (operation === 'rename') { await presetApi('PATCH', `/${args.id}`, { name: args.name, revision }); if (args.id === presetId) dialog.querySelector('[data-hands-adjust-preset]').textContent = args.name; return listed(); }
         if (operation === 'delete') {
-          // Deleting the app's preset keeps its values: they become Custom, and the app stays on them.
-          await presetApi('DELETE', `/${args.id}`, { revision, ...(args.id === presetId ? { keepValues: true } : {}) });
-          if (args.id === presetId) await usePreset('default');
+          // Deleting the app's preset keeps its values: they become the app's own Custom values, and the app stays on them.
+          const deleted = await presetApi('DELETE', `/${args.id}`, { revision, app: projectId, ...(args.id === presetId ? { keepValues: true } : {}) });
+          if (args.id === presetId) await usePreset(deleted.kept ?? 'default', 'Custom');
           return listed();
         }
-        if (operation === 'save' && args.id) { await presetApi('PUT', `/${args.id}/values`, { from: presetId, revision }); await usePreset(args.id, name(args.id)); return listed(); }
-        const added = await presetApi('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : presetId, revision });
-        if (operation === 'save') await usePreset(added.selected, args.name);
+        if (operation === 'save' && args.id) { await presetApi('PUT', `/${args.id}/values`, { from: presetId, revision, app: projectId }); await usePreset(args.id, name(args.id)); return listed(); }
+        const added = await presetApi('POST', '', { name: args.name, from: operation === 'duplicate' ? args.id : presetId, revision, app: projectId });
+        if (operation === 'save') await usePreset(added.created ?? added.selected, args.name);
         return listed();
       },
       // Reset edits the values like any other edit, so it lands in Custom too.
@@ -1812,6 +1814,7 @@ setInterval(() => {
 /** The app's Hands preset as runs resolve it: its own while it exists (Custom reads Default), else the first named one, else Default. */
 function appHandPresetId(p, m) {
   if (m.handPreset === 'custom') return 'default';
+  if (p.handCustomPreset && m.handPreset === p.handCustomPreset) return m.handPreset;
   const presets = (p.handPresets ?? []).filter(preset => preset.id !== 'default');
   return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
 }
@@ -2476,6 +2479,9 @@ const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
 const runSurfacePins = new Map();
 async function releaseRunSurfacePins() {
   for (const [id, pin] of [...runSurfacePins]) {
+    // A Run press still saving the Run platform and starting holds its pin: job and run events from elsewhere (another
+    // job's progress, a panel tab connecting) must not give Build its platform back under it.
+    if (pin.starting) continue;
     if (state.run && state.run.phase !== 'idle' && state.run.projectId === id) continue;
     // A run waiting in the job queue (or starting from it) reads the platform when it starts: the pin holds until then.
     if ([...state.jobs.values()].some((job) => ['run', 'preview-run'].includes(job.kind) && job.projectId === id && ['queued', 'running'].includes(job.state))) continue;
@@ -2976,9 +2982,11 @@ function renderDetail(force = false) {
     : surface === 'build' && p.packaging?.available ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact" ${embedSaving(p) ? 'aria-busy="true"' : ''} data-tooltip="Include the built app for offline use. Uncheck to open its published address."><input type="checkbox" id="act-embed" ${shownPackageEmbed(p, m) ? 'checked' : ''}> Embedded</label>` : '';
   const presets = (p.handPresets ?? []).filter(p => p.id !== 'default');
   // An app moved to the Custom values (by an edit of its preset) stores `custom`; it reads the base settings ('default').
-  const appPreset = m.handPreset === 'custom' || presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
+  // An app's own Custom values (`p.handCustomPreset`, made by an edit in its Hands dialog) show as Custom too.
+  const ownCustom = !!p.handCustomPreset && m.handPreset === p.handCustomPreset;
+  const appPreset = m.handPreset === 'custom' || ownCustom || presets.some(p => p.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? '';
   const presetId = appPreset === 'custom' ? 'default' : appPreset;
-  const presetChoices = appPreset === 'custom' ? [{ id: 'custom', name: 'Custom' }, ...presets] : presets;
+  const presetChoices = appPreset === 'custom' || ownCustom ? [{ id: appPreset, name: 'Custom' }, ...presets] : presets;
   // Hands settings belong to apps that take hand input; the preset's readiness shows beside its choice. A Headset
   // (a packaged WebXR platform) tracks hands itself, so the panel's Hands preset does not apply and is not offered.
   const usesHands = appInputs(m).includes('hand') && !packagedHeadset;
@@ -5150,15 +5158,20 @@ $('#run-dock button:not([data-run-pause])').addEventListener('click', action(asy
   if (projectRunning(p)) return stopManagedRun();
   // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is.
   if (!choicesForSurface(p, 'display').includes(platformChoiceOf(p.manifest))) {
-    runSurfacePins.set(p.id, { surface: projectSurface(p), choice: platformChoiceOf(p.manifest) });
-    // A platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so
-    // it starts only when every save has landed.
-    try { await useRunPlatform(p); while (state.savingPlatform === p.id) await state.platformSaveDone; }
-    catch (error) { await releaseRunSurfacePins(); throw error; }
-    const current = selected();
-    if (current?.id !== p.id) return releaseRunSurfacePins();
-    try { return await startProjectRun(current); }
-    finally { if (!state.run || state.run.phase === 'idle' || state.run.projectId !== p.id) await releaseRunSurfacePins(); }
+    const pin = { surface: projectSurface(p), choice: platformChoiceOf(p.manifest), starting: true };
+    runSurfacePins.set(p.id, pin);
+    try {
+      // A platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so
+      // it starts only when every save has landed.
+      await useRunPlatform(p);
+      while (state.savingPlatform === p.id) await state.platformSaveDone;
+      const current = selected();
+      if (current?.id !== p.id) return;
+      return await startProjectRun(current);
+    } finally {
+      pin.starting = false;
+      if (!state.run || state.run.phase === 'idle' || state.run.projectId !== p.id) await releaseRunSurfacePins();
+    }
   }
   while (state.savingPlatform === p.id) await state.platformSaveDone;
   const current = selected();

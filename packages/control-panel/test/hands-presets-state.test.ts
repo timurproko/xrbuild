@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
-import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets, handPresetsList, appHandPresetsList, resolveAppHandPreset, detachHandPreset } from '../src/hands-presets-state.ts';
+import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHandPresets, handPresetsList, appHandPresetsList, resolveAppHandPreset, detachHandPreset, copyIntoAppPreset } from '../src/hands-presets-state.ts';
 import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -156,11 +156,83 @@ test('deleting the preset in use keeps its values as Custom, and the last preset
   assert.equal(store.selected, 'default');
   assert.deepEqual(store.presets.filter(p => p.id !== 'default'), [], 'no saved preset is left');
   assert.equal((await readSelectedHandPreset(core, workspace)).profile.sizeFactor, 1.3, 'Custom holds the deleted preset values');
-  // An app's preset (keepValues) is kept the same way, even when the workspace uses another one.
-  store = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'App', revision: store.revision });
+});
+
+// An app's Hands dialog changes only that app: deleting its preset, its first edit, Save preset and Save as new keep
+// every other app's values, the workspace's Custom values and the workspace's selected preset where they were.
+test("an app keeps a deleted preset as its own Custom values; no one else's Custom values or selection move", async t => {
+  const { core, workspace } = await fixture(t);
+  const presets = async () => (await readHandPresetsState(core, workspace)).revision;
+  const base = async () => (await readHandsState(core, workspace)).revision;
+  await saveHandAdjustments(core, workspace, { sizeFactor: 1.1 }, await base());
+  let store = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'App', revision: await presets() });
   const app = store.selected;
-  await saveHandAdjustments(core, workspace, { sizeFactor: 0.8 }, (await readHandsState(core, workspace)).revision);
-  store = await mutateHandPresets(core, workspace, 'delete', app, { keepValues: true, revision: (await readHandPresetsState(core, workspace)).revision });
-  assert.equal((await readSelectedHandPreset(core, workspace)).profile.sizeFactor, 1.3);
-  await assert.rejects(mutateHandPresets(core, workspace, 'delete', app, { revision: store.revision }), /missing/);
+  await saveHandAdjustments(core, workspace, { sizeFactor: 1.4 }, await base());
+  store = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Work', revision: await presets() });
+  const work = store.selected;
+  // The workspace uses Work; its Custom values (the base settings) are 0.6, which another app on `custom` reads.
+  await saveHandAdjustments(core, workspace, { sizeFactor: 0.6 }, await base());
+  assert.equal((await readHandPresetsState(core, workspace)).selected, work);
+  assert.equal((await resolveAppHandPreset(core, workspace, { handPreset: 'custom' })).profile.sizeFactor, 0.6);
+  const untouched = async (message: string) => {
+    assert.equal((await readHandPresetsState(core, workspace)).selected, work, `${message}: the workspace keeps Work`);
+    assert.equal((await resolveAppHandPreset(core, workspace, { handPreset: 'custom' })).profile.sizeFactor, 0.6, `${message}: Custom values stay 0.6`);
+    assert.equal((await readHandPreset(core, workspace, work)).profile.sizeFactor, 1.4, `${message}: Work is unchanged`);
+    assert.deepEqual(handPresetsList(await readHandPresetsState(core, workspace)).presets.map(p => p.name).filter(name => name !== 'Default').sort(), names.sort(), `${message}: the lists show no app's own values`);
+  };
+  let names = ['App', 'Work'];
+
+  // Deleting App from an app that uses it: the app keeps App's values (1.1) as its own Custom preset.
+  const deleted = await mutateHandPresets(core, workspace, 'delete', app, { keepValues: true, app: 'demo', revision: await presets() });
+  names = ['Work'];
+  await untouched('delete');
+  assert.ok(deleted.kept, 'the app gets its own Custom preset');
+  const own = await resolveAppHandPreset(core, workspace, { handPreset: deleted.kept });
+  assert.deepEqual([own.presetId, own.presetName, own.profile.sizeFactor], [deleted.kept, 'Custom', 1.1], "the app runs the deleted preset's values as Custom");
+  await assert.rejects(mutateHandPresets(core, workspace, 'select', undefined, { id: deleted.kept, revision: await presets() }), /missing/, "the workspace cannot select an app's own values");
+
+  // Another app's first edit of Work copies Work into that app's own preset; Work and the workspace stay.
+  const other = await copyIntoAppPreset(core, workspace, work, 'other', (await readHandPreset(core, workspace, work)).state.revision);
+  assert.notEqual(other, deleted.kept);
+  await untouched('first edit');
+  assert.equal((await readHandPreset(core, workspace, other)).profile.sizeFactor, 1.4);
+  assert.equal((await readHandPreset(core, workspace, deleted.kept!)).profile.sizeFactor, 1.1, "the first app's own values stay");
+  // An app on the workspace's Custom values (`custom`) editing them gets its own copy too.
+  const legacy = await copyIntoAppPreset(core, workspace, 'default', 'legacy', await base());
+  await untouched('first edit of Custom');
+  assert.equal((await readHandPreset(core, workspace, legacy)).profile.sizeFactor, 0.6);
+
+  // Save preset and Save as new from an app do not select anything for the workspace.
+  await mutateHandPresets(core, workspace, 'overwrite', work, { from: work, app: 'demo', revision: await presets() });
+  await untouched('save preset');
+  const added = await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Saved', from: deleted.kept, app: 'demo', revision: await presets() });
+  names = ['Work', 'Saved'];
+  await untouched('save as new');
+  assert.equal((await readHandPreset(core, workspace, added.created!)).profile.sizeFactor, 1.1);
+});
+
+// Over HTTP, as the app's Hands dialog sends it: the first edit of the app's preset lands in the app's own Custom
+// values; the saved preset, the workspace's Custom values and its selected preset stay.
+test('an edit from an app’s Hands dialog lands in that app’s own Custom values', async t => {
+  const { core, workspace } = await fixture(t), port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening'); t.after(() => app.close());
+  const origin = `http://127.0.0.1:${port}`;
+  await saveHandAdjustments(core, workspace, { sizeFactor: 1.2 }, (await readHandsState(core, workspace)).revision);
+  const work = (await mutateHandPresets(core, workspace, 'add', undefined, { name: 'Work', revision: (await readHandPresetsState(core, workspace)).revision })).selected;
+  await saveHandAdjustments(core, workspace, { sizeFactor: 0.6 }, (await readHandsState(core, workspace)).revision);
+  const edit = async (presetId: string, sizeFactor: number) => {
+    const state = await (await fetch(`${origin}/api/hands?presetId=${presetId}`)).json();
+    const response = await fetch(`${origin}/api/hands/apply`, { method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent('bundled:demo') },
+      body: JSON.stringify({ presetId, revision: state.revision, registryRevision: state.registryRevision, profile: { sizeFactor } }) });
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).presetId as string;
+  };
+  const own = await edit(work, 0.9);
+  assert.notEqual(own, work, 'the edit moved to the app’s own values');
+  assert.equal(await edit(own, 0.95), own, 'later edits stay in them');
+  assert.equal((await readHandPreset(core, workspace, own)).profile.sizeFactor, 0.95);
+  assert.equal((await readHandPreset(core, workspace, work)).profile.sizeFactor, 1.2, 'Work is unchanged');
+  assert.equal((await readHandPresetsState(core, workspace)).selected, work, 'the workspace keeps Work');
+  assert.equal((await readHandsState(core, workspace)).profile.sizeFactor, 0.6, 'the workspace’s Custom values stay');
+  assert.deepEqual((await (await fetch(`${origin}/api/hands/presets`)).json()).presets.map((p: { name: string }) => p.name), ['Default', 'Work'], 'no list shows the app’s own values');
 });

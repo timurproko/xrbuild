@@ -83,3 +83,62 @@ test('Run from BUILD or PUBLISH starts the run on the Run platform and keeps the
     assert.equal(await selectedTab(), 'publish');
   });
 });
+
+// While Run saves the Run platform (a slow save here), other panel traffic arrives: another job's progress (`job`) and a
+// panel tab connecting (`run`, idle). Neither may give Build its platform back under the starting run: the run uses
+// the Run tab's platform every time.
+test('job and run events during the Run platform save do not move the run to the Build platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.__es = []; const RealES = window.EventSource;
+      window.EventSource = class extends RealES { constructor(...args) { super(...args); window.__es.push(this); } };
+      const realFetch = window.fetch; window.__runs = []; window.__slow = false; window.__saving = 0;
+      window.fetch = async (url, options = {}) => {
+        if (options.method === 'POST' && /\\/(run|preview)$/.test(String(url))) {
+          const project = await (await realFetch('/api/projects/launcher')).json();
+          window.__runs.push({ url: String(url), platform: project.manifest.platform ?? '', target: project.manifest.target ?? '' });
+          return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (window.__slow && options.method === 'PUT' && /manifest$/.test(String(url))) { window.__saving++; await new Promise(r => setTimeout(r, 800)); }
+        return realFetch(url, options);
+      };
+    ` });
+    const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`localStorage.clear()`);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await until(`!!document.querySelector('[data-surface="build"]') && !document.querySelector('[data-surface="build"]').disabled`, 'Build is offered');
+    await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+    await until(`document.querySelector('[data-surface="display"]')?.getAttribute('aria-selected') === 'true'`, 'Run is shown');
+    const runPlatform = (await f.get()).manifest.platform ?? '';
+    const press = async (choice: string, events: string, count: number) => {
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(`document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true'`, 'Build is shown');
+      await evaluate(`document.querySelector('[data-choice="${choice}"]').click()`);
+      await until(`!!document.querySelector('[data-choice="${choice}"][aria-pressed="true"]')`, `${choice} is selected`);
+      for (let i = 0; i < 100 && (await f.get()).manifest.platform !== choice.split(':')[1]; i++) await sleep(50);
+      await until(`!!document.querySelector('#run-dock button:not([data-run-pause])') && !document.querySelector('#run-dock button:not([data-run-pause])').disabled`, 'Run is pressable');
+      await sleep(300);
+      await evaluate(`window.__slow = true; window.__saving = 0`);
+      await evaluate(`document.querySelector('#run-dock button:not([data-run-pause])').click()`);
+      await until(`window.__saving > 0`, 'Run saves the Run platform');
+      // Mid-save: other panel traffic.
+      await evaluate(`window.__es.forEach(es => { ${events} })`);
+      await until(`window.__runs.length === ${count}`, 'the run is sent');
+      await evaluate(`window.__slow = false`);
+      assert.equal(await evaluate(`document.querySelector('[data-surface][aria-selected="true"]')?.dataset.surface`), 'build', 'Build stays selected');
+      return (await evaluate(`window.__runs[${count - 1}]`)) as any;
+    };
+    const job = `es.dispatchEvent(new MessageEvent('job', { data: '{}' }))`;
+    const idle = `es.dispatchEvent(new MessageEvent('run', { data: JSON.stringify({ projectId: null, mode: null, flat: false, phase: 'idle', startedMs: null, foreign: [] }) }))`;
+    const station = await press('host:station', job, 1);
+    assert.deepEqual([station.platform, station.target], [runPlatform, ''], 'a job event mid-save: the run still uses the Run platform');
+    await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]')`, 'Build gets Station back after the run');
+    const headset = await press('webxr:headset', `${job}; ${idle}`, 2);
+    assert.deepEqual([headset.platform, headset.target], [runPlatform, ''], 'job and run events mid-save: a Headset Build still runs the Run platform, not a preview');
+    assert.match(headset.url, /\/run$/);
+  });
+});

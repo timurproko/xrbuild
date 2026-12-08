@@ -266,6 +266,9 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     dir: path.relative(await fs.realpath(p.readOnly ? panel.repo : projects), p.dir).split(path.sep).join('/'),
     manifest: m,
     handPresets: await readHandPresetsState(panel.repo, panel.workspace).then(appHandPresetsList, () => []),
+    // The app's own Custom values, when its choice is one (an edit or a deletion in its Hands dialog made it).
+    handCustomPreset: typeof m?.handPreset === 'string' && m.handPreset.startsWith('p-')
+      ? await readHandPresetsState(panel.repo, panel.workspace).then(state => state.presets.some(preset => preset.id === m.handPreset && preset.owner !== undefined) ? m.handPreset : null, () => null) : null,
     componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
     errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
     manifestMtimeMs: p.manifestMtimeMs,

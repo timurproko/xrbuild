@@ -219,7 +219,7 @@ test('the build job runs the packager with the app, identity, selection and the 
   assert.deepEqual(metadata, {
     identity: { code: 'D1', version: '1.0.0' }, plugins: ['fake'], from: 'plugins', shipped: ['app_platform_fake.dll'],
     selection: { input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake' }, projectName: 'Demo',
-    config: { handProfile: { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake', plugins: { fake: { code: 'D1', version: '1.0.0' }, desktop: { fullscreen: false } } }, app: 'app',
+    config: { handProfile: { version: 1, offsetMm: { x: 0, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, input: 'none', inputs: ['mouse', 'keyboard'], display: 'desktop', platform: 'fake', plugins: { fake: { code: 'D1', version: '1.0.0' }, desktop: { fullscreen: false } }, appVersion: '1.0.0' }, app: 'app',
   });
   const m = JSON.parse(await fs.readFile(path.join(repo, 'projects/Apps/demo/xrb-project.json'), 'utf8'));
   assert.deepEqual(m.plugins.fake, { code: 'D1', version: '1.0.1', lastPackaged: '1.0.0' }, 'version raised after the package');
@@ -535,4 +535,55 @@ test('an earlier package in the flat layout still counts for the same-version re
   assert.deepEqual((await panel.packages.list()).map(p => `${p.channel}/${p.folder}/${p.file}:${p.version}`), ['headset//glasses.zip:0.2.0']);
   await assert.rejects(panel.packageBuild(glasses, {}), /Version 0\.2\.0 is already packaged \(glasses\.zip, \d+ MB\)\. Delete it and build again\?/);
   assert.equal(panel.jobs.list().some(job => job.kind === 'package'), false, 'nothing starts');
+});
+
+// A Build pressed while a host Rebuild runs, or while one waits in the queue, waits behind it instead of a 409 or a
+// "Rebuild the host first?" question, and packages the host that Rebuild made: the host and plugin inputs are read when
+// the Build starts, not when it was pressed.
+test('a Build during a running or queued host Rebuild waits for it and packages the host it made, over HTTP', async t => {
+  const { repo, core } = await fixture(true);
+  const { createServer } = await import('../src/server.ts'), { freePort } = await import('../src/host-runner.ts'), { once } = await import('node:events');
+  const port = await freePort(), server = createServer({ repo: core, workspace: repo, port }), panel = server.panel as any;
+  panel.pluginDirs = async () => ({ fake: path.join(repo, 'plugins', 'platform-fake', 'bin') });
+  panel.awaitPublicationStatus = true;
+  await panel.loadPackagers(); await panel.loadPublishers();
+  server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening'); t.after(() => server.close());
+  const origin = `http://127.0.0.1:${port}`, exe = path.join(core, 'native/host/build/Release/app-host.exe');
+  const build = async () => { const r = await fetch(`${origin}/api/projects/demo/package`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' }); return { status: r.status, json: await r.json() as any }; };
+  const ended = async (id: number) => { for (let i = 0; i < 500; i++) { const j = panel.jobs.get(id); if (j && ['done', 'failed', 'cancelled'].includes(j.state)) return j; await new Promise(r => setTimeout(r, 10)); } throw new Error('job did not end'); };
+  const shipped = async (version: string) => JSON.parse(await fs.readFile(path.join(repo, 'builds', 'fake', version, 'D1.pkg'), 'utf8')).payload['runtime/app-host.exe'];
+  // A Rebuild that is replacing the host: the old one is gone until it ends, and it holds Rebuild's preparation lock.
+  const rebuild = (content: string, gate: Promise<void>) => panel.jobs.start('host-rebuild', null, 'rebuild the host', async () => {
+    panel.preparingRebuild = true;
+    try { await gate; await fs.writeFile(exe, content); } finally { panel.preparingRebuild = false; }
+  });
+
+  // 1. The Rebuild is running.
+  let release!: () => void;
+  const running = rebuild('exe-new', new Promise<void>(r => (release = r)));
+  await fs.rm(exe);
+  for (let i = 0; i < 100 && !panel.preparingRebuild; i++) await new Promise(r => setTimeout(r, 10));
+  const first = await build();
+  assert.equal(first.status, 202, `queued, not refused: ${JSON.stringify(first.json)}`);
+  assert.equal(first.json.state, 'queued');
+  release(); await panel.jobs.wait(running);
+  const one = await ended(first.json.id);
+  assert.equal(one.state, 'done', one.error ?? '');
+  assert.equal(Buffer.from(await shipped('1.0.0'), 'base64').toString(), 'exe-new', 'the package carries the host the Rebuild made');
+
+  // 2. The Rebuild waits in the queue behind another job; the host is missing until it runs.
+  let releaseOther!: () => void;
+  const other = panel.jobs.start('package', 'glasses', 'build package: Glasses', () => new Promise<void>(r => (releaseOther = r)));
+  let releaseQueued!: () => void;
+  const queued = rebuild('exe-newer', new Promise<void>(r => (releaseQueued = r)));
+  assert.equal(queued.state, 'queued', 'the Rebuild waits behind the running job');
+  await fs.rm(exe);
+  const second = await build();
+  assert.equal(second.status, 202, `no "Rebuild the host first?" while a Rebuild is queued: ${JSON.stringify(second.json)}`);
+  const started = async (ready: () => unknown) => { for (let i = 0; i < 500 && !ready(); i++) await new Promise(r => setTimeout(r, 10)); };
+  await started(() => releaseOther); releaseOther(); await panel.jobs.wait(other);
+  await started(() => releaseQueued); releaseQueued(); await panel.jobs.wait(queued);
+  const two = await ended(second.json.id);
+  assert.equal(two.state, 'done', two.error ?? '');
+  assert.equal(Buffer.from(await shipped('1.0.1'), 'base64').toString(), 'exe-newer', 'the queued Build packages the host the queued Rebuild made');
 });
