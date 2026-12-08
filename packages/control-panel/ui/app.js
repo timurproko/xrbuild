@@ -2587,13 +2587,13 @@ function packageAction(p) {
   // checklist at once from those steps, and the checklist updates when the check lands.
   const recheckingSetup = checking && settled === 'setup-required' && !!packageSetupSettledStatus.get(setupKey(p))?.steps?.length;
   const label = state.plugins?.packagerLabels?.[p.packaging.packager] ?? p.packaging.packager;
-  // The very first check has nothing to show yet: the button says it is checking, with why on hover and a hint below,
-  // never a plain disabled button.
+  // The very first check has nothing to show yet: the button says it is checking, with why on hover and the shared
+  // spinner after it, never a plain disabled button. No hint line: it would only repeat the button.
   if (checking && !recheckingReady && !recheckingSetup) {
     const tipText = `Checking the ${label} tools. Setup or Build is ready when the check is done.`;
     return {
       button: `<span data-package-setup-checking data-tooltip="${esc(tipText)}" role="group" tabindex="0" aria-label="${esc(tipText)}"><button type="button" id="act-package-setup" class="action-button" aria-busy="true" disabled>Checking…</button>${busyAfter('Checking…')}</span>`,
-      details: `<span class="xrb-help" data-package-setup-hint>Checking the ${esc(label)} tools.</span>`,
+      details: '',
     };
   }
   const building = packageBuildActive(p.id);

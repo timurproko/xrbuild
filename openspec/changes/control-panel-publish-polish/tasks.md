@@ -47,5 +47,5 @@
 
 ## 10. The first tools check shows only the busy Checking… button
 
-- [ ] 10.1 Drop the hint line under the first Checking… button on Build and Publish
-- [ ] 10.2 Update the Setup re-check browser test
+- [x] 10.1 Drop the hint line under the first Checking… button on Build and Publish
+- [x] 10.2 Update the Setup re-check browser test
