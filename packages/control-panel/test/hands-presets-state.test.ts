@@ -7,6 +7,7 @@ import { readHandPreset, readHandPresetsState, readSelectedHandPreset, mutateHan
 import { readHandsState, saveHandAdjustments } from '../src/hands-state.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 async function fixture(t: test.TestContext) {
   const parent = path.resolve(process.env.XRB_TEST_ROOT ?? '.artifacts'); await fs.mkdir(parent, { recursive: true });
@@ -235,4 +236,48 @@ test('an edit from an app’s Hands dialog lands in that app’s own Custom valu
   assert.equal((await readHandPresetsState(core, workspace)).selected, work, 'the workspace keeps Work');
   assert.equal((await readHandsState(core, workspace)).profile.sizeFactor, 0.6, 'the workspace’s Custom values stay');
   assert.deepEqual((await (await fetch(`${origin}/api/hands/presets`)).json()).presets.map((p: { name: string }) => p.name), ['Default', 'Work'], 'no list shows the app’s own values');
+});
+
+// Apps' own Custom values are in no list, so they are in no order and count toward no preset cap: reordering from the
+// visible list works after an app's first edit, and an app's first edit works with the workspace at its cap.
+test("apps' own Custom values stay out of the order and the preset cap", async t => {
+  const { core, workspace } = await fixture(t);
+  const revision = async () => (await readHandPresetsState(core, workspace)).revision;
+  const a = (await mutateHandPresets(core, workspace, 'add', undefined, { name: 'A', revision: await revision() })).selected;
+  const b = (await mutateHandPresets(core, workspace, 'add', undefined, { name: 'B', revision: await revision() })).selected;
+  const own = await copyIntoAppPreset(core, workspace, a, 'demo', (await readHandPreset(core, workspace, a)).state.revision);
+  const visible = handPresetsList(await readHandPresetsState(core, workspace)).presets.map(p => p.id);
+  assert.deepEqual(visible, ['default', a, b]);
+  const reordered = await mutateHandPresets(core, workspace, 'reorder', undefined, { order: ['default', b, a], revision: await revision() });
+  assert.deepEqual(handPresetsList(reordered).presets.map(p => p.id), ['default', b, a], 'the visible list reorders');
+  await assert.rejects(mutateHandPresets(core, workspace, 'reorder', undefined, { order: ['default', b, a, own], revision: await revision() }), /exactly once/, "an app's own values are not in the order");
+  assert.equal((await readHandPreset(core, workspace, own)).profile.sizeFactor, (await readHandPreset(core, workspace, a)).profile.sizeFactor, "the app's own values stay");
+  // The cap: 100 listed presets, then an app's first edit and a Delete that keeps values still work.
+  for (let i = 0; i < 98; i++) await mutateHandPresets(core, workspace, 'add', undefined, { name: `P${i}`, revision: await revision() });
+  await assert.rejects(mutateHandPresets(core, workspace, 'add', undefined, { name: 'One too many', revision: await revision() }), 'the workspace keeps its cap of 100');
+  const second = await copyIntoAppPreset(core, workspace, b, 'other', (await readHandPreset(core, workspace, b)).state.revision);
+  const kept = await mutateHandPresets(core, workspace, 'delete', a, { keepValues: true, app: 'third', revision: await revision() });
+  assert.ok(second && kept.kept, 'apps get their own values with the workspace at its cap');
+  assert.equal(handPresetsList(await readHandPresetsState(core, workspace)).presets.length, 100, 'Default and 99 listed presets');
+});
+
+// A project shows Custom only for its own values; a copied manifest pointing at another app's values does not. Hand
+// availability answers for an app's own values too.
+test("an app's Custom values are its own: other apps' values are not shown as Custom; availability covers them", async t => {
+  const f = await componentSettingsFixture(t);
+  const revision = async () => (await readHandPresetsState(f.core, f.workspace)).revision;
+  const work = (await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Work', revision: await revision() })).selected;
+  const p = await f.get();
+  const mine = await copyIntoAppPreset(f.core, f.workspace, work, p.id, (await readHandPreset(f.core, f.workspace, work)).state.revision);
+  const theirs = await copyIntoAppPreset(f.core, f.workspace, work, 'someone-else', (await readHandPreset(f.core, f.workspace, work)).state.revision);
+  const custom = async (handPreset: string) => {
+    const current = await f.get();
+    const saved = await f.request('PUT', `/api/projects/${encodeURIComponent(current.id)}/manifest`, { manifest: { ...current.manifest, handPreset }, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    return (await f.get()).handCustomPreset;
+  };
+  assert.equal(await custom(mine), mine, 'its own values are its Custom values');
+  assert.equal(await custom(theirs), null, "another app's values are not this app's Custom values");
+  const plugins = (await f.request('GET', '/api/plugins')).json;
+  assert.ok(plugins.handAvailability[mine] && plugins.handAvailability[theirs], "availability answers for apps' own values");
 });

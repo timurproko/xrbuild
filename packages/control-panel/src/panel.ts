@@ -82,7 +82,7 @@ import { HandMeshRun } from './hand-mesh-run.ts';
 import { meshPackageInput } from './hand-mesh-package.ts';
 import { handPackageSupport } from './hand-package-support.ts';
 import { HandMeshRetirement } from './hand-mesh-retirement.ts';
-import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, appHandPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
+import { resolveAppHandPreset, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, type HandContext, type HandsState } from './hands-state.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
@@ -3152,7 +3152,8 @@ export class Panel {
         const providers = available.providers.map(presentProvider);
         const handProviders = handRegistry(catalog, available, all).providers;
         // Per Hands preset, where Hand input can run: the same shared rule the runs and packages resolve with.
-        const presetIds = ['default', ...(await readHandPresetsState(this.repo, this.workspace).then(appHandPresetsList, () => [])).map(preset => preset.id)];
+        // Apps' own Custom values too: an app on them asks for their availability.
+        const presetIds = ['default', ...(await readHandPresetsState(this.repo, this.workspace).then(state => state.presets.map(preset => preset.id), () => []))];
         const handAvailability = Object.fromEntries((await Promise.all(presetIds.map(async id => {
           const preset = await readHandPreset(this.repo, this.workspace, id).catch(() => null);
           return preset ? [[id, handAvailabilityByPlatform({ exists: preset.provider !== null, provider: preset.provider }, handProviders)]] : [];

@@ -18,7 +18,8 @@ export interface HandPreset { id: string; name: string; provider: HandProviderKe
 export interface HandPresetsState { version: 1; selected: string; presets: HandPreset[]; order?: string[]; revision: string }
 import { validHandPresetId, APP_CUSTOM_HANDS } from './hand-preset-id.ts';
 export { validHandPresetId } from './hand-preset-id.ts';
-const FILE = 'config/hands/presets.json', MAX_BYTES = 512 * 1024, MAX_PRESETS = 100;
+// The cap counts the workspace's own presets; apps' own Custom values (one per app) have their own.
+const FILE = 'config/hands/presets.json', MAX_BYTES = 512 * 1024, MAX_PRESETS = 100, MAX_APP_PRESETS = 1000;
 const hash = (bytes: Buffer | null) => createHash('sha256').update(bytes ?? 'missing').digest('hex');
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** The project an app-owned preset belongs to: 1 to 200 printable characters. */
@@ -29,7 +30,9 @@ function nameOf(value: unknown): string {
   return value.trim();
 }
 function validate(raw: unknown): Omit<HandPresetsState, 'revision'> {
-  if (!object(raw) || raw.version !== 1 || !validHandPresetId(raw.selected) || !Array.isArray(raw.presets) || raw.presets.length > MAX_PRESETS) throw new Error('Invalid preset store');
+  if (!object(raw) || raw.version !== 1 || !validHandPresetId(raw.selected) || !Array.isArray(raw.presets)) throw new Error('Invalid preset store');
+  const ownedCount = raw.presets.filter(value => object(value) && value.owner !== undefined).length;
+  if (raw.presets.length - ownedCount > MAX_PRESETS || ownedCount > MAX_APP_PRESETS) throw new Error('Invalid preset store');
   const ids = new Set(['default']), names = new Set(['Default']), owned = new Set<string>(), owners = new Set<string>();
   const presets = raw.presets.map(value => {
     if (!object(value) || !validHandPresetId(value.id) || ids.has(value.id) || owned.has(value.id) || value.provider !== null && !validHandProviderKey(value.provider) || !object(value.profile)) throw new Error('Invalid preset');
@@ -173,7 +176,8 @@ export async function mutateHandPresets(core: string, workspace: string, action:
       state.presets.push(next); created = next.id;
       if (!app) state.selected = next.id;
     } else if (action === 'reorder') {
-      const ids = new Set(['default', ...state.presets.map(p => p.id)]);
+      // The order holds the listed presets only (what every list shows); apps' own Custom values are not in it.
+      const ids = new Set(['default', ...state.presets.filter(listed).map(p => p.id)]);
       if (!Array.isArray(body.order) || body.order.length !== ids.size || new Set(body.order).size !== ids.size || !body.order.every(id => typeof id === 'string' && ids.has(id))) throw new HttpError(400, 'Order must contain every preset exactly once');
       state.order = [...body.order] as string[];
     } else if (action === 'select') {
