@@ -439,7 +439,11 @@ function setView(view) {
 }
 const loadPackages = async () => { state.packages = (await api('GET', '/api/packages')).packages; renderPackages(); };
 const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
-const loadRemoteUpdates = async () => { state.remoteUpdates = await api('GET', '/api/update/available'); renderUpdate(); };
+const loadRemoteUpdates = async () => {
+  state.remoteUpdates = await api('GET', '/api/update/available');
+  if (state.remoteUpdates?.devSnapshot) document.xrbUpdateUnavailable = true;
+  renderUpdate();
+};
 const loadMonitors = async () => { try { state.monitors = (await api('GET', '/api/monitors')).monitors ?? []; } finally { state.monitorsLoaded = true; } };
 /*
  * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
@@ -4945,7 +4949,8 @@ function connect() {
     loadHost().catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
-  on('remote-update', status => { state.remoteUpdates = status;renderUpdate(); });
+  // The panel's background check still pushes in an isolated development snapshot; its own answer (devSnapshot) wins.
+  on('remote-update', status => { if (state.remoteUpdates?.devSnapshot) return; state.remoteUpdates = status;renderUpdate(); });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
   on('run-presets-changed', () => runPresets.reload().then(() => { if (selected()?.manifest) renderDetail(true); }).catch(report));
   on('hands-changed', () => { handPresetStatus.clear(); loadPlugins().catch(report); });
