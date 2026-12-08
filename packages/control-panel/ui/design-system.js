@@ -58,6 +58,11 @@ export function installTooltips(root=document){
  // data-no-tooltip keeps an element's accessible name without a hover hint.
  const targetOf=target=>{const element=target.closest?.('[data-tooltip],[data-xrb-tooltip-title],button[aria-label],a[aria-label]');return element&&!element.closest('[data-no-tooltip]')?element:null;};
  const messageOf=element=>element.getAttribute('data-tooltip')??element.getAttribute('data-xrb-tooltip-title')??element.getAttribute('aria-label')??'';
+ const chipsOf=element=>{
+  try{const list=JSON.parse(element.getAttribute('data-tooltip-chips')??'null');
+   return Array.isArray(list)&&list.length&&list.length<=64?list.map(chip=>({label:String(chip?.label??'').slice(0,120),className:String(chip?.className??'state').split(/\s+/).filter(name=>/^[a-z][a-z0-9-]*$/.test(name)&&name!=='is-overflow').join(' ')||'state'})):null;}
+  catch{return null;}
+ };
  const describe=element=>{
   const ids=new Set((element.getAttribute('aria-describedby')??'').split(/\s+/).filter(Boolean));
   ids.add(tooltip.id);element.setAttribute('aria-describedby',[...ids].join(' '));
@@ -72,14 +77,30 @@ export function installTooltips(root=document){
  const place=()=>{
   const anchor=owner.querySelector('[data-tooltip-anchor]')??owner,rect=anchor.getBoundingClientRect(),gap=7;
   tooltip.style.left='0';tooltip.style.top='0';
-  const width=tooltip.offsetWidth,height=tooltip.offsetHeight;
-  tooltip.style.left=`${Math.max(8,Math.min(rect.left+(rect.width-width)/2,innerWidth-width-8))}px`;
+  // A tooltip of chips shrinks to its widest wrapped row (a wrapping box would keep its whole cap) and stays inside the
+  // card it belongs to as well as the window, under its anchor and shifted left near the edge.
+  const chipTip=tooltip.classList.contains('xrb-tooltip-chips');
+  tooltip.style.width='';
+  if(chipTip&&tooltip.children.length){
+   const kids=[...tooltip.children].map(kid=>kid.getBoundingClientRect()),style=getComputedStyle(tooltip),edges=['Left','Right'].reduce((sum,side)=>sum+parseFloat(style[`padding${side}`])+parseFloat(style[`border${side}Width`]),0);
+   tooltip.style.width=`${Math.ceil(Math.max(...kids.map(r=>r.right))-Math.min(...kids.map(r=>r.left)))+(style.boxSizing==='border-box'?edges:0)}px`;
+  }
+  const width=tooltip.offsetWidth,height=tooltip.offsetHeight,area=chipTip?owner.closest('.card')?.getBoundingClientRect():null;
+  const minLeft=Math.max(8,area?area.left:8),maxLeft=Math.min(innerWidth-8,area?area.right:innerWidth-8)-width;
+  tooltip.style.left=`${Math.max(minLeft,Math.min(rect.left+(rect.width-width)/2,maxLeft))}px`;
   tooltip.style.top=`${rect.bottom+gap+height<=innerHeight-8?rect.bottom+gap:Math.max(8,rect.top-height-gap)}px`;
  };
  const reveal=()=>{
   if(!owner?.isConnected||!root.contains(owner)||owner.closest('[hidden]')){hide();return;}
   const message=messageOf(owner);if(!message.trim()){hide();return;}
-  if(tooltip.textContent!==message)tooltip.textContent=message;
+  // data-tooltip-chips (a JSON list of {label, className}) shows the labels as the same chips as the page's, in order;
+  // data-tooltip stays the text for everything else (and the accessible description).
+  const chips=chipsOf(owner),content=chips?`chips:${owner.getAttribute('data-tooltip-chips')}`:`text:${message}`;
+  if(tooltip.dataset.content!==content){
+   tooltip.dataset.content=content;tooltip.classList.toggle('xrb-tooltip-chips',!!chips);
+   if(chips)tooltip.replaceChildren(...chips.map(chip=>{const element=document.createElement('span');element.className=chip.className;element.textContent=chip.label;return element;}));
+   else tooltip.textContent=message;
+  }
   if(!tooltip.isConnected){
    (owner.closest('dialog[open]')??document.body).append(tooltip);
    if(typeof tooltip.showPopover==='function')tooltip.showPopover();

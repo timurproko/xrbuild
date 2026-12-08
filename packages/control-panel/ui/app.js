@@ -1148,8 +1148,15 @@ function field(label, name, value, opts = {}) {
   const shown = opts.busyLabel && opts.options
     ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="xrb-option-label">${esc(opts.busyLabel)}</span></button>`)
     : input;
-  // `after` places a status beside the control (Hands' preset readiness) without changing the field's width.
-  return renderField(label, opts.after ? `<span class="field-with-status">${shown}${opts.after}</span>` : shown, { hint: opts.hint, error: err });
+  // `after` places a status beside the control (Hands' preset readiness, RUN's chips) without changing the field's width.
+  // Such a field is a group, not a <label>: a label passes its hover and clicks on to its control, so hovering or clicking a
+  // chip would light up or open the dropdown. The label text still names the dropdown (aria-labelledby).
+  if (opts.after) {
+    const id = `field-label-${String(name).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const named = shown.replace('<button type="button" class="dropdown-btn"', `<button type="button" class="dropdown-btn" aria-labelledby="${id}"`);
+    return renderField(`<span id="${id}">${label}</span>`, `<span class="field-with-status">${named}${opts.after}</span>`, { hint: opts.hint, error: err, tag: 'div' });
+  }
+  return renderField(label, shown, { hint: opts.hint, error: err });
 }
 
 /**
@@ -1373,8 +1380,8 @@ document.addEventListener('click', (event) => {
   });
 });
 // A dropdown's summary chips (the RUN values, the Hands readiness) stay on one line beside it, centred on it. When they do
-// not all fit, as many as fit show whole, then a '…' chip whose tooltip (hover or keyboard focus) lists every label, one
-// per line; if not even one fits, only '…'. Refitted whenever the line's width or a chip changes (zoom, resize, a hidden
+// not all fit, as many as fit show whole, then a '…' chip whose tooltip (hover or keyboard focus) shows every label as the
+// same chips, in order; if not even one fits, only '…'. Refitted whenever the line's width or a chip changes (zoom, resize, a hidden
 // Settings tab shown again, a readiness label updated).
 const MORE_CHIP = 'status-chips-more';
 const moreChipHtml = () => `<span class="state neutral ${MORE_CHIP}" tabindex="0" aria-label="All values" hidden>…</span>`;
@@ -1389,9 +1396,12 @@ function fitChips(line) {
   if (!more) return;
   more.hidden = true;
   const fits = () => line.scrollWidth <= line.clientWidth + 0.5;
-  if (fits()) { more.removeAttribute('data-tooltip'); return; }
+  if (fits()) { more.removeAttribute('data-tooltip'); more.removeAttribute('data-tooltip-chips'); return; }
   more.hidden = false;
-  more.dataset.tooltip = chips.map((chip) => chip.textContent.trim()).filter(Boolean).join('\n');
+  // The tooltip shows every label as the row's own chips (same class, so the same style), in order; the text is its description.
+  const shown = chips.filter((chip) => chip.textContent.trim());
+  more.dataset.tooltip = shown.map((chip) => chip.textContent.trim()).join('\n');
+  more.dataset.tooltipChips = JSON.stringify(shown.map((chip) => ({ label: chip.textContent.trim(), className: chip.className })));
   for (let i = chips.length - 1; i >= 0 && !fits(); i--) chips[i].classList.add('is-overflow');
 }
 function watchStatusFields(root) {
@@ -2641,7 +2651,7 @@ function cursorSettingsField(p) {
   // A scale stored below the minimum (from before it was 1) shows, and is used, as the minimum.
   const range = cursorScaleRange(), scale = typeof m.cursorScale === 'number' ? Math.min(range.max, Math.max(range.min, m.cursorScale)) : range.default;
   const shown = stored === 'auto' ? autoCursorFor(p) : stored, image = cursorChoices ? cursorPreviewImage(shown) : null;
-  const preview = `<div class="xrb-field-label cursor-preview-field" aria-hidden="true"><span class="cursor-preview-spacer">&nbsp;</span><span class="cursor-preview" data-cursor-preview="${esc(shown)}" title="${esc(label(shown))}"><span class="cursor-preview-mark">${image ? `<img src="${image.src}" data-ratio="${image.ratio.toFixed(4)}" style="${cursorPreviewCss(cursorPreviewShare(scale, range), image.ratio)}" alt="">` : ''}</span></span></div>`;
+  const preview = `<div class="xrb-field-label cursor-preview-field" aria-hidden="true"><span class="cursor-preview-spacer">&nbsp;</span><span class="cursor-preview" data-cursor-preview="${esc(shown)}" title="${esc(label(shown))}"><span class="cursor-preview-mark">${image ? `<img src="${image.src}" data-ratio="${image.ratio.toFixed(4)}" alt="">` : ''}</span></span></div>`;
   // Ring's Dot switch (the Debug Overlay's switch control): an option of that cursor only, on the next row.
   const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
   const dot = style === 'ring' ? renderField('<span id="settings-cursor-dot-label">Dot</span>', `<span class="settings-debug-switch"><span class="xrb-switch"><input type="checkbox" role="switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip ${dotOn ? 'checked' : ''}></span></span>`, { tag: 'div' }) : '';
@@ -2941,6 +2951,8 @@ function renderDetail(force = false) {
   $('#settings-debug-overlay')?.addEventListener('change', (event) => activity.debug.setOverlay(p, event.target.checked));
   // Scale's slider and number field move together and resize the preview as they go; letting go saves (the number's change).
   const cursorScaleNumber = $('#settings-cursor-scale'), cursorScaleSlider = $('[data-cursor-scale-range]');
+  // The preview's size is set here, before the first paint (the page keeps no inline styles in its markup).
+  if (cursorScaleNumber) showCursorPreviewScale(Number(cursorScaleNumber.value));
   cursorScaleSlider?.addEventListener('input', () => { cursorScaleNumber.value = cursorScaleSlider.value; showCursorPreviewScale(Number(cursorScaleSlider.value)); });
   cursorScaleSlider?.addEventListener('change', () => cursorScaleNumber.dispatchEvent(new Event('change', { bubbles: true })));
   cursorScaleNumber?.addEventListener('input', () => { const value = Number(cursorScaleNumber.value); if (Number.isFinite(value)) { cursorScaleSlider.value = String(value); showCursorPreviewScale(value); } });

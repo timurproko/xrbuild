@@ -210,6 +210,8 @@ button.xrb-icon-button:hover:not(:disabled), a.xrb-icon-button:hover, button.app
 .xrb-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .xrb-icon-button svg, .app-debug-widget-settings-button svg { display: block; }
 .xrb-tooltip { position: fixed; inset: auto; margin: 0; z-index: 1000; width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); color: var(--fg); box-shadow: 0 6px 18px rgba(0,0,0,.24); font-size: .72rem; font-weight: 400; line-height: 1.25; pointer-events: none; }
+/* A tooltip of chips (data-tooltip-chips): the page's own chips, wrapping with the chip gap, on the card surface they sit on. */
+.xrb-tooltip.xrb-tooltip-chips { display: flex; flex-wrap: wrap; gap: 6px; max-width: min(320px, calc(100vw - 16px)); padding: 8px; background: var(--surface); white-space: normal; line-height: 1.5; }
 button.action-button { min-width: var(--action-button-w); height: 34px; padding: 6px 12px; }
 input, select { font: inherit; font-size: .9rem; color: var(--fg); background: var(--surface-2); border: 1px solid transparent; border-radius: 6px; padding: 7px 10px; width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
