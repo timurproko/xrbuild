@@ -20,6 +20,14 @@ When the only refusal of an installed packaged mesh runtime is that its files ha
 - **WHEN** a later start finds the generation folder verified, or finds it changed, linked or incomplete
 - **THEN** it reuses the verified copy without copying, or rebuilds it once before launch and fails the mesh if that rebuild does not verify
 
+#### Scenario: Copy path would exceed MAX_PATH
+- **WHEN** the longest plain path of the published copy would exceed 259 characters
+- **THEN** the host copies nothing, fails the mesh with a path-length cause in the host log and refuses the same way on later starts without copying
+
+#### Scenario: Made copy fails verification
+- **WHEN** a freshly made copy does not verify
+- **THEN** the host records the failed generation and later starts of the same inputs fail with that cause without copying again
+
 #### Scenario: Copy cancelled or out of time
 - **WHEN** Stop, owner loss, a consumer watchdog or the copy allowance ends the copy
 - **THEN** no generation is published, no processor starts and the next start begins a fresh copy

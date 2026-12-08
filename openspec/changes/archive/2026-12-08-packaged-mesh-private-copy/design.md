@@ -26,8 +26,18 @@ ensures that the verified bytes belong to this tree alone:
    switch to copy mode; every other refusal (hash, membership, reparse, path) still fails as today.
 2. Copy destination: the packaged app's data folder (`logx::dataDir()`, the runtime user's LocalAppData known-folder
    child named after the exe, which already holds `logs`) plus `mesh\<generation>`, where `<generation>` is the
-   SHA-256 of the exact `mesh.json` bytes. That hash pins every file hash and the supervisor hash, so a changed package
-   gets a new folder. Ancestors are checked for reparse points.
+   first 16 hex characters of the SHA-256 of the exact `mesh.json` bytes. That hash pins every file hash and the
+   supervisor hash, so a changed package gets a new folder. The copy keeps the exact `mesh.json` bytes and a copy whose
+   `mesh.json` differs counts as changed, so the short key never admits other inputs. Ancestors are checked for
+   reparse points.
+2a. Path length: the host itself copies, verifies, renames and removes through extended-length (`\\?\`) paths, so
+   its own work is not bound by MAX_PATH. The processor gets plain paths and may not be long-path aware (an embedded
+   Python without the system long-path setting is not). Before copying, the host computes the longest plain path of
+   the published copy and refuses a runtime over 259 characters with the cause `Private mesh copy path too long: <n>
+   characters for <file> (limit 259)`; nothing is copied, so a refused package costs no copy on any start. Worst case
+   in the field: copy root `LOCALAPPDATA\<exe name>\mesh\<16 hex>\` is LocalAppData + exe name + 24 characters, and
+   the deepest runtime file is about 150 characters below the version folder: 60 + 13 + 24 + 150 = 247 characters for
+   a 60-character LocalAppData and a 13-character exe name (the field machine's 33-character LocalAppData gives 220).
 3. Serialization: a named mutex in the session namespace, keyed by the hash of the canonical `mesh` folder (which is
    already per user), serializes every copy and reuse check of one app. Under the lock an existing generation is
    verified with the full check; if it passes it is reused.
@@ -39,15 +49,20 @@ ensures that the verified bytes belong to this tree alone:
    themselves and never follows them.
 5. Execution: the unchanged verification (single link, exact SHA-256 membership, no unexpected file, supervisor hash)
    runs on the published copy, then the supervisor starts from the copy with the copy as its root and working folder.
-   The prerequisite factory receives the copy's `hand-mesh` root. No executed byte is read from the linked tree.
+   No executed processor or supervisor byte is read from the linked tree. Known gap: the prerequisite factory is
+   created before verification and still receives the install's `hand-mesh` root, so a mesh that declares a
+   prerequisite still reads its prerequisite resources from the install and refuses them there when linked.
 6. Repair: if a published copy fails verification (tamper, extra link, missing file), it is moved aside and rebuilt
-   once in the same start; a second failure fails the mesh.
+   once in the same start. If a freshly made copy fails verification, the host records `<generation>.failed` beside it,
+   removes the copy and fails the mesh with the cause; later starts of the same inputs fail at once without copying
+   again. A changed package has a new generation; deleting the app's `mesh` folder retries.
 7. Retirement: under the lock, other generations in `mesh\` are renamed aside and removed. A generation still in use
    by a running process cannot be renamed and stays for a later start.
 8. Budget: when a copy is needed the verification limit grows by a fixed copy allowance (15 minutes); the processor's
    preparation allowance is unchanged; Stop, owner loss and the consumer watchdogs cancel it. Progress is
    `copiedBytes / totalBytes` with `step: "runtime"` in the existing page state while Verifying; it extends no
-   deadline. Older consumers see the compatible Preparing text.
+   deadline. Older consumers see the compatible Preparing text. Any failure clears the reported progress and step, so
+   a Failed state never shows a partly filled bar.
 
 Option A keeps the protection: executed bytes are single-link in a folder only this app writes, and are re-verified
 before every launch. The linked install tree is only a byte source whose content is checked against `mesh.json`.
@@ -58,8 +73,11 @@ user-writable) and is not a new trust boundary.
 
 `fail`/`failLocked` record an internal cause next to the page reason. The host logs once per launch
 `[mesh] Failed: <reason> (<cause>)`. The cause names the check and a package-relative file (for example
-`linked file hand-mesh/assets/LICENSE (3 links)`), never an absolute path or the credential. The copy path logs
-`[mesh] Private copy: <generation prefix> <files> files, <bytes> bytes, <ms> ms` or `reused`.
+`Linked mesh runtime file (3 links): hand-mesh/assets/LICENSE`), never an absolute path or the credential; filesystem
+errors are reduced to their error number. The copy path logs `[mesh] Install shares runtime files through hard links
+(<cause>); using a private verified copy`, `[mesh] Private copy made: <generation>, <files> files, <bytes> bytes,
+longest path <n>, <ms> ms`, `[mesh] Private copy reused: <generation>` and `[mesh] Private copy failed verification
+(<cause>); rebuilding`.
 
 ## Alternatives
 
@@ -84,3 +102,12 @@ test-only data root. It must reach Ready through the copy, the copy files must h
 reuse the copy without copying, a tampered copy must be repaired, a hash mismatch in the linked tree must still fail,
 and a cancelled copy must leave no published generation. The existing link-alias refusal stays. The producer pin test
 must pass after re-pinning.
+
+## Known gaps
+
+- A mesh that declares a prerequisite reads its prerequisite resources from the install, where links are refused.
+- The copy lock is in the session namespace; the same user starting the same app in two sessions at once can race, but
+  publication is one rename and every start re-verifies before launch.
+- Retirement can remove another version's generation between its verification and its launch.
+- Generations churn when two versions of one app alternate, and nothing removes the `mesh` folder on uninstall.
+- Only inventoried files are copied, so a `cwd` folder holding no inventoried file is missing in the copy.

@@ -22,24 +22,34 @@ struct MeshLog {
   void clear() { std::lock_guard lock(mutex); lines.clear(); }
 };
 inline void linkedInstallTests(const fs::path& scratch, const fs::path& binaries) {
-  const auto store = scratch / "store", install = scratch / "install", data = scratch / "data";
+  // Short fixture names leave room for field-depth files below a realistic app data folder.
+  const auto store = scratch / "s", install = scratch / "i", data = scratch / "d";
   fs::create_directories(store); fs::create_directories(install / "hand-mesh/pkg/a"); fs::create_directories(install / "hand-mesh/pkg/b");
   fs::copy_file(binaries / "mesh-fixture.exe", store / "worker"); fs::copy_file(binaries / "mesh-supervisor.exe", store / "supervisor");
-  std::ofstream(store / "empty").close();
-  const auto empty = hash(store / "empty");
+  std::ofstream(store / "empty").close(); std::ofstream(store / "deep") << "deep";
+  const auto empty = hash(store / "empty"), deep = hash(store / "deep");
+  // A file `depth` characters below the version folder (counting "hand-mesh/"); the field tree's deepest is about 150.
+  const auto deepName = [](size_t depth) { require(depth > 80, "Deep fixture needs room"); return "pkg/" + std::string(60, 'f') + "/" + std::string(depth - 75, 'g'); };
+  const auto linkDeep = [&](const std::string& name) {
+    const auto to = install / "hand-mesh" / fs::path(name); fs::create_directories(to.parent_path());
+    require(CreateHardLinkW(to.c_str(), (store / "deep").c_str(), nullptr), "Deep linked fixture must be created");
+  };
   json manifest{{"version", 1}, {"owner", "workspace:fixture"}, {"id", "surface"}, {"protocolVersion", 2}, {"program", "worker.exe"}, {"cwd", "."}, {"args", {"--worker"}},
     {"supervisorSha256", hash(store / "supervisor")}, {"settingsVersion", 1}, {"settings", {{"quality", 2}}}, {"capabilities", json::array()}, {"preparationTimeoutMs", 10000},
-    {"files", json::array({{{"file", "worker.exe"}, {"sha256", hash(store / "worker")}}, {{"file", "pkg/a/__init__.py"}, {"sha256", empty}}, {{"file", "pkg/b/__init__.py"}, {"sha256", empty}}})}};
+    {"files", json::array({{{"file", "worker.exe"}, {"sha256", hash(store / "worker")}}, {{"file", "pkg/a/__init__.py"}, {"sha256", empty}}, {{"file", "pkg/b/__init__.py"}, {"sha256", empty}}, {{"file", deepName(150)}, {"sha256", deep}}})}};
   const auto writeManifest = [&](const json& m) { std::ofstream(store / "mesh.json", std::ios::binary | std::ios::trunc) << m.dump(); };
   writeManifest(manifest);
   // Every installed path is a hard link into the store; the empty file is shared by two paths, as agents do.
   for (const auto& [to, from] : std::vector<std::pair<fs::path, fs::path>>{{install / "hand-mesh/worker.exe", store / "worker"}, {install / "mesh-supervisor.exe", store / "supervisor"},
       {install / "hand-mesh/mesh.json", store / "mesh.json"}, {install / "hand-mesh/pkg/a/__init__.py", store / "empty"}, {install / "hand-mesh/pkg/b/__init__.py", store / "empty"}})
     require(CreateHardLinkW(to.c_str(), from.c_str(), nullptr), "Hard-linked install fixture must be created");
+  linkDeep(deepName(150));
   require(linkCount(install / "hand-mesh/worker.exe") == 2 && linkCount(install / "hand-mesh/pkg/a/__init__.py") == 3, "Fixture must share files through links");
   const auto generationOf = [&] { std::ifstream in(store / "mesh.json", std::ios::binary); std::string bytes((std::istreambuf_iterator<char>(in)), {});
     BCRYPT_ALG_HANDLE alg; unsigned char digest[32]; BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0); BCryptHash(alg, nullptr, 0, reinterpret_cast<PUCHAR>(bytes.data()), ULONG(bytes.size()), digest, 32); BCryptCloseAlgorithmProvider(alg, 0);
-    std::string out; const char* h = "0123456789abcdef"; for (auto b : digest) { out += h[b >> 4]; out += h[b & 15]; } return data / "mesh" / out; };
+    std::string out; const char* h = "0123456789abcdef"; for (auto b : digest) { out += h[b >> 4]; out += h[b & 15]; } return data / "mesh" / out.substr(0, 16); };
+  // The plain copy root the processor sees: <data>\mesh\<16 hex>\ .
+  const auto copyRootLength = fs::path(data).lexically_normal().make_preferred().wstring().size() + 1 + 4 + 1 + 16 + 1;
   const auto hello = json{{"epoch", "linked-page"}, {"protocolVersion", 2}, {"stateCapabilities", {"verification-phase-v1"}}};
   MeshLog log;
   const auto runReady = [&](const char* expected) {
@@ -54,8 +64,8 @@ inline void linkedInstallTests(const fs::path& scratch, const fs::path& binaries
     require(log.has(expected), (std::string("Expected log line: ") + expected + "\n" + log.all()).c_str());
     require(run.stop(), "Private-copy run must drain its owned tree");
   };
-  const auto runFails = [&](const char* expected) {
-    log.clear(); PackagedMesh run; run.configure(data.wstring(), log.sink());
+  const auto runFails = [&](const char* expected, PackagedMesh::TestHooks hooks = {}) {
+    log.clear(); PackagedMesh run(hooks); run.configure(data.wstring(), log.sink());
     const auto descriptor = run.start(install, meshSelection); require(!descriptor.is_null(), "Inventory errors remain asynchronous");
     const auto began = GetTickCount64();
     while (run.status().find("Skeleton fallback") != 0) {
@@ -81,6 +91,8 @@ inline void linkedInstallTests(const fs::path& scratch, const fs::path& binaries
   const auto copy = generationOf();
   require(linkCount(copy / "hand-mesh/worker.exe") == 1 && linkCount(copy / "hand-mesh/pkg/a/__init__.py") == 1 && linkCount(copy / "mesh-supervisor.exe") == 1, "Every executed file must have one link");
   require(!fs::exists(stale), "Older generations are retired");
+  require(copyRootLength + 150 <= 259 && linkCount(copy / "hand-mesh" / fs::path(deepName(150))) == 1, "A field-depth file is copied and fits MAX_PATH");
+  std::cout << "field depth: copy root " << copyRootLength << " + 150 = " << copyRootLength + 150 << " characters\n";
   std::cout << "PASS hard-linked install reaches Ready from a single-link private copy and retires older generations\n";
   runReady("[mesh] Private copy reused: ");
   require(!log.has("Private copy made"), "A verified copy is reused without copying");
@@ -102,6 +114,35 @@ inline void linkedInstallTests(const fs::path& scratch, const fs::path& binaries
   runFails("Mesh runtime changed: hand-mesh/worker.exe");
   require(!fs::exists(generationOf()), "No copy is published for changed bytes");
   std::cout << "PASS linked installs with unexpected or changed files fail before publication, with the cause in the log\n";
+
+  // At the limit: the final path is exactly 259 characters, so the longer work folder needs the host's \?\ paths.
+  const auto limit = 259 - copyRootLength;
+  linkDeep(deepName(limit)); linkDeep(deepName(limit + 1));
+  auto boundary = manifest; boundary["settings"]["quality"] = 5; boundary["files"].push_back({{"file", deepName(limit)}, {"sha256", deep}}); writeManifest(boundary);
+  fs::remove(install / "hand-mesh" / fs::path(deepName(limit + 1)));
+  runReady("longest path 259, ");
+  std::cout << "PASS a copy whose longest path is exactly 259 characters reaches Ready through extended host paths\n";
+  // Over the limit: refused before copying, with the length in the log, and again on the next start without copying.
+  linkDeep(deepName(limit + 1));
+  auto tooLong = manifest; tooLong["settings"]["quality"] = 6; tooLong["files"].push_back({{"file", deepName(limit + 1)}, {"sha256", deep}}); writeManifest(tooLong);
+  fs::remove(install / "hand-mesh" / fs::path(deepName(limit)));
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    runFails("Private mesh copy path too long: 260 characters for hand-mesh/pkg/");
+    require(!log.has("Private copy made") && !fs::exists(generationOf()), "A too-long copy is never made");
+  }
+  fs::remove(install / "hand-mesh" / fs::path(deepName(limit + 1)));
+  std::cout << "PASS a copy longer than MAX_PATH is refused before copying, with its length in the log, on every start\n";
+  // A made copy that fails verification is recorded: later starts of the same inputs fail at once without copying.
+  auto recorded = manifest; recorded["settings"]["quality"] = 7; writeManifest(recorded);
+  {
+    PackagedMesh::TestHooks hooks;
+    hooks.launchStage = [&](const char* stage) { if (std::string_view(stage) == "published") std::ofstream(generationOf() / "hand-mesh/worker.exe", std::ios::app | std::ios::binary) << "BROKEN"; };
+    runFails("Mesh runtime changed: hand-mesh/worker.exe", hooks);
+  }
+  require(fs::exists(generationOf().string() + ".failed") && !fs::exists(generationOf()), "The failed generation is recorded and its copy removed");
+  runFails("failed verification before; not copying again");
+  require(!log.has("Private copy made"), "A recorded failure never copies again");
+  std::cout << "PASS a copy that fails verification is recorded and never copied again for the same inputs\n";
 
   // Cancellation during the copy publishes nothing and leaves no work folder; the next start copies afresh.
   changed = manifest; changed["settings"]["quality"] = 4; writeManifest(changed);

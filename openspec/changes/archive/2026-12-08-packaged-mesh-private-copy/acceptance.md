@@ -30,6 +30,12 @@ The maintainer integration decision accepts these scenarios:
   "specDigest": "335b977e787fcd5235a8534b0044f3c625281a769b3d06397a740849fe79278b",
   "tasksDigest": "4fd5d7b118e4ddf3dd53919a27183c30eaa1446fe42f035263d478e0ab42aca6",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-  "knownGaps": []
+  "knownGaps": [
+    "A mesh that declares a prerequisite still reads its prerequisite resources from the hard-linked install, where links are refused.",
+    "The copy lock is per session; the same user starting one app in two sessions at once can race, though every start re-verifies before launch.",
+    "Retirement can remove another version's generation between that version's verification and its launch.",
+    "Generations churn when two versions of one app alternate, and nothing removes the mesh folder on uninstall.",
+    "Only inventoried files are copied, so a cwd folder that holds no inventoried file is missing in the copy."
+  ]
 }
 ```

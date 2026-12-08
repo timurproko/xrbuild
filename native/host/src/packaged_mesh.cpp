@@ -77,6 +77,13 @@ std::string causeOf(const std::exception& e) {
   if (const auto fsError = dynamic_cast<const std::filesystem::filesystem_error*>(&e)) return "filesystem error " + std::to_string(fsError->code().value());
   return e.what();
 }
+// \\?\ form of an absolute local or UNC path, so the host's own copy and checks are not bound by MAX_PATH.
+std::filesystem::path extendedPath(const std::filesystem::path& path) {
+  const auto plain = std::filesystem::absolute(path).lexically_normal().make_preferred().wstring();
+  if (plain.rfind(L"\\\\?\\", 0) == 0) return plain;
+  if (plain.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + plain.substr(2);
+  return L"\\\\?\\" + plain;
+}
 // Removes a folder this host owns. A reparse point is removed itself, never followed.
 void removeTree(const std::filesystem::path& p) noexcept {
   try {
@@ -218,6 +225,8 @@ struct PackagedMesh::Impl {
   static constexpr uint64_t verificationAllowanceMs = 300000;
   // A hard-linked install adds one private copy (about 1.1 GB) to verification, with its own fixed allowance.
   static constexpr uint64_t copyAllowanceMs = 900000;
+  // The processor (for example an embedded Python) may not be long-path aware: every copied file must fit MAX_PATH.
+  static constexpr size_t maxRunPath = MAX_PATH - 1;
   std::atomic<uint64_t> extraVerificationMs{0};
   std::wstring privateRoot;
   std::function<void(const std::string&)> log;
@@ -300,6 +309,8 @@ struct PackagedMesh::Impl {
     failureMeasurements["timeoutCause"] = cause ? json(cause) : json(nullptr);
     verifying = false; ++launchGeneration; ready = false; phase = "Failed";
     reason = cause ? std::string("Mesh ") + cause + " timed out" : text; result.clear(); executing = false;
+    // A failed run never shows a partly filled loading bar.
+    preparationProgress = nullptr; preparationStep = nullptr;
     logLine("[mesh] Failed: " + reason + (detail.empty() ? "" : " (" + detail + ")"));
   }
   void fail(const char* text, const std::string& detail = {}) noexcept {
@@ -482,20 +493,23 @@ struct PackagedMesh::Impl {
       }
     } catch (...) { fail("Mesh watchdog unavailable"); }
   }
-  // Copies a hard-linked install into the runtime user's app data folder, keyed by the exact manifest bytes,
-  // and returns the published copy. Only the copy is executed, after the unchanged single-link verification.
+  // Copies a hard-linked install into the runtime user's app data folder, keyed by the manifest bytes, and returns the
+  // published copy as a plain path. Only the copy is executed, after the unchanged single-link verification.
   std::filesystem::path privateCopy(const std::filesystem::path& root, const std::function<bool()>& active,
       const std::function<void(const std::filesystem::path&)>& membership, const std::function<void(const std::filesystem::path&)>& verify) {
     namespace fs = std::filesystem;
     if (privateRoot.empty()) throw std::runtime_error("Linked mesh runtime without a private copy folder");
     extraVerificationMs = copyAllowance();
-    const fs::path data(privateRoot), base = data / L"mesh";
-    for (const auto& dir : {data, base}) {
+    // The host copies and verifies through \\?\ paths; the processor gets plain paths, so every file of the
+    // published copy must fit MAX_PATH without long-path support (checked before anything is copied).
+    const auto plainBase = fs::path(privateRoot).lexically_normal().make_preferred() / L"mesh";
+    const auto base = extendedPath(plainBase);
+    for (const auto& dir : {base.parent_path(), base}) {
       CreateDirectoryW(dir.c_str(), nullptr);
       const auto attributes = GetFileAttributesW(dir.c_str());
       if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || attributes & FILE_ATTRIBUTE_REPARSE_POINT) throw std::runtime_error("Unsafe private mesh folder");
     }
-    auto key = base.lexically_normal().wstring(); std::transform(key.begin(), key.end(), key.begin(), [](wchar_t c) { return wchar_t(towlower(c)); });
+    auto key = plainBase.wstring(); std::transform(key.begin(), key.end(), key.begin(), [](wchar_t c) { return wchar_t(towlower(c)); });
     struct Lock { HANDLE h = nullptr; bool owned = false; ~Lock() { if (owned) ReleaseMutex(h); if (h) CloseHandle(h); } } lock{CreateMutexW(nullptr, FALSE, (L"Local\\app-mesh-copy-" + wide(sha256Hex(utf8(key)).substr(0, 32))).c_str())};
     if (!lock.h) throw std::runtime_error("Private mesh copy lock unavailable");
     while (!lock.owned) {
@@ -504,21 +518,41 @@ struct PackagedMesh::Impl {
       else if (wait != WAIT_TIMEOUT) throw std::runtime_error("Private mesh copy lock unavailable");
       else if (!active()) throw std::runtime_error("Mesh private copy cancelled or timed out");
     }
-    const auto generation = sha256Hex(manifestBytes); const auto target = base / wide(generation);
+    // A short key keeps paths short; the copy's own mesh.json must still equal the manifest bytes exactly.
+    const auto generation = sha256Hex(manifestBytes).substr(0, 16);
+    const auto plainTarget = plainBase / wide(generation), target = base / wide(generation), failed = base / wide(generation + ".failed");
     const auto retire = [&](const fs::path& dir) { const auto aside = base / wide(".retired-" + randomId().substr(0, 16)); if (MoveFileExW(dir.c_str(), aside.c_str(), 0)) removeTree(aside); };
+    const auto isKey = [](const std::string& name) { return (name.size() == 16 || name.size() == 64) && name.find_first_not_of("0123456789abcdef") == std::string::npos; };
     {
       // Leftover work and other generations. A generation still running elsewhere cannot be renamed and stays.
       std::vector<fs::path> entries; std::error_code error;
       for (fs::directory_iterator it(base, error), end; !error && it != end; it.increment(error)) entries.push_back(it->path());
       for (const auto& entry : entries) {
         const auto name = utf8(entry.filename().wstring());
-        if (name == generation) continue;
+        if (name == generation || name == generation + ".failed") continue;
         if (name.rfind(".work-", 0) == 0 || name.rfind(".retired-", 0) == 0) removeTree(entry);
-        else if (name.size() == 64 && name.find_first_not_of("0123456789abcdef") == std::string::npos) retire(entry);
+        else if (name.size() == 23 && name.substr(16) == ".failed" && isKey(name.substr(0, 16))) DeleteFileW(entry.c_str());
+        else if (isKey(name)) retire(entry);
       }
     }
+    // A copy of these exact inputs that failed verification once is not made again on every start.
+    if (GetFileAttributesW(failed.c_str()) != INVALID_FILE_ATTRIBUTES)
+      throw std::runtime_error("Private mesh copy of this package failed verification before; not copying again until the package changes");
+    const auto supervisorName = std::string("mesh-supervisor.exe");
+    size_t longest = plainTarget.wstring().size() + 1 + supervisorName.size(); std::string deepest = supervisorName;
+    for (const auto& f : manifest["files"]) {
+      const auto name = f.at("file").get<std::string>();
+      const auto length = plainTarget.wstring().size() + 1 + (L"hand-mesh\\" + wide(name)).size();
+      if (length > longest) { longest = length; deepest = "hand-mesh/" + name; }
+    }
+    if (longest > maxRunPath) throw std::runtime_error("Private mesh copy path too long: " + std::to_string(longest) + " characters for " + deepest + " (limit " + std::to_string(maxRunPath) + ")");
+    const auto sameManifest = [&] {
+      std::ifstream in(target / L"hand-mesh" / L"mesh.json", std::ios::binary);
+      const std::string bytes((std::istreambuf_iterator<char>(in)), {});
+      if (bytes != manifestBytes) throw std::runtime_error("Private mesh copy belongs to other inputs");
+    };
     if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
-      try { verify(target); logLine("[mesh] Private copy reused: " + generation.substr(0, 12)); return target; }
+      try { sameManifest(); verify(target); logLine("[mesh] Private copy reused: " + generation); return plainTarget; }
       catch (const std::exception& e) {
         if (!active()) throw;
         logLine("[mesh] Private copy failed verification (" + causeOf(e) + "); rebuilding");
@@ -552,17 +586,29 @@ struct PackagedMesh::Impl {
       if (!CreateDirectoryW(work.c_str(), nullptr)) throw std::runtime_error("Private mesh copy unavailable");
       for (const auto& f : manifest["files"]) {
         const auto name = f.at("file").get<std::string>();
-        copyFile(contained(source, name), work / L"hand-mesh" / fs::path(wide(name)), f.at("sha256").get<std::string>(), "hand-mesh/" + name);
+        copyFile(contained(source, name), work / L"hand-mesh" / fs::path(wide(name)).make_preferred(), f.at("sha256").get<std::string>(), "hand-mesh/" + name);
       }
       copyFile(contained(root, "mesh-supervisor.exe"), work / L"mesh-supervisor.exe", manifest.at("supervisorSha256").get<std::string>(), "mesh-supervisor.exe");
       { std::ofstream out(work / L"hand-mesh" / L"mesh.json", std::ios::binary); out.write(manifestBytes.data(), std::streamsize(manifestBytes.size())); if (!out) throw std::runtime_error("Private mesh copy unavailable: hand-mesh/mesh.json"); }
       // Publication is one same-volume rename; a crash leaves only a work folder, removed on a later start.
       if (!MoveFileExW(work.c_str(), target.c_str(), 0)) throw std::runtime_error("Private mesh copy could not be published");
     } catch (...) { removeTree(work); throw; }
-    logLine("[mesh] Private copy made: " + generation.substr(0, 12) + ", " + std::to_string(files) + " files, " + std::to_string(copied) + " bytes, " + std::to_string(GetTickCount64() - began) + " ms");
-    verify(target);
+    logLine("[mesh] Private copy made: " + generation + ", " + std::to_string(files) + " files, " + std::to_string(copied) + " bytes, longest path " + std::to_string(longest) + ", " + std::to_string(GetTickCount64() - began) + " ms");
+#ifdef PACKAGED_MESH_TESTING
+    if (hooks.launchStage) hooks.launchStage("published");
+#endif
+    try { sameManifest(); verify(target); }
+    catch (...) {
+      if (active()) {
+        // Record the failed inputs so later starts fail at once instead of copying the whole runtime again.
+        HANDLE marker = CreateFileW(failed.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (marker != INVALID_HANDLE_VALUE) CloseHandle(marker);
+        retire(target);
+      }
+      throw;
+    }
     { std::lock_guard guard(mutex); preparationProgress = nullptr; preparationStep = nullptr; }
-    return target;
+    return plainTarget;
   }
 };
 PackagedMesh::PackagedMesh() : p(std::make_unique<Impl>()) {}

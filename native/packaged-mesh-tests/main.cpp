@@ -132,7 +132,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (argc == 3 && std::wstring(argv[1]) == L"--linked-tests") {
       wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
-      linkedInstallTests(fs::path(argv[2]) / (L"mesh-linked-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+      linkedInstallTests(fs::path(argv[2]) / (L"L" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
     }
     if (argc == 3 && std::wstring(argv[1]) == L"--launch-tests") {
       wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
@@ -440,7 +440,7 @@ int wmain(int argc, wchar_t** argv) {
 #ifdef PACKAGED_MESH_TESTING
     launchTests(root.parent_path() / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
     timingTests(root.parent_path() / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
-    linkedInstallTests(root.parent_path() / (L"mesh-linked-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+    linkedInstallTests(root.parent_path() / (L"L" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
 #endif
     return 0;
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
