@@ -33,7 +33,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // resolves auto and the host's existing whitelist accepts system, ring, ring-dot and arrow); host tests cover each. No recipe change.
 // Reviewed again (xrbuild-live-updates, cursor scale): host.json may set the cursor scale, a number from 1 to 5 that the host
 // reports as cursorScale (anything else is left out, and the page uses 1); host tests cover it. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '00c6d924f3f980f957fccedc0d090470dce840ac3ae76e830d18206e42e31dd0';
+// Reviewed again (xrbuild-live-updates on main with packaged-mesh-archive): the combined host sources; this branch's
+// host.json startup view, cursor style and cursor scale touch code separate from the archive unpack and verified runtime. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'a0a92bed457ac4bb4da80487170b64c1f7310bd29b68046043945a2ffd7eed3c';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
