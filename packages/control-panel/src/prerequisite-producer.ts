@@ -38,7 +38,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed again (xrbuild-live-updates, loading sheet): the packaged mesh's one loading bar (the runtime share, then the
 // processor's reports mapped into the rest, never back) changes only the reported progress, not the runtime check;
 // host.json may set appVersion (1-32 of letters, digits, '.', '-', '+'), reported to the page. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'bb02ea6e37baf9000b5630c493a0d77be783760d375898c5cd74a24e005ed4a3';
+// Reviewed again (xrbuild-live-updates, held receipt): writing .app-host-build.json retries a rename Windows refuses while
+// a reader holds the file (EPERM, EACCES, EBUSY), as manifest saves do; the receipt's content and checks are unchanged. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f2883f55c499c0bbc087b373491244285aadad3b4da74e6ea744336bd1a8d8b7';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
