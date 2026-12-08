@@ -1,6 +1,7 @@
 // XR Build control panel UI: plain ES module, no build step. Talks to the panel server
 // (same origin) over JSON and a Server-Sent Events stream.
 import { pageLoading } from './page-loading.js';
+import { applyTabOrder } from './tab-reorder.js';
 import { mountHeaderRates, headerRateText } from './header-rates.js';
 import { listenForToasts, toast, closeToast } from './toast.js';
 import { pendingSwitch } from './pending-switch.js';
@@ -1443,11 +1444,33 @@ function mountSettingsTabs(card) {
     list.append(tab);
   });
   heading.insertBefore(list, heading.querySelector('[data-collapse]'));
+  // The tabs take their saved order (tab-reorder.js: one order for every app, in this browser) before anything shows.
+  applyTabOrder(list);
+  orderSettingsSections(card);
   applySettingsView(card);
   watchStatusFields(card);
   // The dots follow the sections' status badges as they change, without a re-render.
   new MutationObserver(() => syncSettingsTabDots(card)).observe(card.querySelector('#component-settings'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class'] });
 }
+/**
+ * One order for both views: the stacked sections follow the tabs' order, so dragging a tab moves its section too. The
+ * first section has no top divider and every other one has it. A section the app does not show is not rendered, so it
+ * drops out of both.
+ */
+function orderSettingsSections(card) {
+  const list = card.querySelector('.settings-section-tabs');
+  const sections = [...list.querySelectorAll('[role="tab"]')].map(tab => document.getElementById(tab.getAttribute('aria-controls'))).filter(Boolean);
+  if (!sections.length) return;
+  // Re-inserted as one run where the first section stood; anything else in the pane keeps its place.
+  const pane = sections[0].parentElement, current = [...pane.children].filter(child => sections.includes(child));
+  let at = current[0].previousSibling;
+  for (const section of sections) { pane.insertBefore(section, at ? at.nextSibling : pane.firstChild); at = section; }
+  sections.forEach((section, index) => section.classList.toggle('xrb-section-divider', index > 0));
+}
+document.addEventListener('xrb-tabs-reordered', (event) => {
+  const card = event.target.closest?.('.component-settings-card');
+  if (card && event.target.matches('.settings-section-tabs')) orderSettingsSections(card);
+});
 /** Shows Settings expanded (every section) or compact (the tabs, and the remembered tab's section alone). */
 function applySettingsView(card) {
   const compact = card.hasAttribute('data-collapsed');
