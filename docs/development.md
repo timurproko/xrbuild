@@ -230,6 +230,13 @@ as a failed build, and real Rebuild failures wrap their full summary.
 Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.
 Lock/restart checks: `node --test packages/control-panel/test/host-build-lock.test.ts packages/control-panel/test/rebuild-restart.test.ts` and the opt-in `packages/control-panel/test/rebuild-restart-browser.test.ts` with Chrome configured.
 
+Rebuild writes how long each step and its main parts took as job lines `<label>: <seconds> s` (also for a step that
+fails or is cancelled) and ends with `Rebuild took <seconds> s: <label> <seconds> s, …`. To measure Rebuild in five
+fixed cases (first build, nothing changed, one plugin file, one app file, one host source changed), run the
+disposable benchmark, which is not part of `pnpm test` and never writes to the checkout:
+`XRB_BENCH_ROOT=<new empty folder outside the checkout> node packages/control-panel/test/fixtures/rebuild-bench.ts`.
+Its header comment lists the cases, options and output format; speed changes compare against the same cases.
+
 ### Development reload of the panel UI
 
 In developer mode (the XR Build Dev shortcut, an explicit repository workspace and this development launcher) the

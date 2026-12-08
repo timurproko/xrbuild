@@ -8,6 +8,7 @@ import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspac
 import { buildJson, buildStateDirectory, embeddedInputs, inputHash, writeBuildReceipt } from './embedded-inputs.ts';
 import type { JobContext } from './jobs.ts';
 import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
+import { timed } from './step-timing.ts';
 
 export const SERVICE_RECEIPT = 'services.json';
 export const SERVICE_LOCK = 'services.lock';
@@ -42,7 +43,8 @@ async function sourceFingerprint(core: string) {
   return inputs.fingerprint;
 }
 export async function setupEmbeddedServices(core: string, workspace: string, ctx: JobContext) {
-  const inputs = await sourceFingerprint(core), root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
+  const line = (text: string) => ctx.line(text);
+  const inputs = await timed(line, 'component inputs', () => sourceFingerprint(core)), root = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace), true);
   const lockFile = path.join(root, SERVICE_LOCK), lock = await takeOwnedLock(lockFile, COMPONENT_WORK, text => ctx.line(text));
   const identity = { version: 1, core: canonicalFuturePath(core), source: canonicalFuturePath(path.join(core, 'embedded')), inputs };
   let started = false;
@@ -51,8 +53,11 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
     const built = await runEmbeddedWorkspace(core, workspace, 'build', ctx, { reserveRuntime: true });
     const relative = path.relative(canonicalFuturePath(workspace), built.workspace).split(path.sep).join('/');
     const runtime = await containedPath(canonicalFuturePath(workspace), relative);
-    const output = await installedFingerprint(runtime);
-    if (inputs !== await sourceFingerprint(core) || output !== await installedFingerprint(runtime)) throw new Error('Service inputs/output changed during setup; retry');
+    const output = await timed(line, 'component output check', async () => {
+      const output = await installedFingerprint(runtime);
+      if (inputs !== await sourceFingerprint(core) || output !== await installedFingerprint(runtime)) throw new Error('Service inputs/output changed during setup; retry');
+      return output;
+    });
     await writeBuildReceipt(path.dirname(runtime), '.xrb-service-runtime.json', { ...identity, status: 'complete', runtime: 'workspace', output }, core, workspace);
     await writeBuildReceipt(root, SERVICE_RECEIPT, { ...identity, status: 'complete', runtime: relative, output }, core, workspace);
     return { runtime, packages: built.packages };
