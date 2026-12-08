@@ -67,3 +67,58 @@ own design files.
 - The copied core differs from a real checkout (no `.git`, no installed panel dependencies) → the benchmark imports
   the panel code from the real checkout and only passes the copy as `core`.
 - A network install makes case 1 vary → each case is run three times and the median is reported.
+
+## Implementation notes
+
+Decisions taken during implementation, in the spirit of D1–D3:
+
+- **Labels are fixed.** Top-level Rebuild steps use the preparation entry labels (`workspace packages`,
+  `application components`, `host and plugins`) plus `checks` (the preparation checks before the first write). Parts:
+  `component inputs`, `component plan`, `component copy`, `component install`, `component build <package>`,
+  `component input recheck`, `component output check`, `plugin services reload`, `toolchain`, `host checks`,
+  `host configure`, `host compile`, `host runtime publication`, `host portable verification`, `host`,
+  `native plugins`, `plugin contributions`. The format lives in `src/step-timing.ts` and reads back with
+  `parseDurationLine`.
+- **Other jobs that prepare entries** (Run, Build, preview) go through the same `PreparationList.prepare`, so they
+  also write the duration line of an entry they prepare. The `checks` line and the `Rebuild took …` summary are
+  written only by the Rebuild job; the summary is written also when the job fails or is cancelled, before the
+  `FAILED`/`CANCELLED` line.
+- **The benchmark copies the native libraries instead of linking them.** Rebuild refuses links under `third_party/`
+  (the input-hands contribution and the native dependency check both reject them), so the fetched libraries (about
+  0.6 GB, found in the checkout's `third_party/` or a fetched generation under the user workspace) are copied once
+  into the core copy, outside the timed runs. Only files Git would carry are copied from the checkout.
+- **The benchmark measures the recipe, not the panel.** It runs the Rebuild checks, application components when they
+  need building and `rebuildHostInWorker` (the panel's native builder), as the panel does under `force`. Panel-only
+  parts are not measured: workspace packages (the benchmark workspace has none), `plugin services reload` and the
+  panel restart. A run that changes nothing in the components therefore skips them, as Rebuild does.
+- **Before/after check.** The benchmark compares `git status` of the checkout and a stamp (names, sizes, times) of the
+  native library folder before and after, and fails when either changed.
+
+## Measured baseline
+
+`XRB_BENCH_ROOT=<empty folder> node packages/control-panel/test/fixtures/rebuild-bench.ts` at `cd24a549`, three runs
+per case, medians in seconds. Machine: Intel Core Ultra 9 275HX (24 logical cores), 63 GB RAM, Windows 11
+(10.0.26300), Visual Studio 2022 Build Tools; Node v24.21.0; Microsoft Defender real-time protection off.
+
+| Step | 1 first build | 2 nothing changed | 3 plugin file | 4 app file | 5 host source |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **checks** | 0.0 | 1.5 | 1.4 | 1.4 | 1.4 |
+| **application components** | 24.7 | — | 24.3 | 24.0 | — |
+| component inputs + plan | 2.1 | — | 2.0 | 2.0 | — |
+| component copy | 1.4 | — | 1.3 | 1.3 | — |
+| component install | 8.6 | — | 8.7 | 8.4 | — |
+| component builds (4 packages) | 10.4 | — | 10.2 | 10.1 | — |
+| component input recheck + output check | 2.2 | — | 2.2 | 2.2 | — |
+| **host and plugins** | 193.9 | 42.5 | 42.5 | 43.1 | 43.8 |
+| host configure | 4.3 | 1.2 | 1.2 | 1.2 | 1.2 |
+| host compile | 144.9 | 4.2 | 4.1 | 4.0 | 6.2 |
+| host runtime publication | 1.9 | 1.9 | 1.9 | 1.8 | 1.8 |
+| host portable verification | 31.9 | 31.5 | 31.6 | 32.5 | 30.7 |
+| native plugins | 6.6 | 1.5 | 1.5 | 1.4 | 1.4 |
+| plugin contributions | 0.4 | 0.4 | 0.4 | 0.4 | 0.4 |
+| **total** | 218.6 | 44.0 | 68.3 | 68.3 | 45.2 |
+
+Runs of one case varied by about 5 s at most (case 1: 214.9–220.0 s). What the numbers say for the follow-up changes: with
+nothing changed, a Rebuild still spends about 42 s on the host, three quarters of it in portable verification of
+the copied runtime; a changed plugin or app file adds about 24 s of components, a third of it the package install
+into a new store. The 26 s and 43 s of the reconstructed sample above agree with cases 3 and 4.
