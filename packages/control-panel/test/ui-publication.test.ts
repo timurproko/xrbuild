@@ -59,8 +59,11 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /if \(editingPublication\) await rebasePublicationSettings\(p, m\.publication, \['publication-route'\]\)/, 'confirmed route moves also use the latest manifest');
   assert.match(app, /input\.disabled \|\| input\.readOnly/, 'locked publication fields do not show stale validation errors');
   assert.match(app, /function liveSection\(p\)[\s\S]*publishedDestinations\(p\)[\s\S]*class="publication-live-link" href="\$\{esc\(url\)\}" target="_blank" rel="noopener"/, 'each live destination is a new-tab link in the Publish tab\'s Live list');
-  assert.match(app, /class="xrb-status-dot ok publication-live-state" role="img" aria-label="Served"[\s\S]*class="xrb-status-dot warn publication-live-state" role="img" tabindex="0" data-tooltip=/, 'a live row says whether it is served with the shared dot alone, the reason on the warning dot');
-  assert.match(app, /title: itemTitle\(esc\(label\), version \? esc\(version\) : '', publishedMs \? esc\(ago\(publishedMs\)\) : ''\)/, 'a live row builds its title as a Builds row does');
+  assert.match(app, /tone: reachable \? 'ok' : 'warn',\r?\n      tooltip: reachable \? '' : `Not served right now\. \$\{reason\}`,/, 'a live row says whether it is served by its edge bar alone, the reason as its tooltip');
+  assert.doesNotMatch(app, /publication-live-state/, 'no dot before the address');
+  assert.match(app, /title: `<a class="publication-live-link" href="\$\{esc\(url\)\}" target="_blank" rel="noopener"/, 'a live row starts with its address as a new-tab link');
+  assert.match(app, /url\.replace\(\/\^\[a-z\]\[a-z0-9\+\.-\]\*:\\\/\\\/\/i, ''\)/, 'the address is shown without its scheme');
+  assert.match(app, /<span class="publication-live-tail">\$\{itemTitle\('', version \? esc\(version\) : '', publishedMs \? esc\(ago\(publishedMs\)\) : ''\)/, 'then the version and age, joined as a Builds row joins them');
   assert.match(app, /title: itemTitle\(esc\(k\.file\),/, 'a Builds row uses the same title helper');
   assert.doesNotMatch(app, /publication-history|publication-deployment/, 'published routes are not repeated in a green result block');
   assert.doesNotMatch(app, /title: esc\(p\.manifest\.name\)/, 'publication blocks no longer repeat the project title');
@@ -227,8 +230,9 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: \.4;/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
   assert.match(css, /#ask-cancel, #ask-ok \{ width: 96px;/, 'confirmation actions are compact and equal-width');
   assert.match(shared, /\.item \.xrb-icon-button:hover:not\(:disabled\)/, 'item delete icons have a visible shared hover');
-  assert.match(css, /\.publication-live-link \{ min-width: 0; overflow: hidden; color: var\(--muted\);[^}]*text-overflow: ellipsis; white-space: nowrap; \}/, 'a long live address shortens instead of growing the row');
-  assert.doesNotMatch(css, /\.publication-live-section \.item \.title/, 'the live title has no style of its own: it is the Builds title');
+  assert.match(css, /\.publication-live-link \{ flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: underline;[^}]*text-overflow: ellipsis; \}/, 'a long live address shortens instead of growing the row, underlined in the title colour');
+  assert.match(css, /\.publication-live-tail \{ flex: none; white-space: pre; \}/, 'the version and age are never cut');
+  assert.match(css, /\.publication-live-section \.item \.title \{ display: flex; min-width: 0; white-space: nowrap; \}/, 'the live title only lays out its address and tail: its text style is the Builds title');
   assert.match(css, /\.publication-config \{[^}]*align-items: start;/, 'publication field titles remain top-aligned when one field has an error');
   assert.doesNotMatch(css, /\.publication-action/, 'publication actions live in the hero instead of the fields grid');
   assert.match(css, /\.settings-toolbar \+ \.runtime-settings \{ margin-top: 12px; \}/);

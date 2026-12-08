@@ -153,7 +153,7 @@ ${url}`, 'the title carries the version; the address ends the message on its own
       await until(`document.querySelector('[name="publication.version"]').value === '0.5.1'`, 'success suggests the next patch');
       // Two live destinations: the Live list has a served row for each, selected publisher first.
       await until(`document.querySelector('#publication-live-title .xrb-tab-count')?.textContent.trim() === '2'`, 'the Live heading counts live destinations');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link'); return [a.href, a.target, !!row.querySelector('.xrb-status-dot.ok')]; })`), [[url, '_blank', true], ['https://other.example.test/apps/sample/', '_blank', true]], 'every live destination is a new-tab link, selected publisher first');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link'); return [a.href, a.target, row.classList.contains('tone-ok')]; })`), [[url, '_blank', true], ['https://other.example.test/apps/sample/', '_blank', true]], 'every live destination is a new-tab link, selected publisher first');
 
       // Update in place: no Unpublish, the previous release is retained and the Live marker moves after verification.
       assert.equal(await evaluate(`document.querySelector('#act-update').textContent.trim()`), 'Publish', 'an update in place still reads Publish');
@@ -273,8 +273,8 @@ ${url}`, 'every publish asks in the same sentence');
 
       // Unpublish is the Live row's button; it keeps history: no Live marker, every release stays available for Make live.
       assert.equal(await evaluate(`getComputedStyle(${unpublishButton('fixture')}).opacity`), '0', 'the row button is hidden until hover or focus');
-      await evaluate(`${unpublishButton('fixture')}.focus()`);
-      await until(`getComputedStyle(${unpublishButton('fixture')}).opacity === '1'`, 'keyboard focus shows it');
+      // A background redraw can replace the row; focus again on each check.
+      await until(`(b => { if (document.activeElement !== b) b.focus(); return document.activeElement === b && getComputedStyle(b).opacity === '1'; })(${unpublishButton('fixture')})`, 'keyboard focus shows it');
       await evaluate(`${unpublishButton('fixture')}.click()`);
       await until(`document.querySelector('#ask').open`);
       assert.equal(await evaluate(`document.querySelector('#ask-title').textContent`), 'Unpublish WebXR app?');

@@ -169,17 +169,17 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
 .package-history[data-collapsed] { gap: 0; }
 .package-history { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
-/* The Publish tab's Live list is the Builds list: one line, the same title style (the shared .package-history title),
-   and on the right the address, a new-tab link after a dot for whether it is served, then the Builds row's delete
-   button, which unpublishes from that publisher. A long address shortens. */
-.publication-live-section .item { grid-template-columns: 4px minmax(0, max-content) minmax(0, 1fr); }
-.publication-live-section .item .aside, .publication-live-section .item .value { min-width: 0; max-width: 100%; }
-.publication-live-section .item .value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+/* The Publish tab's Live list is the Builds list: one line in the same title style (the shared .package-history title),
+   the address first as an underlined new-tab link, then the version and age; the edge bar says whether it is served.
+   On the right only the Builds row's delete button, which unpublishes from that publisher. A long address shortens. */
+.publication-live-section .item { grid-template-columns: 4px minmax(0, 1fr) auto; }
+.publication-live-section .item .main { min-width: 0; }
+.publication-live-section .item .title { display: flex; min-width: 0; white-space: nowrap; }
+.publication-live-section .item .value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 28px; }
 .publication-live-section .item .package-delete[aria-busy="true"] { opacity: 1; }
-.publication-live-address { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: 28px; font-weight: 400; }
-.publication-live-address .xrb-status-dot { flex: none; }
-.publication-live-link { min-width: 0; overflow: hidden; color: var(--muted); font: .84rem/1.35 var(--font-mono); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
-.publication-live-link:hover, .publication-live-link:focus-visible { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; outline: none; }
+.publication-live-link { flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: underline; text-underline-offset: 3px; text-overflow: ellipsis; }
+.publication-live-link:hover, .publication-live-link:focus-visible { color: var(--accent); outline: none; }
+.publication-live-tail { flex: none; white-space: pre; }
 .version-field { display: flex; align-items: end; gap: 8px; min-width: 0; }
 .version-field > label { flex: 1; min-width: 0; }
 .version-field .version { width: 100%; }

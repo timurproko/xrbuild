@@ -70,14 +70,16 @@ test('the Publish tab lists every publisher where the app is live, in place of t
         await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
         await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
       };
-      const rows = () => evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link'), state = row.querySelector('.publication-live-state');
-        const dot = state.getBoundingClientRect(), link = a.getBoundingClientRect();
+      const rows = () => evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link');
         return { title: row.querySelector('.title').textContent.trim(), href: a.href, target: a.target, rel: a.rel, tooltip: a.dataset.tooltip ?? '', tab: a.tabIndex,
-          served: state.classList.contains('ok'), warn: state.classList.contains('warn'), words: state.textContent.trim(), reason: state.dataset.tooltip ?? '', stateTab: state.tabIndex,
-          oneLine: !row.querySelector('.main .detail'), onRight: !!a.closest('.aside'), dotBefore: dot.right <= link.left }; })`) as Promise<any[]>;
+          served: row.classList.contains('tone-ok'), warn: row.classList.contains('tone-warn'), reason: row.dataset.tooltip ?? '',
+          dots: row.querySelectorAll('.xrb-status-dot').length, oneLine: !row.querySelector('.main .detail'), first: row.querySelector('.title').firstElementChild === a, text: a.textContent,
+          underlined: getComputedStyle(a).textDecorationLine.includes('underline'), white: getComputedStyle(a).color === getComputedStyle(row.querySelector('.title')).color,
+          asideOnly: [...row.querySelector('.aside').querySelectorAll('a, button')].map(e => e.classList.contains('publication-live-unpublish')).join() }; })`) as Promise<any[]>;
       // A row's look, to compare a Live row with a Builds row: height, the title's text style and its separator's width.
       const look = (list: string) => evaluate(`(() => { const row = document.querySelector('${list} .item'), title = row.querySelector('.title'), style = getComputedStyle(title);
-        const text = [...title.childNodes].find(n => n.nodeType === 3 && n.textContent.includes(' · ')), range = document.createRange(), at = text.textContent.indexOf(' · ');
+        const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT); let text = null; while (!text && walker.nextNode()) if (walker.currentNode.textContent.includes(' · ')) text = walker.currentNode;
+        const range = document.createRange(), at = text.textContent.indexOf(' · ');
         range.setStart(text, at); range.setEnd(text, at + 3);
         return { height: Math.round(row.getBoundingClientRect().height), font: style.fontFamily, size: style.fontSize, weight: style.fontWeight, color: style.color,
           separator: Math.round(range.getBoundingClientRect().width * 10) / 10 }; })()`) as Promise<Record<string, string | number>>;
@@ -93,18 +95,24 @@ test('the Publish tab lists every publisher where the app is live, in place of t
         [urls.alpha, '_blank', 'noopener', true, false],
         [urls.beta, '_blank', 'noopener', false, true],
       ], 'the selected publisher first, then the other; the unpublished one is not listed');
-      assert.ok(first.every(r => r.oneLine && r.onRight && r.dotBefore && r.words === ''), 'one line: the address on the right, after a dot alone');
-      assert.match(first[0].title, /alpha.*· 2 h(ours?)? ago|alpha.*· 2h ago/i, `the row names the publisher and its age (${first[0].title})`);
-      assert.ok(first.every(r => r.tab === 0 && /^Open .+ in a new tab$/.test(r.tooltip)), 'each address is keyboard reachable with a tooltip');
-      assert.equal(first[1].reason, 'Not served right now. The host did not answer', 'a row that is not served gives the reason as its dot\'s tooltip');
+      assert.ok(first.every(r => r.oneLine && r.first && r.dots === 0 && r.asideOnly === 'true'), 'one line: the address first, no dot (the edge bar says whether it is served), and on the right only the Unpublish button');
+      assert.deepEqual(first.map(r => r.text), ['alpha.example.test/apps/sample/', 'beta.example.test/apps/sample/'], 'the address without its scheme is the row\'s text');
+      assert.ok(first.every(r => r.underlined && r.white), 'the address reads as a link in the row\'s main text colour');
+      assert.match(first[0].title, /^alpha\.example\.test\/apps\/sample\/ · 2 ?h(ours?)? ago$/i, `the row is the address, then its age (${first[0].title})`);
+      assert.ok(first.every(r => r.tab === 0), 'each address is keyboard reachable');
+      assert.equal(first[0].tooltip, urls.alpha, 'its tooltip is the full address');
+      assert.equal(first[1].reason, 'Not served right now. The host did not answer', 'a row that is not served gives the reason as its tooltip');
+      assert.equal(first[0].reason, '', 'a served row has no tooltip of its own');
       await sleep(800);  // the Publish tab's height animation settles before measuring
       const liveLook = await look('#publication-live-list');
       // A long address shortens; the row keeps its height.
       await evaluate(`(a => { a.textContent = 'https://' + 'very-long-host-name.'.repeat(12) + 'example.test/apps/sample/'; })(document.querySelector('#publication-live-list .publication-live-link'))`);
       const long = await evaluate(`(() => { const a = document.querySelector('#publication-live-list .publication-live-link'), row = a.closest('.item');
-        return { height: Math.round(row.getBoundingClientRect().height), clipped: a.scrollWidth > a.clientWidth, inside: row.getBoundingClientRect().right >= a.getBoundingClientRect().right }; })()`) as any;
-      assert.deepEqual(long, { height: liveLook.height, clipped: true, inside: true }, 'a long address is cut short inside the row, which keeps its height');
-      assert.equal(first[1].stateTab, 0, 'and the reason is reachable with the keyboard');
+        const tail = row.querySelector('.publication-live-tail');
+        return { height: Math.round(row.getBoundingClientRect().height), clipped: a.scrollWidth > a.clientWidth, inside: row.getBoundingClientRect().right >= a.getBoundingClientRect().right,
+          tailWhole: tail.scrollWidth <= tail.clientWidth + 1 && tail.getBoundingClientRect().left >= a.getBoundingClientRect().right - 1 }; })()`) as any;
+      assert.deepEqual(long, { height: liveLook.height, clipped: true, inside: true, tailWhole: true }, 'a long address is cut short inside the row, never the age, and the row keeps its height');
+      assert.equal(first[1].tooltip, `${urls.beta}\nNot served right now. The host did not answer`, 'and the reason is reachable with the keyboard, on its address');
       await evaluate(`document.querySelector('#publication-live-list .publication-live-link').focus()`);
       assert.equal(await evaluate(`document.activeElement?.classList.contains('publication-live-link')`), true, 'the address takes keyboard focus');
       assert.equal(await strayAddresses(), 0, 'no address in the header on Publish');

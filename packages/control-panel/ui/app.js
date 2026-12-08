@@ -2331,12 +2331,14 @@ function liveSection(p) {
     const publishedMs = (destination?.status ?? (name === selected ? p.publication?.status : null))?.publishedMs;
     const reason = error ?? 'The published app is not reachable';
     return item({
+      // The row's edge bar alone says whether it is served: green, or the warning tone with the reason as the row's
+      // tooltip (and on its address, for the keyboard). One line, as a Builds row: the address itself (no scheme; the
+      // full URL in its link and tooltip), then the version and age; a long address shortens, never the version or age.
+      // The right side holds only the row's Unpublish button.
       tone: reachable ? 'ok' : 'warn',
-      // One line, as a Builds row: the same title; the address on the right, after a dot for whether it is served.
-      title: itemTitle(esc(label), version ? esc(version) : '', publishedMs ? esc(ago(publishedMs)) : ''),
-      value: `<span class="publication-live-address">${reachable
-        ? '<span class="xrb-status-dot ok publication-live-state" role="img" aria-label="Served"></span>'
-        : `<span class="xrb-status-dot warn publication-live-state" role="img" tabindex="0" data-tooltip="${esc(`Not served right now. ${reason}`)}" aria-label="${esc(`Not served right now: ${reason}`)}"></span>`}<a class="publication-live-link" href="${esc(url)}" target="_blank" rel="noopener" data-publisher="${esc(name)}" data-tooltip="Open ${esc(label)} in a new tab">${esc(url)}</a></span><button type="button" class="xrb-icon-button package-delete publication-live-unpublish" data-publisher="${esc(name)}" data-tooltip="Unpublish" aria-label="${esc(`Unpublish from ${label}`)}" ${unpublishing === name ? 'aria-busy="true" ' : ''}${locked ? 'disabled' : ''}>${iconSvg('trash')}</button>${unpublishing === name ? busyAfter('Unpublishing…') : ''}`,
+      tooltip: reachable ? '' : `Not served right now. ${reason}`,
+      title: `<a class="publication-live-link" href="${esc(url)}" target="_blank" rel="noopener" data-publisher="${esc(name)}" data-tooltip="${esc(reachable ? url : `${url}\nNot served right now. ${reason}`)}">${esc(url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''))}</a>${version || publishedMs ? `<span class="publication-live-tail">${itemTitle('', version ? esc(version) : '', publishedMs ? esc(ago(publishedMs)) : '').replace(/^/, ' · ')}</span>` : ''}`,
+      value: `<button type="button" class="xrb-icon-button package-delete publication-live-unpublish" data-publisher="${esc(name)}" data-tooltip="Unpublish" aria-label="${esc(`Unpublish from ${label}`)}" ${unpublishing === name ? 'aria-busy="true" ' : ''}${locked ? 'disabled' : ''}>${iconSvg('trash')}</button>${unpublishing === name ? busyAfter('Unpublishing…') : ''}`,
     });
   }).join('');
   return `<section class="package-history publication-live-section" aria-labelledby="publication-live-title" data-collapsible ${collapsed ? 'data-collapsed' : ''}><div class="collapse-heading" data-collapse-heading><h2 id="publication-live-title">Live <span class="xrb-tab-count">${destinations.length}</span></h2>${collapseButton('live', 'publication-live-list')}</div><div id="publication-live-list" class="list" ${collapsed ? 'hidden' : ''}>${rows}</div></section>`;

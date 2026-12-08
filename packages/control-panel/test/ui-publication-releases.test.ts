@@ -85,8 +85,8 @@ test('release-capable publishers get Update, a confirmed secondary Unpublish, Ne
   assert.match(app, /if \(act === 'open-release'\) window\.open\(target\.url, '_blank', 'noopener'\);/, 'Open… opens that version in a new tab');
   assert.doesNotMatch(app, /id="open-live"/, 'no separate open icon in the header: the address is the one way to open the app');
   assert.match(shared, / open:'<svg viewBox="0 0 16 16"/, 'the shared icon set has an open-link icon');
-  assert.match(css, /\.publication-live-address \{ display: flex; align-items: center; justify-content: flex-end;[^}]*min-height: 28px;/, "the address sits on the row's right after its dot, as tall as a Builds row's button");
-  assert.match(css, /\.publication-live-link:hover, \.publication-live-link:focus-visible \{ color: var\(--accent\); text-decoration: underline;/, 'hover and keyboard focus highlight the live address alike');
+  assert.match(css, /\.publication-live-section \.item \.value \{ display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 28px; \}/, "the address sits on the row's right after its dot, as tall as a Builds row's button");
+  assert.match(css, /\.publication-live-link:hover, \.publication-live-link:focus-visible \{ color: var\(--accent\); outline: none; \}/, 'hover and keyboard focus highlight the live address alike');
   assert.doesNotMatch(css, /publication-hero-menu|#publication-links-menu/, 'no header destination menu styles remain');
   assert.match(app, /const publisherMarks = Object\.fromEntries\(publisherNames\.map\(\(name\) => \{[\s\S]*effectivePublicationStatus\(p, name, p\.publicationDestinations\?\.\[name\]\?\.status \?\? null\)[\s\S]*destination\?\.state === 'published' \? 'ok' : destination\?\.state === 'failed' \? 'warn' : null/, 'each destination marks its option from its own effective status');
   assert.match(app, /optionLabels: publisherLabels, marks: publisherMarks/, 'the Publisher dropdown carries the marks');
