@@ -7,6 +7,8 @@ The maintainer integration decision accepts these scenarios:
 - Later starts reuse the verified copy, and a tampered or newly linked copy is rebuilt once before launch.
 - An unexpected or changed file in a hard-linked install fails before any copy is published or executed.
 - Every packaged mesh failure, including background verification, appears in host.log with its package-relative cause.
+- A runtime whose private copy would exceed 259 characters is refused before copying, with its length logged, on every start.
+- A made copy that fails verification is recorded, and later starts of the same package fail at once without copying.
 - Single-link installs still verify and run in place, and the single-link rule still applies to every executed file.
 
 ```openspec-delivery
@@ -24,11 +26,13 @@ The maintainer integration decision accepts these scenarios:
     "Later starts reuse the verified copy, and a tampered or newly linked copy is rebuilt once before launch.",
     "An unexpected or changed file in a hard-linked install fails before any copy is published or executed.",
     "Every packaged mesh failure, including background verification, appears in host.log with its package-relative cause.",
+    "A runtime whose private copy would exceed 259 characters is refused before copying, with its length logged, on every start.",
+    "A made copy that fails verification is recorded, and later starts of the same package fail at once without copying.",
     "Single-link installs still verify and run in place, and the single-link rule still applies to every executed file."
   ],
-  "archiveDigest": "51a1a8a8d42e21b8e2493116982b79140b28a6f605dd73496651123751f719d7",
-  "specDigest": "335b977e787fcd5235a8534b0044f3c625281a769b3d06397a740849fe79278b",
-  "tasksDigest": "4fd5d7b118e4ddf3dd53919a27183c30eaa1446fe42f035263d478e0ab42aca6",
+  "archiveDigest": "d6aa9e14821d21941e53f4f13602cb94afa01006c4a9f6be32a11306fe08bfde",
+  "specDigest": "d7e7565bc7c26007e0cd35335bc7bf79e1769b08b52dc0cb727d054cdd691a9f",
+  "tasksDigest": "03383e260298b6316392f77e0d09fde40f367d16d06d4a5b0061cb620e18e979",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": [
     "A mesh that declares a prerequisite still reads its prerequisite resources from the hard-linked install, where links are refused.",
