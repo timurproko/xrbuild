@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import https from 'node:https';
+import http from 'node:http';
 import {createHash,randomUUID} from 'node:crypto';
 import {contextPaths,directory,plain,readJson,writeJson,exclusive,within} from './ownership.mjs';
 
@@ -46,8 +47,13 @@ const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=u
 export async function createPublisher(context,dependencies={}){
   const paths=await contextPaths(context),port=paths.values.localPort;
   if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Local publisher port must be 1024–65535');
-  const root=path.join(paths.stateRoot,'local'),configRoot=paths.configRoot,origin=`https://127.0.0.1:${port}`;
-  const key=JSON.stringify([root,paths.source,port,configRoot]);
+  // Loopback http by default: browsers treat http://127.0.0.1 as a secure context (WebXR included), so a fresh
+  // workspace publishes with no certificate. User-supplied localhost-cert.pem and localhost-key.pem switch to https,
+  // for whoever needs it; one of them alone is a setup error, never a silent fallback.
+  const root=path.join(paths.stateRoot,'local'),configRoot=paths.configRoot;
+  const tlsFiles=(await Promise.all(['localhost-key.pem','localhost-cert.pem'].map(name=>plain(path.join(configRoot,name))))).filter(Boolean).length;
+  const scheme=tlsFiles?'https':'http',origin=`${scheme}://127.0.0.1:${port}`;
+  const key=JSON.stringify([root,paths.source,port,configRoot,scheme]);
   if(!Object.keys(dependencies).length&&instances.has(key))return instances.get(key);
   if(scopes.has(root)&&scopes.get(root).key!==key&&scopes.get(root).serving())throw Error('Local publisher configuration changed; restart the panel');
   const site=path.join(root,'site'),releases=path.join(root,'releases'),inventoryFile=path.join(root,'inventory.json'),receipt=path.join(root,'transaction.json');
@@ -59,11 +65,13 @@ export async function createPublisher(context,dependencies={}){
   let server=null,starting=null;
   async function ensureServer(){
     if(server)return;starting??=(async()=>{
-      const input=async name=>{const file=path.join(configRoot,name),stat=await plain(file);if(!stat?.isFile()||stat.size>65536)throw Error('Set up user-owned local publisher certificate and key before publishing');return fs.readFile(file);};
-      const [key,cert]=await Promise.all([input('localhost-key.pem'),input('localhost-cert.pem')]);
-      if(dependencies.startServer){server=await dependencies.startServer({key,cert,port,handle});return;}
-      const candidate=https.createServer({key,cert},handle);
-      await new Promise((resolve,reject)=>{candidate.once('error',reject);candidate.listen(port,'127.0.0.1',resolve);}).catch(error=>{candidate.close();throw error;});
+      const input=async name=>{const file=path.join(configRoot,name),stat=await plain(file);if(!stat?.isFile()||stat.size>65536)throw Error(`Local https needs both localhost-cert.pem and localhost-key.pem in ${configRoot}: add the missing one, or remove both to publish over http://127.0.0.1`);return fs.readFile(file);};
+      const [key,cert]=scheme==='https'?await Promise.all([input('localhost-key.pem'),input('localhost-cert.pem')]):[null,null];
+      if(dependencies.startServer){server=await dependencies.startServer({key,cert,port,handle,scheme});return;}
+      const candidate=scheme==='https'?https.createServer({key,cert},handle):http.createServer(handle);
+      await new Promise((resolve,reject)=>{candidate.once('error',reject);candidate.listen(port,'127.0.0.1',resolve);}).catch(error=>{candidate.close();
+        throw error?.code==='EADDRINUSE'?Error(`Port ${port} on 127.0.0.1 is in use by another program: close it, or choose another Loopback port in Settings > WebXR`)
+          :error?.code==='EACCES'?Error(`Port ${port} on 127.0.0.1 cannot be opened: choose another Loopback port in Settings > WebXR`):error;});
       candidate.unref();server=candidate;
     })().catch(error=>{starting=null;throw error;});return starting;
   }
@@ -102,7 +110,7 @@ export async function createPublisher(context,dependencies={}){
   const result={name:'local-test',label:'Localhost',origin,routePrefix:'apps',
     validate(p){try{identity(p);return [];}catch{return[{field:'slug',message:'Local publication requires a valid ID and a non-reserved named route'}];}},
     async status(p){identity(p);try{await readable();const data=await getInventory(),current=data.publications.find(item=>item.id===p.id);if(!current)return{state:'unpublished',selectedUrl:url(p.slug)};
-      if((await tree(route(current.slug))).digest!==current.digest)throw Error('Local publication output changed');return{state:server?'published':'pending',selectedUrl:url(p.slug),deployedUrl:url(current.slug),deployedSlug:current.slug,publishedMs:current.publishedMs,...(!server?{error:'Retained locally; publish or activate explicitly to start local serving'}:{})};
+      if((await tree(route(current.slug))).digest!==current.digest)throw Error('Local publication output changed');return{state:server?'published':'pending',selectedUrl:url(p.slug),deployedUrl:url(current.slug),deployedSlug:current.slug,publishedMs:current.publishedMs,...(!server?{error:'Not served since the panel started: activate the live version or publish again to serve it'}:{})};
     }catch(error){return{state:'unavailable',selectedUrl:url(p.slug),error:error.message};}},
     async publish({app,publication:p,card,log}){identity(p);return mutate(async begin=>{const data=await getInventory(),c=await getCatalog(p.id);if(c.releases.length||c.requested)throw Error('Publication has versioned release history; publish a version');const current=await prior(data,p),source=await tree(app);await ensureServer();await begin();await place(p,app,source.digest,current);
       await writeJson(inventoryFile,{version:1,publications:[...data.publications.filter(item=>item.id!==p.id),{id:p.id,slug:p.slug,digest:source.digest,publishedMs:Date.now(),...cardOf(card)}]});log?.('Local publication updated');return{url:url(p.slug)};});},

@@ -112,6 +112,18 @@ export function releaseCapabilityProblem(value: unknown): string | null {
 }
 const RELEASE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const releaseIdProblem = (value: unknown): string | null => typeof value === 'string' && RELEASE_ID.test(value) ? null : 'release ID must be a publisher-issued identifier';
+/**
+ * An address a published app can be served from: https, or http on this computer's loopback (127.0.0.1, localhost,
+ * [::1]), which browsers treat as a secure context, so WebXR works there without a certificate.
+ */
+export function secureAppAddress(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return false;
+    return url.protocol === 'https:' || url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  } catch { return false; }
+}
 /** A catalog as the publisher returned it, validated so a malformed provider answer never reaches the UI as truth. */
 export function normalizeReleaseCatalog(value: unknown): PublisherReleaseCatalog {
   const c = value as Partial<PublisherReleaseCatalog> | null;
@@ -120,7 +132,7 @@ export function normalizeReleaseCatalog(value: unknown): PublisherReleaseCatalog
     const r = item as Partial<PublisherRelease>;
     if (!r || releaseIdProblem(r.releaseId) || (r.version !== null && r.version !== undefined && (typeof r.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(r.version)))
       || typeof r.digest !== 'string' || !/^[0-9a-f]{16,128}$/.test(r.digest) || !Number.isFinite(r.createdMs)
-      || (r.url !== undefined && (typeof r.url !== 'string' || !/^https:\/\//.test(r.url)))) throw new Error('release catalog entry is malformed');
+      || (r.url !== undefined && !secureAppAddress(r.url))) throw new Error('release catalog entry is malformed');
     return { releaseId: r.releaseId!, version: r.version ?? null, digest: r.digest, createdMs: r.createdMs!, ...(r.url ? { url: r.url } : {}) };
   });
   const ids = new Set(releases.map((r) => r.releaseId));
@@ -146,7 +158,7 @@ function isPublisher(value: unknown): value is Publisher {
   if (p.configurationProblem !== undefined && (typeof p.configurationProblem !== 'string' || !p.configurationProblem.trim() || p.configurationProblem.length > 300 || /[\x00-\x1f\x7f]/.test(p.configurationProblem))) return false;
   try {
     const origin = new URL(p.origin);
-    if (origin.protocol !== 'https:' || origin.username || origin.password || (p.routePrefix !== undefined && !/^[a-z0-9-]+$/.test(p.routePrefix))) return false;
+    if (!secureAppAddress(p.origin) || (p.routePrefix !== undefined && !/^[a-z0-9-]+$/.test(p.routePrefix))) return false;
   } catch { return false; }
   return typeof p.validate === 'function' && typeof p.status === 'function' && typeof p.publish === 'function' && typeof p.unpublish === 'function';
 }
@@ -179,7 +191,7 @@ export async function discoverPublishers(workspace: string, core?: string): Prom
         const legacy = mod.publisher ?? mod.default;
         const useFactory = plugin.meta.config !== undefined || legacy === undefined;
         const publisher = useFactory && typeof mod.createPublisher === 'function' ? await mod.createPublisher(await pluginServiceContext(plugin, workspace, core, resolved.runtimeRoot)) : legacy;
-        if (!isPublisher(publisher)) throw new Error('the module does not export a publisher (name, HTTPS origin, validate, status, publish, unpublish)');
+        if (!isPublisher(publisher)) throw new Error('the module does not export a publisher (name, HTTPS or loopback origin, validate, status, publish, unpublish)');
         const capability = releaseCapabilityProblem(publisher);
         if (capability) throw new Error(`${publisher.name}: ${capability}`);
         if (found.some((item) => item.publisher.name === publisher.name) || conflicts.has(publisher.name)) {
