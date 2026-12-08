@@ -48,9 +48,9 @@ test('Setup is never a plain disabled button: the first check is busy with a too
       // First check, held: a busy Checking… with why on hover and a visible hint.
       await until(`window.__held.length > 0 && !!document.querySelector('#act-package-setup[aria-busy="true"]')`, 'the first check shows a busy Setup button');
       const first: any = await evaluate(`(() => { const b = document.querySelector('#act-package-setup'), wrap = b.closest('[data-package-setup-checking]'), hint = document.querySelector('[data-package-setup-hint]');
-        return { text: b.textContent.trim(), spinner: !!b.querySelector('.xrb-spinner'), tooltip: wrap?.dataset.tooltip ?? '', focusable: wrap?.tabIndex === 0, hint: hint?.textContent.trim() ?? '', hintShown: !!hint && hint.getBoundingClientRect().height > 0 }; })()`);
+        return { text: b.textContent.trim(), spinner: !b.querySelector('.xrb-spinner') && b.nextElementSibling?.matches('.xrb-busy-after[role="status"]') && b.nextElementSibling.getBoundingClientRect().left >= b.getBoundingClientRect().right, tooltip: wrap?.dataset.tooltip ?? '', focusable: wrap?.tabIndex === 0, hint: hint?.textContent.trim() ?? '', hintShown: !!hint && hint.getBoundingClientRect().height > 0 }; })()`);
       assert.equal(first.text, 'Checking…');
-      assert.ok(first.spinner, 'the busy button shows a spinner');
+      assert.ok(first.spinner, 'the busy button keeps its label; the shared spinner follows it on the right');
       assert.match(first.tooltip, /^Checking the .+ tools\. Setup or Build is ready when the check is done\.$/, 'the busy button says why on hover');
       assert.ok(first.focusable, 'the tooltip is reachable by keyboard');
       assert.match(first.hint, /^Checking the .+ tools\.$/); assert.ok(first.hintShown, 'the hint is visible');

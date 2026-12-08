@@ -321,6 +321,10 @@ input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border
 .xrb-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--line); border-top-color: currentColor; animation: xrb-spin .8s linear infinite; }
 .xrb-spinner.xrb-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .xrb-spinner.xrb-spinner-accent { color: var(--accent); }
+/* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
+   tall as the button, so nothing in the row moves when work starts or ends. */
+.xrb-busy-after { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none; color: var(--muted); }
+button.action-button[aria-busy="true"]:disabled { cursor: progress; }
 .xrb-filter-group { display: inline-flex; gap: 4px; }
 button.xrb-filter-chip { height: 24px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; --fill: transparent; --edge: var(--line); color: var(--fg); font: 600 .74rem/1 var(--font-sans); font-variant-numeric: tabular-nums; }
 button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--field-hover-line); }
