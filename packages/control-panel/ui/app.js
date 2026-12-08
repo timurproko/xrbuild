@@ -2355,25 +2355,31 @@ function openReleaseMenu(p, releaseId, at, focusBack = null, fromKeyboard = fals
   if (!release) return false;
   const menu = $('#release-menu'), open = menu.querySelector('[data-act="open-release"]'), remove = menu.querySelector('[data-act="delete-release"]');
   const live = releaseId === catalog.liveReleaseId, requested = releaseId === catalog.requestedReleaseId;
-  open.disabled = !release.url;
+  // Open… is a link (the panel opens no window by script); a version without an archive address has none.
+  open.href = release.url || '#';
+  open.hidden = !release.url;
   remove.disabled = live || requested || !!activePublicationJob(p.id);
   if (live) remove.dataset.tooltip = 'This version is live; activate another one or unpublish first';
   else if (requested) remove.dataset.tooltip = 'This version is the requested deployment; activate another one or unpublish first';
   else delete remove.dataset.tooltip;
   closeMenu();
-  releaseMenuTarget = { p, releaseId, url: release.url ?? '', focusBack };
+  releaseMenuTarget = { p, releaseId, focusBack };
   placeMenu(menu, at.x, at.y);
   if (fromKeyboard) menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus();
   return true;
 }
 $('#release-menu').addEventListener('click', action(async (event) => {
   const act = event.target.closest('[data-act]:not(:disabled)')?.dataset.act, target = releaseMenuTarget;
+  // Open… follows its own link to a new tab; the menu only closes.
   closeMenu();
-  if (!act || !target) return;
-  if (act === 'open-release') window.open(target.url, '_blank', 'noopener');
-  else if (act === 'delete-release') await deleteRelease(target.p, target.releaseId);
+  if (act === 'delete-release' && target) await deleteRelease(target.p, target.releaseId);
 }));
-$('#release-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#release-menu'), () => { closeMenu(); releaseMenuTarget?.focusBack?.focus(); }));
+// Escape returns to where the menu was opened; the Live version field is found again, as a redraw may have replaced it.
+$('#release-menu').addEventListener('keydown', (e) => menuKeyboard(e, $('#release-menu'), () => {
+  closeMenu();
+  const back = releaseMenuTarget?.focusBack;
+  (typeof back === 'function' ? back() : back?.isConnected ? back : null)?.focus();
+}));
 /** An entry of the open Live version list has its version's menu too: right-click, or the context-menu key or Shift+F10. */
 function liveListEntry(target) {
   const option = target?.closest?.('.dropdown-list [role="option"]'), select = $('#build-settings [name="publication.live"]');
@@ -3429,11 +3435,12 @@ function renderDetail(force = false) {
   const liveSelect = $('#build-settings [name="publication.live"]'), liveButton = liveSelect?.closest('.dropdown')?.querySelector('.dropdown-btn');
   if (liveButton) {
     liveButton.addEventListener('mousedown', (event) => { if (event.button === 2) event.preventDefault(); });
-    liveButton.addEventListener('contextmenu', (event) => { if (openReleaseMenu(p, liveSelect.value, { x: event.clientX, y: event.clientY }, liveButton)) event.preventDefault(); });
+    const liveField = () => $('#build-settings [name="publication.live"]')?.closest('.dropdown')?.querySelector('.dropdown-btn');
+    liveButton.addEventListener('contextmenu', (event) => { if (openReleaseMenu(p, liveSelect.value, { x: event.clientX, y: event.clientY }, liveField)) event.preventDefault(); });
     liveButton.addEventListener('keydown', (event) => {
       if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
       const box = liveButton.getBoundingClientRect();
-      if (openReleaseMenu(p, liveSelect.value, { x: box.left, y: box.bottom }, liveButton, true)) { event.preventDefault(); event.stopPropagation(); }
+      if (openReleaseMenu(p, liveSelect.value, { x: box.left, y: box.bottom }, liveField, true)) { event.preventDefault(); event.stopPropagation(); }
     });
   }
   $('#act-run')?.addEventListener('click', action(() => startProjectRun(p)));

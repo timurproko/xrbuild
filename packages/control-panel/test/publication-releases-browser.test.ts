@@ -179,10 +179,10 @@ ${url}`, 'every publish asks in the same sentence');
       // The chosen version's menu: Open… opens that version in a new tab; Delete is the danger item, enabled for a retained one.
       await releaseMenuAt(liveBtn);
       await until(`!!${releaseMenuItem('open-release')}`, 'right-click on the chosen version opens its menu');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#release-menu [role="menuitem"]')].map(b => [b.textContent, b.classList.contains('danger-item'), b.disabled])`), [['Open…', false, false], ['Delete', true, false]], 'Open… and Delete (danger), both available for a retained version');
-      await evaluate(`window.__opened = []; window.open = (...a) => { window.__opened.push(a); return null; }`);
-      await evaluate(`${releaseMenuItem('open-release')}.click()`);
-      assert.deepEqual(await evaluate(`window.__opened`), [['https://example.test/.app-releases/rel-1/', '_blank', 'noopener']], 'Open… opens that version in a new tab');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#release-menu [role="menuitem"]')].map(b => [b.textContent, b.classList.contains('danger-item'), !!b.disabled || b.hidden])`), [['Open…', false, false], ['Delete', true, false]], 'Open… and Delete (danger), both available for a retained version');
+      assert.deepEqual(await evaluate(`(a => [a.tagName, a.href, a.target, a.rel])(${releaseMenuItem('open-release')})`), ['A', 'https://example.test/.app-releases/rel-1/', '_blank', 'noopener'], 'Open… is a new-tab link to that version');
+      // Following the link is the browser's; the test only checks that choosing it closes the menu.
+      await evaluate(`(a => { a.addEventListener('click', e => e.preventDefault(), { once: true }); a.click(); })(${releaseMenuItem('open-release')})`);
       assert.equal(await evaluate(`document.querySelector('#release-menu').hidden`), true, 'the menu closes after a choice');
       // An entry of the open list has the same menu; the live entry cannot be deleted.
       await openLive();
@@ -193,8 +193,12 @@ ${url}`, 'every publish asks in the same sentence');
       await until(`document.querySelector('#release-menu').hidden`);
       if (await evaluate(`!!document.querySelector('.dropdown-list')`)) { await key('Escape', 'Escape', 27); await until(`!document.querySelector('.dropdown-list')`); }
       // The keyboard path to the same menu: the context-menu key on the field focuses its first item.
-      await evaluate(`${liveBtn}.focus()`);
-      await key('ContextMenu', 'ContextMenu', 93);
+      // A background redraw can take the focus between focus() and the key press; focus and press again if so.
+      for (let attempt = 0; attempt < 5 && !(await evaluate(`!!${releaseMenuItem('open-release')}`)); attempt++) {
+        await evaluate(`${liveBtn}.focus()`);
+        await key('ContextMenu', 'ContextMenu', 93);
+        for (let i = 0; i < 10 && !(await evaluate(`!!${releaseMenuItem('open-release')}`)); i++) await sleep(100);
+      }
       await until(`document.activeElement === ${releaseMenuItem('open-release')}`, 'the context-menu key opens the version menu with its first item focused');
       await key('Escape', 'Escape', 27);
       await until(`document.querySelector('#release-menu').hidden && document.activeElement === ${liveBtn}`, 'Escape closes it and returns to the field');

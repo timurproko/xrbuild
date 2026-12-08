@@ -105,7 +105,8 @@ test('Apps lists exactly the Hands presets, resolves legacy defaults without wri
 
 test('Settings shows Hands only for hand input, with the preset readiness beside its choice', async () => {
   const app = await fs.readFile(new URL('../ui/app.js', import.meta.url), 'utf8');
-  assert.match(app, /const usesHands = appInputs\(m\)\.includes\('hand'\) && !packagedHeadset;/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group');
+  // Settings reads the manifest and platform the tab shows (sm, sp: the saved Build choice while Build is locked).
+  assert.match(app, /const usesHands = appInputs\(sm\)\.includes\('hand'\) && handsRunOnPlatform\(sp, sm\) && !\(isHeadset\(sm\) && !!sm\.platform\);/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group; nor where the platform cannot run the hands');
   assert.match(app, /const packagedHeadset = headset && !!m\?\.platform;/);
   assert.match(app, /const handsField = usesHands \?/);
   assert.match(app, /after: presetId \? `<span class=\"status-chips\">\$\{presetStatusHtml\(presetId\)\}\$\{moreChipHtml\(\)\}<\/span>` : ''/);
