@@ -60,7 +60,8 @@ export const packager = { name: 'station', target: 'host', needs: { built: true 
 
 1. Copy these three files byte for byte to the same places under the installed host root, like every inventoried file. Never unpack, rename or re-encode the archive, and never add files to `hand-mesh/`; the host refuses any other file there. Compressing the whole package container is fine.
 2. List them in its own install inventory and artifact adapter like any other member; nothing is mesh-specific.
-3. Expect each device's first start to unpack the archive into `%LOCALAPPDATA%\<exe name>\mesh\<key>` with the app's loading bar showing it, and the device to need about twice the runtime size on disk. Nothing runs at install time.
+3. Never name a runtime file `mesh.json` or `runtime.zip`; Build refuses it. A mesh with a prerequisite works as with the loose tree: the host reads the prerequisite's files from its verified copy.
+4. Expect each device's first start to unpack the archive into `%LOCALAPPDATA%\<exe name>\mesh\<key>` with the app's loading bar showing it, and the device to need about twice the runtime size on disk. Nothing runs at install time.
 
 A target without `meshArchive` keeps the loose tree. A desktop target gains fewer package members by opting in, but pays the first-start unpack and the copy's disk space, which a plain-copy install otherwise does not need. Format, limits and host behaviour: [Archived mesh runtime](hand-mesh-plugins.md#archived-mesh-runtime).
 
