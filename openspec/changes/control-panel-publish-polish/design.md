@@ -27,6 +27,13 @@ the Input list.
   grid, instead of a smaller variant nudged toward the name.
 - **Hands follows the platform.** The Hands section is hidden when the preset's hands do not run on the platform (a
   mismatch), as the Input list does; a preset that only needs a provider chosen keeps its section, where that is set up.
+- **Rebuild before Restart.** Changed page files still want a restart first, except while a Rebuild is needed: the
+  Rebuild restarts the panel by itself, so Restart shows only if it is still needed afterwards.
+- **A locked Build keeps its choice.** Until the packagers load, Build's platforms are unknown; pressing Build only shows
+  the locked tab, and Settings is drawn from Build's saved choice instead of the app's current (Run) platform.
+- **Live list like Builds.** The Publish tab lists the live publishers with the Builds list's section, rows and
+  folding. It differs where Builds has no equivalent: rows carry an age and a served state, and have no buttons (the
+  address is the open action, Unpublish stays in the form); an inspected version opens from its action row.
 
 ## Risks / Trade-offs
 

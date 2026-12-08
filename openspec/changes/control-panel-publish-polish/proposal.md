@@ -19,6 +19,9 @@ with the shared look or with the Input list.
 - An app card's publication tag reads Live, or its work (Publishing…), as a shared chip centred in the card.
 - Settings has no Hands section where the platform cannot run the preset's hands.
 - The first tools check shows the busy Checking… button and its spinner, without a separate hint line.
+- The status bar shows Rebuild before Restart when both are pending.
+- A tab locked until rebuild shows the Settings sections it shows unlocked.
+- The Publish tab lists every publisher where the app is live, in place of the address in the project header.
 
 ## Capabilities
 
@@ -29,7 +32,8 @@ None.
 ### Modified Capabilities
 
 - `control-panel`: publishing results, Localhost publishing, release actions, busy actions, the host Rebuild receipt,
-  switch cursor, default icons, app card tags, the Hands section and the first tools check.
+  switch cursor, default icons, app card tags, the Hands section, the first tools check, the status bar's order,
+  locked tabs' Settings and the Publish tab's Live list.
 
 ## Impact
 

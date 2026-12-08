@@ -44,6 +44,10 @@ A busy action button SHALL keep its label, be disabled and marked busy, with one
 - **WHEN** the person activates a version
 - **THEN** Activate keeps its label, the row's buttons stay in place and disabled, and one spinner follows the row
 
+#### Scenario: Spinner placement
+- **WHEN** a busy row shows its spinner, also after Checking… whose button and spinner share a tooltip
+- **THEN** the spinner is centred on the row's buttons and follows the last one by the row's own gap
+
 ### Requirement: The host Rebuild receipt survives a held read
 
 The host Rebuild SHALL retry a rename of its receipt that another reader briefly holds, instead of failing the rebuild.
@@ -67,6 +71,22 @@ An app card SHALL show Live while the app is published, and its publication work
 #### Scenario: Published app, card selected
 - **WHEN** a published app's card is selected or hovered
 - **THEN** its tag reads Live in the shared chip style, centred in the card
+
+### Requirement: Publish tab Live list
+
+The Publish tab SHALL list, after its actions as Builds does on Build, every publisher where the app is published now, whatever publisher the form selects, with a count, and no list when it is published nowhere. A row SHALL name the publisher, the live version where known and its age, link the address in a new tab with a tooltip and keyboard focus, and say whether it is served, with the reason when not. The project header SHALL show no published address.
+
+#### Scenario: Two publishers live
+- **WHEN** the app is live on two publishers and the form selects either one
+- **THEN** the Live list shows both, the selected publisher first, each address opening in a new tab
+
+#### Scenario: Not served right now
+- **WHEN** a publisher has the app published but cannot serve it right now
+- **THEN** its row shows Not served with an amber dot, and its tooltip, reachable by keyboard, gives the reason
+
+#### Scenario: Published nowhere
+- **WHEN** the app is not published on any publisher
+- **THEN** the Publish tab has no Live list, and no tab shows a published address in the project header
 
 ## MODIFIED Requirements
 
@@ -101,3 +121,64 @@ A usable switch SHALL have a white thumb whether off or on; only a disabled swit
 #### Scenario: Disabled switch
 - **WHEN** a switch is disabled
 - **THEN** it fades as a whole, its thumb stays white and the pointer keeps the default cursor
+
+### Requirement: Maintenance status bar
+
+Every panel page SHALL show Restart, Rebuild and Update at bottom-left with their colours and hover reasons. Pending unswapped browser assets SHALL show Restart first unless a Rebuild is needed; otherwise priority SHALL be Update, Rebuild, then Restart, with the next lower action beside a failed Update. Blocked actions SHALL be disabled with a reason. Update SHALL rebuild and restart as needed; Rebuild SHALL restart when needed. They SHALL NOT appear in the menu or header.
+
+#### Scenario: Nothing needed
+- **WHEN** no restart, rebuild or update is needed
+- **THEN** the left side of the bar is empty, keeping its height and the console items on the right
+
+#### Scenario: Update available
+- **WHEN** new commits are available while a rebuild or restart is also needed and no browser assets are pending
+- **THEN** only Update shows, and a successful Update rebuilds and restarts as needed without another click
+
+#### Scenario: Update failed
+- **WHEN** the most recent Update failed and is still available while a rebuild or restart is needed and no browser assets are pending
+- **THEN** Rebuild shows beside Update, or Restart when no rebuild is needed, until an Update is retried or succeeds
+
+#### Scenario: Rebuild needed
+- **WHEN** host sources changed, no update is available and no browser assets are pending
+- **THEN** Rebuild shows in its colour with Host sources changed on hover, Restart is hidden, and clicking Rebuild runs it
+
+#### Scenario: Rebuild finishes
+- **WHEN** a Rebuild succeeds and its result or the panel's changed code needs a restart
+- **THEN** the panel restarts by itself without forcing, and afterwards Rebuild is no longer shown
+
+#### Scenario: Restart alone
+- **WHEN** the panel code changed and neither an update nor a rebuild is needed
+- **THEN** only Restart shows in its colour, and clicking it restarts the panel
+
+#### Scenario: Browser assets pending
+- **WHEN** a development browser-asset change cannot be loaded by a stylesheet swap and no Rebuild is needed, even if Update is needed
+- **THEN** the existing Restart item shows first with Panel files changed on hover until a fresh document loads, after which normal maintenance priority resumes
+
+#### Scenario: Rebuild and browser assets both pending
+- **WHEN** components need a rebuild and a browser-asset change also wants a restart
+- **THEN** only Rebuild shows, in its colour, and Restart shows only once the rebuild is done and a restart is still needed
+
+#### Scenario: Blocked by other work
+- **WHEN** a desktop setup runs while only Restart is needed
+- **THEN** Restart shows disabled with "Desktop setup in progress" on hover, and comes back when the setup ends
+
+#### Scenario: Hovering a needed item
+- **WHEN** the pointer or keyboard focus rests on a coloured item, such as Restart while the panel code changed
+- **THEN** it shows a stronger tint of its own colour, with no outline ring
+
+### Requirement: Locked surfaces while components are pending
+
+While application components need a rebuild, Publish and Build SHALL stay visible and show "Locked until rebuild." in place of their content, with a Rebuild toast, and Settings SHALL show the sections the tab shows unlocked. While a rebuild or update is queued or running, the Rebuild needed toasts SHALL stay hidden and return when it ends only if a rebuild is still needed.
+
+#### Scenario: Plugin changed
+
+- **WHEN** application components need a rebuild and Build is selected
+- **THEN** Build shows "Locked until rebuild." and a toast offers Rebuild
+
+#### Scenario: Rebuild already running
+- **WHEN** a rebuild starts while Build shows "Locked until rebuild."
+- **THEN** the Rebuild needed toast closes and does not reappear while the rebuild runs, and returns after it ends only if components still need a rebuild
+
+#### Scenario: Locked Build on a Headset choice
+- **WHEN** Build is locked until rebuild and its saved platform is Headset while the app runs on Browser
+- **THEN** Build stays selected and Settings shows only the sections a Headset build shows, with no Run or Debug section, and Build keeps Headset as its choice

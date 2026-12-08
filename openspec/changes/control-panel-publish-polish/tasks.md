@@ -49,3 +49,21 @@
 
 - [x] 10.1 Drop the hint line under the first Checking… button on Build and Publish
 - [x] 10.2 Update the Setup re-check browser test
+
+## 11. The status bar shows Rebuild before Restart
+
+- [x] 11.1 Show Rebuild instead of the browser-assets Restart while a rebuild is needed, Restart once it is done
+- [x] 11.2 Unit and browser tests with both pending
+
+## 12. A tab locked until rebuild shows the Settings sections it shows unlocked
+
+- [x] 12.1 Keep a locked Build selected without changing the app's platform or Build's saved choice
+- [x] 12.2 Draw a locked Build's Settings from its saved platform, Desktop when none
+- [x] 12.3 Browser test comparing locked and unlocked sections per tab, and the open section across tabs
+
+## 13. The Publish tab lists where the app is live
+
+- [ ] 13.1 Remove the published address and its menu from the project header on every tab
+- [ ] 13.2 List every live publisher on Publish in the Builds list's look, with version, age, address and served state
+- [ ] 13.3 Open an inspected version from its own action row
+- [ ] 13.4 Source and browser tests for the list, its empty state, a not-served row and the header
