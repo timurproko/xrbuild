@@ -20,7 +20,8 @@ test('Publish follows its job: a failure shows the reason and Retry; a success s
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const panel = createServer({ repo: root, workspace, port });
-  let live = false, fail = true;
+  let live = false, fail = true, release = () => {};
+  let gate = new Promise<void>(r => { release = r; });
   panel.panel.awaitPublicationStatus = true;
   // The browser build is not what this checks: the built output is the fixture's dist.
   (panel.panel as any).ensureBrowserBuild = async () => {}; (panel.panel as any).rebuildBrowserOutput = async () => {};
@@ -29,7 +30,7 @@ test('Publish follows its job: a failure shows the reason and Retry; a success s
   panel.panel.publishers = { found: [{ dir: workspace, publisher: {
     name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: live ? 'published' : 'unpublished', selectedUrl: '', deployedSlug: 'sample', ...(live ? { deployedUrl: 'https://example.test/apps/sample/' } : {}) }),
-    publish: async () => { if (fail) throw new Error('Set up the local certificate and key before publishing'); live = true; return {}; },
+    publish: async () => { await gate; if (fail) throw new Error('Set up the local certificate and key before publishing'); live = true; return {}; },
     unpublish: async () => { live = false; return {}; },
   } as any }], problems: [] } as any;
   await new Promise<void>(r => panel.server.listen(port, '127.0.0.1', r));
@@ -47,6 +48,12 @@ test('Publish follows its job: a failure shows the reason and Retry; a success s
       // Failure: the dialog stays with the reason and Retry.
       await evaluate(`document.querySelector('#act-publish').click()`);
       await until(`document.querySelector('#job-progress').open`, 'Publish opens the job dialog');
+      // While it publishes, the app's card names the work quietly; the run badge means only that the app runs.
+      await until(`document.querySelector('[data-id="sample"] .pub-mark')?.textContent === 'publishing'`, 'the card says publishing');
+      assert.deepEqual(await evaluate(`(() => { const card = document.querySelector('[data-id="sample"]'), mark = card.querySelector('.pub-mark');
+        return { live: !!card.querySelector('.state.live, .state.run, .run-dot'), text: card.innerText.includes('running'), neutral: mark.classList.contains('neutral'), dot: getComputedStyle(mark, '::before').content };
+      })()`), { live: false, text: false, neutral: true, dot: 'none' }, 'no running badge or blinking dot on the card while it publishes');
+      release();
       await until(`document.querySelector('#job-progress-title').textContent.includes('Publish failed')`, 'the dialog ends with the failure');
       const failed = await dialog();
       assert.match(failed.message, /certificate and key/, 'the reason shows');

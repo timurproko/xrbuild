@@ -498,12 +498,16 @@ async function loadRun() {
 
 // ---- projects list ------------------------------------------------------------------------
 
-/** A project's publication tag: local queued/running work wins over effective remote state. */
+/**
+ * A project's publication tag: local queued/running work wins over effective remote state. The work is named quietly
+ * (publishing, queued…), never in the style of a running app: the card's run badge means only that the app runs.
+ */
+const PUBLICATION_ACTIVITY = { publish: 'publishing', update: 'publishing', activate: 'activating', 'delete-release': 'deleting', unpublish: 'unpublishing' };
 function publishedMark(p) {
   const publicationJob = activePublicationJob(p.id);
   if (publicationJob) {
-    const stateClass = publicationJob.state === 'running' ? 'live' : 'busy';
-    return `<span class="state ${stateClass} pub-mark">${publicationJob.state}</span>`;
+    const activity = publicationJob.state === 'queued' ? 'queued' : PUBLICATION_ACTIVITY[publicationJob.operation] ?? 'publishing';
+    return `<span class="state neutral pub-mark" data-activity="${activity}">${activity}</span>`;
   }
   const selectedPublisher = p.manifest?.publication?.publisher;
   const statuses = new Map();

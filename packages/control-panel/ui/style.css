@@ -50,6 +50,9 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* The publication tag sits centred on the right and keeps the shared job-state colors and animation. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
 .proj .published .state { font-size: .66rem; padding: 2px 8px; }
+/* The tag's small lowercase text sits optically low in its centred box: lift it so its x-height centre meets the name's. */
+.proj .published { translate: 0 -0.16rem; }
+.proj .pill:not(:has(.run-dot)) { translate: 0 -0.06rem; }  /* archived, error: a larger tag */
 /* Steady while running like the header status; only starting and stopping blink. */
 .run-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
 .run-dot:is(.launching, .stopping) { animation: blink 1.4s ease-in-out infinite; }
