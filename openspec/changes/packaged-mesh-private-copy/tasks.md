@@ -10,7 +10,7 @@
 
 ## 3. Native hard-linked install test
 
-- [ ] 3.1 Add a hard-linked install fixture with a test-only data root covering Ready through the copy, single-link copies, reuse, tamper repair, hash mismatch and cancellation.
+- [x] 3.1 Add a hard-linked install fixture with a test-only data root covering Ready through the copy, single-link copies, reuse, tamper repair, hash mismatch and cancellation.
 
 ## 4. Documentation and producer pin
 
