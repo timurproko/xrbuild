@@ -26,5 +26,5 @@
 
 ## 6. Documentation and producer pin
 
-- [ ] 6.1 Document the archive format, host behaviour and the packager contract in the mesh and packager docs.
-- [ ] 6.2 Re-pin `REVIEWED_PREREQUISITE_PRODUCER` and run its test.
+- [x] 6.1 Document the archive format, host behaviour and the packager contract in the mesh and packager docs.
+- [x] 6.2 Re-pin `REVIEWED_PREREQUISITE_PRODUCER` and run its test.
