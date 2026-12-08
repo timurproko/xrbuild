@@ -399,6 +399,9 @@ struct PackagedMesh::Impl {
     try { std::lock_guard lock(mutex); if (!running) return; failLocked(text, timeoutCause(now()), detail); } catch (...) {}
     cv.notify_all(); if (job) TerminateJobObject(job, 4);
   }
+  // Only a run that failed on its own fails the shared verified runtime. A stopped or retired run (page reload,
+  // navigation, Stop) leaves it pending, so a prerequisite store keeps waiting for the next run's copy.
+  void releaseRuntime() const { if (runtime && running && current()) runtime->fail(); }
   void launchStage(const char* stage) {
 #ifdef PACKAGED_MESH_TESTING
     if (hooks.launchStage) hooks.launchStage(stage);
@@ -932,8 +935,8 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
     if (p->prerequisite) start["prerequisite"] = p->prerequisiteEvidence;
     if (p->modern()) { start["runId"] = p->runId; start["settingsGeneration"] = 1; start["savedRevision"] = nullptr; start["capabilities"] = m["capabilities"]; }
     if (!p->sendPacket(start)) throw std::runtime_error("Mesh start unavailable");
-    } catch (const std::exception&) { if (p->runtime) p->runtime->fail(); p->fail("Packaged mesh runtime missing, unsafe or changed", currentCause()); }
-    catch (...) { if (p->runtime) p->runtime->fail(); p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
+    } catch (const std::exception&) { p->releaseRuntime(); p->fail("Packaged mesh runtime missing, unsafe or changed", currentCause()); }
+    catch (...) { p->releaseRuntime(); p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
     // Keep an independent handle until the watchdog joins; std::thread::join closes
     // its own handle and must not race the watchdog's cancellation request.
     if (!DuplicateHandle(GetCurrentProcess(), p->prepare.native_handle(), GetCurrentProcess(), &p->verificationThread, 0, FALSE, DUPLICATE_SAME_ACCESS)) throw std::runtime_error("Mesh verification cancellation unavailable");

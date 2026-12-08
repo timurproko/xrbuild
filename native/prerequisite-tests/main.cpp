@@ -505,6 +505,31 @@ int wmain(int argc, wchar_t** argv) {
       stopWaiting = true;
       cancelling.join();
       require(waited.at("state") == "cancelled", "waiting for the verified copy is cancellable");
+      // The Lifecycle of an archived mesh: its first check waits while a stopped run publishes nothing; the next run
+      // publishes its copy, and the mesh's snapshot then returns instead of waiting for an install.
+      auto later = std::make_shared<VerifiedRuntime>();
+      auto laterStore = std::make_shared<Store>(archived, manifest, [later](const std::atomic<bool>& stop) {
+        const auto verified = later->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      });
+      laterStore->testParent = user;
+      Lifecycle archivedLifecycle(declared(), [laterStore](const std::atomic<bool>& stop) { return laterStore->check(stop); },
+        [laterStore](const Bytes& input, const std::atomic<bool>& stop, const std::function<void(const Json&)>& progress) { return laterStore->install(input, stop, progress); });
+      archivedLifecycle.start();
+      Sleep(300);
+      require(!archivedLifecycle.state().at("available") && archivedLifecycle.state().at("busy"), "first check waits for a verified copy");
+      std::atomic<bool> meshRunning = true;
+      Json snapshot;
+      std::atomic<bool> snapped = false;
+      std::thread snapshotting([&] { snapshot = archivedLifecycle.awaitSnapshot(meshRunning); snapped = true; });
+      Sleep(200);
+      later->publish(op.packageRoot);
+      for (int i = 0; i < 400 && !snapped; ++i) Sleep(25);
+      meshRunning = false;
+      snapshotting.join();
+      require(snapshot.is_object() && snapshot.contains("inventorySha256"), "snapshot returns once a later run publishes the copy");
+      archivedLifecycle.stop();
       fs::remove_all(archived);
       ++count;
     }

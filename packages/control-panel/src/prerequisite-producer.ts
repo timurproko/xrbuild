@@ -26,7 +26,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // private copy the mesh run verified (verified_runtime.h), because the install holds only mesh.json and the archive; it
 // waits for that copy, cancellably, and fails with integrity when the copy could not be verified. A runtime file named
 // runtime.zip is refused beside an archive. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '4c02c90141b4e503e893d1e9c751a5960068aaf8e7fa1b900e2983c2db279d80';
+// Reviewed after the second archive review: a mesh run that is stopped or retired (not current) no longer fails the
+// shared verified runtime, so the prerequisite store keeps waiting for the next run's copy. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '7126aef943a760c3bd0a78bbfd48d5827a65b810fb445aab435e2533916ac23d';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

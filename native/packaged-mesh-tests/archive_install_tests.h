@@ -133,6 +133,22 @@ inline void archiveInstallTests(const fs::path& scratch, const fs::path& binarie
     require(CreateHardLinkW((install / "hand-mesh/extra.bin").c_str(), (store / "supervisor").c_str(), nullptr), "Unexpected install file fixture");
     runFails("Unexpected mesh runtime file: hand-mesh/extra.bin"); fs::remove(install / "hand-mesh/extra.bin");
     require(!sharing->wait(never), "A refused archive run releases a waiting prerequisite store with nothing");
+    // A run stopped during its unpack (page reload, navigation, Stop) does not fail the shared runtime: a waiting
+    // prerequisite store keeps waiting and gets the next run's verified copy.
+    sharing = std::make_shared<VerifiedRuntime>(); fresh["settings"]["quality"] = 8; writeManifest(fresh);
+    std::atomic<bool> unpacking{false}, stopWaiting{false}; std::optional<fs::path> waited; std::atomic<bool> returned{false};
+    std::thread waiter([&] { waited = sharing->wait(stopWaiting); returned = true; });
+    struct Joined { std::thread& thread; std::atomic<bool>& stop; ~Joined() { stop = true; if (thread.joinable()) thread.join(); } } joined{waiter, stopWaiting};
+    {
+      PackagedMesh::TestHooks hooks; hooks.launchStage = [&](const char* stage) { if (std::string_view(stage) == "copy") { unpacking = true; Sleep(500); } };
+      log.clear(); PackagedMesh run(hooks); run.configure(data.wstring(), log.sink()); run.shareRuntime(sharing);
+      require(!run.start(install, meshSelection).is_null(), "Stopped archive run starts");
+      const auto began = GetTickCount64(); while (!unpacking) { require(GetTickCount64() - began < 30000, "Unpack reached"); Sleep(10); }
+      require(run.stop(), "Stopped archive run drains");
+    }
+    Sleep(300); require(!returned, "A stopped run leaves the prerequisite store waiting instead of failing it");
+    runReady("[mesh] Unpacking runtime archive: ");
+    waiter.join(); require(waited && fs::equivalent(*waited, generation()), "The next run's verified copy reaches the waiting store");
     sharing.reset(); writeManifest(manifest);
   }
   // The archive's own name cannot also be a runtime file: the manifest is refused before anything starts.
