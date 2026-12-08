@@ -3,7 +3,7 @@ import {iconSvg, sentenceText, setProgressTitle, stepProgress} from './design-sy
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {followLog, installJobLogCopy, readJobLog} from './job-log.js';
 import {toast} from './toast.js';
-import {displayJobLines, failureSummary, stageProgress} from './job-lines.js';
+import {displayJobLines, failureSummary, queuedJobText, stageProgress} from './job-lines.js';
 
 export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
@@ -146,6 +146,11 @@ export function rebuildPresentation(job, error = '') {
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!error || job?.state === 'failed';
   const setup = job?.kind === 'desktop-setup';
+  // Waiting in the queue behind another job: it starts by itself, and Cancel removes it.
+  if (!error && job?.state === 'queued') return {
+    state: 'running', title: 'Queued', message: queuedJobText(job), output: job.lines?.length ? displayJobLines(job.lines).join('\n') : 'Waiting to start…',
+    progress: null, running: true, succeeded: false, queued: true,
+  };
   if (job?.kind === 'update') {
     const phase = [...(job.lines ?? [])].reverse().find((line) => line.startsWith('plugin '));
     return {

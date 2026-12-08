@@ -1288,7 +1288,9 @@ export class Panel {
       const m = this.manifestOf(p);
       if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
       this.refuseIfLaunchBlocked(p, { preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
-      this.refuseIfBusy(p.id);
+      // A job of this app that is active does not refuse the Rebuild: the job runner queues it behind that job.
+      if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
+      if (this.runner.projectId === p.id) throw new HttpError(409, `${p.id} is running: stop it first`);
       return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async ctx => {
         const effective = await this.prepareProject(p);
         await this.rebuildBrowserOutput(effective, this.editableManifest(effective), ctx);
@@ -2624,8 +2626,10 @@ export class Panel {
             monitor: p.readOnly && monitor === undefined ? undefined : screen, clientPort: req.socket.remotePort ?? 0,
           }, ctx);
         });
-        if (await this.preparationNeeded({ action: 'browser' })) {
-          const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await launch(ctx) })));
+        // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
+        if (await this.preparationNeeded({ action: 'browser' }) || this.jobs.conflict('preview-run', p.id)) {
+          const job = this.startJob('preview-run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await launch(ctx) })),
+            null, null, null, { key: `preview-run\0${p.id}\0${runMode}` });
           sendJson(res, 202, jobSummary(job)); return true;
         }
         const url = await launch();
@@ -2653,9 +2657,11 @@ export class Panel {
           return this.run(p, runMode, p.readOnly && flat === undefined ? undefined : flat === true, p.readOnly && cameraView === undefined ? undefined : cameraView === true,
             { fullscreen: p.readOnly && fullscreen === undefined ? undefined : fullscreen === true, monitor: p.readOnly && monitor === undefined ? undefined : screen }, ctx, debugPreset);
         });
-        if (await this.preparationNeeded({ action: 'run', native: true })) {
+        // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
+        if (await this.preparationNeeded({ action: 'run', native: true }) || this.jobs.conflict('run', p.id)) {
           if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-          const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }));
+          const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }),
+            null, null, null, { key: `run\0${p.id}\0${runMode}` });
           sendJson(res, 202, jobSummary(job));
         } else {
           const job = await launch();

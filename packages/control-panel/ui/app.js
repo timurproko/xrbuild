@@ -16,7 +16,7 @@ import { platformChoiceOf, platformChoices, refreshedDesktopDisplay, selectPlatf
 import {requestedNavigation,menuKeyboard,renderNavigationMenu,renderRemoteUpdate,restartPanelInPlace,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable} from './navigation.js';
 import {mountStatusBar,rebuildNeeded,rebuildReason,restartReason} from './status-bar.js';
 import {rebuildHostInPlace,updateInPlace,updateTooltip,followStartedJobInPlace,jobLineProgress} from './rebuild-dialog.js';
-import { activityText, displayJobLines, failureSummary, progressText } from './job-lines.js';
+import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from './job-lines.js';
 import {mountAppRunHeader} from './app-run-header.js';
 // Plugins and Settings show the running app's status and Stop; on Apps the app's own header run control does.
 mountAppRunHeader(document.querySelector('header.top'));
@@ -1262,12 +1262,19 @@ function lockSavedSettingsWhileRunning(p) {
   for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
+/** This app's Run waiting in the job queue, or null. */
+const queuedRunJob = (p) => [...state.jobs.values()].find(job => ['run', 'preview-run'].includes(job.kind) && job.projectId === p.id && job.state === 'queued') ?? null;
+/** The Run button while this app's Run waits in the queue: Queued, naming the job it waits for (Cancel is in its dialog and in Jobs). */
+const queuedRunButton = (job) => `<button id="act-run" class="action-button primary" data-run-queued="${job.id}" disabled data-tooltip="${esc(queuedJobText(job))}">Queued</button>`;
+
 function runButtons(p, busy) {
   const running = projectRunning(p);
   const stopping = running && state.run?.phase === 'stopping';
   const launching = running && state.run?.phase === 'starting';
+  const queuedRun = running ? null : queuedRunJob(p);
   const button = running
     ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
+    : queuedRun ? queuedRunButton(queuedRun)
     : `<button id="act-run" class="action-button primary" ${busy ? 'disabled' : ''}>Run</button>`;
   // A fresh template has no dist/ yet, so run it from source on the first click instead of
   // failing with "run Build first". Once built, use the developer's remembered app-level choice.
@@ -1300,6 +1307,7 @@ function headsetButtons(p, busy) {
   const stopping = running && state.run?.phase === 'stopping';
   const button = running
     ? `<button id="act-stop" class="action-button${launching ? ' launching' : stopping ? '' : ' danger'}" ${launching || stopping ? 'disabled' : ''}>${launching ? 'Launching' : stopping ? 'Stopping' : 'Stop'}</button>`
+    : queuedRunJob(p) ? queuedRunButton(queuedRunJob(p))
     : `<button id="act-run" class="action-button primary" ${busy || !(available || (p.canDev && useDev)) ? 'disabled' : ''}>Run</button>`;
   const dev = p.canDev
     ? `<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" data-tooltip="Run from source with live reload instead of the last build.">
@@ -4740,11 +4748,12 @@ function renderProgressDialog() {
   const source = progressKind === 'source';
   $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
   // A running job's progress, from its own output, follows the title as in every progress dialog.
-  setProgressTitle($('#job-progress-title'), running
+  const queued = queuedJobText(job);
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running
     ? (setup ? 'Setting up package tools' : source ? 'Exporting source' : 'Building package')
     : failed ? (setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
       : (setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
-  $('#job-progress-message').textContent = progressError || (running
+  $('#job-progress-message').textContent = progressError || queued || (running
     // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
     ? (setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
     // A failure shows its short summary; the full error is the log's FAILED line.
@@ -4842,6 +4851,8 @@ function maintenanceRunning() {
   return [...state.jobs.values()].some(job => (job.kind === 'host-rebuild' || job.kind === 'update') && (job.state === 'queued' || job.state === 'running'));
 }
 activity.onJob((j, prev) => {
+  // A Run that waits in the queue shows Queued on the Run button until it starts or is cancelled.
+  if (['run', 'preview-run'].includes(j.kind) && j.projectId === selected()?.id && (j.state === 'queued' || prev?.state === 'queued') && prev?.state !== j.state) renderDetail();
   // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
   if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {

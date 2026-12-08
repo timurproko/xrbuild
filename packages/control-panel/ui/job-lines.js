@@ -228,3 +228,12 @@ export function failureSummary(error, fallback = 'The job failed; the log below 
     && !/[\\/{}<>|`]|\bexception\b|\bat\s+\S+\s*\(|^[A-Z0-9_]+$/i.test(clause);
   return readable ? `${clause[0].toLocaleUpperCase()}${clause.slice(1)}` : fallback;
 }
+
+/**
+ * A queued job's one-line state: what it waits for (the job runner starts it by itself, in order, when that ends), or
+ * null when the job is not queued.
+ */
+export function queuedJobText(job) {
+  if (job?.state !== 'queued') return null;
+  return job.waitingFor ? `Queued: waiting for “${job.waitingFor}” to finish. It starts by itself.` : 'Queued: it starts by itself.';
+}

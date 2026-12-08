@@ -57,6 +57,8 @@ export interface Job {
   stage?: string | null;
   /** The current activity's count, from its latest progress line; null once that activity is done. */
   progress?: JobProgress | null;
+  /** While queued: the title of the job it waits for (it starts by itself when that one ends). */
+  waitingFor?: string | null;
   lines: string[];
 }
 
@@ -204,8 +206,54 @@ export function publishCancelState(job: Job): void {
   job.cancellable = reason === null; job.cancelBlocked = reason;
 }
 
+/**
+ * Jobs that conflict with an active job wait in a queue and start by themselves, in order, once nothing they conflict
+ * with is active. These kinds refuse instead, and so does any job whose conflict is with one of them: an update replaces
+ * the sources every job reads and ends with a restart; desktop setup runs an elevated installer; cache maintenance
+ * deletes what other jobs use. Each is a deliberate maintenance step the person starts when the panel is quiet, never one
+ * that should fire later on its own.
+ */
+export const JOB_REFUSES_TO_QUEUE: ReadonlySet<JobKind> = new Set(['update', 'desktop-setup', 'cache-cleanup']);
+export const isQueueableJob = (kind: JobKind): boolean => !JOB_REFUSES_TO_QUEUE.has(kind);
+/**
+ * A queued job needs the output of an earlier job when it would use what that job makes: the app's build (same app),
+ * the app's package (same app), or the host (any app). If that job fails or is cancelled, the queued one fails at once
+ * with its name; otherwise a queued job runs whether the job before it succeeded or not.
+ */
+const NEEDS_OUTPUT: Partial<Record<JobKind, { kind: JobKind; sameProject: boolean }[]>> = {
+  'run': [{ kind: 'web-build', sameProject: true }, { kind: 'host-rebuild', sameProject: false }],
+  'preview-run': [{ kind: 'web-build', sameProject: true }],
+  'package': [{ kind: 'web-build', sameProject: true }, { kind: 'host-rebuild', sameProject: false }],
+  'icon-render': [{ kind: 'web-build', sameProject: true }, { kind: 'host-rebuild', sameProject: false }],
+  'publication': [{ kind: 'web-build', sameProject: true }, { kind: 'package', sameProject: true }],
+};
+const needsOutputOf = (queued: Pick<Job, 'kind' | 'projectId'>, ended: Pick<Job, 'kind' | 'projectId'>): boolean =>
+  !!NEEDS_OUTPUT[queued.kind]?.some(need => need.kind === ended.kind && (!need.sameProject || (!!queued.projectId && queued.projectId === ended.projectId)));
+
+/** Why a new job of `kind` for `projectId` may not run alongside the active job `j`, or null when it may. */
+function conflictWith(kind: JobKind, projectId: string | null, j: Pick<Job, 'kind' | 'projectId' | 'title' | 'state'>): string | null {
+  if (kind === 'source-export' || j.kind === 'source-export') return `${j.title} is active: source export cannot overlap other jobs`;
+  if (kind === 'desktop-setup' || j.kind === 'desktop-setup') return `${j.title} is active: desktop setup cannot overlap other jobs`;
+  if (kind === 'cache-cleanup' || j.kind === 'cache-cleanup') return `${j.title} is active: cache maintenance cannot overlap other jobs`;
+  if (['run', 'preview-run'].includes(kind) || ['run', 'preview-run'].includes(j.kind)) return `${j.title} is active: run preparation cannot overlap other jobs`;
+  // An update changes the sources every other job reads, and ends with a native rebuild.
+  if (kind === 'update' || j.kind === 'update') return `${j.title} is active: an update cannot overlap other jobs`;
+  if (j.kind === kind) return kind === 'publication' ? `${j.title} is ${j.state}: publications run one at a time` : `a ${kind} job is already running (${j.title})`;
+  const pair = new Set([j.kind, kind]);
+  if (pair.has('host-rebuild') && (pair.has('package') || pair.has('icon-render')))
+    return `${j.title} is running: native rebuild cannot overlap packaging or icon rendering`;
+  if (pair.has('packager-setup') && pair.has('package')) return `${j.title} is running: wait for toolchain setup or packaging to finish`;
+  if (j.projectId && j.projectId === projectId && (
+    (pair.has('package') && pair.has('web-build')) ||
+    (pair.has('publication') && (pair.has('web-build') || pair.has('package')))
+  )) return `${j.title} is ${j.state} for this project`;
+  return null;
+}
+
 interface JobWork {
   ready: boolean;
+  /** The same action (kind, app and title, or an explicit key): a second request attaches to this job. */
+  key: string;
   body: (ctx: JobContext) => Promise<unknown>;
   ctx: JobContext;
   abort: AbortController;
@@ -252,32 +300,15 @@ export class JobRunner extends EventEmitter {
     return before - this.jobs.length;
   }
 
-  /**
-   * Why a new job may not be accepted now, or null. Publication jobs queue behind each other;
-   * queued publication still reserves its project against web/package work that uses the same output.
-   */
+  /** Why a new job of `kind` would have to wait (or, for a kind that refuses to queue, is refused) now, or null. */
   conflict(kind: JobKind, projectId: string | null): string | null {
-    for (const j of this.active()) {
-      if (kind === 'source-export' || j.kind === 'source-export') return `${j.title} is active: source export cannot overlap other jobs`;
-      if (kind === 'desktop-setup' || j.kind === 'desktop-setup') return `${j.title} is active: desktop setup cannot overlap other jobs`;
-      if (kind === 'cache-cleanup' || j.kind === 'cache-cleanup') return `${j.title} is active: cache maintenance cannot overlap other jobs`;
-      if (['run', 'preview-run'].includes(kind) || ['run', 'preview-run'].includes(j.kind)) return `${j.title} is active: run preparation cannot overlap other jobs`;
-      // An update changes the sources every other job reads, and ends with a native rebuild.
-      if (kind === 'update' || j.kind === 'update') return `${j.title} is active: an update cannot overlap other jobs`;
-      if (j.kind === kind) {
-        if (kind === 'publication') continue;
-        return `a ${kind} job is already running (${j.title})`;
-      }
-      const pair = new Set([j.kind, kind]);
-      if (pair.has('host-rebuild') && (pair.has('package') || pair.has('icon-render')))
-        return `${j.title} is running: native rebuild cannot overlap packaging or icon rendering`;
-      if (pair.has('packager-setup') && pair.has('package')) return `${j.title} is running: wait for toolchain setup or packaging to finish`;
-      if (j.projectId && j.projectId === projectId && (
-        (pair.has('package') && pair.has('web-build')) ||
-        (pair.has('publication') && (pair.has('web-build') || pair.has('package')))
-      )) return `${j.title} is ${j.state} for this project`;
-    }
+    for (const j of this.active()) { const why = conflictWith(kind, projectId, j); if (why) return why; }
     return null;
+  }
+
+  /** The active job with the same action, which a repeated request attaches to. */
+  private duplicateOf(key: string): Job | undefined {
+    return this.active().find(job => this.work.get(job.id)?.key === key);
   }
 
   private launch(job: Job): void {
@@ -286,9 +317,10 @@ export class JobRunner extends EventEmitter {
     const waited = job.state === 'queued';
     job.state = 'running';
     job.startedMs = Date.now();
+    job.waitingFor = null;
     publishCancelState(job);
     this.emit('change', job);
-    if (waited && job.kind === 'publication') work.ctx.line('Starting queued publication job.');
+    if (waited) work.ctx.line(job.kind === 'publication' ? 'Starting queued publication job.' : 'Starting: the job it waited for has ended.');
     void (async () => {
       try {
         throwIfJobCancelled(work.ctx);
@@ -309,17 +341,55 @@ export class JobRunner extends EventEmitter {
       this.work.delete(job.id);
       this.emit('change', job);
       this.emit('end', job);
-      this.pumpPublications();
+      if (job.state !== 'done') this.failDependents(job);
+      this.pump();
     })();
   }
 
-  private pumpPublications(): void {
-    if (this.running().some((job) => job.kind === 'publication')) return;
-    const next = this.jobs.find((job) => job.kind === 'publication' && job.state === 'queued');
-    if (next) this.launch(next);
+  /** Ends a queued job before it starts (Cancel, or the job whose output it needs did not succeed). */
+  private endQueued(job: Job, state: 'cancelled' | 'failed', error: string): void {
+    const work = this.work.get(job.id);
+    work?.abort.abort();
+    job.state = state; job.cancelled = state === 'cancelled'; job.error = error; job.endedMs = Date.now(); job.waitingFor = null;
+    work?.ctx.line(`${state === 'cancelled' ? 'CANCELLED' : 'FAILED'}: ${error}`);
+    this.work.delete(job.id);
+    publishCancelState(job);
+    this.emit('change', job);
+    this.emit('end', job);
+    if (state === 'failed') this.failDependents(job);
   }
 
-  /** Starts a job or queues a publication job; throws JobRefused for other conflicts. Returns at once. */
+  private failDependents(ended: Job): void {
+    for (const queued of this.jobs.filter(j => j.state === 'queued' && j.queuedMs !== null && j.queuedMs <= (ended.endedMs ?? Date.now()) && j.id > ended.id && needsOutputOf(j, ended)))
+      this.endQueued(queued, 'failed', `Not started: it needs the output of "${ended.title}", which ${ended.state === 'cancelled' ? 'was cancelled' : 'failed'}. Try again.`);
+  }
+
+  /**
+   * Starts every queued job, in order, that conflicts with no running job and no job queued before it (so a later job
+   * never overtakes an earlier one it conflicts with). The others wait on, naming the job they wait for.
+   */
+  private pump(): void {
+    const ahead: Job[] = [...this.running()];
+    for (const job of this.jobs.filter(j => j.state === 'queued')) {
+      const work = this.work.get(job.id);
+      const blocker = ahead.find(other => conflictWith(job.kind, job.projectId, other));
+      if (!blocker && work?.ready) { this.launch(job); ahead.push(job); continue; }
+      const waitingFor = blocker ? blocker.title : null;
+      if (job.waitingFor !== waitingFor) {
+        job.waitingFor = waitingFor;
+        if (waitingFor) work?.ctx.line(`Queued: waiting for ${waitingFor}.`);
+        this.emit('change', job);
+      }
+      ahead.push(job);
+    }
+  }
+
+  /**
+   * Starts a job, or queues it behind the active jobs it conflicts with (it starts by itself, in order, when they end).
+   * A request for the same action as an active queueable job (same kind, app and title, or the same `key`) returns that job
+   * instead of adding a second. Throws JobRefused only when the new job or a job it conflicts with refuses to queue
+   * (JOB_REFUSES_TO_QUEUE). Returns at once.
+   */
   start(
     kind: JobKind,
     projectId: string | null,
@@ -328,14 +398,20 @@ export class JobRunner extends EventEmitter {
     operation: JobOperation | null = null,
     publication: JobPublication | null = null,
     release: JobRelease | null = null,
+    options: { key?: string } = {},
   ): Job {
-    const why = this.conflict(kind, projectId);
-    if (why) throw new JobRefused(why);
+    const key = options.key ?? `${kind}\0${projectId ?? ''}\0${title}`;
+    // A kind that refuses to queue refuses a repeat too: a second Update is refused, never merged into the first.
+    const same = isQueueableJob(kind) ? this.duplicateOf(key) : undefined;
+    if (same) return same;
+    const blockers = this.active().filter(j => conflictWith(kind, projectId, j));
+    const refusing = blockers.find(j => !isQueueableJob(kind) || !isQueueableJob(j.kind));
+    if (refusing) throw new JobRefused(conflictWith(kind, projectId, refusing)!);
     const admission = this.beforeStart();
-    const queued = !!admission || kind === 'publication' && this.active().some((job) => job.kind === 'publication');
+    const queued = !!admission || blockers.length > 0;
     const now = Date.now();
     const job: Job = {
-      id: this.nextId++, kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null,
+      id: this.nextId++, kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null, waitingFor: blockers[0]?.title ?? null,
       startedMs: now, endedMs: null, exitCode: null, error: null, operation, publication, release: release ? { ...release } : null, result: null, lines: [],
     };
     let progressChangedMs = 0, progressTimer: NodeJS.Timeout | undefined;
@@ -369,7 +445,7 @@ export class JobRunner extends EventEmitter {
     };
     publishCancelState(job);
     this.jobs.push(job);
-    const work: JobWork = { body, ctx, ready: !admission, abort };
+    const work: JobWork = { body, ctx, ready: !admission, abort, key };
     this.work.set(job.id, work);
     while (this.jobs.length > this.keep) {
       const i = this.jobs.findIndex(terminal);
@@ -379,10 +455,11 @@ export class JobRunner extends EventEmitter {
     if (queued) {
       this.emit('change', job);
       if (kind === 'publication' && this.running().some(current => current.kind === 'publication')) line('Waiting for the current publication job to finish.');
+      else if (job.waitingFor) line(`Queued: waiting for ${job.waitingFor}.`);
     } else this.launch(job);
     if (admission) void admission.catch(error => { work.body = async () => { throw error; }; }).then(() => {
       work.ready = true;
-      if (kind === 'publication') this.pumpPublications(); else this.launch(job);
+      if (job.state === 'queued') this.pump();
     });
     return job;
   }
@@ -393,6 +470,12 @@ export class JobRunner extends EventEmitter {
     if (!job || !work || terminal(job)) throw new JobRefused('That job is not running');
     const blocked = cancelBlockedReason(job);
     if (blocked) throw new JobRefused(`${job.title} cannot be cancelled: ${blocked}`);
+    // A queued job has not started: it ends at once, and the jobs behind it move up.
+    if (job.state === 'queued') {
+      this.endQueued(job, 'cancelled', `${JOB_LABELS[job.kind] ?? 'Job'} cancelled before it started`);
+      this.pump();
+      return job;
+    }
     if (!work.abort.signal.aborted) { work.ctx.line('Cancelling…'); job.cancelling = true; work.abort.abort(); this.emit('change', job); }
     return job;
   }

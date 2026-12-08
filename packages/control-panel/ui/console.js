@@ -10,7 +10,7 @@ import { iconSvg } from './design-system.js';
 import { followLog, installJobLogCopy, readJobLog } from './job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
 import { applyTabOrder } from './tab-reorder.js';
-import { MAX_JOB_LINES, appendJobLine, pipelineStage } from './job-lines.js';
+import { MAX_JOB_LINES, appendJobLine, pipelineStage, queuedJobText } from './job-lines.js';
 
 /**
  * Resolves once the page has loaded and shown its own content (the page loader's pending mark is gone), or after
@@ -430,7 +430,9 @@ export function mountConsole(doc = document, { bar = null, origin = location.ori
       tone: tone[jobState(j)],
       title: esc(j.title),
       // One short line on the card; the whole message is the tooltip and the end of the output below.
-      detail: j.error ? `<span class="job-error ${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}" title="${esc(j.error)}">${esc(j.error)}</span>` : '',
+      detail: j.error ? `<span class="job-error ${jobState(j) === 'cancelled' ? 'muted' : 'field-error'}" title="${esc(j.error)}">${esc(j.error)}</span>`
+        // A queued job names the job it waits for.
+        : j.state === 'queued' ? `<span class="job-error muted" data-job-queued title="${esc(queuedJobText(j))}">${esc(queuedJobText(j))}</span>` : '',
       // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
       value: `<span class="state ${pill[jobState(j)]}">${jobState(j)}</span>${['running', 'queued'].includes(j.state) ? `<button type="button" class="xrb-icon-button job-cancel" data-job-cancel="${j.id}" aria-label="Cancel ${esc(j.title)}" data-tooltip="${esc(j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled')}" ${j.cancellable && !j.cancelling ? '' : 'disabled'}>${iconSvg('close')}</button>` : ''}`,
       note: j.startedMs ? dur((j.endedMs ?? Date.now()) - (j.state === 'queued' ? j.queuedMs ?? j.startedMs : j.startedMs)) : '',

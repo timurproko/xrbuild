@@ -464,12 +464,19 @@ test('package setup checks tools before building, requires consent, streams logs
     if (started.status === 202) jobIds.push(started.json.id);
     assert.equal(started.status, 202);
     assert.equal((await request('GET', '/api/jobs')).json.jobs.find((j: any) => j.id === started.json.id)?.state, 'queued', 'reopened panels can restore a reserved setup job');
-    assert.equal((await request('POST', `${root}/package-setup`, { body: '{"acceptTerms":true}' })).status, 409, 'no parallel queued setup');
+    // A second Setup press while one waits is the same job, never a parallel setup.
+    const again = await request('POST', `${root}/package-setup`, { body: '{"acceptTerms":true}' });
+    assert.deepEqual([again.status, again.json.id], [202, started.json.id], 'no parallel queued setup: the same job');
     admission.resolve(); await jobEntered(started.json.id, phase.entered.promise);
     assert.equal((await request('GET', '/api/jobs')).json.jobs.find((j: any) => j.id === started.json.id)?.state, 'running', 'reopened panels can restore the live setup job');
-    assert.equal((await request('POST', `${root}/package-setup`, { body: '{"acceptTerms":true}' })).status, 409, 'no parallel running setup');
-    ready = true; // Even if another caller sees ready, an active setup must exclude package builds.
-    assert.equal((await request('POST', `${root}/package`, { body: '{}' })).status, 409);
+    const running = await request('POST', `${root}/package-setup`, { body: '{"acceptTerms":true}' });
+    assert.deepEqual([running.status, running.json.id], [202, started.json.id], 'no parallel running setup: the same job');
+    ready = true; // Even if another caller sees ready, an active setup must exclude package builds: a build waits for it.
+    const waiting = await request('POST', `${root}/package`, { body: '{}' });
+    assert.equal(waiting.status, 202, waiting.body);
+    assert.equal(panel.panel.jobs.get(waiting.json.id)!.state, 'queued', 'the build is queued behind the setup, not run beside it');
+    panel.panel.jobs.cancel(waiting.json.id);
+    assert.equal(panel.panel.jobs.get(waiting.json.id)!.state, 'cancelled', 'a queued build cancels before it starts');
     phase.completion.resolve();
     const completed = await panel.panel.jobs.wait(panel.panel.jobs.get(started.json.id)!);
     assert.equal(completed.state, 'done');
