@@ -47,12 +47,9 @@ nav h2:not(:first-child) { margin-top: 6px; }
 .proj .pill { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
 /* An absolute grid item with a grid area is placed in that area: reset it to place it on the row itself. */
 .proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: 8px; right: 10px; z-index: 1; }
-/* The publication tag sits centred on the right and keeps the shared job-state colors and animation. */
+/* The publication tag (Live, Publishing…) sits on the right, its box centred in the card in every state, and is the shared
+   status chip as is (size, weight, colours), like the Run tab's summary chips. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
-.proj .published .state { font-size: .66rem; padding: 2px 8px; }
-/* The tag's small lowercase text sits optically low in its centred box: lift it so its x-height centre meets the name's. */
-.proj .published { translate: 0 -0.16rem; }
-.proj .pill:not(:has(.run-dot)) { translate: 0 -0.06rem; }  /* archived, error: a larger tag */
 /* Steady while running like the header status; only starting and stopping blink. */
 .run-dot { display: block; width: 9px; height: 9px; border-radius: 50%; }
 .run-dot:is(.launching, .stopping) { animation: blink 1.4s ease-in-out infinite; }

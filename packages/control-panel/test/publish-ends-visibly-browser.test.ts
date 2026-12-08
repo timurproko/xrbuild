@@ -49,7 +49,7 @@ test('Publish follows its job: a failure shows the reason and Retry; a success s
       await evaluate(`document.querySelector('#act-publish').click()`);
       await until(`document.querySelector('#job-progress').open`, 'Publish opens the job dialog');
       // While it publishes, the app's card names the work quietly; the run badge means only that the app runs.
-      await until(`document.querySelector('[data-id="sample"] .pub-mark')?.textContent === 'publishing'`, 'the card says publishing');
+      await until(`document.querySelector('[data-id="sample"] .pub-mark')?.textContent === 'Publishing'`, 'the card says Publishing');
       assert.deepEqual(await evaluate(`(() => { const card = document.querySelector('[data-id="sample"]'), mark = card.querySelector('.pub-mark');
         return { live: !!card.querySelector('.state.live, .state.run, .run-dot'), text: card.innerText.includes('running'), neutral: mark.classList.contains('neutral'), dot: getComputedStyle(mark, '::before').content };
       })()`), { live: false, text: false, neutral: true, dot: 'none' }, 'no running badge or blinking dot on the card while it publishes');

@@ -523,11 +523,13 @@ async function loadRun() {
  * (publishing, queued…), never in the style of a running app: the card's run badge means only that the app runs.
  */
 const PUBLICATION_ACTIVITY = { publish: 'publishing', update: 'publishing', activate: 'activating', 'delete-release': 'deleting', unpublish: 'unpublishing' };
+// The card's tags are written like the shared status chips (Ready, Fullscreen): a capital first letter, the rest as is.
+const chipLabel = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 function publishedMark(p) {
   const publicationJob = activePublicationJob(p.id);
   if (publicationJob) {
     const activity = publicationJob.state === 'queued' ? 'queued' : PUBLICATION_ACTIVITY[publicationJob.operation] ?? 'publishing';
-    return `<span class="state neutral pub-mark" data-activity="${activity}">${activity}</span>`;
+    return `<span class="state neutral pub-mark" data-activity="${activity}">${chipLabel(activity)}</span>`;
   }
   const selectedPublisher = p.manifest?.publication?.publisher;
   const statuses = new Map();
@@ -542,8 +544,8 @@ function publishedMark(p) {
   const live = states.includes('published');
   if (!live && !states.includes('failed')) return '';
   return live
-    ? '<span class="state ok pub-mark">published</span>'
-    : '<span class="state busy pub-mark" data-tooltip="Published, not reachable: the site does not serve it">published</span>';
+    ? '<span class="state ok pub-mark">Live</span>'
+    : '<span class="state busy pub-mark" data-tooltip="Published, not reachable: the site does not serve it">Live</span>';
 }
 
 let inventoryDragId = null;
@@ -598,7 +600,7 @@ function renderProjects() {
     const m = p.manifest;
     const kind = m?.kind ?? 'app';
     const meta = !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '';
-    const pill = !m ? '<span class="state err">error</span>' : projectRunning(p) || p.running ? runPill() : searching && p.archived ? '<span class="state busy">archived</span>' : '';
+    const pill = !m ? '<span class="state err">Error</span>' : projectRunning(p) || p.running ? runPill() : searching && p.archived ? '<span class="state busy">Archived</span>' : '';
     const published = m ? publishedMark(p) : '';
     return `<button class="proj xrb-focus-inset ${kind} ${p.id === state.selected ? 'selected' : ''}" data-id="${esc(p.id)}" aria-current="${p.id === state.selected}" ${searching ? '' : 'draggable="true"'}>
       <span class="stripe"></span>
