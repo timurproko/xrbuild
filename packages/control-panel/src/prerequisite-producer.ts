@@ -12,7 +12,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed after panel-scene-cursor (merged with main's packaged hand-mesh progress): plugin ABI 1.2 appends the display
 // capability pointer_spans_panel (size-checked read, host info display.pointerSpansPanel, ABI layout assert and host
 // test); the host accepts the arrow cursor style; packaged_mesh.cpp reports loading progress. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '33e4dd3c03eb0e1fd2e38db2c06692ee0b86e1c408d1f5c298bad5c3e8cea393';
+// Reviewed after packaged-mesh-private-copy: packaged_mesh.cpp runs a hard-linked install from a private verified copy in
+// the app data folder (unchanged single-link check on what runs) and logs mesh failures; main.cpp passes that folder and
+// the host log. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '8b28ad77df8915de594e4171ff9795f38e3d68af37a1ff584afd37e57f0c7c0c';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -14,5 +14,5 @@
 
 ## 4. Documentation and producer pin
 
-- [ ] 4.1 Document the private copy, its location, cost and logging in `docs/hand-mesh-plugins.md`.
-- [ ] 4.2 Re-pin `REVIEWED_PREREQUISITE_PRODUCER` and run its test.
+- [x] 4.1 Document the private copy, its location, cost and logging in `docs/hand-mesh-plugins.md`.
+- [x] 4.2 Re-pin `REVIEWED_PREREQUISITE_PRODUCER` and run its test.
