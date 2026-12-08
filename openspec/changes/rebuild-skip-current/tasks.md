@@ -1,7 +1,7 @@
 ## 1. Rebuild compiles native output only when it is outdated
 
-- [ ] 1.1 Drop `force` from the `host-rebuild` request so the `native` entry uses `nativeRebuildNeeded()`, and write the skipped line to the job log, with tests for current, outdated and missing output.
-- [ ] 1.2 Keep the restart-after-rebuild and working-copy refresh behaviour when the native step is skipped, with tests.
+- [x] 1.1 Drop `force` from the `host-rebuild` request so the `native` entry uses `nativeRebuildNeeded()`, and write the skipped line to the job log, with tests for current, outdated and missing output.
+- [x] 1.2 Keep the restart-after-rebuild and working-copy refresh behaviour when the native step is skipped, with tests.
 
 ## 2. Rebuild all prepares everything from zero
 
