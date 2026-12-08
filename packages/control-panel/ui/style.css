@@ -41,6 +41,8 @@ nav h2:not(:first-child) { margin-top: 6px; }
 /* Selected: a soft accent fill and one accent border (no extra ring). */
 .proj.selected { border-color: color-mix(in srgb, var(--accent) 70%, var(--line)); background: var(--accent-soft); box-shadow: none; }
 .proj img { width: 40px; height: 40px; object-fit: contain; }
+/* While an app's icon loads: a soft round placeholder of the same size, so the card never blanks or shifts. */
+.proj img.icon-loading { border-radius: 50%; background: var(--surface-2); }
 .proj .text { min-width: 0; }
 /* The run state (the bulb) is a badge on the row's top-right corner, where it is easy to see. */
 .proj { position: relative; }

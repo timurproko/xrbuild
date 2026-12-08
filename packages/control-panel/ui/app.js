@@ -328,6 +328,35 @@ function ago(ms) {
 }
 const gb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(1)} MB`);
 const num = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v) ? '–' : Number(v).toFixed(d));
+/**
+ * App list icons: one image element per icon address, kept across list redraws (a tab switch, a search, a live update),
+ * so an icon is fetched once and never blanks when the list is drawn again. Icons of the other tab load ahead. While
+ * one loads, the card shows a soft round placeholder of the same size; one that fails shows the plain default sphere,
+ * never the browser's broken-image box.
+ */
+const ICON_FALLBACK = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g" cx="38%" cy="34%" r="70%"><stop offset="0" stop-color="#5c8fd0"/><stop offset="1" stop-color="#1e4f92"/></radialGradient></defs><circle cx="32" cy="32" r="23" fill="url(#g)"/></svg>')}`;
+const projectIcons = new Map();
+function projectIcon(src) {
+  let img = projectIcons.get(src);
+  if (img) return img;
+  img = new Image(); img.alt = ''; img.draggable = false; img.decoding = 'async'; img.dataset.projectIcon = '';
+  img.classList.add('icon-loading');
+  img.addEventListener('load', () => img.classList.remove('icon-loading'));
+  img.addEventListener('error', () => { img.classList.remove('icon-loading'); if (img.src !== ICON_FALLBACK) img.src = ICON_FALLBACK; });
+  img.src = src;
+  projectIcons.set(src, img);
+  if (projectIcons.size > 400) projectIcons.delete(projectIcons.keys().next().value);
+  return img;
+}
+/** Puts each card's kept icon in place of the freshly drawn one, and loads the icons of every app ahead. */
+function keepProjectIcons(nav) {
+  for (const drawn of nav.querySelectorAll('.proj img[data-icon-src]')) {
+    const kept = projectIcon(drawn.dataset.iconSrc);
+    // One card per app: an element already in this list (a search showing it twice) gets a copy instead.
+    drawn.replaceWith(kept.isConnected && nav.contains(kept) ? kept.cloneNode() : kept);
+  }
+  for (const p of [...state.projects, ...state.archived]) projectIcon(iconSrc(p));
+}
 const iconSrc = (p) => `${projectUrl(p.id)}/icon?t=${p.icon?.mtimeMs ?? 0}${p.icon?.custom ? '' : `-${p.manifest?.iconColor ?? 'blue'}-${p.manifest?.iconShape ?? 'sphere'}`}`;
 
 // ---- loading ------------------------------------------------------------------------------
@@ -604,7 +633,7 @@ function renderProjects() {
     const published = m ? publishedMark(p) : '';
     return `<button class="proj xrb-focus-inset ${kind} ${p.id === state.selected ? 'selected' : ''}" data-id="${esc(p.id)}" aria-current="${p.id === state.selected}" ${searching ? '' : 'draggable="true"'}>
       <span class="stripe"></span>
-      <img src="${iconSrc(p)}" alt="" draggable="false">
+      <img data-icon-src="${esc(iconSrc(p))}" alt="" draggable="false">
       <div class="text"><div class="name">${esc(m?.name ?? p.id)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>${pill ? `<div class="pill">${pill}</div>` : ''}${published ? `<div class="published">${published}</div>` : ''}
     </button>`;
   };
@@ -658,6 +687,7 @@ function renderProjects() {
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   const warnings = state.projectProblems.map(problem => `<p class="empty-note errors" role="alert">${esc(problem)}</p>`).join('');
   nav.innerHTML = `${head}<div class="nav-list xrb-workspace-sidebar-content">${warnings}${body}</div>`;
+  keepProjectIcons(nav);
   nav.querySelector('.nav-list').scrollTop = scroll;
   nav.querySelectorAll('.nav-tabs .xrb-tab[data-view]').forEach((t) => t.addEventListener('click', () => { if (t.dataset.view !== state.view) setView(t.dataset.view); }));
   nav.querySelector('#search-open')?.addEventListener('click', openSearch);
