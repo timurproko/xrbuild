@@ -93,15 +93,16 @@ const FIXED_DATE = 1 << 5 | 1; // 1980-01-01, time 00:00:00
  * Every member's bytes are checked against its SHA-256 while written. Refuses an existing file and any input past the
  * classic ZIP limits, with the limit named. Returns the archive's size and SHA-256.
  */
-export interface StoredZipOptions { signal?: AbortSignal; progress?: { add(bytes: number, item: string): void }; /** Tests only: a smaller byte limit. */ limitBytes?: number }
+export interface StoredZipOptions { signal?: AbortSignal; progress?: { add(bytes: number, item: string): void }; /** Names, compared case-insensitively, that no member may have. */ reserved?: readonly string[]; /** Tests only: a smaller byte limit. */ limitBytes?: number }
 export async function writeStoredZip(input: readonly StoredMember[], file: string, label: string, options: StoredZipOptions = {}): Promise<{ size: number; sha256: string; members: number; bytes: number }> {
   const { signal, progress } = options, limit = Math.min(options.limitBytes ?? CLASSIC_LIMIT, CLASSIC_LIMIT);
   const members = [...input].sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
   if (members.length > STORED_ZIP_MAX_MEMBERS) fail(`${label} has ${members.length.toLocaleString('en-US')} files; an archived runtime holds at most ${STORED_ZIP_MAX_MEMBERS.toLocaleString('en-US')} (the mesh inventory limit, below the classic ZIP limit of 65,535 members)`);
-  const seen = new Set<string>();
+  const seen = new Set<string>(), reserved = new Set((options.reserved ?? []).map(name => name.toLowerCase()));
   for (const member of members) {
     const name = member.name;
     if (!name || name.startsWith('/') || /[\\:]/.test(name) || name.split('/').some(part => !part || part === '.' || part === '..') || Buffer.byteLength(name) > 0xffff) fail(`${label}: unsafe archive member name ${JSON.stringify(name)}`);
+    if (reserved.has(name.toLowerCase())) fail(`${label}: a runtime file cannot be named ${name}; that name is reserved beside the archive`);
     if (seen.has(name.toLowerCase())) fail(`${label}: duplicate archive member ${name}`);
     seen.add(name.toLowerCase());
   }

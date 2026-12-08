@@ -2,6 +2,7 @@
 #include <winhttp.h>
 #include <bcrypt.h>
 #include "packaged_mesh.h"
+#include "verified_runtime.h"
 #include "prerequisite_lifecycle.h"
 #include <filesystem>
 #include <fstream>

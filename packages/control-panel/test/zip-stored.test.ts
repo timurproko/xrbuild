@@ -68,6 +68,8 @@ test('stored archives refuse changed bytes, unsafe names and the classic limits 
   for (const name of ['../a', '/a', 'a\\b', 'c:a', 'a//b', './a'])
     await assert.rejects(writeStoredZip([{ ...member, name }], path.join(root, 'y.zip'), 'mesh runtime'), /unsafe archive member name/);
   await assert.rejects(writeStoredZip([member, { ...member, name: 'A.TXT' }], path.join(root, 'y.zip'), 'mesh runtime'), /duplicate archive member/);
+  for (const name of ['runtime.zip', 'Mesh.JSON'])
+    await assert.rejects(writeStoredZip([{ ...member, name }], path.join(root, 'y.zip'), 'mesh runtime', { reserved: ['runtime.zip', 'mesh.json'] }), /cannot be named .*reserved beside the archive/);
   const many = Array.from({ length: STORED_ZIP_MAX_MEMBERS + 1 }, (_, i) => ({ ...member, name: `f${i}` }));
   await assert.rejects(writeStoredZip(many, path.join(root, 'y.zip'), 'mesh runtime'), /mesh runtime has 32,769 files; an archived runtime holds at most 32,768 .*65,535 members/);
   await assert.rejects(writeStoredZip([member], path.join(root, 'y.zip'), 'mesh runtime', { limitBytes: 64 }), /must stay below 4 GiB \(the classic ZIP limit\)/);

@@ -2,6 +2,7 @@
 #include "prerequisite_runtime.h"
 #include "prerequisite_lifecycle.h"
 #include "prerequisite_picker.h"
+#include "verified_runtime.h"
 #include <iostream>
 #include <fstream>
 #include <thread>
@@ -455,6 +456,58 @@ int wmain(int argc, wchar_t** argv) {
     absent.testParent = root / L"absent";
     require(absent.check(cancel).at("state") == "failed", "no folder fallback");
     ++count;
+    {
+      // An archived mesh install holds only mesh.json and the archive: the runtime files are in the verified copy.
+      auto archived = root / L"archived-install";
+      fs::create_directories(archived);
+      writeFile(archived / L"mesh.json", Bytes{'{', '}'});
+      writeFile(archived / L"runtime.zip", Bytes{'P', 'K'});
+      Store install(archived, manifest);
+      install.testParent = user;
+      require(install.check(cancel).at("state") == "failed", "archive install has no runtime files to read");
+      auto runtime = std::make_shared<VerifiedRuntime>();
+      const auto fromCopy = [runtime](const std::atomic<bool>& stop) {
+        const auto verified = runtime->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      };
+      Store copy(archived, manifest, fromCopy);
+      copy.testParent = user;
+      Json waited;
+      std::thread checking([&] { waited = copy.check(cancel); });
+      Sleep(200);
+      runtime->publish(op.packageRoot);
+      checking.join();
+      require(waited.at("state") == "available", "archive install checks the verified copy once published");
+      require(copy.check(cancel).at("state") == "available", "verified copy reused");
+      auto refused = std::make_shared<VerifiedRuntime>();
+      Store unverified(archived, manifest, [refused](const std::atomic<bool>& stop) {
+        const auto verified = refused->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      });
+      unverified.testParent = user;
+      std::thread failing([&] { waited = unverified.check(cancel); });
+      Sleep(200);
+      refused->fail();
+      failing.join();
+      require(waited.at("state") == "failed" && waited.at("code") == "integrity", "unverified archive runtime fails");
+      std::atomic<bool> stopWaiting = false;
+      auto pending = std::make_shared<VerifiedRuntime>();
+      Store waiting(archived, manifest, [pending](const std::atomic<bool>& stop) {
+        const auto verified = pending->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      });
+      waiting.testParent = user;
+      std::thread cancelling([&] { waited = waiting.check(stopWaiting); });
+      Sleep(200);
+      stopWaiting = true;
+      cancelling.join();
+      require(waited.at("state") == "cancelled", "waiting for the verified copy is cancellable");
+      fs::remove_all(archived);
+      ++count;
+    }
     std::atomic<bool> stopHolder = false, stopWaiter = false;
     auto slowManifest = manifest;
     slowManifest["prerequisite"]["check"]["args"][0] = "hang";

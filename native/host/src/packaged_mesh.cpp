@@ -5,6 +5,7 @@
 #include "packaged_mesh.h"
 #include "mesh_control.h"
 #include "prerequisite_lifecycle.h"
+#include "verified_runtime.h"
 #include <atomic>
 #include <condition_variable>
 #include <filesystem>
@@ -267,6 +268,8 @@ ManifestMetadata manifestMetadata(const json& m) {
     const auto& a = m.at("archive");
     if (!a.is_object() || a.size() != 4 || a.value("format", "") != "zip-stored-v1" || a.value("file", "") != "runtime.zip"
       || !sha256(a.at("sha256")) || !safeInteger(a.at("size")) || a.at("size").get<double>() < 22 || a.at("size").get<double>() >= 4294967295.) invalid();
+    // The archive sits beside mesh.json in hand-mesh/: neither name can also be a runtime file.
+    if (seen.count("runtime.zip")) invalid();
     metadata.archive = true;
   }
   return metadata;
@@ -296,6 +299,7 @@ struct PackagedMesh::Impl {
   std::atomic<uint64_t> extraVerificationMs{0};
   std::wstring privateRoot;
   std::function<void(const std::string&)> log;
+  std::shared_ptr<VerifiedRuntime> runtime;
   std::string manifestBytes;
   void logLine(const std::string& text) const noexcept { if (log) try { log(text); } catch (...) {} }
 #ifdef PACKAGED_MESH_TESTING
@@ -632,7 +636,13 @@ struct PackagedMesh::Impl {
     const bool archive = metadata.archive;
     if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
       // An archived runtime is never read again once its verified copy exists; the bar shows the copy's verification.
-      if (archive) progressBegin(0, 1, manifest["archive"]["size"].get<uint64_t>());
+      if (archive) {
+        // Sized by the bytes the reuse check hashes: the copy's runtime files and its supervisor.
+        uint64_t hashed = 0; std::error_code error;
+        for (const auto& f : manifest["files"]) { const auto size = fs::file_size(target / L"hand-mesh" / wide(f.at("file").get<std::string>()), error); if (!error) hashed += size; }
+        if (const auto size = fs::file_size(target / L"mesh-supervisor.exe", error); !error) hashed += size;
+        progressBegin(0, 1, hashed);
+      }
       try { sameManifest(); verify(target); if (archive) progressEnd(); logLine("[mesh] Private copy reused: " + generation); return plainTarget; }
       catch (const std::exception&) {
         if (!active()) throw;
@@ -864,6 +874,8 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
       p->logLine(std::string("[mesh] Install shares runtime files through hard links (") + e.what() + "); using a private verified copy");
       runRoot = p->privateCopy(root, active, membership, verifyTree);
     }
+    // A prerequisite store of an archived runtime reads the runtime files from here, before the snapshot below is awaited.
+    if (p->runtime) p->runtime->publish(runRoot);
     const auto runMesh = contained(runRoot, "hand-mesh");
     const auto program = contained(runMesh, m.at("program")), cwd = m.value("cwd", ".") == "." ? runMesh : contained(runMesh, m.at("cwd"));
     const auto supervisor = contained(runRoot, "mesh-supervisor.exe");
@@ -920,8 +932,8 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
     if (p->prerequisite) start["prerequisite"] = p->prerequisiteEvidence;
     if (p->modern()) { start["runId"] = p->runId; start["settingsGeneration"] = 1; start["savedRevision"] = nullptr; start["capabilities"] = m["capabilities"]; }
     if (!p->sendPacket(start)) throw std::runtime_error("Mesh start unavailable");
-    } catch (const std::exception&) { p->fail("Packaged mesh runtime missing, unsafe or changed", currentCause()); }
-    catch (...) { p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
+    } catch (const std::exception&) { if (p->runtime) p->runtime->fail(); p->fail("Packaged mesh runtime missing, unsafe or changed", currentCause()); }
+    catch (...) { if (p->runtime) p->runtime->fail(); p->fail("Packaged mesh runtime missing, unsafe or changed"); } });
     // Keep an independent handle until the watchdog joins; std::thread::join closes
     // its own handle and must not race the watchdog's cancellation request.
     if (!DuplicateHandle(GetCurrentProcess(), p->prepare.native_handle(), GetCurrentProcess(), &p->verificationThread, 0, FALSE, DUPLICATE_SAME_ACCESS)) throw std::runtime_error("Mesh verification cancellation unavailable");
@@ -933,12 +945,14 @@ json PackagedMesh::startImpl(const std::wstring& root, const json& selection, bo
   catch (...) { return refused({}); }
 }
 json PackagedMesh::refused(const std::string& detail) {
+  if (p->runtime) p->runtime->fail();
   stop(); std::lock_guard lock(p->mutex); p->phase = "Failed"; p->reason = "Packaged mesh runtime missing, unsafe or changed";
   p->logLine("[mesh] Failed: " + p->reason + (detail.empty() ? "" : " (" + detail + ")")); return nullptr;
 }
 void PackagedMesh::configure(std::wstring privateRoot, std::function<void(const std::string&)> log) {
   p->privateRoot = std::move(privateRoot); p->log = std::move(log);
 }
+void PackagedMesh::shareRuntime(std::shared_ptr<VerifiedRuntime> runtime) { p->runtime = std::move(runtime); }
 bool PackagedMesh::stop() {
   bool starting;
   { std::lock_guard lock(p->mutex); starting = !p->ready; p->running = false; p->verifying = false; p->ready = false; ++p->launchGeneration; p->phase = "Stopping"; }

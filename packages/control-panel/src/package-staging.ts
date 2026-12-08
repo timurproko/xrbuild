@@ -34,7 +34,7 @@ async function stageMeshArchive(mesh: { manifest: string; content: { root: strin
   let bytes = 0;
   for (const member of members) bytes += (await fs.stat(member.source)).size;
   const archiving = progressReport({ log, phase: 'stage', activity: 'archiving mesh runtime', files: members.length, bytes });
-  const archived = await writeStoredZip(members, path.join(folder, MESH_ARCHIVE_FILE), 'Mesh runtime', { signal, progress: archiving });
+  const archived = await writeStoredZip(members, path.join(folder, MESH_ARCHIVE_FILE), 'Mesh runtime', { signal, progress: archiving, reserved: [MESH_ARCHIVE_FILE, 'mesh.json'] });
   archiving.finish();
   log(`mesh: runtime archive ${MESH_ARCHIVE_FILE}: ${archived.members.toLocaleString('en-US')} files, ${archived.size.toLocaleString('en-US')} bytes, sha256 ${archived.sha256}`);
   const manifest = JSON.parse(mesh.manifest);

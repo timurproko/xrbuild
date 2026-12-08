@@ -79,5 +79,7 @@ export async function archivedMeshFiles(root: string, declared: Readonly<Record<
   const hashes = new Map<string, string>(manifest.files.map((file: { file: string; sha256: string }) => [file.file, file.sha256]));
   const members = await readStoredZip(archive);
   if (members.length !== hashes.size || members.some(member => !hashes.has(member.name))) throw new Error('Mesh archive members differ from the manifest inventory');
+  // Members are gated as runtime/hand-mesh/<name>: a member cannot take the archive's or the manifest's own path.
+  if (members.some(member => ['runtime.zip', 'mesh.json'].includes(member.name.toLowerCase()))) throw new Error('Mesh archive member uses a name reserved beside the archive');
   return new Map(members.map(member => [`runtime/hand-mesh/${member.name}`, { archive, offset: member.offset, size: member.size, hash: hashes.get(member.name)! }]));
 }

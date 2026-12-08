@@ -82,7 +82,10 @@ Result run(const Operation&, const std::atomic<bool>& cancel,
 
 class Store {
  public:
-  Store(std::filesystem::path packageRoot, Json manifest);
+  // Where the runtime files the operation reads live. Unset: packageRoot. An archived mesh runtime supplies the verified
+  // private copy's hand-mesh folder instead; the function may wait for it and throws Error on failure or cancellation.
+  using RuntimeRoot = std::function<std::filesystem::path(const std::atomic<bool>& cancel)>;
+  Store(std::filesystem::path packageRoot, Json manifest, RuntimeRoot runtimeRoot = {});
   Json check(const std::atomic<bool>& cancel);
   Json install(const Bytes& input, const std::atomic<bool>& cancel,
                const std::function<void(const Json&)>& progress = {});
@@ -93,6 +96,7 @@ class Store {
 #endif
  private:
   std::filesystem::path root_;
+  RuntimeRoot runtimeRoot_;
   Json manifest_, declaration_;
   Json transact(const Bytes* input, const std::atomic<bool>&, const std::function<void(const Json&)>&);
 };

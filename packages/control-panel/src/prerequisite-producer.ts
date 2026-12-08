@@ -22,7 +22,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // (`zip-stored-v1`, digest in mesh.json) into the same private verified copy, after a free-space check, and reports the
 // unpack on the loading bar; the copy still runs only after the unchanged single-link verification. The CMake test target
 // gains the shared archive fixture path. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '8912424be29e231db8040c869a1440d43f43a96c7862a6f5f3ca4e8eaf9e5813';
+// Reviewed after the archive review fixes: in archive mode the prerequisite Store reads the runtime files from the
+// private copy the mesh run verified (verified_runtime.h), because the install holds only mesh.json and the archive; it
+// waits for that copy, cancellably, and fails with integrity when the copy could not be verified. A runtime file named
+// runtime.zip is refused beside an archive. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '4c02c90141b4e503e893d1e9c751a5960068aaf8e7fa1b900e2983c2db279d80';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

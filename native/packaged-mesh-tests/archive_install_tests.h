@@ -53,8 +53,9 @@ inline void archiveInstallTests(const fs::path& scratch, const fs::path& binarie
   const auto generation = [&] { return data / "mesh" / generationKey(store / "mesh.json"); };
   const auto hello = json{{"epoch", "archive-page"}, {"protocolVersion", 2}, {"stateCapabilities", {"verification-phase-v1"}}};
   MeshLog log;
+  std::shared_ptr<VerifiedRuntime> sharing;
   const auto runReady = [&](const char* expected, PackagedMesh::TestHooks hooks = {}, std::atomic<const json*>* published = nullptr) {
-    log.clear(); PackagedMesh run(hooks); run.configure(data.wstring(), log.sink());
+    log.clear(); PackagedMesh run(hooks); run.configure(data.wstring(), log.sink()); if (sharing) run.shareRuntime(sharing);
     const auto descriptor = run.start(install, meshSelection); require(!descriptor.is_null(), "Archive install must start its gateway");
     if (published) published->store(&descriptor);
     const auto began = GetTickCount64();
@@ -68,7 +69,7 @@ inline void archiveInstallTests(const fs::path& scratch, const fs::path& binarie
     require(run.stop(), "Archive run must drain its owned tree");
   };
   const auto runFails = [&](const std::string& expected, PackagedMesh::TestHooks hooks = {}, const std::string& reason = "Packaged mesh runtime missing, unsafe or changed (") {
-    log.clear(); PackagedMesh run(hooks); run.configure(data.wstring(), log.sink());
+    log.clear(); PackagedMesh run(hooks); run.configure(data.wstring(), log.sink()); if (sharing) run.shareRuntime(sharing);
     const auto descriptor = run.start(install, meshSelection); require(!descriptor.is_null(), "Archive errors remain asynchronous");
     const auto began = GetTickCount64();
     while (run.status().find("Skeleton fallback") != 0) {
@@ -120,6 +121,28 @@ inline void archiveInstallTests(const fs::path& scratch, const fs::path& binarie
   runReady("rebuilding");
   require(log.has("[mesh] Unpacking runtime archive: ") && hash(copy / "hand-mesh/pkg/b/data.bin") == hash(source / "pkg/b/data.bin"), "A changed copy is rebuilt once from the archive");
   std::cout << "PASS archive copy reuse without reading the archive, and one-time repair from the archive\n";
+
+  // A prerequisite store of an archived runtime reads the runtime files from the copy this run verified.
+  {
+    const std::atomic<bool> never{false};
+    sharing = std::make_shared<VerifiedRuntime>(); runReady("[mesh] Private copy reused: ");
+    const auto verified = sharing->wait(never);
+    require(verified && fs::equivalent(*verified, copy), "An archive run publishes its verified copy for the prerequisite store");
+    require(fs::exists(*verified / "hand-mesh/worker.exe") && linkCount(*verified / "hand-mesh/worker.exe") == 1, "The published copy holds the single-link runtime files");
+    sharing = std::make_shared<VerifiedRuntime>(); auto fresh = manifest; fresh["settings"]["quality"] = 9; writeManifest(fresh);
+    require(CreateHardLinkW((install / "hand-mesh/extra.bin").c_str(), (store / "supervisor").c_str(), nullptr), "Unexpected install file fixture");
+    runFails("Unexpected mesh runtime file: hand-mesh/extra.bin"); fs::remove(install / "hand-mesh/extra.bin");
+    require(!sharing->wait(never), "A refused archive run releases a waiting prerequisite store with nothing");
+    sharing.reset(); writeManifest(manifest);
+  }
+  // The archive's own name cannot also be a runtime file: the manifest is refused before anything starts.
+  {
+    auto m = manifest; m["files"].push_back({{"file", "Runtime.zip"}, {"sha256", hash(store / "supervisor")}}); writeManifest(m);
+    log.clear(); PackagedMesh run; run.configure(data.wstring(), log.sink());
+    require(run.start(install, meshSelection).is_null() && log.has("[mesh] Failed: Packaged mesh runtime missing, unsafe or changed"), ("A runtime file named like the archive is refused\n" + log.all()).c_str());
+    run.stop(); writeManifest(manifest);
+  }
+  std::cout << "PASS an archive run publishes its verified copy to the prerequisite store, and a runtime file named runtime.zip is refused\n";
 
   // Refusals: each publishes nothing. A fresh settings value gives each case its own generation.
   int quality = 10;
