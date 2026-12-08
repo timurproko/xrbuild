@@ -6,7 +6,7 @@
 
 ## 2. Background failure logging
 
-- [ ] 2.1 Record an internal cause with each failure and log `[mesh] Failed: <reason> (<cause>)` and the private-copy summary to host.log, without absolute paths or the credential.
+- [x] 2.1 Record an internal cause with each failure and log `[mesh] Failed: <reason> (<cause>)` and the private-copy summary to host.log, without absolute paths or the credential.
 
 ## 3. Native hard-linked install test
 
