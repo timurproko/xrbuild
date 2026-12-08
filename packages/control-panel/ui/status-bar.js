@@ -2,7 +2,8 @@
 // its own colour with the reason on hover; while needed but blocked by other work it shows disabled with that reason.
 // Only the next step shows: Update, else Rebuild, else Restart, because a successful Update rebuilds and restarts as
 // needed and a successful Rebuild restarts. After a failed Update the next lower step shows beside it, so what did
-// arrive can still be loaded. Pending browser-asset changes show Restart first so maintenance uses the new UI.
+// arrive can still be loaded. Pending browser-asset changes show Restart first so maintenance uses the new UI, unless a
+// Rebuild is needed: then Rebuild shows (it restarts the panel), and Restart only once it is done and still needed.
 // The left side may be empty; the console items keep their place on the right. On the right, the console (console.js): Jobs, Logs and Debug open its drawer on that tab.
 import { mountConsole, whenPageReady } from './console.js';
 
@@ -52,7 +53,9 @@ export function updateReason(status) {
  * Update, so a local rebuild or a restart into already-pulled code is not held back by an Update that cannot finish.
  */
 export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { updateFailed = false, panelAssetsChanged = false } = {}) {
-  if (panelAssetsChanged) return ['restart'];
+  // Changed page files want a restart first, but a needed Rebuild comes before it: it restarts the panel by itself, and
+  // Restart shows afterwards only if it is still needed.
+  if (panelAssetsChanged) return rebuild ? ['rebuild'] : ['restart'];
   const lower = rebuild ? ['rebuild'] : restart ? ['restart'] : [];
   return update ? [...(updateFailed ? lower : []), 'update'] : lower;
 }
