@@ -16,7 +16,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the app data folder (unchanged single-link check on what runs) and logs mesh failures; main.cpp passes that folder and
 // the host log. Re-reviewed after its long-path fix: a 16-hex generation key, extended-length host paths, a MAX_PATH check before
 // copying and a recorded failed generation. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '9385a5bda2209013f6f1da19654567bcacfcecc0acdc57d3b807887fe59c61a7';
+// Reviewed after packaged-mesh-host-build-fix: packaged_mesh.cpp tells a filesystem cause apart by rethrowing instead of
+// dynamic_cast, so app-host compiles without RTTI. Same logged causes. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f3abf0886712d607b6f350c578077d2b782dc59ec986b71379df60138f57e99b';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
