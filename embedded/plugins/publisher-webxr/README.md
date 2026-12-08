@@ -21,8 +21,10 @@ a secure context, so WebXR and the other secure-context APIs work there with no 
 fresh workspace publishes with nothing to prepare. For https (for example for a headset reached through port
 forwarding that needs it), put your own `localhost-cert.pem` and `localhost-key.pem` in that user config directory and
 restart the panel; one of them alone is a setup error, never a silent fallback. Keys are never generated. A port another
-program holds is refused with what to do. Discovery/status never start a listener; an explicit Publish/Activate starts
-serving, and status after a restart reports retained-but-not-serving until that action.
+program holds is refused with what to do. Discovery never starts a listener. An explicit Publish or Activate starts
+serving, and after a panel restart the first status or release read starts it again, but only when this workspace has a
+recorded publication. If the port cannot be opened then, the app stays published and is reported as not served, with
+what to do.
 
 Production association records, when needed, are supplied as user-owned `associations.json` in the same config
 directory, version 1 with a records array. Absence means no associations in memory, not a write of defaults. Remote
