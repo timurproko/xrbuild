@@ -51,13 +51,17 @@
     <button type="button" role="menuitem" data-act="refresh-displays">Refresh displays</button>
   </div>
 
-  <div id="publication-links-menu" class="menu xrb-menu" role="menu" aria-label="Published destinations" hidden></div>
   <div id="project-tools-menu" class="menu xrb-menu" role="menu" aria-label="Project tools" hidden></div>
 
   <div id="version-menu" class="menu xrb-menu" role="menu" aria-label="Version actions" hidden>
     <button type="button" role="menuitem" data-version-bump="patch"><span>Patch</span><span class="version-next" aria-hidden="true"></span></button>
     <button type="button" role="menuitem" data-version-bump="minor"><span>Minor</span><span class="version-next" aria-hidden="true"></span></button>
     <button type="button" role="menuitem" data-version-bump="major"><span>Major</span><span class="version-next" aria-hidden="true"></span></button>
+  </div>
+
+  <div id="release-menu" class="menu xrb-menu" role="menu" aria-label="Version actions" hidden>
+    <a role="menuitem" data-act="open-release" href="#" target="_blank" rel="noopener">Open…</a>
+    <button type="button" role="menuitem" class="danger-item" data-act="delete-release">Delete</button>
   </div>
 
   <div id="ctx-menu" class="menu xrb-menu" role="menu" hidden>

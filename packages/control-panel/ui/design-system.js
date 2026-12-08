@@ -337,3 +337,6 @@ export function mountSidebarSplitter(grid,{key='xrb.sidebar.width',min=null}={})
   splitter.addEventListener('dblclick',()=>{grid.style.removeProperty('--xrb-sidebar-col');try{localStorage.removeItem(key);}catch{}});
   grid.append(splitter);
 }
+/** The spinner that follows a row of actions while one of them works: the busy button keeps its label (disabled, aria-busy)
+ * and this says what is happening to assistive technology. Put it after the row's last button. */
+export function busyAfter(label){const text=String(label??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);return `<span class="xrb-busy-after" role="status"><span class="xrb-spinner xrb-spinner-small" aria-hidden="true"></span><span class="xrb-visually-hidden">${text}</span></span>`;}
