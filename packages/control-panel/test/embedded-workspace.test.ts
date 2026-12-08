@@ -79,6 +79,8 @@ test('real frozen setup/build/test uses a separate graph, builds prerequisites a
   await assert.rejects(fs.access(path.join(f.user, 'node_modules')));
   assert.equal(JSON.parse(await fs.readFile(path.join(result.root, EMBEDDED_RECEIPT), 'utf8')).status, 'complete');
   await assert.rejects(fs.access(path.join(result.root, EMBEDDED_LOCK)));
+  const timings = f.lines.filter(line => /^component .+: \d+\.\d s$/.test(line)).map(line => line.replace(/: \d+\.\d s$/, ''));
+  for (const part of ['component plan', 'component copy', 'component install', 'component build demo', 'component input recheck']) assert.ok(timings.includes(part), `${part} duration line`);
   t.diagnostic(f.lines.join('\n'));
 });
 

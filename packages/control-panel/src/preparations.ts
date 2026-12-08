@@ -1,6 +1,8 @@
 // One ordered list of everything the panel prepares before an app can run or be packaged. The Rebuild needed notice,
 // Rebuild itself and the checks before Run, browser actions and Build all ask this list; no caller keeps its own flags.
 
+import { timed, type StepDuration } from './step-timing.ts';
+
 /** Who asks: the status notice, an explicit Rebuild, a native Run, a browser action (preview, web build, icon) or Build. */
 export type PreparationAction = 'notice' | 'startup' | 'rebuild' | 'run' | 'browser' | 'package';
 
@@ -32,6 +34,9 @@ export interface Preparation<C, D = unknown> {
   exclusive?: boolean;
   prepare(request: PreparationRequest<D>, ctx: C): Promise<PreparationOutcome | void>;
 }
+
+/** Where `prepare` reports how long each entry took: a job line per entry, and optionally the collected durations. */
+export interface PreparationTiming { line(text: string): void; steps?: StepDuration[] }
 
 export interface PendingPreparation<C, D = unknown> { entry: Preparation<C, D>; reason: string }
 
@@ -69,13 +74,17 @@ export class PreparationList<C, D = unknown> {
     return pending.find(item => !item.entry.preparedBy(request)) ?? null;
   }
 
-  /** Prepares the given pending entries in list order; true when one of them needs a panel restart to take effect. */
-  async prepare(pending: readonly PendingPreparation<C, D>[], request: PreparationRequest<D>, ctx: C, between?: () => void): Promise<boolean> {
+  /**
+   * Prepares the given pending entries in list order; true when one of them needs a panel restart to take effect.
+   * With `timing`, each entry's duration is written as `<label>: <seconds> s`, also when it fails or is cancelled.
+   */
+  async prepare(pending: readonly PendingPreparation<C, D>[], request: PreparationRequest<D>, ctx: C, between?: () => void, timing?: PreparationTiming): Promise<boolean> {
     let restart = false;
     for (const item of pending) {
       if (!item.entry.preparedBy(request)) continue;
       between?.();
-      const outcome = await item.entry.prepare(request, ctx);
+      const work = () => item.entry.prepare(request, ctx);
+      const outcome = timing ? await timed(text => timing.line(text), item.entry.label, work, timing.steps) : await work();
       if (outcome?.restart) restart = true;
     }
     return restart;

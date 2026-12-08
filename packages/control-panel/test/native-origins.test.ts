@@ -141,6 +141,17 @@ test('host rebuilds publish core-scoped immutable runtimes without changing inst
   assert.equal(await fs.readFile(path.join(hp.stateRoot, aside, 'xrb_legacy.dll'), 'utf8'), 'legacy cache');
 });
 
+test('host rebuild writes a duration line for each main part, also for a failing compile', async t => {
+  const f = await fixture(t), lines: string[] = [];
+  const ctx: JobContext = { ...f.ctx, line(text) { lines.push(text); } };
+  await rebuildHost(f.core, f.workspace, ctx, { cmake: 'fixture', generator: 'fixture' });
+  const labels = lines.filter(line => /: \d+\.\d s$/.test(line)).map(line => line.replace(/: \d+\.\d s$/, ''));
+  assert.deepEqual(labels, ['host checks', 'host configure', 'host compile', 'host runtime publication', 'host portable verification', 'host', 'native plugins', 'plugin contributions']);
+  lines.length = 0; f.fail(true);
+  await assert.rejects(rebuildHost(f.core, f.workspace, ctx, { coreOnly: true, cmake: 'fixture', generator: 'fixture' }), /fixture compile failed/);
+  assert.deepEqual(lines.filter(line => /: \d+\.\d s$/.test(line)).map(line => line.replace(/: \d+\.\d s$/, '')), ['host checks', 'host configure', 'host compile', 'host']);
+});
+
 test('successful contaminated compiles, copy replacement and verification cancellation never activate a runtime', async t => {
   const f = await fixture(t), options = { coreOnly: true, cmake: 'fixture', generator: 'fixture' };
   const good = await rebuildHost(f.core, f.workspace, f.ctx, options), hp = hostCachePaths(f.core, f.workspace);

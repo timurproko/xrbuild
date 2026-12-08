@@ -109,6 +109,9 @@ test('explicit Rebuild installs missing service dependencies and refreshes idle 
   const initial = await f.request('/api/host/rebuild');
   const done = await f.server.panel.jobs.wait(f.server.panel.jobs.get(initial.body.id)!);
   assert.equal(done.state, 'done', done.lines.join('\n')); assert.ok(f.counts().installs > before);
+  for (const part of ['component inputs', 'component plan', 'component copy', 'component install', 'component output check', 'plugin services reload', 'application components', 'toolchain', 'host and plugins'])
+    assert.ok(done.lines.some(line => line.startsWith(`${part}: `) && / s$/.test(line)), `${part} duration line`);
+  assert.match(done.lines.find(line => line.startsWith('Rebuild took '))!, /^Rebuild took \d+\.\d s: checks \d+\.\d s, application components \d+\.\d s, host and plugins \d+\.\d s$/);
   assert.equal((await f.request('/api/calibration', 'GET')).body.available, true);
 });
 
@@ -207,6 +210,10 @@ test('failed preparation retains output and retries without deleting old generat
   const first = await f.request('/api/host/rebuild');
   const failed = await f.server.panel.jobs.wait(f.server.panel.jobs.get(first.body.id)!);
   assert.equal(failed.state, 'failed'); assert.match(failed.lines.join('\n'), /fake install failed/);
+  // The failing step states how long it ran, and the job still ends with the Rebuild summary line.
+  assert.ok(failed.lines.some(line => /^component install: \d+\.\d s$/.test(line)));
+  assert.ok(failed.lines.some(line => /^application components: \d+\.\d s$/.test(line)));
+  assert.match(failed.lines.find(line => line.startsWith('Rebuild took '))!, /^Rebuild took \d+\.\d s: checks \d+\.\d s, application components \d+\.\d s$/);
   assert.equal(f.counts().nativeBuilds, 0);
   await fs.access(f.first.runtime);
   assert.equal((await embeddedServiceReadiness(f.core, f.user)).needsBuild, true);

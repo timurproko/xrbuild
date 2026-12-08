@@ -1,7 +1,7 @@
 ## 1. Rebuild reports how long each step took
 
-- [ ] 1.1 Measure each prepared entry in `PreparationList.prepare` and write its duration line, also when it fails or is cancelled, with tests.
-- [ ] 1.2 Write duration lines for the parts of `runEmbeddedWorkspace` and `rebuildCoreHost`, and the closing summary line of the Rebuild job, with tests.
+- [x] 1.1 Measure each prepared entry in `PreparationList.prepare` and write its duration line, also when it fails or is cancelled, with tests.
+- [x] 1.2 Write duration lines for the parts of `runEmbeddedWorkspace` and `rebuildCoreHost`, and the closing summary line of the Rebuild job, with tests.
 
 ## 2. A benchmark measures Rebuild in five cases
 

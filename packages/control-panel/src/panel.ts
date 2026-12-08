@@ -26,6 +26,7 @@ import { packageDeliveryNeeds, stagePackagerInputs } from './package-staging.ts'
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
 import { PreparationList, type PreparationCheck, type PreparationRequest } from './preparations.ts';
+import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
 import { exportSource } from './source-export.ts';
@@ -668,7 +669,7 @@ export class Panel {
             if (build) await this.rebuildDeps.setupServices(this.repo, this.workspace, ctx);
             throwIfJobCancelled(ctx);
             // Changed plugin code is loaded only by a restart: Rebuild goes on and restarts after (below); other jobs refuse.
-            await this.refreshPluginServices().catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
+            await timed(text => ctx.line(text), 'plugin services reload', () => this.refreshPluginServices()).catch((error: unknown) => { if (!(freshProcessAfter && this.servicesPending && this.servicesNeedRestart)) throw error; });
             this.hub.send('plugins-changed', {}); this.hub.send('projects-changed', {});
           } finally { this.changingPlugins = false; }
           ctx.line('Application components are ready.');
@@ -687,7 +688,7 @@ export class Panel {
         preparedBy: request => request.action !== 'notice',
         prepare: async (_request, ctx) => {
           ctx.line('Rebuild: compile the host and selected plugins…');
-          const tools = await this.desktopSetup.deps.tools();
+          const tools = await timed(text => ctx.line(text), 'toolchain', () => this.desktopSetup.deps.tools());
           throwIfJobCancelled(ctx);
           if (!tools.cmake) throw new HttpError(409, 'Desktop prerequisites are missing; open Rebuild to complete Desktop setup.', { needsRebuild: true });
           await this.rebuildDeps.rebuildNative(this.repo, this.workspace, ctx, { cmake: tools.cmake, generator: tools.generator });
@@ -728,17 +729,18 @@ export class Panel {
   }
 
   /** Prepares the entries a job needs from the list, in order; true when one only takes effect after a panel restart. */
-  private async prepareFor(ctx: JobContext, request: PanelPreparationRequest, only?: readonly string[]): Promise<boolean> {
+  private async prepareFor(ctx: JobContext, request: PanelPreparationRequest, only?: readonly string[], steps?: StepDuration[]): Promise<boolean> {
     throwIfJobCancelled(ctx);
     // The job's signal reaches the checks too: Cancel during a long check (hashing pinned files) ends the job promptly.
-    const pending = (await this.preparations.pending(request, only, ctx.signal)).filter(item => item.entry.preparedBy(request));
+    const check = () => this.preparations.pending(request, only, ctx.signal);
+    const pending = (await (steps ? timed(text => ctx.line(text), 'checks', check, steps) : check())).filter(item => item.entry.preparedBy(request));
     if (!pending.length) return false;
     const exclusive = pending.some(item => item.entry.exclusive);
     if (exclusive && (this.handSessions.busy || this.preparingRebuild || this.pluginConsumers || this.runner.busy || this.preparingNativeRun || this.preparingPreview || this.settingsWrites.size || this.jobs.active().length > 1))
       throw new Error('Stop apps and other jobs, then retry Rebuild.');
     if (exclusive) this.preparingRebuild = true;
     try {
-      return await this.preparations.prepare(pending, request, ctx, () => throwIfJobCancelled(ctx));
+      return await this.preparations.prepare(pending, request, ctx, () => throwIfJobCancelled(ctx), { line: text => ctx.line(text), steps });
     } catch (error) {
       // Keep the recovery instruction with the failed job, not just an HTTP refusal.
       if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
@@ -885,9 +887,11 @@ export class Panel {
     if (this.handSessions.busy && ['host-rebuild', 'update', 'cache-cleanup', 'desktop-setup', 'service-setup'].includes(kind)) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
     const originalWork = args[3];
     const work: typeof originalWork = async ctx => {
+      // A Rebuild collects its step durations and ends with one summary line, also when it fails or is cancelled.
+      const steps: StepDuration[] | undefined = kind === 'host-rebuild' ? [] : undefined, start = performance.now();
       try {
         const request = jobPreparation(kind);
-        const restartRequired = !!request && await this.prepareFor(ctx, request);
+        const restartRequired = !!request && await this.prepareFor(ctx, request, undefined, steps);
         throwIfJobCancelled(ctx);
         const result = await originalWork(ctx);
         return restartRequired && result && typeof result === 'object' ? { ...result, restartRequired: true } : result;
@@ -895,7 +899,7 @@ export class Panel {
         if (error instanceof HttpError && typeof error.details === 'object' && error.details !== null)
           throw new JobFailure(error.message, error.details, error.message);
         throw error;
-      }
+      } finally { if (steps) ctx.line(rebuildSummaryLine(performance.now() - start, steps)); }
     };
     args[3] = work;
     // These jobs own explicit preparation; ordinary input staleness must not veto their logs.
