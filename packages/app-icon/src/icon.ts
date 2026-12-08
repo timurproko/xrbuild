@@ -1,6 +1,7 @@
-// A plain default app icon (512x512 PNG): a coloured shape on a dark tile. Used when an app has no
-// icon of its own, so a window, a list entry or a package always has one. Its colour and shape come
-// from the manifest's iconColor and iconShape; blue sphere when unset.
+// A plain default app icon (512x512 PNG): a coloured shape on a transparent background, like an
+// app's own icon. Used when an app has no icon of its own, so a window, a list entry, a browser tab
+// or a package always has one. Its colour and shape come from the manifest's iconColor and iconShape;
+// blue sphere when unset. Only the host exe's built-in .ico keeps the dark tile it was made with.
 import { deflateSync } from 'node:zlib';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -44,7 +45,7 @@ export function icoFromPngs(images: Array<{ size: number; png: Buffer }>): Buffe
 
 /** The default icon as a multi-size .ico (the host exe's built-in icon). */
 export function defaultIco(): Buffer {
-  return icoFromPngs([16, 24, 32, 48, 64, 256].map((size) => ({ size, png: defaultIcon(size) })));
+  return icoFromPngs([16, 24, 32, 48, 64, 256].map((size) => ({ size, png: defaultIcon(size, 'blue', 'sphere', { tile: true }) })));
 }
 
 /** Sphere colours of the default icon: [dark, lit] RGB and the halo. */
@@ -76,26 +77,35 @@ function shapeDistance(shape: IconShape, dx: number, dy: number, r: number): num
   return Math.hypot(dx, dy) / r;
 }
 
-export function defaultIcon(size = 512, color: IconColor = 'blue', shape: IconShape = 'sphere'): Buffer {
+/** The dark tile behind the shape, kept only for the host exe's built-in .ico (native/host/src/app.ico). */
+const TILE = [16, 21, 28];
+
+/** RGBA PNG, transparent outside the shape and its halo; `tile` gives the opaque RGB dark tile the host .ico was made from. */
+export function defaultIcon(size = 512, color: IconColor = 'blue', shape: IconShape = 'sphere', options: { tile?: boolean } = {}): Buffer {
   const pal = ICON_COLORS[color] ?? ICON_COLORS.blue;
   const safeShape = isIconShape(shape) ? shape : 'sphere';
   const rows: Buffer[] = [];
-  const c = size / 2, r = size * 0.36;
+  const c = size / 2, r = size * 0.36, channels = options.tile ? 3 : 4;
   for (let y = 0; y < size; y++) {
-    const row = Buffer.alloc(1 + size * 3);
+    const row = Buffer.alloc(1 + size * channels);
     for (let x = 0; x < size; x++) {
       const dx = x - c, dy = y - c;
       const d = shapeDistance(safeShape, dx, dy, r);
-      let rgb = [16, 21, 28];
+      let rgb = TILE;
+      // Coverage of the halo's outer edge, about one pixel wide, so the silhouette is smooth on any background
+      // (the tile keeps its original hard edge, so the checked-in .ico stays reproducible).
+      const coverage = options.tile ? (d < 1.08 ? 1 : 0) : Math.min(1, Math.max(0, (1.08 - d) * r + 0.5));
       if (d < 1) {
         // Lit from the upper left; using shape distance keeps the highlight inside each silhouette.
         const nz = Math.sqrt(Math.max(0, 1 - d ** 2));
         const light = Math.max(0, (-dx / r) * 0.45 + (-dy / r) * 0.55 + nz * 0.7);
         rgb = pal.base.map((b, i) => b + pal.lit[i] * light);
-      } else if (d < 1.08) {
+      } else if (coverage > 0) {
         rgb = [...pal.halo];  // thin halo
       }
-      row.set(rgb.map((v) => Math.min(255, Math.round(v))), 1 + x * 3);
+      const alpha = Math.round(255 * coverage);
+      const pixel = rgb.map((v) => Math.min(255, Math.round(v)));
+      row.set(options.tile ? pixel : [...pixel, alpha], 1 + x * channels);
     }
     rows.push(row);
   }
@@ -103,7 +113,7 @@ export function defaultIcon(size = 512, color: IconColor = 'blue', shape: IconSh
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
   ihdr[8] = 8;  // bit depth
-  ihdr[9] = 2;  // RGB
+  ihdr[9] = options.tile ? 2 : 6;  // RGB for the tile, RGBA otherwise
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr),
