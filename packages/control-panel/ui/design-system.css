@@ -282,9 +282,12 @@ input[type="checkbox"]:disabled { opacity: .5; }
 /* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
 .xrb-switch:hover input[type="checkbox"]:not(:disabled), .xrb-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--field-hover-line); }
 .xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--switch-thumb); }
-/* A usable switch has a white thumb, off and on; only a disabled one is greyed (grey thumb, faded, no pointer). */
-.xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: default; }
-.xrb-switch input[type="checkbox"]:disabled::before { background: var(--muted); box-shadow: none; }
+/* Four distinct states. Off: grey track, white thumb left. On: accent track, white thumb right. A disabled switch keeps
+   its white thumb where it is, so on and off still read plainly; the whole control fades uniformly (track and thumb),
+   loses the thumb shadow and its label mutes, with a not-allowed cursor, so it never looks like a usable one. */
+.xrb-switch:has(input[type="checkbox"]:disabled) { color: var(--muted); cursor: not-allowed; }
+.xrb-switch input[type="checkbox"]:disabled { opacity: .4; cursor: not-allowed; }
+.xrb-switch input[type="checkbox"]:disabled::before { background: var(--switch-thumb); box-shadow: none; }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 10px 0 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-2); color: var(--fg); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: 6px; align-self: center; font-size: .74rem; font-weight: 600; color: var(--muted); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
