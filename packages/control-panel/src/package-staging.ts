@@ -19,6 +19,28 @@ import { handPolicyDocument } from './hand-policy-document.ts';
 import type { PackagerBuildOptions } from './packagers.ts';
 import { appContent, hostContent, pluginContent, portableHostConfig, iconContent, debugContent, portableDebugConfig, assertDebugAssets, assertPackageDestination, contentSize, copyContent, verifyContent, digest, plainPath, RUNTIME_MANIFEST } from './package-content.ts';
 import { progressReport, timedCheck, type ProgressSink } from './progress-report.ts';
+import { writeStoredZip, STORED_ZIP_FORMAT } from './zip-writer.ts';
+
+/** The archived mesh runtime's fixed name beside `hand-mesh/mesh.json`. */
+export const MESH_ARCHIVE_FILE = 'runtime.zip';
+
+/**
+ * Writes the mesh runtime as one reproducible stored archive into folder and returns the manifest with its `archive`
+ * block. The archive members are exactly the manifest's `files`, each checked against its hash while written.
+ */
+async function stageMeshArchive(mesh: { manifest: string; content: { root: string; files: { relative: string; hash: string; source?: string }[] } }, folder: string, log: (line: string) => void, signal?: AbortSignal) {
+  await fs.mkdir(folder, { recursive: true });
+  const members = mesh.content.files.map(file => ({ name: file.relative, source: file.source ?? path.join(mesh.content.root, file.relative), hash: file.hash }));
+  let bytes = 0;
+  for (const member of members) bytes += (await fs.stat(member.source)).size;
+  const archiving = progressReport({ log, phase: 'stage', activity: 'archiving mesh runtime', files: members.length, bytes });
+  const archived = await writeStoredZip(members, path.join(folder, MESH_ARCHIVE_FILE), 'Mesh runtime', { signal, progress: archiving, reserved: [MESH_ARCHIVE_FILE, 'mesh.json'] });
+  archiving.finish();
+  log(`mesh: runtime archive ${MESH_ARCHIVE_FILE}: ${archived.members.toLocaleString('en-US')} files, ${archived.size.toLocaleString('en-US')} bytes, sha256 ${archived.sha256}`);
+  const manifest = JSON.parse(mesh.manifest);
+  manifest.archive = { format: STORED_ZIP_FORMAT, file: MESH_ARCHIVE_FILE, sha256: archived.sha256, size: archived.size };
+  return { manifest: JSON.stringify(manifest, null, 2) + '\n', sha256: archived.sha256 };
+}
 
 async function providerDeclarationStamp(bin: string, sourceRoot = path.dirname(bin)) {
   const paths = [path.join(bin, RUNTIME_MANIFEST), ...['xrb-runtime.cmake', 'deps.json', 'deps.lock.json'].map(name => path.join(sourceRoot, name))];
@@ -112,7 +134,7 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   if (counted) payloads.finish();
   if (mesh && runtime && config) {
     config.handMesh = { version: 1, manifest: 'hand-mesh/mesh.json', ...(mesh.prerequisite ? { prerequisite: { version: 1, id: mesh.prerequisite.id, view: 'prerequisites/index.html' } } : {}) };
-    runtime.files.push(...mesh.supervisor.files, ...mesh.content.files.map(file => ({ ...file, relative: `hand-mesh/${file.relative}` })));
+    runtime.files.push(...mesh.supervisor.files, ...options.meshArchive ? [] : mesh.content.files.map(file => ({ ...file, relative: `hand-mesh/${file.relative}` })));
   }
   const plugins = await Promise.all(options.plugins.map(async name => {
     const key = options.pluginPayloads?.[name]?.owner ?? `workspace:${name}`;
@@ -154,7 +176,8 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.flatMap(plugin => [plugin.content.root, ...plugin.content.files.flatMap(file => file.source ? [file.source] : [])]), ...(options.icon ? [options.icon] : []), ...(mesh ? [mesh.sourceRoot, mesh.content.root, ...mesh.content.files.map(file => file.source!)] : []), ...(libraries ? [libraries.cards.root, libraries.charts.root, ...libraries.cards.files.flatMap(file=>file.source?[file.source]:[])] : [])];
   for (const [key, value] of Object.entries(options.identity)) if (/secret|password|token|credential|signing|certificate|private.?key/i.test(key) || typeof value !== 'string' || value.length > 4096 || /^(?:[a-zA-Z]:[\\/]|[\\/]|file:)/i.test(value)) throw new Error('Package identity contains private or machine-local state');
   await assertPackageDestination(options.out, sources); await assertPackageDestination(options.workDir, sources);
-  return { options, hosted, snapshot, config, targetMachinePaths, app, runtime, plugins, libraries, iconHash, sources, generatedIcon, mesh, prerequisites, decisions, use, document: index };
+  const meshArchive = !!mesh && !!runtime && !!options.meshArchive;
+  return { options, hosted, snapshot, config, targetMachinePaths, app, runtime, plugins, libraries, iconHash, sources, generatedIcon, mesh, meshArchive, prerequisites, decisions, use, document: index };
 }
 
 export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof resolvePackagerInputs>>, folder: string, neutral = true): Promise<PackagerBuildOptions> {
@@ -194,7 +217,12 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   await fs.writeFile(index, document);
   assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   if (runtime) await copyContent(runtime, path.join(folder, 'runtime'), options.signal, copying);
-  if (closure.mesh) await fs.writeFile(path.join(folder, 'runtime/hand-mesh/mesh.json'), closure.mesh.manifest, { flag: 'wx' });
+  let meshManifest = closure.mesh?.manifest, meshArchive: { sha256: string } | undefined;
+  if (closure.mesh && closure.meshArchive) {
+    const archived = await stageMeshArchive(closure.mesh, path.join(folder, 'runtime', 'hand-mesh'), options.log, options.signal);
+    meshManifest = archived.manifest; meshArchive = archived;
+  }
+  if (closure.mesh) await fs.writeFile(path.join(folder, 'runtime/hand-mesh/mesh.json'), meshManifest!, { flag: 'wx' });
   if (closure.mesh?.resources) {
     await fs.mkdir(path.join(folder, SETUP_RESOURCE_PREFIX), { recursive: true });
     for (const [name, bytes] of Object.entries(closure.mesh.resources.files)) await fs.writeFile(path.join(folder, SETUP_RESOURCE_PREFIX, name), bytes, { flag: 'wx' });
@@ -222,7 +250,8 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
     ['config.json', hash(configBytes)], ...stagedApp.files.map(file => [`app/${file.relative}`, file.relative === 'index.html' ? hash(document) : file.hash]),
     ...(libraries ? [...libraries.cards.files.map(file => [`app/${debugRoot}/${file.relative}`, file.hash]), ...libraries.charts.files.map(file => [`app/${debugRoot}/charts/${file.relative}`, file.hash])] : []),
     ...(runtime?.files.map(file => [`runtime/${file.relative}`, file.hash]) ?? []),
-    ...(closure.mesh ? [['runtime/hand-mesh/mesh.json', hash(closure.mesh.manifest)]] : []),
+    ...(closure.mesh ? [['runtime/hand-mesh/mesh.json', hash(meshManifest!)]] : []),
+    ...(meshArchive ? [[`runtime/hand-mesh/${MESH_ARCHIVE_FILE}`, meshArchive.sha256]] : []),
     ...Object.entries(closure.mesh?.resources?.hashes ?? {}).map(([name, hash]) => [SETUP_RESOURCE_PREFIX + name, hash]),
     ...plugins.flatMap(plugin => plugin.content.files.map(file => [`plugins/${plugin.name}/${file.relative}`, file.hash])),
     ...(icon ? [['app-icon.png', iconHash!]] : []),

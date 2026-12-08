@@ -2,6 +2,7 @@
 #include "prerequisite_runtime.h"
 #include "prerequisite_lifecycle.h"
 #include "prerequisite_picker.h"
+#include "verified_runtime.h"
 #include <iostream>
 #include <fstream>
 #include <thread>
@@ -455,6 +456,83 @@ int wmain(int argc, wchar_t** argv) {
     absent.testParent = root / L"absent";
     require(absent.check(cancel).at("state") == "failed", "no folder fallback");
     ++count;
+    {
+      // An archived mesh install holds only mesh.json and the archive: the runtime files are in the verified copy.
+      auto archived = root / L"archived-install";
+      fs::create_directories(archived);
+      writeFile(archived / L"mesh.json", Bytes{'{', '}'});
+      writeFile(archived / L"runtime.zip", Bytes{'P', 'K'});
+      Store install(archived, manifest);
+      install.testParent = user;
+      require(install.check(cancel).at("state") == "failed", "archive install has no runtime files to read");
+      auto runtime = std::make_shared<VerifiedRuntime>();
+      const auto fromCopy = [runtime](const std::atomic<bool>& stop) {
+        const auto verified = runtime->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      };
+      Store copy(archived, manifest, fromCopy);
+      copy.testParent = user;
+      Json waited;
+      std::thread checking([&] { waited = copy.check(cancel); });
+      Sleep(200);
+      runtime->publish(op.packageRoot);
+      checking.join();
+      require(waited.at("state") == "available", "archive install checks the verified copy once published");
+      require(copy.check(cancel).at("state") == "available", "verified copy reused");
+      auto refused = std::make_shared<VerifiedRuntime>();
+      Store unverified(archived, manifest, [refused](const std::atomic<bool>& stop) {
+        const auto verified = refused->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      });
+      unverified.testParent = user;
+      std::thread failing([&] { waited = unverified.check(cancel); });
+      Sleep(200);
+      refused->fail();
+      failing.join();
+      require(waited.at("state") == "failed" && waited.at("code") == "integrity", "unverified archive runtime fails");
+      std::atomic<bool> stopWaiting = false;
+      auto pending = std::make_shared<VerifiedRuntime>();
+      Store waiting(archived, manifest, [pending](const std::atomic<bool>& stop) {
+        const auto verified = pending->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      });
+      waiting.testParent = user;
+      std::thread cancelling([&] { waited = waiting.check(stopWaiting); });
+      Sleep(200);
+      stopWaiting = true;
+      cancelling.join();
+      require(waited.at("state") == "cancelled", "waiting for the verified copy is cancellable");
+      // The Lifecycle of an archived mesh: its first check waits while a stopped run publishes nothing; the next run
+      // publishes its copy, and the mesh's snapshot then returns instead of waiting for an install.
+      auto later = std::make_shared<VerifiedRuntime>();
+      auto laterStore = std::make_shared<Store>(archived, manifest, [later](const std::atomic<bool>& stop) {
+        const auto verified = later->wait(stop);
+        if (!verified) throw Error(stop ? "interrupted" : "integrity");
+        return *verified;
+      });
+      laterStore->testParent = user;
+      Lifecycle archivedLifecycle(declared(), [laterStore](const std::atomic<bool>& stop) { return laterStore->check(stop); },
+        [laterStore](const Bytes& input, const std::atomic<bool>& stop, const std::function<void(const Json&)>& progress) { return laterStore->install(input, stop, progress); });
+      archivedLifecycle.start();
+      Sleep(300);
+      require(!archivedLifecycle.state().at("available") && archivedLifecycle.state().at("busy"), "first check waits for a verified copy");
+      std::atomic<bool> meshRunning = true;
+      Json snapshot;
+      std::atomic<bool> snapped = false;
+      std::thread snapshotting([&] { snapshot = archivedLifecycle.awaitSnapshot(meshRunning); snapped = true; });
+      Sleep(200);
+      later->publish(op.packageRoot);
+      for (int i = 0; i < 400 && !snapped; ++i) Sleep(25);
+      meshRunning = false;
+      snapshotting.join();
+      require(snapshot.is_object() && snapshot.contains("inventorySha256"), "snapshot returns once a later run publishes the copy");
+      archivedLifecycle.stop();
+      fs::remove_all(archived);
+      ++count;
+    }
     std::atomic<bool> stopHolder = false, stopWaiter = false;
     auto slowManifest = manifest;
     slowManifest["prerequisite"]["check"]["args"][0] = "hang";

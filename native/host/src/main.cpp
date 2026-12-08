@@ -35,6 +35,7 @@
 #include "debug_shortcut.h"
 #include "hand_recording.h"
 #include "packaged_mesh.h"
+#include "verified_runtime.h"
 #include "mesh_page_bridge.h"
 #include "host_page_channel.h"
 #include "include/cef_parser.h"
@@ -568,9 +569,18 @@ int main() {
     }
     // Panel endpoints keep their existing owner. Provisioning is content-mode
     // independent; only the existing local app origin may receive a mesh gateway.
+    // An archived runtime is only in the verified private copy: its prerequisite store waits for the copy a mesh run
+    // (this app's or a published page's) verified.
+    const auto verifiedRuntime = std::make_shared<VerifiedRuntime>();
     if (!fileCfg.contains("handMeshRuntime") && fileCfg.contains("handMesh") && !sel.inputs.empty() && !iconRender) {
       const auto makePrerequisite = [&](const std::wstring& meshRoot, const nlohmann::json& manifest) {
-        auto store = std::make_shared<prerequisite::Store>(meshRoot, manifest);
+        prerequisite::Store::RuntimeRoot runtimeRoot;
+        if (manifest.contains("archive")) runtimeRoot = [verifiedRuntime](const std::atomic<bool>& cancel) {
+          const auto root = verifiedRuntime->wait(cancel);
+          if (!root) throw prerequisite::Error(cancel ? "interrupted" : "integrity");
+          return *root / L"hand-mesh";
+        };
+        auto store = std::make_shared<prerequisite::Store>(meshRoot, manifest, std::move(runtimeRoot));
         prerequisiteLifecycle = std::make_shared<prerequisite::Lifecycle>(manifest.at("prerequisite"),
           [store](const std::atomic<bool>& cancel) { return store->check(cancel); },
           [store](const prerequisite::Bytes& input, const std::atomic<bool>& cancel, const std::function<void(const nlohmann::json&)>& progress) { return store->install(input, cancel, progress); });
@@ -580,6 +590,7 @@ int main() {
       if (url.rfind(std::string(kAppOrigin) + "/", 0) == 0) {
         // A hard-linked install runs from a private verified copy in this app's data folder; failures reach host.log.
         packagedMesh.configure(dataDir, [](const std::string& line) { LOGI("%s", line.c_str()); });
+        packagedMesh.shareRuntime(verifiedRuntime);
         const auto descriptor = packagedMesh.start(dir, fileCfg["handMesh"], makePrerequisite);
         if (!descriptor.is_null()) fileCfg["handMeshRuntime"] = descriptor;
       } else {
@@ -604,11 +615,12 @@ int main() {
         const auto selection = fileCfg["handMesh"];
         const auto prerequisiteOwner = prerequisiteLifecycle;
         client->meshPage = std::make_shared<meshpage::BrowserBridge>(policy,
-          [pageMesh, selection, dir, dataDir, prerequisiteOwner](const std::string& route, const nlohmann::json& request, auto current) {
+          [pageMesh, selection, dir, dataDir, prerequisiteOwner, verifiedRuntime](const std::string& route, const nlohmann::json& request, auto current) {
             if (!*current) return meshpage::Reply{};
             if (!*pageMesh) {
               *pageMesh = std::make_unique<PackagedMesh>();
               (*pageMesh)->configure(dataDir, [](const std::string& line) { LOGI("%s", line.c_str()); });
+              (*pageMesh)->shareRuntime(verifiedRuntime);
               const auto factory = [prerequisiteOwner, current](const std::wstring&, const nlohmann::json& manifest) -> std::shared_ptr<prerequisite::Gate> {
                 if (!prerequisiteOwner || manifest.at("prerequisite") != prerequisiteOwner->metadata()) return {};
                 return std::make_shared<MeshPrerequisiteGate>(prerequisiteOwner, current);

@@ -48,6 +48,23 @@ Both trees and project metadata are frozen by contract. The target's only writab
 
 For **one release**, a packager without `needs` receives the old `PackagerBuildOptions` signature, with all app/runtime/plugin paths redirected to the verified snapshot. That shim retains its old `workDir`, emits a migration warning, and does not permit direct source/plugin-folder reads or raw subprocess calls. No automatic shim expiry date is encoded; remove it in the following release migration. The built-in desktop compatibility entry point still takes this path.
 
+## Archived mesh runtime
+
+A target that ships to a device-management service, whose import slows down with thousands of members, can receive a packaged hand mesh runtime as one file. Declare it on the target object:
+
+```ts
+export const packager = { name: 'station', target: 'host', needs: { built: true }, artifact, meshArchive: { version: 1 }, build };
+```
+
+`meshArchive` needs `needs.built` and a final artifact adapter; any other value (another version, extra keys) refuses Build with update guidance. When the package carries a mesh, `built` then holds `runtime/hand-mesh/mesh.json` (with its `archive` block), `runtime/hand-mesh/runtime.zip` and `runtime/mesh-supervisor.exe`, and no other `runtime/hand-mesh/` file. The target must:
+
+1. Copy these three files byte for byte to the same places under the installed host root, like every inventoried file. Never unpack, rename or re-encode the archive, and never add files to `hand-mesh/`; the host refuses any other file there. Compressing the whole package container is fine.
+2. List them in its own install inventory and artifact adapter like any other member; nothing is mesh-specific.
+3. Never name a runtime file `mesh.json` or `runtime.zip`; Build refuses it. A mesh with a prerequisite works as with the loose tree: the host reads the prerequisite's files from its verified copy.
+4. Expect each device's first start to unpack the archive into `%LOCALAPPDATA%\<exe name>\mesh\<key>` with the app's loading bar showing it, and the device to need about twice the runtime size on disk. Nothing runs at install time.
+
+A target without `meshArchive` keeps the loose tree. A desktop target gains fewer package members by opting in, but pays the first-start unpack and the copy's disk space, which a plain-copy install otherwise does not need. Format, limits and host behaviour: [Archived mesh runtime](hand-mesh-plugins.md#archived-mesh-runtime).
+
 ## Final hosted Hand artifact verification
 
 A packager shipping native Hand content declares `artifact: { plan(input), inspect(file, visit, signal) }`. `plan` returns `{ version: 1, paths, generated? }`: `paths` maps every required `built.files` key to one installed relative path; expected SHA-256 always comes from the pipeline inventory. Only `app/` may be excluded for Embed off. `generated` contains deterministic format-owned metadata bytes, never replacements for config/runtime members. Missing coverage, extra sources, unsafe names and file/directory or case collisions fail.

@@ -17,6 +17,7 @@ import { bindTargetMachinePaths } from './target-machine-paths.ts';
 import { bindPrerequisiteResources } from './prerequisite-resources.ts';
 import { assertPrerequisiteTarget } from './prerequisite-support.ts';
 import { meshChoice } from './hand-mesh-state.ts';
+import { archivedMeshFiles } from './mesh-archive.ts';
 
 export async function prepareDelivery(options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildOptions> {
   return (await prepareDeliveryWithReviews(options, folder, staticProjectRoot)).staged;
@@ -55,7 +56,8 @@ export async function prepareDeliveryWithReviews(options: PackagerBuildOptions, 
       ...(path.dirname(owner.dependencyRoot) !== path.parse(owner.dependencyRoot).root ? [path.dirname(owner.dependencyRoot)] : [])]),
     ...(options.source ? [options.source.sourceDir, options.source.dependencyRoot] : []),
     ...(closure.mesh ? [closure.mesh.sourceRoot, closure.mesh.content.root] : []), ...(options.mesh?.userRoot ? [options.mesh.userRoot] : [])].map(root => path.resolve(root));
-  const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal);
+  const archived = await archivedMeshFiles(folder, staged.stagedTree!.files, options.signal) ?? undefined;
+  const context = await createVendorReviewContext(folder, staged.stagedTree!.files, bindings, roots, options.signal, archived);
   const resources = closure.mesh?.resources ? await bindPrerequisiteResources(closure.mesh.resources, folder, staged.stagedTree!.files) : undefined;
   const targetContext = await bindTargetMachinePaths(folder, staged.stagedTree!.files, closure.targetMachinePaths);
   // The pass goes over the staged tree, whose files the staged inventory lists before it starts. The gate's fingerprint
@@ -106,7 +108,18 @@ async function artifactPlan(target: DeliveryTarget, input: TargetBuildOptions, t
   }
 }
 
-export async function buildDelivery(target: DeliveryTarget, options: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildResult> {
+/** The archived mesh contract a target declares; absent means loose files. Another version refuses before staging. */
+export function meshArchiveTarget(target: DeliveryTarget): boolean {
+  const declared = (target as { meshArchive?: unknown }).meshArchive;
+  if (declared === undefined) return false;
+  if (!declared || typeof declared !== 'object' || Array.isArray(declared) || (declared as { version?: unknown }).version !== 1 || Object.keys(declared).some(key => key !== 'version'))
+    throw new Error(`Target ${target.name}: unsupported meshArchive contract; this core supports { version: 1 }. Update the packager or core.`);
+  if (!target.needs?.built || !target.artifact) throw new Error(`Target ${target.name}: meshArchive needs the built-tree contract and a final artifact adapter`);
+  return true;
+}
+
+export async function buildDelivery(target: DeliveryTarget, input: PackagerBuildOptions, folder: string, staticProjectRoot = false): Promise<PackagerBuildResult> {
+  const options = meshArchiveTarget(target) ? { ...input, meshArchive: true } : input;
   const selected = meshChoice(options.mesh?.choice).selected;
   if (packagerHandUse(options).mesh && selected && options.mesh?.catalog.selected.some(owner => owner.key === selected.owner && owner.meta.handMesh?.id === selected.id && owner.meta.handMesh.packagePolicy?.prerequisite)) assertPrerequisiteTarget(target);
   if (target.needs?.source && !options.source) throw new Error(`Target ${target.name} requires a staged source tree`);

@@ -4,6 +4,7 @@
 #include <vector>
 #include <functional>
 namespace prerequisite { class Gate; }
+class VerifiedRuntime;
 #include "json_util.h"
 #ifdef PACKAGED_MESH_TESTING
 #include <functional>
@@ -24,6 +25,8 @@ class PackagedMesh {
     uint64_t verificationLimitMs = 300000;
     // Added to the verification limit when a hard-linked install needs a private copy.
     uint64_t copyAllowanceMs = 900000;
+    // Free bytes reported for the private copy volume; unset uses the real volume.
+    std::function<uint64_t()> freeBytes;
   };
   explicit PackagedMesh(TestHooks hooks);
 #endif
@@ -31,6 +34,9 @@ class PackagedMesh {
   // Before start: the runtime user's app data folder for a private verified copy of a hard-linked install
   // (empty refuses such installs) and the host log for failure reasons. Neither receives the credential.
   void configure(std::wstring privateRoot, std::function<void(const std::string&)> log);
+  // Before start: where this run publishes the folder it verified and runs from (or fails), for a prerequisite store of
+  // an archived runtime, which cannot read runtime files from the install.
+  void shareRuntime(std::shared_ptr<VerifiedRuntime> runtime);
   // Empty descriptor means skeleton fallback. All runtime paths are resolved beneath root.
   using PrerequisiteFactory = std::function<std::shared_ptr<prerequisite::Gate>(const std::wstring&, const nlohmann::json&)>;
   nlohmann::json start(const std::wstring& root, const nlohmann::json& selection, PrerequisiteFactory prerequisite = {});

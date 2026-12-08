@@ -18,7 +18,17 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // copying and a recorded failed generation. No recipe change.
 // Reviewed after packaged-mesh-host-build-fix: packaged_mesh.cpp tells a filesystem cause apart by rethrowing instead of
 // dynamic_cast, so app-host compiles without RTTI. Same logged causes. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f3abf0886712d607b6f350c578077d2b782dc59ec986b71379df60138f57e99b';
+// Reviewed after packaged-mesh-archive: packaged_mesh.cpp unpacks a mesh runtime packaged as one stored archive
+// (`zip-stored-v1`, digest in mesh.json) into the same private verified copy, after a free-space check, and reports the
+// unpack on the loading bar; the copy still runs only after the unchanged single-link verification. The CMake test target
+// gains the shared archive fixture path. No recipe change.
+// Reviewed after the archive review fixes: in archive mode the prerequisite Store reads the runtime files from the
+// private copy the mesh run verified (verified_runtime.h), because the install holds only mesh.json and the archive; it
+// waits for that copy, cancellably, and fails with integrity when the copy could not be verified. A runtime file named
+// runtime.zip is refused beside an archive. No recipe change.
+// Reviewed after the second archive review: a mesh run that is stopped or retired (not current) no longer fails the
+// shared verified runtime, so the prerequisite store keeps waiting for the next run's copy. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '7126aef943a760c3bd0a78bbfd48d5827a65b810fb445aab435e2533916ac23d';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

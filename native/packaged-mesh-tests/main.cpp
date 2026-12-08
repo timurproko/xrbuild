@@ -2,6 +2,7 @@
 #include <winhttp.h>
 #include <bcrypt.h>
 #include "packaged_mesh.h"
+#include "verified_runtime.h"
 #include "prerequisite_lifecycle.h"
 #include <filesystem>
 #include <fstream>
@@ -72,6 +73,7 @@ int worker(bool slowReady = false, bool badReady = false, bool endlessProgress =
 #include "timing_tests.h"
 #include "sdk_fixture.h"
 #include "linked_install_tests.h"
+#include "archive_install_tests.h"
 #endif
 #ifndef MESH_FIXTURE_ONLY
 void waitReady(PackagedMesh& run, const json& descriptor, const json& hello) {
@@ -133,6 +135,14 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && std::wstring(argv[1]) == L"--linked-tests") {
       wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
       linkedInstallTests(fs::path(argv[2]) / (L"L" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+    }
+    if (argc == 3 && std::wstring(argv[1]) == L"--archive-tests") {
+      wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
+      archiveInstallTests(fs::path(argv[2]) / (L"A" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path()); return 0;
+    }
+    if (argc == 5 && std::wstring(argv[1]) == L"--archive-benchmark") {
+      wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
+      archiveBenchmark(fs::path(argv[2]) / (L"B" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path(), size_t(std::stoull(argv[3])), std::stoull(argv[4])); return 0;
     }
     if (argc == 3 && std::wstring(argv[1]) == L"--launch-tests") {
       wchar_t exe[32768]; GetModuleFileNameW(nullptr, exe, 32768);
@@ -441,6 +451,7 @@ int wmain(int argc, wchar_t** argv) {
     launchTests(root.parent_path() / (L"mesh-launch-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
     timingTests(root.parent_path() / (L"mesh-timing-" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
     linkedInstallTests(root.parent_path() / (L"L" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
+    archiveInstallTests(root.parent_path() / (L"A" + std::to_wstring(GetCurrentProcessId())), fs::path(exe).parent_path());
 #endif
     return 0;
   } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

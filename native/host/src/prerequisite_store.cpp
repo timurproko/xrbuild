@@ -110,8 +110,9 @@ Json normalized(const Json& j) {
   return out;
 }
 }  // namespace
-Store::Store(fs::path packageRoot, Json manifest)
+Store::Store(fs::path packageRoot, Json manifest, RuntimeRoot runtimeRoot)
     : root_(std::move(packageRoot)),
+      runtimeRoot_(std::move(runtimeRoot)),
       manifest_(std::move(manifest)),
       declaration_(declaration(manifest_.at("prerequisite"))) {}
 Json Store::check(const std::atomic<bool>& cancel) { return transact(nullptr, cancel, {}); }
@@ -122,6 +123,8 @@ Json Store::install(const Bytes& b, const std::atomic<bool>& cancel,
 Json Store::transact(const Bytes* input, const std::atomic<bool>& cancel,
                      const std::function<void(const Json&)>& progress) {
   try {
+    // Resolved before the store lock: waiting for a mesh runtime never holds other apps' store transactions.
+    const fs::path packageRoot = runtimeRoot_ ? runtimeRoot_(cancel) : root_;
     fs::path parent;
 #ifdef PREREQUISITE_TESTING
     if (!testParent.empty())
@@ -272,7 +275,7 @@ Json Store::transact(const Bytes* input, const std::atomic<bool>& cancel,
       auto work = "work-" + randomId().substr(0, 16);
       record(txn / L"operation.json", {{"version", 1}, {"work", work}});
       Operation op;
-      op.packageRoot = root_;
+      op.packageRoot = packageRoot;
       op.declaration = declaration_;
       op.packageInventory = manifest_.at("files");
       op.store = std::move(files);

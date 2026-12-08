@@ -78,6 +78,11 @@ export interface TargetBuildOptions {
 export interface PipelineTarget {
   name: string;
   prerequisites?: { version: 1 };
+  /**
+   * Opt-in: receive a packaged mesh runtime as one stored archive, `runtime/hand-mesh/runtime.zip`, next to its
+   * `mesh.json` (which records the archive's SHA-256), instead of the loose runtime tree. Copy both byte for byte.
+   */
+  meshArchive?: { version: 1 };
   artifact?: import('./hosted-artifact.ts').HostedArtifactAdapter;
   needs: { built: true; source?: boolean };
   /** Resolve reviewed machine resources before entering the target boundary; setup hooks are unchanged. */
@@ -119,6 +124,8 @@ export interface PackagerBuildOptions {
   handCorrection?: unknown;
   handSelection?: { presetId: string; revision: string };
   deliveryContext?: import('./delivery-prerequisites.ts').DeliveryContext;
+  /** Resolve-time only: stage a packaged mesh runtime as one archive (the target declared `meshArchive`). */
+  meshArchive?: boolean;
   signal?: AbortSignal;
   /** plugin names to ship (the selected ones that are plugins, not built-ins); empty for a `webxr` packager */
   plugins: string[];
