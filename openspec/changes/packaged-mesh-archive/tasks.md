@@ -1,7 +1,7 @@
 ## 1. Reproducible stored mesh archive at Build
 
-- [ ] 1.1 Add a stored, fixed-time, sorted mode to the ZIP writer with the zip-stored-v1 limits and tests for reproducibility.
-- [ ] 1.2 Check in a small writer-made fixture archive and a test that the writer reproduces it byte for byte.
+- [x] 1.1 Add a stored, fixed-time, sorted mode to the ZIP writer with the zip-stored-v1 limits and tests for reproducibility.
+- [x] 1.2 Check in a small writer-made fixture archive and a test that the writer reproduces it byte for byte.
 
 ## 2. Packager opt-in staging
 
