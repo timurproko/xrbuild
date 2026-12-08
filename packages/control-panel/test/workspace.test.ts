@@ -94,7 +94,7 @@ test('New project retains the canonical template after embedded starter retireme
   assert.equal(catalog.projects.filter(p => p.origin === 'bundled').length, 7);
   assert.equal(await fs.readFile(preserved, 'utf8'), 'preserve personal state');
   const plan = await embeddedWorkspacePlan(REPO);
-  assert.equal(plan.packages.length, 7); assert.ok(!plan.packages.some(p => p.relative === 'projects/unsorted/test'));
+  assert.equal(plan.packages.length, 8); assert.ok(!plan.packages.some(p => p.relative === 'projects/unsorted/test'));
 });
 
 test('a plugin sample imports as an independent project in the plugins section', async t => {

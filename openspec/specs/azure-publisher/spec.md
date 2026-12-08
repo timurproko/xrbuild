@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change azure-publisher. Update Purpose after archive.
+The bundled Azure publisher plugin: off by default, it signs in with the user's own Azure account through the Azure command-line tool, publishes WebXR apps and retained versioned releases to the static website of an existing storage account, and protects concurrent writers and the previously live app.
 
 ## Requirements
 

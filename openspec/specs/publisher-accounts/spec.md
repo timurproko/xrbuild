@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change azure-publisher. Update Purpose after archive.
+Generic publisher capabilities for destinations that publish as the person using the panel: an optional account with sign-in and sign-out, an optional installable prerequisite, their Settings and Publish tab presentation, and plugin-supplied choice fields in plugin configuration.
 
 ## Requirements
 
