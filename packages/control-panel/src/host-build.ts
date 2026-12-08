@@ -12,7 +12,7 @@ import { portableNativeFingerprint, verifyPortableNativeRuntime } from './portab
 import type { JobContext } from './jobs.ts';
 import { containedPath, resolvePluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint, NATIVE_RECEIPT, writeNativeReceipt } from './plugin-artifacts.ts';
-import { hostPaths, hostCachePaths, resolvedHostPaths, hostSourceFingerprint, validateHostCache, writeHostReceipt, HOST_LOCK } from './host-artifacts.ts';
+import { hostPaths, hostCachePaths, resolvedHostPaths, reusableHostRuntime, hostSourceFingerprint, validateHostCache, writeHostReceipt, HOST_LOCK } from './host-artifacts.ts';
 import { writePrerequisiteHostMetadata } from './prerequisite-producer.ts';
 export { hostPaths, hostCachePaths, resolvedHostPaths } from './host-artifacts.ts';
 export { nativeBinaryFingerprint } from './plugin-artifacts.ts';
@@ -527,14 +527,15 @@ export async function rebuildNativePlugins(repo: string, workspace: string, ctx:
 async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext, cmake: string, generator: string): Promise<void> {
   const hp = hostCachePaths(repo, workspace), line = (text: string) => ctx.line(text);
   // Each main part writes `<label>: <seconds> s` when it ends (step-timing.ts); the labels are read by the rebuild benchmark.
-  const { dependencies, inputs } = await timed(line, 'host checks', async () => {
+  const { dependencies, inputs, previous } = await timed(line, 'host checks', async () => {
     const dependencies = await nativeDependencyRoot(repo, workspace);
     await validateHostCache(repo, workspace, false, true);
     await containedPath(canonicalFuturePath(repo), 'native/host/CMakeLists.txt');
     const inputs = hostSourceFingerprint(repo);
     await plainNativeTree(hp.buildDir);
     await validateHostCache(repo, workspace, true);
-    return { dependencies, inputs };
+    // Read before this build marks its receipt as building: the runtime it may keep when the output does not change.
+    return { dependencies, inputs, previous: await reusableHostRuntime(repo, workspace) };
   });
   const lockFile = path.join(hp.stateRoot, HOST_LOCK);
   const release = await acquireHostBuildLock(lockFile, ctx.line);
@@ -557,6 +558,14 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
       await writePrerequisiteHostMetadata(repo, hp.releaseDir);
       const output = nativeBinaryFingerprint(hp.releaseDir);
       const portableOutput = await portableNativeFingerprint(hp.releaseDir, ctx.signal);
+      // The same content as the published runtime, which was verified when it was published and still matches its
+      // receipt: keep it. The receipt records the new sources; writeHostReceipt checks the runtime against it again.
+      if (previous && previous.portableOutput === portableOutput) {
+        if (output !== nativeBinaryFingerprint(hp.releaseDir) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
+        ctx.line(`Host output is unchanged: keeping runtime ${previous.runtime}.`);
+        await writeHostReceipt(repo, workspace, 'complete', inputs, previous.runtime, previous.output, previous.portableOutput, ctx.signal);
+        return null;
+      }
       const runtime = await fs.mkdtemp(path.join(hp.stateRoot, 'r-'));
       for (const name of await fs.readdir(hp.releaseDir)) {
         ctx.signal?.throwIfAborted();
@@ -565,6 +574,7 @@ async function rebuildCoreHost(repo: string, workspace: string, ctx: JobContext,
       if (output !== nativeBinaryFingerprint(hp.releaseDir) || portableOutput !== await portableNativeFingerprint(runtime, ctx.signal) || inputs !== hostSourceFingerprint(repo)) throw new Error('Host inputs or output changed during rebuild; rebuild again');
       return { runtime, portableOutput, copiedOutput: nativeBinaryFingerprint(runtime) };
     });
+    if (!published) return;
     const { runtime, portableOutput, copiedOutput } = published;
     ctx.line('Verifying portable native output before runtime activation');
     await timed(line, 'host portable verification', async () => {

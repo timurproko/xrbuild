@@ -10,7 +10,7 @@
 
 ## 3. An unchanged host output keeps its runtime
 
-- [ ] 3.1 Compare the compiled release folder's portable fingerprint with the current receipt and reuse the runtime when both it and the runtime's recorded output match, with tests for equal output, changed output and a damaged runtime.
+- [x] 3.1 Compare the compiled release folder's portable fingerprint with the current receipt and reuse the runtime when both it and the runtime's recorded output match, with tests for equal output, changed output and a damaged runtime.
 
 ## 4. Component installs share a package store per lock file
 
