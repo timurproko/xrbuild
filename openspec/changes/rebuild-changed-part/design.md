@@ -100,3 +100,9 @@ source of truth for output. It is decided on the benchmark's numbers after this 
 ## Measured results
 
 Added during implementation: the benchmark's cases before and after.
+
+## Order
+
+This is the third of three rebuild speed changes: `rebuild-benchmark` (#154), `rebuild-skip-current` (#155),
+`rebuild-changed-part` (#156). Implement and merge them in that order; each later one starts from the merged
+earlier one. The visual overview of all three is `overview.html` in the `rebuild-benchmark` change.
