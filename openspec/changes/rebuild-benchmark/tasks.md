@@ -5,6 +5,6 @@
 
 ## 2. A benchmark measures Rebuild in five cases
 
-- [ ] 2.1 Add `test/fixtures/rebuild-bench.ts`: a disposable core copy and workspace, the five cases, three runs each, a table of step times per case.
-- [ ] 2.2 Skip the compiling cases with a stated reason when the native toolchain or core dependencies are missing.
+- [x] 2.1 Add `test/fixtures/rebuild-bench.ts`: a disposable core copy and workspace, the five cases, three runs each, a table of step times per case.
+- [x] 2.2 Skip the compiling cases with a stated reason when the native toolchain or core dependencies are missing.
 - [ ] 2.3 Record the measured baseline in `design.md`.
