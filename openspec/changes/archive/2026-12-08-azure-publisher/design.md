@@ -161,6 +161,12 @@ The maintainer was unavailable; these follow the plan's intent.
 - Install uses Windows Package Manager on Windows (found as an app execution alias, which `existsSync` cannot see)
   and Homebrew on macOS; Linux is blocked with the reason, because its package managers need a terminal password.
 - The inventory lease lasts 60 seconds and is renewed every 20 seconds; another writer is waited for up to 90 seconds.
+- After review: only a failure before the inventory commit removes the new release's archive. A failed commit restores
+  the previous app at the route and keeps the new archive unlisted (the write may have reached storage). Cleanup after
+  a successful commit only logs a warning. Unpublish puts the app back when its commit fails. The inventory is created
+  with an only-if-absent precondition.
+- After review: Sign out is allowed while a setup step is pending; only Sign in waits for setup. An expired refresh
+  token is reported as signed out (with "sign in again"), checked by asking the tool for a token.
 
 ## Risks / Trade-offs
 

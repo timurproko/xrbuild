@@ -20,7 +20,15 @@ export function createAccount(cli) {
     /** Read-only: the tool's current sign-in on this computer. */
     async status() {
       if (!cli.installed()) return { state: 'unavailable', problem: 'The Azure command-line tool is not installed. Install it above.' };
-      try { return accountFromShow(await cli.json(['account', 'show'], { timeoutMs: 15000 })); }
+      try {
+        const account = accountFromShow(await cli.json(['account', 'show'], { timeoutMs: 15000 }));
+        if (account.state !== 'signedIn') return account;
+        // `account show` reads the cached profile and still succeeds after the refresh token expired: ask for a token,
+        // so an expired sign-in shows Sign in rather than a name with only Sign out.
+        try { await cli.json(['account', 'get-access-token', '--resource', MANAGEMENT_RESOURCE], { timeoutMs: 30000 }); }
+        catch (error) { if (error instanceof SignInNeeded) return { state: 'signedOut', problem: 'Your Azure sign-in expired. Sign in again.' }; }
+        return account;
+      }
       catch (error) {
         if (error instanceof SignInNeeded) return { state: 'signedOut' };
         if (error instanceof ToolMissing) return { state: 'unavailable', problem: 'The Azure command-line tool is not installed. Install it above.' };

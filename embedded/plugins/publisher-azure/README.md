@@ -49,7 +49,8 @@ write on its entity tag. Another writer's lease is waited for up to 90 seconds a
 the build to a new release folder and checks sizes and digests, copies it to the route with the entry document last,
 waits until the public address serves the new entry document, commits the inventory and only then removes files the
 new release lacks. If verification fails the previous release is copied back and verified, or the route removed when
-there was none. Entry documents are served `no-cache`; content-hashed files for a year. An unversioned update
+there was none; a failed inventory write restores the previous app the same way. Removing old files after a
+successful commit only logs a warning on failure, since the new app is already live and retained. Entry documents are served `no-cache`; content-hashed files for a year. An unversioned update
 replaces the previous unversioned release; an app with versioned releases only takes new versions.
 
 ## Limits

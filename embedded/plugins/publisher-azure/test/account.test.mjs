@@ -22,7 +22,7 @@ function cliOver(answers) {
 }
 
 test('account status reads the recorded account show: name and subscription, never a token', async () => {
-  const { cli, calls } = cliOver({ 'account show': { stdout: await recorded('account-show.json') } });
+  const { cli, calls } = cliOver({ 'account show': { stdout: await recorded('account-show.json') }, [`account get-access-token --resource ${MANAGEMENT_RESOURCE}`]: { stdout: await recorded('get-access-token.json') } });
   assert.deepEqual(await createAccount(cli).status(), { state: 'signedIn', name: 'you@company.example', detail: 'Azure · XR Demo' });
   assert.deepEqual(calls[0].args, ['account', 'show', '--output', 'json']);
   assert.equal(calls[0].env.AZURE_CORE_OUTPUT, 'json');
@@ -77,4 +77,9 @@ test('the tool is located in its supported install location before PATH, and run
     { file: path.win32.join(root, 'python.exe'), args: ['-IBm', 'azure.cli'] });
   assert.equal(locateCli({ platform: 'win32', env: { ProgramFiles: 'C:\\Program Files', Path: 'C:\\x' }, exists: () => false }), null);
   assert.deepEqual(locateCli({ platform: 'darwin', env: { PATH: '' }, exists: (f) => f === '/opt/homebrew/bin/az' }), { file: '/opt/homebrew/bin/az', args: [] });
+});
+
+test('an expired refresh token reads as signed out, so Settings offers Sign in', async () => {
+  const { cli } = cliOver({ 'account show': { stdout: await recorded('account-show.json') }, [`account get-access-token --resource ${MANAGEMENT_RESOURCE}`]: { stderr: await recorded('expired.stderr.txt') } });
+  assert.deepEqual(await createAccount(cli).status(), { state: 'signedOut', problem: 'Your Azure sign-in expired. Sign in again.' });
 });

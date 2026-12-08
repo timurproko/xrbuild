@@ -205,3 +205,55 @@ test('a corrupt inventory fails closed; content types and caching come from fixe
   assert.deepEqual(s.publisher.validate({ id: 'x', slug: 'Bad Slug' }).map((e) => e.field), ['id', 'slug']);
   assert.throws(() => createAzurePublisher({ origin: WEB, routePrefix: 'releases' }, { storage: s.storage }), /prefix/);
 });
+
+test('a cleanup failure after the commit is a warning: the new release stays live and its archive retained', async () => {
+  const s = site();
+  const r1 = await s.publisher.releases.publish({ app: await build({ 'index.html': 'one', 'old.js': 'o' }), publication: A, version: '1.0.0', expectedRevision: null, ...s.o });
+  const remove = s.storage.delete;
+  s.storage.delete = async (name) => { if (name === 'apps/hello/old.js') throw Error('network blip'); return remove(name); };
+  const r2 = await s.publisher.releases.publish({ app: await build({ 'index.html': 'two' }), publication: A, version: '1.1.0', expectedRevision: null, ...s.o });
+  s.storage.delete = remove;
+  assert.ok(s.log.some((l) => /Warning: the new app is live, but removing old files failed: network blip/.test(l)));
+  assert.equal(body(s.storage, 'apps/hello/index.html'), 'two');
+  assert.deepEqual(names(s.storage, `releases/${A.id}/${r2.releaseId}/`), [`releases/${A.id}/${r2.releaseId}/index.html`], 'the live release keeps its archive');
+  const catalog = await s.publisher.releases.catalog(A);
+  assert.equal(catalog.liveReleaseId, r2.releaseId);
+  await s.publisher.releases.activate({ publication: A, releaseId: r1.releaseId, expectedRevision: null, ...s.o });
+  await s.publisher.releases.activate({ publication: A, releaseId: r2.releaseId, expectedRevision: null, ...s.o });
+  assert.equal(body(s.storage, 'apps/hello/index.html'), 'two', 'the release can be activated again');
+});
+
+test('a failed inventory commit puts the previous app back; the inventory still names it', async () => {
+  const s = site();
+  const r1 = await s.publisher.releases.publish({ app: await build({ 'index.html': 'one', 'a.js': 'a1' }), publication: A, version: '1.0.0', expectedRevision: null, ...s.o });
+  s.storage.fail.put = (name) => name === INVENTORY;
+  await assert.rejects(s.publisher.releases.publish({ app: await build({ 'index.html': 'two', 'b.js': 'b' }), publication: A, version: '1.1.0', expectedRevision: null, ...s.o }), /Writing xrb\/inventory.json failed/);
+  s.storage.fail.put = null;
+  assert.equal(body(s.storage, 'apps/hello/index.html'), 'one');
+  assert.equal(body(s.storage, 'apps/hello/a.js'), 'a1');
+  assert.equal(s.storage.blobs.has('apps/hello/b.js'), false);
+  const catalog = await s.publisher.releases.catalog(A);
+  assert.equal(catalog.liveReleaseId, r1.releaseId);
+  assert.deepEqual(catalog.releases.map((r) => r.version), ['1.0.0'], 'the unconfirmed release is not listed');
+  assert.ok(names(s.storage, `releases/${A.id}/`).some((n) => !n.includes(r1.releaseId)), 'its archive is kept: the write may have reached storage');
+});
+
+test('unpublish puts the app back when the inventory commit fails', async () => {
+  const s = site();
+  await s.publisher.releases.publish({ app: await build({ 'index.html': 'one', 'a.js': 'a' }), publication: A, version: '1.0.0', expectedRevision: null, ...s.o });
+  s.storage.fail.put = (name) => name === INVENTORY;
+  await assert.rejects(s.publisher.unpublish({ publication: A, ...s.o }), /Writing xrb\/inventory.json failed/);
+  s.storage.fail.put = null;
+  assert.deepEqual(names(s.storage, 'apps/'), ['apps/hello/a.js', 'apps/hello/index.html']);
+  assert.equal((await s.publisher.status(A)).state, 'published');
+});
+
+test('the inventory is created only when absent', async () => {
+  const s = site();
+  const puts = [];
+  const put = s.storage.put;
+  s.storage.put = async (name, bytes, options = {}) => { if (name === INVENTORY) puts.push(options); return put(name, bytes, options); };
+  await s.publisher.publish({ app: await build({ 'index.html': 'a' }), publication: A, ...s.o });
+  assert.equal(puts[0].ifNoneMatch, '*');
+  assert.ok(puts[1].ifMatch && puts[1].leaseId, 'the commit is conditional and leased');
+});

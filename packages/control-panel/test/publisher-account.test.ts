@@ -133,3 +133,18 @@ test('Sign in and Sign out run as jobs; a cancelled sign-in leaves the publisher
   assert.equal(signOut.state, 'done');
   await assert.rejects(panel.publisherAccountAction(key, 'missing', 'sign-in'), /no available publisher missing/);
 });
+
+test('Sign out works while a later setup step is pending; Sign in still waits for setup', async t => {
+  const root = await workspace(t);
+  Object.assign(fake(), { account: { state: 'signedIn', name: 'you@company.example' }, setup: { state: 'setup-required', reason: 'Website hosting is off.', action: 'Enable website hosting' }, signInHangs: false });
+  t.after(() => { delete fake().setup; });
+  await plugin(root, 'hosting', `${ACCOUNT}, ${SETUP}`);
+  const panel = new Panel(REPO, root, new EventHub());
+  await panel.loadPublishers();
+  const key = named(panel, 'hosting')!.plugin!.key;
+  assert.equal(named(panel, 'hosting')!.setup?.action, 'Enable website hosting');
+  const signOut = await settled(panel, (await panel.publisherAccountAction(key, 'hosting', 'sign-out')).id);
+  assert.equal(signOut.state, 'done', signOut.error ?? '');
+  assert.deepEqual(fake().account, { state: 'signedOut' });
+  await assert.rejects(panel.publisherAccountAction(key, 'hosting', 'sign-in'), /Website hosting is off/);
+});

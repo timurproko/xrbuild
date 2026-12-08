@@ -150,13 +150,13 @@ export function createAzurePublisher(config, { storage, fetch: fetchImpl = globa
     try { value = JSON.parse(blob.body.toString('utf8')); } catch { throw Error(`The site inventory (${INVENTORY}) is not valid JSON. Nothing was changed.`); }
     return { inventory: normalizeInventory(value), etag: blob.etag };
   }
-  const writeInventory = (inventory, { etag, leaseId }) => storage.put(INVENTORY, Buffer.from(JSON.stringify(inventory, null, 2) + '\n'),
-    { contentType: 'application/json', cacheControl: 'no-cache', ifMatch: etag, leaseId });
+  const writeInventory = (inventory, { etag, leaseId, ifNoneMatch }) => storage.put(INVENTORY, Buffer.from(JSON.stringify(inventory, null, 2) + '\n'),
+    { contentType: 'application/json', cacheControl: 'no-cache', ifMatch: etag, ifNoneMatch, leaseId });
 
   /** Runs one change under the inventory lease; waits a bounded time for another writer and never breaks its lease. */
   async function locked(log, work) {
     if (!(await storage.get(INVENTORY))) {
-      try { await writeInventory(EMPTY(), {}); } catch (error) { if (!(error instanceof Conflict)) throw error; }
+      try { await writeInventory(EMPTY(), { ifNoneMatch: '*' }); } catch (error) { if (!(error instanceof Conflict)) throw error; }
       // The empty inventory is created only when absent: a concurrent creator wins and its content stays.
       if (!(await storage.get(INVENTORY))) throw Error('The site inventory could not be created.');
     }
@@ -268,12 +268,9 @@ export function createAzurePublisher(config, { storage, fetch: fetchImpl = globa
     // The previous release is looked up in the catalog as stored: an unversioned update drops it from the new one.
     const previousRelease = previous && catalogOf(inventory, publication).releases.find((r) => r.releaseId === previous.releaseId);
     if (previous?.slug !== publication.slug && (await storage.list(route(publication.slug))).length)
-      throw Error(`The route ${publication.slug} holds files that no app owns. Nothing was changed; remove them or choose another slug.`);
-    log(`Copying ${release.version ?? 'the app'} to ${route(publication.slug)}`);
-    try {
-      await materialize(publication, release, publication.slug);
-      await waitServed(publication.slug, release.indexHash, log);
-    } catch (error) {
+      throw Object.assign(Error(`The route ${publication.slug} holds files that no app owns. Nothing was changed; remove them or choose another slug.`), { uncommitted: true });
+    /** Puts the previous app back at the route (or removes the route when there was none) and rethrows. */
+    async function restore(error) {
       log('Publishing failed; restoring the previous app.');
       try {
         if (previousRelease && previous.slug === publication.slug) {
@@ -282,14 +279,29 @@ export function createAzurePublisher(config, { storage, fetch: fetchImpl = globa
           await waitServed(publication.slug, previousRelease.indexHash, log);
         } else await removeRoute(publication.slug);
       } catch (restoreError) {
-        throw Error(`${error.message} Restoring the previous app also failed: ${restoreError.message}`);
+        throw Object.assign(Error(`${error.message} Restoring the previous app also failed: ${restoreError.message}`), { uncommitted: error.uncommitted });
       }
       throw error;
     }
+    log(`Copying ${release.version ?? 'the app'} to ${route(publication.slug)}`);
+    try {
+      await materialize(publication, release, publication.slug);
+      await waitServed(publication.slug, release.indexHash, log);
+    } catch (error) {
+      // Nothing was committed: the caller may remove the new release's archive.
+      error.uncommitted = true;
+      await restore(error);
+    }
     const record = { id: id(publication), slug: publication.slug, releaseId: release.releaseId, publishedMs: now(), ...cardRecord(card) };
-    await commit(withRecord(withCatalog(inventory, catalog), id(publication), record));
-    if (previous && previous.slug !== publication.slug) await removeRoute(previous.slug);
-    else await removeRoute(publication.slug, new Set(release.files.map((f) => f.path)));
+    // A failed commit leaves the inventory naming the previous release, so the route must serve it again. Whether the
+    // write reached storage is unknown, so the new archive is kept (unlisted bytes, never a listed broken release).
+    try { await commit(withRecord(withCatalog(inventory, catalog), id(publication), record)); }
+    catch (error) { await restore(error); }
+    // Committed: the new release is live and retained. Cleanup that fails only leaves extra files, so it is a warning.
+    try {
+      if (previous && previous.slug !== publication.slug) await removeRoute(previous.slug);
+      else await removeRoute(publication.slug, new Set(release.files.map((f) => f.path)));
+    } catch (error) { log(`Warning: the new app is live, but removing old files failed: ${error.message}`); }
     return record;
   }
 
@@ -316,10 +328,12 @@ export function createAzurePublisher(config, { storage, fetch: fetchImpl = globa
       catalog = { ...catalog, releases: catalog.releases.filter((r) => !replaced.includes(r)), requested: legacy ? null : { releaseId: release.releaseId, at: now() } };
       try { await deploy(inventory, commit, publication, catalog, release, card, log); }
       catch (error) {
-        if (!existing) for (const blob of await storage.list(archive(id(publication), release.releaseId)).catch(() => [])) await storage.delete(blob.name).catch(() => {});
+        // Only a failure before the commit may remove the new archive; afterwards it may be live.
+        if (!existing && error.uncommitted) for (const blob of await storage.list(archive(id(publication), release.releaseId)).catch(() => [])) await storage.delete(blob.name).catch(() => {});
         throw error;
       }
-      for (const old of replaced) for (const blob of await storage.list(archive(id(publication), old.releaseId))) await storage.delete(blob.name);
+      try { for (const old of replaced) for (const blob of await storage.list(archive(id(publication), old.releaseId))) await storage.delete(blob.name); }
+      catch (error) { log(`Warning: the new app is live, but removing the replaced release failed: ${error.message}`); }
       log(`Published ${url(publication.slug)}${legacy ? '' : ` as ${version}`}`);
       return { url: url(publication.slug), link: url(publication.slug), releaseId: release.releaseId, version: release.version };
     });
@@ -359,7 +373,15 @@ export function createAzurePublisher(config, { storage, fetch: fetchImpl = globa
         await removeRoute(record.slug);
         // Retained releases stay; only the live route and the deployment decision go.
         const catalog = catalogOf(inventory, publication);
-        await commit(withRecord(withCatalog(inventory, { ...catalog, requested: null }), id(publication), null));
+        try { await commit(withRecord(withCatalog(inventory, { ...catalog, requested: null }), id(publication), null)); }
+        catch (error) {
+          // The inventory still names the live release: serve it again so route and inventory agree.
+          log('Saving the site inventory failed; putting the app back.');
+          const live = catalog.releases.find((r) => r.releaseId === record.releaseId);
+          try { await materialize(publication, live, record.slug); }
+          catch (restoreError) { throw Error(`${error.message} Putting the app back also failed: ${restoreError.message}`); }
+          throw error;
+        }
         await waitServed(record.slug, null, log);
         log(`Unpublished ${url(record.slug)}`);
         return {};

@@ -2567,7 +2567,8 @@ ${target.identity.slug}`;
     return this.withPluginServices(async () => {
       const found = this.pluginPublisher(pluginKey, name), account = found.publisher.account;
       if (!account) throw new HttpError(409, `publisher ${name} has no account`);
-      if (found.setup && found.setup.state !== 'ready') throw new HttpError(409, found.setup.reason ?? 'Install the prerequisite first');
+      // Signing in needs the prerequisite; signing out is always possible, also while a later setup step is pending.
+      if (action === 'sign-in' && found.setup && found.setup.state !== 'ready') throw new HttpError(409, found.setup.reason ?? 'Install the prerequisite first');
       if (action === 'sign-in' && found.account?.state === 'unavailable') throw new HttpError(409, found.account.problem ?? 'Sign-in is unavailable');
       const label = found.publisher.label ?? name;
       return this.startJob('publisher-account', null, `${action === 'sign-in' ? 'sign in to' : 'sign out of'} ${label}`, async ctx => {
