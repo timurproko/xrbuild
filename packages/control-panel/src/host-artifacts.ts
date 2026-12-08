@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalFuturePath, nativeDirectory, nativeBinaryFingerprint } from './plugin-artifacts.ts';
 import { portableNativeFingerprint } from './portable-native.ts';
+import { replaceFile } from './projects.ts';
 
 export const HOST_RECEIPT = '.app-host-build.json';
 export const HOST_LOCK = '.app-host-build.lock';
@@ -144,6 +145,7 @@ export async function writeHostReceipt(repo: string, workspace: string, status: 
     try { await handle.writeFile(content); await handle.sync(); }
     finally { await handle.close(); }
     signal?.throwIfAborted();
-    await fs.rename(temporary, file);
+    // Held for a moment by a reader (the panel's own status read, a scanner): retried briefly, as manifest saves are.
+    await replaceFile(temporary, file);
   } finally { await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
 }
