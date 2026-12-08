@@ -578,9 +578,10 @@ int main() {
         return prerequisiteLifecycle;
       };
       if (url.rfind(std::string(kAppOrigin) + "/", 0) == 0) {
+        // A hard-linked install runs from a private verified copy in this app's data folder; failures reach host.log.
+        packagedMesh.configure(dataDir, [](const std::string& line) { LOGI("%s", line.c_str()); });
         const auto descriptor = packagedMesh.start(dir, fileCfg["handMesh"], makePrerequisite);
         if (!descriptor.is_null()) fileCfg["handMeshRuntime"] = descriptor;
-        else LOGI("[mesh] %s", packagedMesh.status().c_str());
       } else {
         // No published-page installer/mesh authority is granted here. The same
         // host-owned prerequisite can still be checked/provisioned in its own view.
@@ -603,10 +604,11 @@ int main() {
         const auto selection = fileCfg["handMesh"];
         const auto prerequisiteOwner = prerequisiteLifecycle;
         client->meshPage = std::make_shared<meshpage::BrowserBridge>(policy,
-          [pageMesh, selection, dir, prerequisiteOwner](const std::string& route, const nlohmann::json& request, auto current) {
+          [pageMesh, selection, dir, dataDir, prerequisiteOwner](const std::string& route, const nlohmann::json& request, auto current) {
             if (!*current) return meshpage::Reply{};
             if (!*pageMesh) {
               *pageMesh = std::make_unique<PackagedMesh>();
+              (*pageMesh)->configure(dataDir, [](const std::string& line) { LOGI("%s", line.c_str()); });
               const auto factory = [prerequisiteOwner, current](const std::wstring&, const nlohmann::json& manifest) -> std::shared_ptr<prerequisite::Gate> {
                 if (!prerequisiteOwner || manifest.at("prerequisite") != prerequisiteOwner->metadata()) return {};
                 return std::make_shared<MeshPrerequisiteGate>(prerequisiteOwner, current);
